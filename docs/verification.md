@@ -130,6 +130,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
   - [117. Notification levels](#117-notification-levels)
   - [118. Image packs](#118-image-packs)
+  - [119. Reading a room](#119-reading-a-room)
   - [121. Editing an account](#121-editing-an-account)
   - [122. The palette's order](#122-the-palettes-order)
   - [123. Vim keys](#123-vim-keys)
@@ -252,6 +253,8 @@ attempt, successful or not, is recorded in
 | 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-7 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a muted account is silent but for rooms with a louder level of their own or of their space, and muting it makes no room louder; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts mentions and keywords alone, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms ([D500 to D502 and D504](architecture.md#decision-records)); verified 2026-12-23 |
 | 124 | Text files | `kyubi-core::text_file` | TF-1 to TF-21 | A file claims to be text, or Markdown, by the extension of its name or by one of five whole names, and only where the name says nothing by its declared type; one that does not, or whose bytes were read and are no text, is never fetched to be shown. Its preview is fetched unasked only when its size is known and at most 256 KiB, and the viewer fetches at most 4 MiB; a body over the limit of its purpose is refused and not fetched again for it. The byte order mark names the encoding, and a NUL makes the characters no text. Controls, characters that turn the direction of the text and those that cannot be seen are named and not drawn, ZWNJ, ZWJ and the variation selectors wherever they do not stand one at a time after a character they can belong to ([Q861](open-questions.md#for-the-user)). The rows of a window hold every character but the line ends exactly once and in order, fit its width but for a space at their end or hold one character, break after the last space, and know their line; the card has the first ten lines. A Markdown file over a bound of size, depth or raw HTML is not rendered, and a long line and what follows the first MiB is not highlighted. The limits are proposed ([Q860](open-questions.md#for-the-user); [D570](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 119 | Reading a room | `kyubi-core::reading` | RR-1 to RR-13 | A room opens at the first message of somebody else after the account's receipt, under a line that stays there; a receipt that is not loaded is looked for through at most ten pages, one at a time, until the reader acts, and meanwhile nothing counts as seen and the panel does not count as showing its newest message; a receipt read again starts the reader over where something new is after it and it stands on another event, or draws a line for a reader who has none, so a button that went away stays away; one ahead of the loaded messages changes nothing until it arrives; where the mark's row has gone, all that is loaded counts as new; a mention counts until it was on screen, however it came there, and the next one is the first below the view, else the first of all; a jump up, and no other, is gone back to the message it was made from, up to 32 of them; a message sent leaves the view where it is exactly while something new below it was not on screen ([D520, D521](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-23, and amended after its independent test (B527), audited and proved again that day |
+| 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-23 to KT-26), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23, PA-6 amended and proved again the same day for D551 |
 | 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-14 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the status bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23 |
@@ -621,6 +624,7 @@ existing one:
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the status bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
+| Which message a room opens at and where its line "New messages" stands; how long the first unread message is looked for; what the buttons over the messages show, count and lead to; whether sending leaves the view where it is; whether a panel opens or stays when it comes before the reader, and whether it counts as showing its newest message | [119. Reading a room](#119-reading-a-room) | [D520, D521](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#opening-at-the-first-unread-message) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 
 #### Decisions without a section yet
@@ -21551,7 +21555,11 @@ older rows, with what matrix-sdk-ui's `paginate_backwards` returned
   panel shows. Only `answered` ends it, whatever the answer says. So of
   any number of steps between two answers at most one asks, and a failed
   request is asked for again only by a later step that finds the panel
-  near the start.
+  near the start. Since 2026-12-23 `PageWatch::waits` says whether a
+  request is outstanding (`waits == self@.outstanding`): a room that
+  looks for where its account stopped reading
+  ([119](#119-reading-a-room)) has the answer to a request that is out
+  serve for its own.
 
 - TL-13. The start of the timeline. Once an answer says the start is
   reached, no step asks. `replaced`, which the shell calls when a batch
@@ -31618,8 +31626,8 @@ panel's mirror, in order:
   that lists the rows the selection rests on, and a day divider and the
   start of the room are drawn and are not among them. Taken from there,
   a run would go on through a day divider. The read marker is drawn as
-  nothing today ([Q470](open-questions.md#for-the-user)), so its row is
-  not drawn.
+  nothing, since the line is kyubi's own
+  ([D520](architecture.md#decision-records)), so its row is not drawn.
 - `message`: `None` for a drawn row that is no message with a known
   sender, and otherwise its facts. What it holds for a row that is not
   drawn is not read.
@@ -33834,6 +33842,409 @@ entries, and an order without ties.
   text it passed.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 119. Reading a room
+
+**Purpose.** A room opens at the first message its account has not read,
+under a line of Kyubi's own, and buttons over the messages lead to the
+newest one, to the next mention and back from a jump
+([D520, D521](architecture.md#decision-records),
+[ui-and-keyboard.md](ui-and-keyboard.md#opening-at-the-first-unread-message)).
+What is new, how long the first new message is looked for, where the
+view goes, what the buttons show and where they lead are choices over
+the timeline's rows, so under [D15](architecture.md#decision-records)
+the core makes them: `kyubi-core::reading`, specified by the
+verus-specifier with stub bodies on 2026-12-23, frozen a second time
+that day, after its audit (D89), and a third time, after D520 was
+completed for two cases of RR-4; `held` and the duties to call `opened`
+with rows and to look for the held event followed the second audit.
+Proved the same day by the verus-prover against that text (ledger entry
+"Reading a room, verified"). Frozen a fourth time that day, before it
+landed: its independent property test found that a receipt named at a
+row that had not come was held as if the row were loaded, so that its
+line and the button were lost once the reader had acted (B527). Such a
+receipt is now held as one that is not loaded, and `first` needs a line
+or a held event (RR-3, RR-5, RR-7). That text was audited, and proved
+the same day (ledger entry "Reading a room (the fourth freeze),
+verified"). The mutation pass ([D84](architecture.md#decision-records))
+has not run.
+
+*Sketch (as frozen the fourth time; the signatures are those of the
+second):*
+
+```rust
+pub struct ReadRow { pub key: u64, pub kind: RowKind, pub own: bool, pub mention: bool }
+pub enum ReadUpTo { Row { key: u64, event: u64 }, Earlier { event: u64 }, Never }
+pub enum Mark { Row(u64), Before, Nowhere }
+pub enum Opening { Looking { pages: u32, out: bool, lands: bool }, Settled }
+pub enum Next { Land(usize), Older, Wait, Nothing }
+pub struct Arrival { pub new: bool, pub from_behind: bool, pub at_newest: bool, pub placed: bool }
+pub enum Entry { Opens { lands: bool }, ReadsAgain }
+pub struct Buttons { pub first: bool, pub back: bool, pub mentions: usize, pub newest: bool,
+    pub new: usize }
+pub const OPENING_PAGES: u32 = 10;
+pub const JUMPS: usize = 32;
+pub fn entry(arrival: Arrival) -> Entry;
+impl Reading {
+    pub fn opened(rows: &[ReadRow], read: ReadUpTo, lands: bool) -> (Reading, Next);
+    pub fn look(&mut self, rows: &[ReadRow], read: ReadUpTo, page: Option<PageOutcome>) -> Next;
+    pub fn read_again(&mut self, rows: &[ReadRow], read: ReadUpTo) -> Next;
+    pub fn acted(&mut self);
+    pub fn searching(&self) -> bool;
+    pub fn awaits_mark(&self, rows: &[ReadRow]) -> bool;
+    pub fn shows_newest(&self, at_end: bool) -> bool;
+    pub fn drawn(&mut self, rows: &[ReadRow], screen: Screen);
+    pub fn line(&self) -> Option<u64>;
+    pub fn held(&self) -> Option<u64>;
+    pub fn buttons(&self, rows: &[ReadRow], screen: Screen) -> Buttons;
+    pub fn next_mention(&self, rows: &[ReadRow], screen: Screen) -> Option<usize>;
+    pub fn went_to_first(&mut self);
+    pub fn jumped(&mut self, rows: &[ReadRow], screen: Screen, from: Option<u64>, to: u64);
+    pub fn back(&mut self, rows: &[ReadRow], screen: Screen) -> Option<usize>;
+    pub fn stays_on_send(&self, rows: &[ReadRow], screen: Screen) -> bool;
+    pub fn carried(&mut self, moved: &[(u64, u64)]);
+}
+```
+
+**The caller** is `kyubi-ui`'s timeline panel, written in the same
+feature; it was not read, since it was not there. `Screen` and
+`PageOutcome` are [component 36](#36-timeline-list)'s; `Screen` is the
+rows the list drew in its view in its latest layout (reading 38 there).
+What the shell is to do:
+
+- **It names the receipt by its own event.** `event` is the number of
+  the event the receipt stands on, never that of another event whose row
+  stands for it. `Row` names the row of that event where it has one, and
+  otherwise the nearest row before it among the loaded events. `Earlier`
+  is a receipt with neither. The receipt is one that a client sent:
+  matrix-sdk-ui counts the account's own messages as receipts too
+  (0.20.1, `controller/read_receipts.rs`,
+  `maybe_add_implicit_read_receipt`, read 2026-12-23), and D520 does
+  not.
+- **It reads the receipt after what it hands on with it.** Once a page
+  was answered or rows came, the actor is asked again, and `look` gets
+  that answer. A row that the actor names before the panel's mirror has
+  it is waited for.
+- **It calls `look` with each page of the timeline that is answered,**
+  whoever asked for it, and with each batch of rows while `awaits_mark`
+  says so. Once the room does not look, that is with where the event of
+  `held` stands, not the receipt as it is by then: the receipt goes out
+  for the newest message soon after a search was given up, and the mark
+  would never be found again.
+- **It calls `opened` once the timeline has rows,** since a missing
+  receipt is stood for by the newest of them (RR-3).
+- **The actor's answer names the newest row it knew of,** and is handed
+  on once the panel has that row. Until a sync answer has spoken of the
+  room, or one has come that would have, the actor does not say (D520):
+  the rows are those of the last run, and all that came since would
+  stand after a mark that was looked for among them.
+- **The way to the first new message** leads to the line's row, and
+  while there is no line, or its row is not loaded, to the event of
+  `held`, whether or not `awaits_mark` holds: in an event panel. One of
+  the two is there whenever `first` shows (RR-7).
+- **On `Older` it asks for one page,** through the timeline's one
+  request at a time (TL-12). Where one is out already, its answer serves
+  for both.
+- **On `Land` the view goes to the row at once,** before another layout
+  is noted or a receipt is considered. That is neither a jump nor an act
+  of the reader. On `Wait` and `Nothing` the view stays.
+- **It calls `acted` when the reader scrolls, selects, sends or goes to
+  a message or to the newest one,** and not when the list follows its
+  tail or lands. `jumped`, `went_to_first` and a `back` that answers do
+  so by themselves.
+- **It passes `drawn` only a layout made after the last jump or landing
+  took effect,** in an active window. An older one would show the newest
+  message, and so forget the place just left and count all that is new
+  as seen.
+- **The receipt goes out only by `shows_newest`,** the `at_tail` of
+  SA-2. A panel without a `Reading`, and one that has asked where its
+  receipt stands and has not handed on the answer, count as not showing
+  their newest message.
+- **It asks `entry` when a panel gets the focus or its tab comes to the
+  front,** with what `shows_newest` said when the tab was left, and then
+  calls `opened` or `read_again`. `opened` makes a new `Reading` in
+  place of the old one.
+- **It calls `jumped` for the jumps D521 names,** with the screen from
+  before the jump: to what a reply answers, to a thread's root, to a
+  pinned message, over a link and to the first new message, there
+  together with `went_to_first`. The next mention and the newest message
+  are not among them: for these it calls `acted`.
+- **It calls `carried` before anything else** once a timeline was built
+  again.
+
+**Properties**, for any arguments.
+
+- RR-1. New. A row is new when it stands after the row of the mark, the
+  account did not send it, and it is a message, an undecryptable one, or
+  what a module or the fallback draws. The mark is where the receipt
+  stood when the room opened or started over. While no loaded row is the
+  mark's, whether it was never found or has gone, every loaded row
+  counts as after it. Without a receipt and without a row nothing is
+  new.
+- RR-2. Looking. A room that opens and is to land looks for the row of
+  its receipt. Once that is loaded the search is over, and the view goes
+  to the first new row, or stays where none is new. A receipt named at a
+  row that is not there yet, and no receipt and no row, are waited for.
+  With `Earlier` one page after another is asked for, never two at once,
+  until ten were or one failed or reached the start; then the search is
+  over and the view stays. It is also over once the reader acted. After
+  that no step lands or asks for a page, unless the room opens or starts
+  over.
+- RR-3. Opened. The event of the receipt is held, and the mark is set on
+  its row where that is loaded. Where it is not, the mark stands before
+  every row, whether the receipt was named at a row that has not come or
+  not at all. Where there is no receipt the mark is the newest row, so
+  that what arrives later is new. The line stands over the first new row
+  while the receipt's own row is loaded, and there is none without a
+  receipt or where nothing is new. It stays there: no message that
+  arrives while the reader watches moves it or gets one, until the
+  receipt is read again (RR-4). A room opened for a message has the line
+  and the button and does not look or land.
+- RR-4. Read again. A receipt with a new row after it starts the reader
+  over exactly in two cases. (a) It stands on another event than the one
+  held; but one that is not loaded does not while the row of the one
+  held is loaded, since it is ahead of the rows. (b) It stands on the
+  event held, no line is held, and its row and the mark's are both
+  loaded, so that a line is drawn. Starting over is opening again, but
+  that the places to go back to stay and the view is not moved: a
+  receipt that is not loaded is looked for (RR-2) without landing. A
+  receipt with nothing new after it, one ahead of the rows, and none,
+  change nothing, and the receipt held does not advance. Any other
+  receipt on the event held is taken up as RR-5 says. A line whose own
+  row has gone is still held. Read again while the room looks, a receipt
+  is taken up in that search, which goes on with the pages it has
+  counted, and lands if it was to.
+- RR-5. Found. When the room does not look, a receipt on the event held
+  and named at a loaded row puts the mark there. If the mark's row was
+  not loaded before, the line is where it would be had the room opened
+  now. A mark that stood before every row (RR-3) was not, also where its
+  row is among the rows by then: so a row that comes after it was named
+  brings the line and keeps the button, whether or not the reader acted
+  meanwhile. Nothing that was seen, gone to or left is taken back. Any
+  other receipt changes nothing in this step. `awaits_mark` holds
+  exactly while the room looks or no loaded row is the mark's.
+- RR-6. Drawn. While the room looks nothing changes. Otherwise the
+  mentions on screen are seen. The newest new row that was on screen is
+  the last new one of them, but for one held that is loaded and stands
+  as late or later; so it never goes back. The first new message is
+  reached once the line's row is on screen.
+- RR-7. The first and the newest. `first` shows while the room does not
+  look, and the first new message was neither reached nor gone to and is
+  not on screen: with a line, or where a receipt is held and the mark's
+  row is not loaded. So there is a line or a held event to lead to. The
+  newest message is below the view (`spec_newest_below`) while a row the
+  selection may rest on (KS-35), the account's own too, stands below the
+  screen, and `newest` shows exactly then. `new` counts the new rows
+  below the screen after the newest new one that was on it, and a
+  message sent leaves the view where it is exactly while that is more
+  than 0.
+- RR-8. Mentions. `mentions` counts the new mentions that have not been
+  on screen and are not there now. The next one is the first of these
+  below the screen, else the first of all, and there is none exactly
+  where the count is 0.
+- RR-9. Back. A jump up is noted, and no other: the key of the row it
+  was made from becomes the newest, unless it is that already, and of
+  more than 32 the oldest goes. A jump made from no row, or from one
+  that is not loaded, was made from the lowest row on screen that the
+  selection may rest on. Going back answers the newest whose row stands
+  below the screen and forgets it and all after it. Where none does, the
+  answer is none and all are kept. The button shows exactly where there
+  is an answer. A layout in which the newest message is not below the
+  view forgets them all.
+- RR-10. Carried. Every key held is replaced by the one its first pair
+  names, all at once, and stays where no pair has it. Nothing else
+  changes.
+- RR-11. Totality and one answer. No public function has a precondition,
+  none panics where rows, keys and screen are out of step, and each
+  contract allows one answer.
+- RR-12. Coming before the reader. A panel that was not there before
+  opens, and so does a tab that comes to the front and stood at its
+  newest message when it was left. Its view is to land unless it has its
+  place already. Any other panel reads its receipt again.
+- RR-13. Showing the newest. A panel counts as showing its newest
+  message exactly where its list is at its end and the room does not
+  look for its mark.
+
+**Second statements** ([D77](architecture.md#decision-records)). The
+contracts name specification functions that search from the front or the
+back; the literal clauses beside them read the rows with quantifiers.
+
+- RR-1: `spec_unread`, which names the four kinds and the first row with
+  the mark's key, or that none has it, and is what every literal clause
+  reads; and `lemma_rr2_in_values`.
+- RR-2: `spec_searched`, a table of the answers with the number 10, in
+  the clauses of `opened`, `look` and `read_again`;
+  `lemma_rr2_it_lands_at_the_line`, a relation;
+  `lemma_rr2_ten_pages_at_most`, over any sequence of steps;
+  `lemma_rr2_no_landing_after_the_reader_acted`; and
+  `lemma_rr2_in_values`.
+- RR-3: `spec_fresh`, which asks the rows for the receipt's key, and
+  `spec_line_over`, in the same clauses, and two of the same lemmas.
+- RR-4: the literal clauses of `read_again`, one for each kind of
+  receipt (`spec_held_there`) and one that says what the same receipt
+  leaves to a reader with a line; over time,
+  `lemma_rr4_the_same_receipt_starts_over_once`, also after the search
+  has ended, `lemma_rr4_what_comes_after_a_moved_receipt`,
+  `lemma_rr4_a_room_without_a_line_gets_one`, a relation with opening
+  then, and `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`; and
+  values in `lemma_rr2_in_values`.
+- RR-5: the literal clauses of `look` and `awaits_mark`;
+  `lemma_rr5_found_is_opened`, a relation, for a receipt named at a row
+  that has not come too;
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`, the case of
+  B527 step by step: opened, acted, drawn, the row comes; and values in
+  `lemma_rr2_in_values`.
+- RR-6: the literal clauses of `drawn`, and `lemma_rr6_in_values`.
+- RR-7: the literal clauses of `buttons`, one of which says that `first`
+  leads somewhere, and of `stays_on_send` (`spec_message_below`);
+  `lemma_rr7_an_arrival_counts_once`, which says of the numbers what a
+  message that arrives adds to them; and `lemma_rr6_in_values`.
+- RR-8: the literal clauses of `buttons` and `next_mention`, the lemma
+  on arrivals, `lemma_rr8_it_leads_somewhere_while_it_counts` and
+  `lemma_rr6_in_values`.
+- RR-9: the literal clauses of `jumped` (`spec_made_from` and
+  `spec_added`, with the number 32), `back`, `drawn` and `buttons`;
+  `lemma_rr9_a_jump_is_gone_back`, a round trip; `lemma_rr6_in_values`
+  and `lemma_rr9_in_values`.
+- RR-10: the literal clauses of `carried` (`spec_renames`), and
+  `lemma_rr9_in_values` for two keys exchanged.
+- RR-11: the signatures. Each contract is an equality with a value, or
+  fixes the place.
+- RR-12: the five cases of `entry`.
+- RR-13: the two cases of `shows_newest`.
+
+The values are one example of nine rows (`spec_example`).
+
+*Determinacy.* Each stub fails its contract.
+
+**Readings chosen**, where D520 and D521 are silent:
+
+1. **The receipt held does not advance past nothing.** Where it moved
+   and nothing is new after it, the reader has read all of it, here or
+   on another device, and the line and the counts stay. Were the new
+   event held then, the messages that come next would stand after the
+   same event at the next focus, and a room with a line would not get
+   its new one. Held as it was, the event differs still, and it does.
+2. **The same receipt draws a line only where there is none, and only
+   from a loaded row.** D520 gives a room without a line one at the next
+   focus where something new is after the receipt. Where the receipt's
+   row is not loaded there is no line to give without a search, and D520
+   looks again only for a receipt that has moved: so a search that was
+   given up, or that the reader ended, is not begun again at each focus,
+   and what was seen or gone to since is kept. Where the mark was not
+   loaded and its row is by now, the line comes by RR-5, which takes
+   nothing back. In case (b) the reader starts over as at opening, so
+   what was already on screen after the receipt counts as unseen again.
+   That is what opening the room anew would do. It also holds for a
+   message that was read just before, while the homeserver has not yet
+   answered with the receipt sent for it.
+3. **A row that is named and not there is waited for, at opening too.**
+   The actor's answer and its rows reach the panel by two ways, and a
+   page asked for meanwhile would be one the homeserver need not send.
+   Nothing ends the waiting but the rows or the reader, so the receipt
+   is read again with each batch. A room without a receipt waits for its
+   first row in the same way, since that is what stands for a receipt.
+4. **A receipt that moved to an event that is not loaded is looked for
+   where the view does not move, too.** D520 says both that it is looked
+   for again and that a panel which did not open stays where it is. So
+   the search loads pages for the line and the button, and its end moves
+   nothing.
+5. **A receipt is ahead of the rows only where one was held on a loaded
+   row.** D520 leaves one on another event that is not loaded alone
+   while the event it stood on before is loaded. Where none was held
+   (`Never`), the newest row only stands for one and says nothing of
+   where the first receipt is, and where the held receipt's row is not
+   loaded, nothing says that the new one is later than the rows. Both
+   are looked for. A receipt named at a row that has not come yet is no
+   `Earlier`, and is waited for as at opening (reading 3).
+6. **A receipt that moves while the room looks is taken up at once,**
+   and the pages counted go on. Nothing was seen yet that could be taken
+   back.
+7. **The answer to any page of the timeline counts,** also one that this
+   panel did not ask for: a page that has just failed is not asked for
+   again at once (D82), and none stands before the start.
+8. **Who jumps ends the search.** `jumped`, `went_to_first` and a `back`
+   that answers are ways of going to a message.
+9. **`first` does not show while its row is on screen**, also before
+   `drawn` was called or in a window that is not active: it would lead
+   nowhere.
+10. **`first` shows also where the line's row is not loaded any more**,
+    where the row of the receipt has gone from a room that had no line,
+    and where only own messages are loaded after an `Earlier`: it then
+    leads to the event held. It does not where the row that stood for a
+    missing receipt has gone. There is neither a line nor an event then,
+    and D521 has each button only while it leads somewhere. All that is
+    loaded still counts as new (RR-1), and the Newest button says so.
+11. **A held place whose row is gone hides nothing.** Where the newest
+    new row that was on screen is not loaded any more, all new rows
+    below count.
+12. **Going back without an answer keeps the places.** Whether one
+    stands below depends on where the view is, and the button shows by
+    the same rule, so scrolling up brings it back. `JumpBack` then goes
+    to the panel before, which is no reason to forget them.
+13. **The jumps are forgotten where nothing is below the view that the
+    selection may rest on,** so also in a timeline without a message.
+    That is where the Newest button does not show.
+14. **A row named as the one a jump was made from that is not loaded
+    names none,** and the lowest row on screen takes its place.
+15. **Going to the first new message in a panel of its own counts as
+    reaching it** (RR-7): when its row is loaded later, the line comes
+    and the button does not.
+16. **Of rows with one key the first is meant**, and of pairs with one
+    old key the first. The shell makes neither.
+17. **The newest row stands for a missing receipt whatever it shows**, a
+    change of topic or a day divider too. If that row goes, all that is
+    loaded counts as new (RR-1).
+18. **A receipt is not loaded until a step finds it.** Where a row was
+    named before it came, the rows may hold it for a moment before
+    `look` is called. Until then all rows count as new, `awaits_mark`
+    holds, and the receipt read again brings the line by RR-5 and does
+    not start the reader over, so what was seen meanwhile stays. One
+    that moved on to an event that is not loaded is looked for in that
+    moment.
+19. **A mark that was found and whose row has gone keeps its key.** If
+    the row comes back under that key, the room is as it was before: one
+    without a line gets none until the receipt is read again. Named
+    under another key, the row is found by RR-5, and the line comes.
+
+**Not proved.** That the shell does what the list above asks of it, and
+so that a search ends when the reader scrolls, selects or sends, and
+that the receipt waits meanwhile (SA-2 is told `at_tail`); that a row
+that is waited for comes; that `own`, `mention` and `event` say what
+matrix-sdk says; and that a page is asked for through the account's own
+client.
+
+**Cost.** For the prover; no property. Over *n* rows, and with a place
+looked up in one pass:
+
+| Function | Work |
+|---|---|
+| `entry`, `acted`, `searching`, `shows_newest`, `line`, `held`, `went_to_first` | none over the rows |
+| `awaits_mark` | one pass at most, up to the mark's row |
+| `opened`, `look`, `read_again` | three passes at most |
+| `drawn` | one pass for the places of the mark and of the newest new row that was seen, then the rows on screen, and those below it down to the first the selection may rest on |
+| `buttons`, `next_mention` | one pass for the same places and one that counts, with one search by halves for each new mention; `buttons` also one pass for each place to go back to, 32 at most, the newest first and only until one is below |
+| `stays_on_send`, `jumped` | three passes at most |
+| `back` | 32 passes at most |
+| `carried` | one pass over the pairs for each key held |
+
+`drawn` and `buttons` run after each layout, over up to a few thousand
+rows. So the keys of the mentions seen are to be kept in ascending order
+and each once, which the prover states as an invariant of the private
+fields; a search through all of them for each mention would be quadratic
+in a room where every message is one.
+
+As proved, the type invariant of `Reading` says that, and that there are
+32 places to go back to at most, so `back` and `buttons` make no more
+passes than the table has. Three rows differ a little. `opened` and
+`look` make two passes, one of them for the receipt's row or the mark's,
+and `read_again` three. `drawn` goes over the rows on screen twice, for
+the mentions and the newest new row, and for the line's row. `buttons`
+also goes over the rows on screen, and over those below them down to the
+first the selection may rest on, beside the pass that counts. No timing
+was measured.
+
+**Effort.** Measured, not estimated: the ledger entries give it.
 
 ### 121. Editing an account
 
@@ -36855,6 +37266,7 @@ island lands.
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance. For AP-3 to AP-6 (`contrast_setting_tests.rs`, 2026-12-22, by neither Verus role, [D77](architecture.md#decision-records)): all nine combinations of `appearance.contrast` and what the OS says, each list built through a `match` with no wildcard, against D401's sentences written as code. For AP-7 and AP-8 (D495): not built, an open item of [TODO.md](../TODO.md) ("The tests of D493, D494 and D495"), for neither Verus role: `row_mark` and `field_outlined` over every input, against D495's sentences |
 | Screen-capture exclusion | `kyubi-ui` | Built 2026-12-23, `capture_notices_tests`, for SC-1 to SC-8: written by neither Verus role ([D77](architecture.md#decision-records)), from D42, privacy-and-security.md's *Screen capture* and bug B60: `capture_exclusion` for all five reads; `capture_notices` for all fifty inputs (five reads, five outcomes of the call, the flag), each list built through a `match` with no wildcard, against sentences written as code; and random runs of calls that hand the flag on, with at most one first-hidden notice a run, at the first window hidden after a good read |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For RS-10 (2026-12-22, by the shell's author, who had read the specification, so only partly independent), in `tests/gates.rs`, random runs of helper events with openings that fall due at any time, against a list that every `CloseGates` empties, and a reopening on the same port and on another. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system. NP-10, EG-28 and EG-29: `kyubi-matrix`'s `tests/policy.rs` (onion and other hosts with no dot, one and two, under every policy, either scheme, with and without a harness list), `kyubi-net`'s `tests/client.rs` (a redirect to a dotted onion host) and `tests/route.rs` (revocation under IPv4 only), by the shell's implementer, from D822 and Q386 |
+| Reading a room | `kyubi-ui` | Built 2026-12-23, `reading_tests`, for RR-1 to RR-13, by neither Verus role ([D77](architecture.md#decision-records)), from D520, D521, the readings chosen and the functions' doc comments: the records' sentences by hand; 500 random runs of a room, its receipt, pages, gaps, rebuilt keys and a screen, stepped as the caller has to, against a model that knows rows by who they are; and untouched searches, which land on the first unread of all the room's events. It found B527; 32 planted faults were caught |
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs; for RL-21 and RL-22 (2026-12-13, `tests/space_parent.rs`, by neither Verus role, D77), `parent_offered` and `space_add_permit` over eleven reports of the child room (none, another account's, not joined, below, at and above the level, creators with and without unlimited power) and both choices of the add dialog, against the answer to Q146 written as code, failing on the frozen spec's stubs and passing on the proved bodies; a child room with no level for `m.space.parent`, and whether an add that asks for a parent it may not send is refused whole, are left out; in the actor (2026-12-22, `tests/space_edits.rs`), an add sends one event, or two where the user asked for the parent, a level that dropped since the permit sends none, and a removal sends one. Partial since 2026-12-21: the tab of direct messages (RL-10, RL-11, RL-14, RL-23) is with the `TODO.md` item of the room order's row |
 | Keyboard tools | `kyubi-ui` | For how well a text fits what is typed (KT-23 to KT-27; `src/name_rank_tests.rs`, built 2026-12-23 by the implementer of the lists, by neither Verus role, from [D551](architecture.md#decision-records)'s prose; the implementer had read the specification, so only partly independent, [D77](architecture.md#decision-records)): an entry for each of the twelve steps by hand, and up to eight random entries of a name and another text over `a`, `b`, `1`, `é`, a space and two dashes, with `rank` and `rank_named` against a list made with the standard library, every piece of a text tried for the span, and a stable sort (4,000 cases). For the reserved chords (`conflict_tests::kt20_`, 2026-12-13, by neither Verus role): the design's five examples, each reserved on its system (`ctrl-space` on each) and found at the first keystroke of a binding whatever follows. Not written ([TODO.md](../TODO.md), "The chords the OS reserves"): the other rows of KT-20's table, the examples on the other systems and each row with one modifier more, until [Q273](open-questions.md#for-the-user) is answered; each row as a keystroke GPUI parses and every default binding of kyubi's on every system, with the loader's call. For the conflict findings (`conflict_tests`, written 2026-12-07 and again 2026-12-19 for the amended KT-15 and KT-17, by neither Verus role, from ui-and-keyboard.md's Conflict detection and `gpui-pre` 0.3.14's matcher): an oracle over a probe's lists, run over every small keymap of the four layers with `false` and `unbind` entries and every list the shell's conversion can give, a place the keymap does not hold included, and with two probes at once for KT-17; a second oracle from small real `gpui::Keymap`s of `g`, `g g` and `g x` in two depths of context, with the layers' `KeyBindingMetaIndex` and `NoAction` and `Unbind` entries, which asks the keymap what typing does, every probe held to the shell's conversion invariants; the design's and the amendments' situations with literal findings; and the severities against the table's two columns. Six readings the design does not settle were taken from the proved body (the pairing of clashes, the override past a binding of the same action, text rows on every match, places the keymap does not hold, the binding an ambiguity names, its owner from every match and longer binding); each is stated in the spec's readings. The test's ambiguity where only GPUI's flag shows it (bindings of `extending` bound after the winner) is the design's, against the body proved from the spec of c7ae3ea61; the spec follows it since 2026-12-19 (KT-15, amended again) and is proved. Twelve faults planted in the proved body on 2026-12-23, the planned misreadings and slips among them, each fail two of its tests or more. Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. For KT-19 (hint rows; `hint_tests::kt19_`, 2026-12-14, by neither Verus role): 500 random lists of targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, and the two targets of Q145 by hand; they fail on the frozen spec's order by top and left edge and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q263](open-questions.md#for-the-user) is answered: a chain, touching edges, a target of no height and one left edge in a row ([TODO.md](../TODO.md)). `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
 | Rich-text sanitizer | `kyubi-matrix` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees. Built for the fuzzing (2026-12-06, the `formatted_body` target, [testing-and-automation.md](testing-and-automation.md)). Built for the corpus (2026-12-13, `kyubi_matrix::html::corpus`, compiled locally and first run in CI): 28 synthetic bodies in the shapes clients send (a reply fallback, Matrix links, the five link schemes, lists and a table, unbalanced markup) and the shapes HTML sanitizers are attacked with (`javascript:` targets in mixed case, split by an entity and behind a space; `data:`, `vbscript:`, `file:` and protocol-relative targets; an unknown `matrix:` link; event handlers; script, style, frames, objects and forms; markup in entities and comments; links in SVG and `MathML`; remote images; messages past the nesting, span and text limits, one in two-byte characters), and the fuzzer's 12 seeds, each through html5ever and `sanitize` under a plain and a high-contrast theme. Each result is checked against HS-1 to HS-8 restated over the output (kept schemes, `mxc://` images only, depth, spans, text, character boundaries, and the kept text equal to the text outside `mx-reply`, `script` and `style`, or a start of it when shortened) and, for the 28, against the links, images and text the design keeps and whether it is shortened; colours and spoilers have tests of their own, and since 2026-12-23 spoilers up to 200 levels deep and round every kind of block, and bodies with nothing to show, have theirs in `workspace/rich_rows.rs` (HS-8, HS-9). The spec's examples are the hand-built token lists of `rich_text_tests`, not run through the parser |
