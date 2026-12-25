@@ -5702,6 +5702,10 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): (a), as built.
 
+  *Overtaken, 2026-12-25* ([D615](architecture.md#decision-records)): a
+  thread makes a split only beside the centre's one tab group, where it
+  always fits, so the question no longer arises.
+
 - **Q632. Which tab is active after a merge?** (Raised 2026-12-22 by the
   [one-time audit](audits/2026-12-16-core-specs/L1.md), L1-12.)
   `merge(group, into)` moves all of `group`'s tabs after `into`'s active

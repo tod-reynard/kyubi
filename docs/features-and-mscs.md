@@ -1922,11 +1922,11 @@ beside their timeline and reuse that place" gives every timeline
 has the rules). `threads.open_in` (max scope `profile`, merge kind
 `replace`) takes one of two values:
 
-- `split`, the default: with no thread place yet, the thread opens in a
-  new tab group beside the timeline's tab group, and that group becomes
-  the thread place, which later threads from the timeline reuse. Where
-  no split fits it opens as with `tab`
-  ([D330](architecture.md#decision-records), proposed).
+- `split`, the default: with no thread place yet, the thread opens in
+  the split that is there, or in a new tab group beside the timeline's
+  when the centre is not split. That group becomes the thread place,
+  which later threads from the timeline reuse
+  ([D615](architecture.md#decision-records)).
 - `tab`: the thread opens as a tab in the timeline's own tab group, and
   no thread place is set, because a target link never names its source's
   own tab group.

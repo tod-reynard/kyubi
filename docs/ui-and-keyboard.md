@@ -396,8 +396,9 @@ where the sibling holds `a` above `b`, both beside `c`, and the removed
 group was to the right of `c`, the last is `b`, and `c` is the one that
 touches it ([D330](architecture.md#decision-records), 2026-12-22; until
 then this said "its last in reading order"). Three cases clear the link
-instead, and the panel uses the default target, or for a timeline the
-next `t` makes a new split:
+instead, and the panel uses the default target, and a timeline gets a
+thread place again with its next `t`
+([Threads beside their timeline](#threads-beside-their-timeline)):
 
 - the group was the last in its region;
 - the group was a thread place removed by `close`, as when `q` closes
@@ -530,20 +531,36 @@ out.
 **Decided (D17):** threads open beside their timeline and reuse that
 place. **Proposed** mechanics: each timeline panel has a *thread place*,
 a target link of its own. Opening a thread (`t`) from a timeline in the
-centre lands in the group its thread place names. If it names none, the
-thread opens in a new group to the right of the timeline's group, as
-`threads.open_in = "split"` asks ([configuration.md](configuration.md)),
-and the thread place is set to that group. The core does both in one
-edit, so one undo takes both back
-([D330](architecture.md#decision-records); specified and proved
-2026-12-22). Where the split is refused, because the timeline's group is
-too small or lies too deep, the thread opens as a tab in the timeline's
-own group, as with `threads.open_in = "tab"` and `threads.tab_replaces`
-at its default, and no thread place is set (**proposed**, D330; for the
-owner in [open-questions.md](open-questions.md#for-the-user)). A thread
+centre lands in the group its thread place names. If it names none, and
+`threads.open_in` is `split` ([configuration.md](configuration.md)), the
+thread opens in the split that is there
+([D615](architecture.md#decision-records), 2026-12-25; until then it
+always made a new one):
+
+1. in the most recently used other centre group that holds a timeline's
+   thread panel, so that the threads of several rooms gather (a thread
+   that was kept or moved is an ordinary tab and does not count);
+2. without one, in the most recently used other centre group, as a tab
+   after the active one, or in place of a lone start panel;
+3. in a new group to the right only when the timeline's group is the
+   centre's only one.
+
+A thread never opens over its own room, so of two rooms side by side
+with nothing else, each has its thread in the other's group. The thread
+place is set to that group. The core does both in one edit, so one undo
+takes both back ([D330](architecture.md#decision-records)). A thread
 that is open already is focused, and the thread place stays as it was. A
 new split halves the timeline's group, unless that would take a list
-from beside its messages ([The room's sidebar](#the-rooms-sidebar)).
+from beside its messages
+([The room's sidebar](#the-rooms-sidebar)).
+
+A room previewed in place of another one goes on with its thread place
+(D615, proposed): the thread beside it stays on screen, and the new
+room's first thread takes its place. So reading the threads of one room
+after another leaves one thread tab. A preview that is no timeline, such
+as the settings, takes nothing over: the thread stays as an ordinary
+tab. A thread that back leads to in the preview's place does take it
+over, and hands it to the room that follows it there.
 
 The thread panel records which timeline opened it, as the core's
 `opened_by` fact ([Data model](#data-model)). The next thread opened
@@ -560,7 +577,8 @@ timeline's thread is active there, only this timeline's thread panel is
 replaced, and it becomes the active tab. Focusing a thread panel does
 not end its mark, because reading a thread means focusing it. If `q`
 closes the thread panel and the group goes with it, the thread place is
-cleared, so the next `t` makes the split again
+cleared, so the next `t` looks for a place as the first one did, and
+makes the split again where the centre is not split
 ([Repair](#navigation-panels-and-links)).
 
 With `threads.open_in = "tab"`, the thread opens as a tab in the
@@ -7422,14 +7440,15 @@ the test boundary in
   the centre with `space m c` keeps its links and puts it beside the
   conversation, not over it; `ctrl-w h` from the leftmost centre group
   focuses the left dock; focusing a collapsed group draws it in full;
-  `q` in a thread panel and then `t` on another event makes a new split
-  rather than a tab over the timeline; and in the composer, `ctrl-w`
-  followed by typing "quick" deletes a word and types "quick", closing
-  nothing. A session file with one bad weight loads every other region,
-  and is renamed to `windows.enc.rejected-1` before the next save. The 1
-  s timeout is tested by advancing the deterministic clock past it with
-  `BackgroundExecutor::advance_clock`. All of these exist in `gpui-pre`
-  0.3.14 (`src/app/test_context.rs`, `src/executor.rs`).
+  with the centre unsplit, `q` in a thread panel and then `t` on another
+  event makes a new split rather than a tab over the timeline; with two
+  rooms side by side `t` makes none (D615); and in the composer,
+  `ctrl-w` followed by typing "quick" deletes a word and types "quick",
+  closing nothing. A session file with one bad weight loads every other
+  region, and is renamed to `windows.enc.rejected-1` before the next
+  save. The 1 s timeout is tested by advancing the deterministic clock
+  past it with `BackgroundExecutor::advance_clock`. All of these exist
+  in `gpui-pre` 0.3.14 (`src/app/test_context.rs`, `src/executor.rs`).
 - **The AccountHandle fake.** GPUI's test dispatcher does not run tokio
   tasks, so views never see a real `matrix_sdk::Client`. A `FakeAccount`
   implements `AccountHandle` with scripted streams: room-list diffs,
