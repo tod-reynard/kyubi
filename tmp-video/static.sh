@@ -5,5 +5,5 @@ python fix.py; which cl link nasm make
 curl -sSLO https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz; tar xf ffmpeg-9.1.tar.xz; mkdir b; cd b
 time ../ffmpeg-9.1/configure --toolchain=msvc --prefix=$W/ff --extra-cflags=-MD --disable-programs --disable-doc --disable-network --disable-autodetect --disable-avdevice --disable-avfilter --disable-encoders --disable-muxers --disable-hwaccels --disable-protocols --disable-debug --enable-static --disable-shared > ../conf.log 2>&1 || { tail -30 ../conf.log ffbuild/config.log; exit 1; }
 time make -j4 > ../make.log 2>&1 || { tail -30 ../make.log; exit 1; }
-make install > /dev/null 2>&1; cd ..; ls -l ff/lib; for l in ff/lib/lib*.a; do n=$(basename $l .a); cp $l ff/lib/${n#lib}.lib; done
+make install > /dev/null 2>&1; cd ..; ls -l ff/lib
 cat b/ffbuild/config.mak | grep -i "^EXTRALIBS"

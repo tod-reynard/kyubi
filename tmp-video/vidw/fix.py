@@ -9,11 +9,11 @@ for n in ('windows','objc2-app-kit'): t=t.replace('%s = { workspace = true,'%n,'
 t=t.replace('libc.workspace = true','libc = "%s"'%v('libc')).replace('[[test]]\nname = "it"\npath = "tests/it/main.rs"\n','')
 f.write_text(t)
 f=Path('platform/src/confined/windows.rs'); s=f.read_text()
-s=s.replace('            &MITIGATIONS,','            &(MITIGATIONS & !std::env::var("VP_OFF").map_or(0, |x| u64::from_str_radix(&x, 16).unwrap())),')
+s=s.replace('            &MITIGATIONS,','            &mitigations,')
 def once(a,b):
     global s
     assert s.count(a)==1,(a,s.count(a)); s=s.replace(a,b)
-once('    let (lasting, first) = tokens()?;','    let soft = std::env::var("VP_SOFT").unwrap_or_default();\n    let (mut lasting, first) = tokens()?;\n    if soft.contains("token") { lasting = own_token(TOKEN_ALL_ACCESS)?; }')
+once('    let (lasting, first) = tokens()?;','    let soft = std::env::var("VP_SOFT").unwrap_or_default();\n    let mitigations: u64 = MITIGATIONS & !std::env::var("VP_OFF").map_or(0, |x| u64::from_str_radix(&x, 16).unwrap());\n    let (mut lasting, first) = tokens()?;\n    if soft.contains("token") { lasting = own_token(TOKEN_ALL_ACCESS)?; }')
 once('    limit(&job, JobObjectBasicUIRestrictions, &windows)?;','    if !std::env::var("VP_SOFT").unwrap_or_default().contains("ui") { limit(&job, JobObjectBasicUIRestrictions, &windows)?; }')
 once('    unsafe { SetThreadToken(Some(&raw const thread.0), Some(first.0)) }.map_err(|e| win_err(&e))?;','    if !soft.contains("token") { unsafe { SetThreadToken(Some(&raw const thread.0), Some(first.0)) }.map_err(|e| win_err(&e))?; }')
 once('        let _ended = unsafe { TerminateProcess(self.process.0, 1) };','        let mut code = 0u32; unsafe { let _ = windows::Win32::System::Threading::GetExitCodeProcess(self.process.0, &raw mut code); } if code != 259 && code != 0 { println!("  the process ended itself with {code:#x}"); }\n        let _ended = unsafe { TerminateProcess(self.process.0, 1) };')
