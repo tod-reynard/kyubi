@@ -5411,7 +5411,9 @@ stand as many of the account's most used ones as
   ones have no key of their own, since they change.
 - **A custom emoji** goes by its name and is the one the first of the
   room's packs that has the name calls so. In a room without it there is
-  no button, and its key says so; the others keep their places.
+  no button, and its key says so; the others keep their places. With
+  such a name in the list, a room's packs are asked for when it is
+  opened, as when a message shows a custom emoji.
 - **What is used most** is counted for each account apart, from what is
   sent on this computer
   ([where it is kept](privacy-and-security.md#at-rest)). With 0 nothing

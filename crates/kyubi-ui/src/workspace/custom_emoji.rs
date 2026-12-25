@@ -82,7 +82,7 @@ impl PacksUi {
 
     /// The packs of `at` as far as they are known, having asked for them if
     /// nothing did yet.
-    fn draw(&self, at: At) -> &[ImagePack] {
+    pub(super) fn draw(&self, at: At) -> &[ImagePack] {
         if self.asked.borrow_mut().insert(at) {
             // The task ends only with the workspace.
             let _closed = self.wants.send((at, true));
@@ -90,8 +90,9 @@ impl PacksUi {
         self.known.get(&at).map_or(&[], |packs| packs)
     }
 
-    /// The same for what no message shows, such as a quick reaction: having
-    /// looked for them in what the account holds, and asked no homeserver.
+    /// The same for what neither a message nor a setting names, such as a
+    /// most used reaction: having looked for them in what the account holds,
+    /// and asked no homeserver.
     pub(super) fn held(&self, at: At) -> &[ImagePack] {
         if !self.asked.borrow().contains(&at) && self.looked.borrow_mut().insert(at) {
             let _closed = self.wants.send((at, false));

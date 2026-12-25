@@ -316,8 +316,8 @@ pub enum Command {
         /// name.
         drawn: bool,
     },
-    /// The same from what the account holds alone, for a quick reaction that
-    /// may name one (D515): nothing is asked of the homeserver.
+    /// The same from what the account holds alone, for a most used reaction
+    /// that may be one (D515): nothing is asked of the homeserver.
     HeldImagePacks {
         /// The room.
         room: RoomKey,

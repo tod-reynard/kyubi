@@ -174,8 +174,8 @@ impl Workspace {
 
     /// What `entry` of the user's list is in a room: an emoji of Unicode's by
     /// itself or by its name, or the custom one the first of the room's packs
-    /// that has the name calls so. The packs are looked for only by a name
-    /// that needs them, and no homeserver is asked.
+    /// that has the name calls so. Only a name that needs the packs asks for
+    /// them, as a custom emoji that a message shows does: the user set it.
     fn quick_entry(&self, at: (usize, RoomKey), entry: &str) -> Option<Found> {
         if let Some(emoji) = named_emoji(entry) {
             return Some(Found::emoji(emoji));
@@ -184,7 +184,7 @@ impl Workspace {
         if name.is_empty() {
             return None;
         }
-        let mut images = self.packs.held(at).iter().flat_map(|pack| &*pack.images);
+        let mut images = self.packs.draw(at).iter().flat_map(|pack| &*pack.images);
         images
             .find(|image| image.emoji && *image.shortcode == *name)
             .map(Found::image)

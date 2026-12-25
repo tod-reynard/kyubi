@@ -8198,16 +8198,15 @@ found is answered under I or V, which would have come before it.
   `kyubi-matrix`.
 - **Fixed by**: this entry's commit: all forms go together.
 
-### B519. 2026-12-25, opening a message's menu asks for a room's emoji packs
+### B519. 2026-12-25, a habit makes every room's emoji packs be asked for
 
 - **Found by**: the shell-reviewer, reading the change before it landed.
-- **Where**: `quick_entry` in `kyubi-ui`'s
+- **Where**: `used_entry` in `kyubi-ui`'s
   `workspace/quick_reactions.rs`, unverified shell.
-- **What goes wrong**: a quick reaction that is a custom emoji's name,
-  or a most used one, asked for the packs as a drawn custom reaction
-  does. A message's menu, the media viewer, the palette or just showing
-  a timeline then made the account ask its homeserver, where no message
-  shows a custom emoji.
+- **What goes wrong**: a most used reaction that is a custom emoji asked
+  for the packs as a drawn custom reaction does. Opening a menu, the
+  media viewer or the palette in any room then made the account ask its
+  homeserver, for something nobody had set and no message showed.
 - **Since**: the quick reactions (D515), not landed before.
 - **Would have caught it first**: the property test B517 names, over the
   commands a fake account gets: nothing is asked for that no frame
@@ -8215,7 +8214,8 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `view_tests::custom_emoji::the_quick_reactions_are_the_user_s`.
 - **Fixed by**: this entry's commit: they are looked up in what the
-  account holds.
+  account holds. A custom emoji the user put in their own list still
+  asks, and D515 says so.
 
 ### B540. 2026-12-23, an account that connects directly is said to use new Tor circuits
 

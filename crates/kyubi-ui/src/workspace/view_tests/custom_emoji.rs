@@ -762,11 +762,20 @@ fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
     let unread = "Refused: the settings of this room are not read yet";
     assert_eq!(w.status().as_deref(), Some(unread));
 
+    // A most used custom emoji is looked up in what the account holds: no
+    // homeserver is asked for packs that nobody named.
+    w.event(AccountEvent::ReactionUses(vec![FOX.into()]));
+    assert_eq!(quick(&mut w).len(), 3);
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().held, [RoomKey(1)]);
+    assert!(w.asked().packs.is_empty());
+    w.event(AccountEvent::ReactionUses(Vec::new()));
+
     // A name no emoji of Unicode's has needs the room's packs, once.
     w.event(quick_settings(&[":fox:", "nap", ":tada:"], 2));
     assert_eq!(quick(&mut w), [at((PARTY, 3))]);
     w.cx.run_until_parked();
-    assert_eq!(w.asked().held, [RoomKey(1)]);
+    assert_eq!(w.asked().packs, [RoomKey(1)]);
     w.packs_come(packs());
     // `nap` is a sticker alone, and Unicode's own `:tada:` goes first.
     let list = [(FOX, 1), (PARTY, 3)].map(at);
@@ -805,19 +814,8 @@ fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
         assert_eq!(w.status(), Some(why));
     }
     assert_eq!(w.asked().reactions.len(), 2);
-    // None of it asked the homeserver for packs, and a custom reaction that
-    // is drawn still does (D511).
-    assert!(w.asked().packs.is_empty());
-    let mut row = message_row(6, false);
-    row.reactions = vec![Reaction {
-        key: FOX.to_owned(),
-        count: 1,
-        own: false,
-        others: Vec::new(),
-        image: Some(PreviewKey(3)),
-    }];
-    w.rows(vec![row]);
-    assert_eq!(w.asked().packs, [RoomKey(1)]);
+    assert_eq!(w.asked().packs, [RoomKey(1)], "once for a room");
+    assert_eq!(w.asked().held, [RoomKey(1)]);
     // Any settings may turn the counting off.
     let looks = w.asked().looks;
     w.workspace.update(w.cx, |ws, cx| ws.refresh_features(cx));
@@ -913,7 +911,7 @@ fn the_picker_starts_with_the_most_used(cx: &mut TestAppContext) {
     let used = ["\u{1f44d}\u{1f3fd}", FOX, EYES];
     w.event(AccountEvent::ReactionUses(used.map(Into::into).to_vec()));
     w.write();
-    w.cx.dispatch_action(crate::accounts::composer::PickEmoji);
+    w.cx.dispatch_action(accounts::composer::PickEmoji);
     w.cx.run_until_parked();
     let (_, category, selected) = w.picked();
     assert_eq!(category.as_deref(), Some("Recent and common"));

@@ -10595,10 +10595,12 @@ would need a reason. Offering the most used ones is that reason.
   as a whole, the stored counts are deleted and nothing is counted in
   any of its rooms, also in one with a value of its own.
 - **Nothing is sent.** Neither the settings nor the counts leave the
-  computer. A quick reaction that is a custom emoji is looked up in what
-  the account holds, and never asks for packs (D511). Its picture is
-  fetched as the picker fetches one, when the message's menu or the
-  media viewer first draws it.
+  computer. A name in the list that needs a room's packs asks the
+  homeserver for them once the room is opened, as a message with a
+  custom emoji does (D511): the user set it. A most used custom emoji is
+  only looked up in what the account holds, since nobody chose to ask.
+  The picture of either is fetched when a message's menu or the media
+  viewer first draws it.
 
 Reason: which emoji a person sends says something about them, so it is
 kept as their drafts are, only as much as the ranking needs, and not at

@@ -278,7 +278,9 @@ fn the_mouse_reacts_in_a_thread(cx: &mut TestAppContext) {
     assert_eq!(t.parts(1), ["react"], "it answers the thread already");
     assert_eq!(t.selected(), Some(2), "pointing selects nothing");
     t.press(1, "react");
-    assert_eq!(t.sent(), plain(1, THUMB));
+    assert!(t.drawn("emoji-picker".to_owned()));
+    t.keys("s q u i d enter");
+    assert_eq!(t.sent(), plain(1, "\u{1f991}"));
     assert_eq!(t.selected(), Some(1));
     t.point_at(3);
     let parts = t.parts(3);

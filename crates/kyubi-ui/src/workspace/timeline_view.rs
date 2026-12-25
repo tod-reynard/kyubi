@@ -2304,7 +2304,7 @@ impl Workspace {
                 RowButton::Thread,
             ));
         }
-        buttons.push(button("react", "Thumbs up", Icon::React, RowButton::React));
+        buttons.push(button("react", "React", Icon::React, RowButton::React));
         if in_room {
             buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
         }
@@ -2427,9 +2427,7 @@ impl RowButton {
         Some(match self {
             Self::Reply => Box::new(accounts::Reply),
             Self::Thread => return cx.build_action(OPEN_THREAD, None).ok(),
-            Self::React => Box::new(accounts::React {
-                key: "\u{1f44d}".to_owned(),
-            }),
+            Self::React => Box::new(accounts::PickReaction),
             Self::Source => Box::new(accounts::ViewSource),
             Self::Save => Box::new(super::media::actions::Save::default()),
         })
