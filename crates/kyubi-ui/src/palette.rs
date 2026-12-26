@@ -272,6 +272,8 @@ pub struct Offer {
     pub mutable: bool,
     /// Whether the navigator shows a space's tab.
     pub on_space: bool,
+    /// Whether the focused navigator has a space selected.
+    pub space_selected: bool,
     /// Whether that room is muted for a while.
     pub muted: bool,
     /// The accounts that are muted for a while, by their position from 1.
@@ -323,6 +325,7 @@ impl Offer {
             message: true,
             mutable: true,
             on_space: true,
+            space_selected: true,
             muted: true,
             muted_accounts: Vec::new(),
             reactions: Vec::new(),

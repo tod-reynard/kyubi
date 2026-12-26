@@ -2570,6 +2570,18 @@ rooms are a tree.
   to fit, under its name. The button beside the last one changes them.
   The snapshot's entries carry the line as `latest`, redacted like any
   message.
+- **A space has one line** among them (D454, built 2026-12-26). A
+  message that somebody wrote in the space itself, and that is unread,
+  stands faded after the space's name, cut to fit, with its sender in
+  front. The name takes at most three fifths of the line, and a list too
+  narrow for both shows the name. Once the message is read the name
+  stands alone.
+- **A space's own messages** open as a room does
+  (`navigator::OpenMessages`): with a click on the message after its
+  name, "Open its messages" in the menu of its row or tab, `m` for the
+  selected space and `shift-m` for the one shown. While the shown space
+  has something unread of its own, a button with a dot beside its name
+  at the head of the list opens it (D454).
 - **The marks** at the end of a row are a number or a dot for an unread
   room, an open lock for one that is not encrypted, and a crossed-out
   bell for one that is muted, for a while (D340) or by its level (D500).
@@ -2581,7 +2593,8 @@ rooms are a tree.
 - **A folded subspace, a space on the rail and a pinned tab** have the
   number of all the rooms in them, through every subspace, each room
   counted once, or a dot where there is no number and one of the rooms
-  has a dot (D501, built 2026-12-23).
+  has a dot (D501, built 2026-12-23). What is unread in the space itself
+  counts too, and an unfolded subspace shows that alone (D454, NL-8).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **Who wrote a room's latest message** stands before it, in a direct
   room too. The name takes at most two fifths of the line, and a list
@@ -2630,6 +2643,7 @@ rooms are a tree.
 | `z` | fold or unfold the selected space (`navigator::ToggleFold`) | yes |
 | `/` | put focus in the filter (`navigator::FocusFilter`); there `down` and `up` move the selection, `enter` opens and `escape` clears the filter and goes back to the tree. Where no room matches, a button and `ctrl-k` (`switcher::Open`) look for the same words in every account and space | yes |
 | `v` / `s` | open it in a new group right of / below the target (`navigator::OpenRight`, `OpenBelow`) | yes |
+| `m` / `shift-m` | open the messages in the selected space itself, or in the space shown (`navigator::OpenMessages`, D454); `shift-enter`, `v` and `s` on a space open them in the place they name | yes |
 | `space r r` | report the selected room to the browsed account's homeserver, through the report dialog (`reporting::ReportRoom`; reporting module, 2026-12-06) | yes |
 | `space i a` / `space i d` / `space i c` | accept the selected invitation, decline it, or withdraw the request to join ([Invitations and leaving](#invitations-and-leaving)) | yes |
 | `space i l` / `space i s` | ask to leave the selected room, or the space the navigator shows | yes |

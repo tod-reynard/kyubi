@@ -1197,6 +1197,12 @@ pub(crate) const ROWS: &[Row] = &[
         "navigator::Write",
         "Write in the selected room",
     ),
+    each(
+        NAVIGATOR,
+        ANYWHERE,
+        "navigator::OpenMessages",
+        space_messages,
+    ),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -1855,6 +1861,18 @@ fn levels(offer: &Offer) -> Vec<Filled> {
         .on_space
         .then(|| filled(Levels { space: true }, "Notifications in this space"));
     room.into_iter().chain(space).collect()
+}
+
+/// The messages written in a space itself.
+fn space_messages(offer: &Offer) -> Vec<Filled> {
+    let open = |space| navigator::OpenMessages { space };
+    let selected = offer
+        .space_selected
+        .then(|| filled(open(false), "Open the messages in the selected space"));
+    let shown = offer
+        .on_space
+        .then(|| filled(open(true), "Open the messages in this space"));
+    selected.into_iter().chain(shown).collect()
 }
 
 fn set_level(offer: &Offer) -> Vec<Filled> {

@@ -881,7 +881,10 @@ fn the_open_room_is_revealed(cx: &mut TestAppContext) {
 }
 
 /// The rows of the room tree that show a line under the name, each with it.
-fn latest(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(String, String)> {
+pub(super) fn latest(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<(String, String)> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         ws.layout
@@ -945,7 +948,7 @@ fn the_direct_messages_have_a_tab(cx: &mut TestAppContext) {
 }
 
 /// A person by their display name.
-fn someone(name: &str) -> Person {
+pub(super) fn someone(name: &str) -> Person {
     Person {
         user: UserKey(7),
         name: name.to_owned(),
@@ -1103,9 +1106,9 @@ fn a_long_sender_leaves_the_message_the_larger_part(cx: &mut TestAppContext) {
     let long = "Hana of the very long name ".repeat(4);
     let said = [
         (1, Some("Ha")),
-        (11, Some(long.as_str())),
-        (12, None),
-        (21, Some("")),
+        (21, Some(long.as_str())),
+        (22, None),
+        (23, Some("")),
     ];
     let (panel, places) = workspace.update(cx, |ws, cx| {
         if let Some(model) = ws.accounts.get_mut(0) {

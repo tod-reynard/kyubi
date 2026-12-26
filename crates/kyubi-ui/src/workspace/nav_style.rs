@@ -17,8 +17,8 @@
 //! changes out is the core's too (`kyubi_core::space_order`, SO-1 to SO-8).
 
 use gpui::{
-    BorrowAppContext as _, Context, Div, FontWeight, ParentElement as _, Styled as _, TextOverflow,
-    TextStyleRefinement, WhiteSpace, div,
+    BorrowAppContext as _, Context, Div, FontWeight, InteractiveElement as _, ParentElement as _,
+    Stateful, Styled as _, TextOverflow, TextStyleRefinement, WhiteSpace, div,
 };
 use kyubi_core::ids::UserId;
 use kyubi_core::room_order::{LatestNames, RoomOrder, WriteScope, next_order, write_scope};
@@ -38,7 +38,7 @@ use tokio::sync::oneshot;
 use super::head_line::on_line_baseline;
 use super::navigator::Placed;
 use super::rich_rows::spoiler_free;
-use super::sender_line::{Sender, SenderLine};
+use super::sender_line::{Keeps, Sender, SenderLine};
 use super::status::StatusLine;
 use super::{Workspace, id_draw};
 use crate::accounts::UNNAMED_SENDER;
@@ -55,8 +55,13 @@ const LATEST_MAX: usize = 240;
 /// has the larger part, however narrow the list or long the name (D452).
 const WHO_MAX: f32 = 0.4;
 
-/// The least width of the message, in design pixels, beside a sender: in a
-/// list too narrow for both the name goes first (D452).
+/// How much of a space's row, between its avatar and its marks, the space's
+/// name takes at most beside a message written in the space (D454).
+const SPACE_MAX: f32 = 0.6;
+
+/// The least width of the message, in design pixels, beside a sender or a
+/// space's name: in a list too narrow for both the sender's name goes first
+/// (D452), and before a space's name the message (D454).
 const WHAT_MIN: f32 = 56.;
 /// The height of the line, in design pixels.
 const LINE: f32 = 19.;
@@ -252,19 +257,58 @@ impl LatestLine {
                 }
             }
         });
-        div()
-            .min_w_0()
-            .h(scaled(LINE))
-            .line_height(scaled(LINE))
-            .overflow_hidden()
-            .child(SenderLine {
-                sender,
-                text: crate::emoji::text(what),
-                most: WHO_MAX,
-                least: scaled(WHAT_MIN),
-                probe: format!("{name}-what"),
-            })
+        let probe = format!("{name}-what");
+        line_box().child(SenderLine {
+            sender,
+            text: Some(
+                div()
+                    .id("what")
+                    .debug_selector(|| probe)
+                    .child(crate::emoji::text(what)),
+            ),
+            most: WHO_MAX,
+            least: scaled(WHAT_MIN),
+            keeps: Keeps::Text,
+        })
     }
+
+    /// The line behind the name of the space it was written in, on one line
+    /// (D454): `name` is drawn in `style`, and `text` is the box of what is
+    /// said, which may be pressed. A line too narrow for both has the name.
+    pub(super) fn behind(
+        name: &str,
+        style: TextStyleRefinement,
+        probe: String,
+        text: Stateful<Div>,
+    ) -> Div {
+        let style = TextStyleRefinement {
+            white_space: Some(WhiteSpace::Nowrap),
+            text_overflow: Some(TextOverflow::Truncate("…".into())),
+            ..style
+        };
+        let text = text.pl(scaled(7.));
+        line_box().child(SenderLine {
+            sender: Some(Sender::new(
+                crate::emoji::text(name.to_owned()),
+                |text| text,
+                style,
+                probe,
+            )),
+            text: Some(text),
+            most: SPACE_MAX,
+            least: scaled(WHAT_MIN),
+            keeps: Keeps::Name,
+        })
+    }
+}
+
+/// The box of a line that begins with a name.
+fn line_box() -> Div {
+    div()
+        .min_w_0()
+        .h(scaled(LINE))
+        .line_height(scaled(LINE))
+        .overflow_hidden()
 }
 
 /// `text` on one line, and no longer than the line under a name takes.
@@ -523,9 +567,7 @@ impl Workspace {
     }
 
     fn scroll_to_selected(&self) {
-        self.navigator
-            .scroll
-            .scroll_to_item(self.nav.selection, gpui::ScrollStrategy::Nearest);
+        self.navigator.scroll.show(self.nav.selection);
     }
 
     /// `navigator::ToggleRows`.

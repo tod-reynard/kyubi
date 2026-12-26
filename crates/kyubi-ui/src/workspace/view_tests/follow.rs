@@ -158,8 +158,8 @@ fn the_open_room_stays_in_sight(cx: &mut TestAppContext) {
         assert!(drawn(cx).contains(&2) && !drawn(cx).contains(&80));
         if away {
             ws.update(cx, |ws, cx| {
-                let scroll = &ws.navigator.scroll;
-                scroll.scroll_to_item_strict(110, ScrollStrategy::Bottom);
+                let scroll = &ws.navigator.scroll.0;
+                scroll.scroll_to_item(110, ScrollStrategy::Bottom);
                 cx.notify();
             });
             cx.run_until_parked();

@@ -18,12 +18,12 @@ use kyubi_matrix::account::rows::RowThread;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
-use super::Workspace;
 use super::completion;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
 use super::switcher::Places;
 use super::zoom::held_by;
+use super::{PanelKind, Workspace};
 use crate::accounts::Text;
 use crate::actions::{self, RegionArg, Towards, appearance};
 use crate::logs::FilterReloadGlobal;
@@ -138,6 +138,9 @@ impl Workspace {
             message: row.is_some(),
             mutable,
             on_space: browsing && matches!(self.nav.tab, Tab::Space(_)),
+            space_selected: self.panel_kind(self.layout.focused_panel())
+                == PanelKind::View(ViewKind::Navigator)
+                && self.nav_selected().is_some_and(|row| row.space),
             muted,
             muted_accounts: (0..self.accounts.len())
                 .filter(|account| self.account_mute_holds(*account))

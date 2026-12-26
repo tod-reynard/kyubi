@@ -589,6 +589,8 @@ pub struct Workspace {
     window_units: (u32, u32),
     /// How thick a collapsed group's strip is in this frame, in pixels.
     strip: f32,
+    /// The size `scaled` lengths are multiples of, as the window has it.
+    rem: Pixels,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
     /// What each composer's Markdown colours were made from
@@ -910,6 +912,7 @@ impl Workspace {
             viewer: None,
             window_units: window_units(window),
             strip: 0.,
+            rem: gpui::px(16.),
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
@@ -3953,7 +3956,8 @@ impl Render for Workspace {
         rich_rows::forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
-        self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
+        self.rem = window.rem_size();
+        self.strip = f32::from(scaled(TAB_BAR).to_pixels(self.rem));
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_navigator(window, cx);
@@ -4765,6 +4769,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Write, w, cx| {
                 this.open_selected_room(OpenRoom::Write, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::OpenMessages, w, cx| {
+                this.open_space_messages(a.space, w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::OpenTab, w, cx| {
                 this.open_selected_room(OpenRoom::Keep(OpenKind::Target), w, cx);

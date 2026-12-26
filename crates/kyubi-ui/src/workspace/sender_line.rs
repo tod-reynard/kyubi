@@ -9,11 +9,15 @@
 //! was allowed, and the cut name is narrower than that by up to a few
 //! letters, so a gap stands before the text (B395). Here the name is laid
 //! out first, and the text begins where its last glyph ends.
+//!
+//! In the navigator the name is a message's sender, or a space's before the
+//! message somebody wrote in it
+//! ([D454](../../../../docs/architecture.md#decision-records)).
 
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId,
-    InspectorElementId, InteractiveElement as _, IntoElement, LayoutId, ParentElement as _, Pixels,
-    Rems, Style, Styled as _, StyledText, TextLayout, TextStyleRefinement, Window, div, point, px,
+    AnyElement, App, AvailableSpace, Bounds, Div, Element, ElementId, GlobalElementId,
+    InspectorElementId, InteractiveElement as _, IntoElement, LayoutId, Pixels, Rems, Stateful,
+    Style, Styled as _, StyledText, TextLayout, TextStyleRefinement, Window, div, point, px,
     relative, size,
 };
 
@@ -44,18 +48,26 @@ impl Sender {
     }
 }
 
-/// The line: `sender` takes at most `most` of its width, and is left out
-/// where less than `least` would remain for `text`.
-pub(super) struct SenderLine {
-    pub(super) sender: Option<Sender>,
-    pub(super) text: StyledText,
-    pub(super) most: f32,
-    pub(super) least: Rems,
-    /// What the tests call the text's place.
-    pub(super) probe: String,
+/// Which part has a line alone that is too narrow for both.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Keeps {
+    Name,
+    Text,
 }
 
-/// What is drawn: the name, unless it is left out, and the text.
+/// The line: `sender` takes at most `most` of its width, and where less than
+/// `least` would remain for `text`, only the part that `keeps` names is
+/// drawn.
+pub(super) struct SenderLine {
+    pub(super) sender: Option<Sender>,
+    /// The text in the box it is drawn in, which gets its width here.
+    pub(super) text: Option<Stateful<Div>>,
+    pub(super) most: f32,
+    pub(super) least: Rems,
+    pub(super) keeps: Keeps,
+}
+
+/// What is drawn: the name and the text, unless one is left out.
 pub(super) struct Placed {
     sender: Option<Sender>,
     /// The places the tests read, and the text.
@@ -107,33 +119,36 @@ impl Element for SenderLine {
         let mut boxes = Vec::new();
         let mut taken = px(0.);
         let least = self.least.to_pixels(window.rem_size());
+        let mut text = self.text.take();
         let sender = self.sender.take().and_then(|mut sender| {
             let style = Some(sender.style.clone());
-            let width = window.with_text_style(style.clone(), |window| {
-                let most = within(line.width * self.most);
-                sender.name.layout_as_root(most, window, cx);
-                let lines = sender.laid_out.line_layouts();
-                lines.first().map_or(px(0.), |line| line.width())
-            });
+            let mut lay_out = |most: Pixels, window: &mut Window| {
+                window.with_text_style(style.clone(), |window| {
+                    sender.name.layout_as_root(within(most), window, cx);
+                    let lines = sender.laid_out.line_layouts();
+                    lines.first().map_or(px(0.), |line| line.width())
+                })
+            };
+            let mut width = lay_out(line.width * self.most, window);
             if width + least > line.width {
-                return None;
+                if self.keeps == Keeps::Text {
+                    return None;
+                }
+                text = None;
+                width = lay_out(line.width, window);
             }
             window.with_text_style(style, |window| sender.name.prepaint_at(origin, window, cx));
             taken = width;
             let probe = std::mem::take(&mut sender.probe);
-            boxes.push((origin, div().w(width).h_full().debug_selector(|| probe)));
+            let place = div().w(width).h_full().debug_selector(|| probe);
+            boxes.push((origin, place.into_any_element()));
             Some(sender)
         });
-        let text = std::mem::replace(&mut self.text, StyledText::new(""));
-        let probe = std::mem::take(&mut self.probe);
-        let rest = div()
-            .w(line.width - taken)
-            .truncate()
-            .debug_selector(|| probe)
-            .child(text);
-        boxes.push((point(origin.x + taken, origin.y), rest));
-        let boxes = boxes.into_iter().map(|(at, part)| {
-            let mut part = part.into_any_element();
+        let rest = text.map(|text| {
+            let text = text.w(line.width - taken).truncate();
+            (point(origin.x + taken, origin.y), text.into_any_element())
+        });
+        let boxes = boxes.into_iter().chain(rest).map(|(at, mut part)| {
             part.layout_as_root(within(line.width), window, cx);
             part.prepaint_at(at, window, cx);
             part

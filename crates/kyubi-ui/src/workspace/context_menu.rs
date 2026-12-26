@@ -681,6 +681,8 @@ impl Workspace {
                 items.on_chosen("show", "Show its rooms", show);
                 // The pinned tabs are no space, and a space's is its key.
                 if let Ok(space) = tab.parse::<u64>() {
+                    let messages = navigator::OpenMessages { space: true };
+                    items.on_chosen("messages", "Open its messages", messages);
                     if self.usual_order_offered(Tab::Space(RoomKey(space))) {
                         items.on_chosen("usual", USUAL_ORDER, navigator::UseUsualOrder);
                     }
@@ -1037,6 +1039,8 @@ impl Workspace {
         if row.space {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
+            let messages = navigator::OpenMessages::default();
+            items.on_chosen("messages", "Open its messages", messages);
             items.on_chosen("manage", "Manage space", super::manage::actions::Open);
             items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
             Self::settings_items(items, false);

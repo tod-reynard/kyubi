@@ -96,6 +96,27 @@ pub enum LatestKind {
 }
 
 impl LatestKind {
+    /// Whether it is something that somebody wrote or shared in the room,
+    /// and no news of who is in it.
+    #[must_use]
+    pub const fn written(self) -> bool {
+        match self {
+            Self::Text
+            | Self::Emote
+            | Self::Image
+            | Self::Video
+            | Self::Audio
+            | Self::File
+            | Self::Location
+            | Self::LiveLocation
+            | Self::Sticker
+            | Self::Poll
+            | Self::Call
+            | Self::Other => true,
+            Self::Invitation | Self::Joined | Self::Knock => false,
+        }
+    }
+
     /// What it is to the rule of whom the line names.
     const fn says(self) -> LatestSays {
         match self {

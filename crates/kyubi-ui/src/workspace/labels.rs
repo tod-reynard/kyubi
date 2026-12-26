@@ -28,7 +28,8 @@ use kyubi_core::membership::offers;
 use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge, thread_badge};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
 
-use super::navigator::NavRow;
+use super::nav_style::LatestLine;
+use super::navigator::{MarkedRooms, NavRow};
 use super::{PanelKind, Workspace};
 use crate::accounts::AccountModel;
 use crate::snapshot::EntrySnap;
@@ -148,15 +149,22 @@ pub(super) fn level_of(model: &AccountModel, room: RoomKey) -> Level {
 /// The marks of an entry of `model`: the core's, over the room list's
 /// counts and the room's level (D501).
 pub(super) fn entry_badge(model: &AccountModel, entry: &RoomEntry) -> RoomBadge {
-    let badge = room_badge(
-        UnreadCounts {
-            messages: entry.messages,
-            notifications: entry.notifications,
-            mentions: entry.highlights,
-        },
-        &[],
-    );
-    level_marks(level_of(model, entry.room), badge)
+    level_marks(level_of(model, entry.room), counted(Some(entry)))
+}
+
+/// What the room list counts as unread in `entry`, before the room's level;
+/// nothing for a room it does not list.
+pub(super) fn counted(entry: Option<&RoomEntry>) -> RoomBadge {
+    entry.map_or(NOTHING, |entry| {
+        room_badge(
+            UnreadCounts {
+                messages: entry.messages,
+                notifications: entry.notifications,
+                mentions: entry.highlights,
+            },
+            &[],
+        )
+    })
 }
 
 /// [`entry_badge`], and for an invitation that waits for an answer a dot,
@@ -278,23 +286,28 @@ impl Workspace {
         }
     }
 
-    /// The marks of a row of the navigator's tree. A folded subspace has
-    /// those of the rooms it hides (D501), and an open one none: its rooms
-    /// show their own.
-    pub(super) fn row_badge(&self, row: &NavRow) -> RoomBadge {
-        match (row.space, row.open) {
-            (false, _) => self.nav_badge(row.room),
-            (true, true) => NOTHING,
-            (true, false) => {
-                let account = self.nav.account;
-                self.space_mark(account, &self.marked_rooms(account), row.room)
-            }
+    /// The marks of a row of the navigator's tree, and the latest message it
+    /// shows. A folded subspace has the marks of the rooms it hides too
+    /// (D501), and a subspace shows its own latest message only while that
+    /// is unread (D454).
+    pub(super) fn row_shows(&self, row: &NavRow) -> (RoomBadge, Option<LatestLine>) {
+        if !row.space {
+            return (self.nav_badge(row.room), self.nav_latest(row.room));
         }
+        let account = self.nav.account;
+        let marked = if row.open {
+            MarkedRooms::default()
+        } else {
+            self.marked_rooms(account)
+        };
+        let shown = self.space_row(account, &marked, row.room, row.open);
+        let latest = shown.says.then(|| self.nav_latest(row.room)).flatten();
+        (shown.badge, latest)
     }
 
     /// The snapshot of the navigator's row at `index`.
     pub(super) fn nav_entry_snap(&self, index: usize, row: NavRow) -> EntrySnap {
-        let badge = self.row_badge(&row);
+        let (badge, latest) = self.row_shows(&row);
         EntrySnap {
             account: self.nav.account + 1,
             room: row.room.0,
@@ -315,7 +328,7 @@ impl Workspace {
             membership: self
                 .nav_entry(row.room)
                 .map_or("joined", |e| membership_name(e.membership)),
-            latest: self.nav_latest(row.room).map(|line| line.said()),
+            latest: latest.map(|line| line.said()),
         }
     }
 }

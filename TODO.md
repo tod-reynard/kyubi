@@ -382,6 +382,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       list change. Done when the test is in `kyubi-ui`, passes on CI and
       has its row in verification.md's *Property tests in the shell*.
 
+- [ ] The test of a space's row (NL-8, NL-9,
+      [verification.md, 117](docs/verification.md#117-notification-levels),
+      [D77](docs/architecture.md#decision-records)). The independent
+      check of `kyubi_core::levels::space_row`, for neither Verus role,
+      from D454 alone: every fold, level and kind of latest message of a
+      space over up to three things under it with random marks, one of
+      them the space again. Done when the test is in `kyubi-ui`, passes
+      on CI and has its row in verification.md's
+      *Property tests in the shell*.
+
 - [ ] The n-th room's test (NV-6, NV-7,
       [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
       [D77](docs/architecture.md#decision-records)). The independent

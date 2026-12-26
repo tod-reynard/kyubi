@@ -682,6 +682,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n v", navigator::ToggleRows, WS),
         vim("space n a", navigator::ToggleFollow, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
+        bare("m", navigator::OpenMessages::default(), NAV),
+        bare("shift-m", navigator::OpenMessages { space: true }, NAV),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
         bare("i", accounts::FocusComposer, TL),

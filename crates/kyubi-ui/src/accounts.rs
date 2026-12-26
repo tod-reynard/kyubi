@@ -425,13 +425,16 @@ pub mod navigator {
             /// Open the selected room as a preview and go to its composer,
             /// ready to write. What a click on the room does.
             Write,
-            /// Open the selected room in a tab that is kept, in the
-            /// navigator's target, or keep its preview. What a double click
+            /// Open the selected room, or the messages in the selected
+            /// space, in a tab that is kept, in the navigator's target, or
+            /// keep its preview. What a double click
             /// on the room does.
             OpenTab,
-            /// Open the selected room in a new group right of the target.
+            /// Open the selected room, or the messages in the selected
+            /// space, in a new group right of the target.
             OpenRight,
-            /// Open the selected room in a new group below the target.
+            /// Open the selected room, or the messages in the selected
+            /// space, in a new group below the target.
             OpenBelow,
             /// Open the selected room as a preview, which the next one
             /// replaces, or only bring it forward if it is open. Focus stays
@@ -517,6 +520,16 @@ pub mod navigator {
     pub struct SetRows {
         /// `compact` or `preview`.
         pub rows: kyubi_settings::groups::RoomRows,
+    }
+
+    /// Open the messages written in a space itself, as a click on a room
+    /// opens the room (D454): of the space selected in the navigator.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct OpenMessages {
+        /// Open those of the space whose tab the navigator shows instead.
+        #[serde(default)]
+        pub space: bool,
     }
 
     /// Browse one account of the rail, by its position from 1.

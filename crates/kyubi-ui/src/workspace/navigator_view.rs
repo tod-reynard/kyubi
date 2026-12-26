@@ -10,11 +10,12 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, WeakEntity, Window, div, px,
-    transparent_black, uniform_list,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledText, TextStyleRefinement, WeakEntity,
+    Window, div, px, size, transparent_black,
 };
 use gpui_base::input::Input;
+use gpui_base::v_virtual_list;
 use gpui_component::tooltip::Tooltip;
 use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::{Axis, NodeView, OpenKind, PanelId, Region, Side};
@@ -37,7 +38,7 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::nav_style::LatestLine;
-use super::navigator::{NavRow, OpenRoom};
+use super::navigator::{MarkedRooms, NavRow, OpenRoom};
 use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
@@ -55,6 +56,16 @@ const PREVIEW_ROW: f32 = 46.;
 /// The size of a row's avatar, and of one beside two lines.
 const AVATAR: f32 = 19.;
 const PREVIEW_AVATAR: f32 = 32.;
+/// The height of `row` in a list whose rows show messages or do not: a space
+/// has one line either way (D454).
+const fn row_height(row: &NavRow, previews: bool) -> f32 {
+    if previews && !row.space {
+        PREVIEW_ROW
+    } else {
+        ROW
+    }
+}
+
 /// How far a subspace's children stand in from it.
 const INDENT: f32 = 14.;
 /// The width of the chevron column every row of the tree has, empty for a
@@ -579,7 +590,7 @@ impl Workspace {
                             Element::SpaceRailAvatar,
                         )
                         .debug_selector(|| format!("navigator-{p}-space-{at}"));
-                    let mark = self.space_mark(account, &marked, s.space);
+                    let mark = self.space_row(account, &marked, s.space, false).badge;
                     let tab = (Tab::Space(s.space), Some(s.face.seed));
                     self.render_space_tab(p, tab, (at + 3, of), &s.name, face, mark)
                 })
@@ -837,9 +848,40 @@ impl Workspace {
                     .when_some(space_colour, gpui::Styled::text_color)
                     .child(space),
             )
+            .children(self.render_messages_button(p))
             .children(aside)
             .children(self.render_list_buttons(p))
             .into_any_element()
+    }
+
+    /// The button that opens the messages in the shown space itself, while
+    /// one is unread: that space has no row to say so (D454).
+    fn render_messages_button(&self, p: u64) -> Option<Stateful<Div>> {
+        let Tab::Space(space) = self.nav.tab else {
+            return None;
+        };
+        // An unfolded space's row has its own marks alone.
+        let none = MarkedRooms::default();
+        let own = self.space_row(self.nav.account, &none, space, true).badge;
+        let seed = self.nav_entry(space).map(|entry| entry.face.seed);
+        own.unread.then(|| {
+            self.icon_button(
+                format!("kyubi.panel.navigator.{p}.messages"),
+                Icon::Chat,
+                "Unread messages in this space. Open them",
+                false,
+                None,
+                Box::new(navigator::OpenMessages { space: true }),
+            )
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .top(scaled(1.))
+                    .right(scaled(1.))
+                    .child(self.own_dot(Element::RoomListUnread, seed)),
+            )
+        })
     }
 
     /// The buttons that change the order of the list and what its rows show
@@ -942,7 +984,7 @@ impl Workspace {
         let rows = self.nav_rows();
         let at = self.nav.selection;
         let name = rows.get(at).map(|row| {
-            let badge = labels::marks_text(self.row_badge(row));
+            let badge = labels::marks_text(self.row_shows(row).0);
             format!("{}, {badge}", row.name)
         });
         live_region::selection(
@@ -983,10 +1025,23 @@ impl Workspace {
             .filter(|_| self.nav_rows_here())
             .filter_map(|room| Some((nth_room(&spaces, room)?, room)))
             .collect();
-        let list = uniform_list(
+        // The list is told how high each row is, so it knows where one far
+        // away stands (D454).
+        let previews = self.nav_style().rows == RoomRows::Preview;
+        let heights = rows
+            .iter()
+            .map(|row| {
+                size(
+                    px(0.),
+                    scaled(row_height(row, previews)).to_pixels(self.rem),
+                )
+            })
+            .collect();
+        let list = v_virtual_list(
+            cx.entity(),
             SharedString::from(format!("tree-{p}-rows")),
-            count,
-            cx.processor(move |this: &mut Self, range: Range<usize>, _window, cx| {
+            Rc::new(heights),
+            move |this: &mut Self, range: Range<usize>, _window, cx| {
                 let me = cx.weak_entity();
                 // The last call of a frame is for the rows in sight.
                 this.navigator.drawn = range.clone();
@@ -997,9 +1052,9 @@ impl Workspace {
                         this.render_tree_row(p, (i, count), row, nth, here, &me)
                     })
                     .collect::<Vec<_>>()
-            }),
+            },
         )
-        .track_scroll(&self.navigator.scroll)
+        .track_scroll(&self.navigator.scroll.0)
         .flex_grow(1.)
         .min_h(px(0.));
         // Nothing is said of accounts while the registry's are being read
@@ -1093,7 +1148,7 @@ impl Workspace {
                 if count == 0 {
                     d.child(empty)
                 } else {
-                    d.child(list).child(scroll_bar(&self.navigator.scroll))
+                    d.child(list).child(scroll_bar(&self.navigator.scroll.0))
                 }
             })
             .into_any_element()
@@ -1121,7 +1176,7 @@ impl Workspace {
             .map(|parent| self.timeline_context(account, parent).raw());
         let t = &self.tokens;
         let label = self.accounts.get(account).map_or("", |a| a.label.as_str());
-        let badge = self.row_badge(row);
+        let (badge, latest) = self.row_shows(row);
         let selected = i == self.nav.selection;
         let open_here = here == Some((account, row.room));
         let focused =
@@ -1145,13 +1200,9 @@ impl Workspace {
             (Element::RoomListAvatar, Element::RoomListName)
         };
         let named = room.and(self.identity(as_name, face.seed));
-        let preview = self.nav_style().rows == RoomRows::Preview;
-        let (height, size) = if preview {
-            (PREVIEW_ROW, PREVIEW_AVATAR)
-        } else {
-            (ROW, AVATAR)
-        };
-        let latest = self.nav_latest(row.room);
+        let previews = self.nav_style().rows == RoomRows::Preview;
+        let height = row_height(row, previews);
+        let size = if height > ROW { PREVIEW_AVATAR } else { AVATAR };
         let avatar = self
             .room_avatar(account, row.room, face, &row.name, size, as_avatar)
             .flex_none()
@@ -1212,21 +1263,42 @@ impl Workspace {
                 .child(mark)
         };
         let select = navigator::Select { entry: k, under };
-        let name = div()
-            .flex_1()
-            .min_w_0()
-            .truncate()
-            .text_size(scaled(if space { 12. } else { 13. }))
-            .text_color(named.unwrap_or(if bright && !space {
-                t.text
-            } else {
-                t.text_muted
-            }))
-            .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
-            .child(crate::emoji::text(row.name.clone()));
+        let name_size = scaled(if space { 12. } else { 13. });
+        let name_colour = named.unwrap_or(if bright && !space {
+            t.text
+        } else {
+            t.text_muted
+        });
+        let said = latest.as_ref().map(LatestLine::said);
+        // A space has its unread message on the line of its name (D454).
+        let (beside, latest) = if space {
+            (latest, None)
+        } else {
+            (None, latest)
+        };
+        let name = match beside {
+            Some(line) => {
+                let style = TextStyleRefinement {
+                    color: Some(name_colour),
+                    font_size: Some(name_size.into()),
+                    font_weight: Some(FontWeight::SEMIBOLD),
+                    ..TextStyleRefinement::default()
+                };
+                let message = self.space_message(p, &place, line.said(), select.clone(), me);
+                let probe = format!("navigator-{p}-name-{place}");
+                LatestLine::behind(&row.name, style, probe, message).flex_1()
+            }
+            None => div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(name_size)
+                .text_color(name_colour)
+                .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .child(crate::emoji::text(row.name.clone())),
+        };
         // Under the name, what was written last (D175). A row without a
         // message keeps the name in its middle.
-        let said = latest.as_ref().map(LatestLine::said);
         let under_name = latest.map(|line| {
             let name = format!("navigator-{p}-latest-{place}");
             line.draw(&name)
@@ -1371,6 +1443,7 @@ impl Workspace {
                 .child(div().w(px(1.)).h_full().bg(t.divider))
         });
         div()
+            .debug_selector(|| format!("navigator-{p}-row-{place}"))
             .w_full()
             .h(scaled(height))
             .px(scaled(5.))
@@ -1379,6 +1452,44 @@ impl Workspace {
             .children(guides)
             .child(entry)
             .into_any_element()
+    }
+
+    /// The unread message of a space, `said` behind the space's name. A
+    /// press on it opens the space's messages, where one on the rest of the
+    /// row folds the space (D454).
+    fn space_message(
+        &self,
+        p: u64,
+        place: &str,
+        said: String,
+        select: navigator::Select,
+        me: &WeakEntity<Self>,
+    ) -> Stateful<Div> {
+        let t = &self.tokens;
+        let id = format!("kyubi.panel.navigator.{p}.entry.{place}.messages");
+        let probe = format!("navigator-{p}-latest-{place}");
+        let me = me.clone();
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::Button)
+            .aria_label("Open the messages in this space")
+            .debug_selector(|| probe)
+            .pressable(id, move |_, window, cx| {
+                // The row under it folds the space.
+                cx.stop_propagation();
+                let (me, select) = (me.clone(), select.clone());
+                window.defer(cx, move |window, cx| {
+                    let _gone = me.update(cx, |ws, cx| {
+                        if ws.select_entry(select.entry, select.under, cx) {
+                            ws.open_space_messages(false, window, cx);
+                        }
+                    });
+                });
+            })
+            .text_size(scaled(11.5))
+            .text_color(t.text_muted)
+            .hover(|d| d.text_color(t.text))
+            .child(crate::emoji::text(said))
     }
 
     /// What is on screen in the centre when it is split: each group's shown

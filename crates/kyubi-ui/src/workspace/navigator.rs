@@ -26,11 +26,12 @@ use std::collections::{HashMap, HashSet};
 
 use gpui::{
     App, AppContext as _, Context, Entity, Focusable as _, Role, ScrollStrategy, Subscription,
-    UniformListScrollHandle, Window,
+    Window,
 };
+use gpui_base::VirtualListScrollHandle;
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, OpenTarget, PanelId};
-use kyubi_core::levels::total_marks;
+use kyubi_core::levels::{Level, SpaceItself, SpaceRow, space_row, total_marks};
 use kyubi_core::navigator::{self as nav_rules, Before, Entry, Follow, Step};
 use kyubi_core::room_list::{self, RoomFacts, SpaceList};
 use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
@@ -38,6 +39,7 @@ use kyubi_core::room_tree::{self, TreeRoom};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
+use kyubi_settings::groups::RoomRows;
 
 use super::{PanelKind, SettingsOf, Workspace, labels, move_in, nav_style};
 use crate::palette::fold;
@@ -114,6 +116,22 @@ pub(super) enum OpenRoom {
     Keep(OpenKind),
 }
 
+/// The tree's scroll position, at the top to begin with.
+pub(super) struct TreeScroll(pub(super) VirtualListScrollHandle);
+
+impl Default for TreeScroll {
+    fn default() -> Self {
+        Self(VirtualListScrollHandle::new())
+    }
+}
+
+impl TreeScroll {
+    /// Brings the row at `at` into sight.
+    pub(super) fn show(&self, at: usize) {
+        self.0.scroll_to_item(at, ScrollStrategy::Nearest);
+    }
+}
+
 /// What the navigator keeps beside what it browses.
 #[derive(Default)]
 pub(super) struct NavUi {
@@ -124,7 +142,7 @@ pub(super) struct NavUi {
     /// The filter field, once a navigator was drawn.
     pub(super) filter: Option<Filter>,
     /// The tree's scroll position.
-    pub(super) scroll: UniformListScrollHandle,
+    pub(super) scroll: TreeScroll,
     /// The room `navigator::RevealFocused` selects once the browsed tab's
     /// rooms are here.
     reveal: Option<RoomKey>,
@@ -478,9 +496,7 @@ impl Workspace {
     /// Selects the row at `at` and scrolls to it.
     pub(super) fn select_nav_row(&mut self, at: usize, cx: &mut Context<'_, Self>) {
         self.set_nav_selection(at);
-        self.navigator
-            .scroll
-            .scroll_to_item(at, ScrollStrategy::Nearest);
+        self.navigator.scroll.show(at);
         self.data_revision += 1;
         cx.notify();
     }
@@ -509,8 +525,8 @@ impl Workspace {
     /// `navigator::Open` and its variants: opens the selected room's
     /// timeline through the browsed account, by the core's rules for where
     /// an open lands, and asks that account's actor, and no other, to
-    /// stream it (D11, D38). A space has no timeline here: it folds or
-    /// unfolds. Every open but `navigator::Preview` goes to the room, and
+    /// stream it (D11, D38). A space folds or unfolds, unless the open names
+    /// a place for its messages (D454). Every open but `navigator::Preview` goes to the room, and
     /// one from the filter field clears it.
     pub(super) fn open_selected_room(
         &mut self,
@@ -523,25 +539,64 @@ impl Workspace {
             cx.notify();
             return;
         };
-        if row.space {
+        // An open that names its place is no fold (D454).
+        if row.space && !matches!(how, OpenRoom::Keep(_)) {
             self.set_fold(row.room, row.open, cx);
             return;
         }
+        self.open_listed(row.room, how, window, cx);
+    }
+
+    /// `navigator::OpenMessages`: opens the messages in the selected space
+    /// itself, or, with `shown`, in the space whose tab is shown, as a click
+    /// on a room opens the room (D454).
+    pub(super) fn open_space_messages(
+        &mut self,
+        shown: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let space = match self.nav.tab {
+            Tab::Space(space) if shown => Some(space),
+            _ if shown => None,
+            _ => self.nav_selected().filter(|r| r.space).map(|r| r.room),
+        };
+        let Some(space) = space else {
+            let why = if shown {
+                "Refused: choose a space in the navigator"
+            } else {
+                "Refused: the selected entry is no space"
+            };
+            self.status = Some(why.into());
+            cx.notify();
+            return;
+        };
+        self.open_listed(space, OpenRoom::Write, window, cx);
+    }
+
+    /// Opens `room` of the browsed account as `how` says.
+    fn open_listed(
+        &mut self,
+        room: RoomKey,
+        how: OpenRoom,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         match how {
-            OpenRoom::Peek => self.preview_room(self.nav.account, row.room, false, window, cx),
+            OpenRoom::Peek => self.preview_room(self.nav.account, room, false, window, cx),
             OpenRoom::Read | OpenRoom::Write => {
-                self.preview_room(self.nav.account, row.room, true, window, cx);
+                self.preview_room(self.nav.account, room, true, window, cx);
             }
             OpenRoom::WriteTab => {
-                self.open_room(self.nav.account, row.room, OpenKind::Target, window, cx);
+                self.open_room(self.nav.account, room, OpenKind::Target, window, cx);
             }
-            OpenRoom::Keep(kind) => self.open_room(self.nav.account, row.room, kind, window, cx),
+            OpenRoom::Keep(kind) => self.open_room(self.nav.account, room, kind, window, cx),
         }
         if !matches!(how, OpenRoom::Peek) {
             self.clear_nav_filter(window, cx);
         }
         // An open the core refused left another panel focused.
-        let there = Some((self.nav.account, row.room));
+        let there = Some((self.nav.account, room));
         if matches!(how, OpenRoom::Write | OpenRoom::WriteTab)
             && self.panel_room(self.layout.focused_panel()) == there
         {
@@ -994,7 +1049,7 @@ impl Workspace {
     pub(super) fn tab_mark(&self, account: usize, marked: &MarkedRooms, tab: Tab) -> RoomBadge {
         match tab {
             Tab::Outside | Tab::Direct => self.pinned_mark(account, marked, tab),
-            Tab::Space(space) => self.space_mark(account, marked, space),
+            Tab::Space(space) => self.space_row(account, marked, space, false).badge,
         }
     }
 
@@ -1024,23 +1079,52 @@ impl Workspace {
         total_marks(&listed)
     }
 
-    /// The marks of `space`: those of the rooms in it together, through all
-    /// its subspaces, each room once (D501).
-    pub(super) fn space_mark(
+    /// What the row of `space` shows, `open` or folded, or its tab, which is
+    /// as a folded row: the marks of what was written in the space itself,
+    /// and with them those of the rooms under it, through all its subspaces,
+    /// each once (D501, D454).
+    pub(super) fn space_row(
         &self,
         account: usize,
         marked: &MarkedRooms,
         space: RoomKey,
-    ) -> RoomBadge {
+        open: bool,
+    ) -> SpaceRow {
+        let model = self.accounts.get(account);
+        let entry = model.and_then(|m| m.rooms.iter().find(|e| e.room == space));
+        let itself = SpaceItself {
+            space: space.0,
+            level: model.map_or(Level::Mentions, |m| labels::level_of(m, space)),
+            badge: labels::counted(entry),
+            written: entry
+                .and_then(|e| e.latest.as_ref())
+                .is_some_and(|latest| latest.kind.written()),
+        };
+        let previews = self.nav_style().rows == RoomRows::Preview;
+        let under = if open {
+            Vec::new()
+        } else {
+            self.marks_under(account, marked, space)
+        };
+        space_row(itself, &under, open, previews)
+    }
+
+    /// The rooms and subspaces under `space` that show a mark, with it.
+    fn marks_under(
+        &self,
+        account: usize,
+        marked: &MarkedRooms,
+        space: RoomKey,
+    ) -> Vec<(u64, RoomBadge)> {
         let children = self
             .accounts
             .get(account)
             .map_or(&[][..], |model| model.space_children.as_slice());
         let Some(own) = children.iter().find(|s| s.space == space.0) else {
-            return total_marks(&[]);
+            return Vec::new();
         };
         if marked.badges.is_empty() {
-            return total_marks(&[]);
+            return Vec::new();
         }
         let top: Vec<TreeRoom> = marked
             .rooms
@@ -1050,10 +1134,8 @@ impl Workspace {
             .collect();
         // Nothing is folded here: what a fold hides counts too.
         let rows = room_tree::tree_rows(Some(space.0), &top, &marked.rooms, children, &[]);
-        let listed: Vec<(u64, RoomBadge)> = rows
-            .iter()
+        rows.iter()
             .filter_map(|row| Some((row.room, *marked.badges.get(&row.room)?)))
-            .collect();
-        total_marks(&listed)
+            .collect()
     }
 }
