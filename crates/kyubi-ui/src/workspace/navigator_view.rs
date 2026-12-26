@@ -183,6 +183,25 @@ pub(super) fn count_text(count: u64) -> String {
     }
 }
 
+/// A count's words on a ground of their own.
+pub(super) fn pill(words: String, back: Hsla, ink: Hsla) -> Div {
+    div()
+        .flex_none()
+        .min_w(scaled(MARK))
+        .h(scaled(16.))
+        .px(scaled(4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(scaled(4.))
+        .bg(back)
+        .text_color(ink)
+        .font_family(MONO)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(scaled(10.))
+        .child(words)
+}
+
 /// Whether the rooms of `tab` have come for `account`, however few they
 /// are: before its first sync an account has not said which it has, and the
 /// list follows the choice of a tab a moment later.
@@ -314,14 +333,18 @@ impl Workspace {
                 Box::new(add_account::Add),
             ))
             .child(div().flex_1())
-            .child(self.icon_button(
-                format!("kyubi.panel.navigator.{p}.reveal"),
-                Icon::Crosshair,
-                "Show the open room here",
-                false,
-                None,
-                Box::new(navigator::RevealFocused),
-            ))
+            .child(
+                div()
+                    .menu_of(Subject::OpenRoom { panel: p })
+                    .child(self.icon_button(
+                        format!("kyubi.panel.navigator.{p}.reveal"),
+                        Icon::Crosshair,
+                        "Show the open room here",
+                        self.nav_style().follow_open_room,
+                        None,
+                        Box::new(navigator::RevealFocused),
+                    )),
+            )
             .into_any_element()
     }
 
@@ -514,21 +537,7 @@ impl Workspace {
         } else {
             (t.unread_badge, t.text)
         };
-        div()
-            .flex_none()
-            .min_w(scaled(MARK))
-            .h(scaled(16.))
-            .px(scaled(4.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(4.))
-            .bg(back)
-            .text_color(ink)
-            .font_family(MONO)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(scaled(10.))
-            .child(count_text(count))
+        pill(count_text(count), back, ink)
     }
 
     /// A word at the end of a row, for a room the account is not in.
@@ -1008,6 +1017,8 @@ impl Workspace {
             count,
             cx.processor(move |this: &mut Self, range: Range<usize>, _window, cx| {
                 let me = cx.weak_entity();
+                // The last call of a frame is for the rows in sight.
+                this.navigator.drawn = range.clone();
                 range
                     .filter_map(|i| Some((i, rows.get(i)?)))
                     .map(|(i, row)| {

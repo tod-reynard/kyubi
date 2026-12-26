@@ -2060,6 +2060,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "navigator.follow_open_room": {
+      "type": "boolean",
+      "title": "Always show the open room",
+      "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "navigator.rows": {
       "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "type": "string",
@@ -6801,6 +6811,16 @@ expression: s
     "navigator": {
       "type": "object",
       "properties": {
+        "follow_open_room": {
+          "type": "boolean",
+          "title": "Always show the open room",
+          "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "rows": {
           "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
@@ -8666,7 +8686,18 @@ expression: s
     }
   },
   "patternProperties": {
-    "^(\\[[a-z_]+\\])+$": {
+    "^(\\[os=(linux|macos|windows)\\])+$": {
+      "type": "object",
+      "properties": {
+        "(as in the section)": {
+          "without": [
+            "$schema"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
       "type": "object",
       "properties": {
         "composer.confirm_send": {

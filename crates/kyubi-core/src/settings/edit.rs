@@ -1,28 +1,30 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Edits: what a `SettingEdit` does to a layer's values (SR-20) and to a
-//! stack's results (SR-5)
-//! ([configuration.md](../../../../docs/configuration.md), *Lossless
-//! editing*).
+//! stack's results (SR-5), and which part of a file section it goes to
+//! (SR-27) ([configuration.md](../../../../docs/configuration.md), *Condition
+//! blocks* and *Lossless editing*).
 //!
 //! An edit sets one key of one layer to a value, or removes it. Reset is
 //! `Remove`. The pin of a table, `settings_parent`, is no entry of a layer,
 //! so no edit of a key changes a layer's trust or the chain.
 #[cfg(verus_only)]
 use super::fold::{Placed, contribution, defines, spec_resolve, value_at};
+use super::layer::{CondSet, LayerKey, key_rank_of};
 #[cfg(verus_only)]
 use super::layer::{
-    Facts, LayerModel, MetaModel, applies, key_rank, lemma_key_rank_is_injective, permitted,
+    Facts, LayerModel, MetaModel, applies, key_rank, lemma_key_rank_is_injective,
+    lemma_sr7_plain_then_blocks_fewest_first, permitted, room_block, spec_permits, system_alone,
 };
-use super::layer::{LayerKey, key_rank_of};
 #[cfg(verus_only)]
 use super::props::{lemma_sr1_replace_takes_the_highest_layer, lemma_steps_agree};
 use super::stack::LayerStack;
 #[cfg(verus_only)]
-use super::stack::repeats_key;
+use super::stack::{repeats_key, strictly_ordered};
 use super::value::{Value, ValueModel, find_key};
 #[cfg(verus_only)]
 use super::value::{entries_model, has_key, index_of, lemma_index_of, lemma_index_of_is, lookup};
+use crate::keys::System;
 use vstd::prelude::*;
 
 verus! {
@@ -69,6 +71,42 @@ pub open spec fn spec_edit(s: Seq<Placed>, at: int, key: Seq<char>, op: EditMode
     )
 }
 
+/// SR-27. The condition set of the block that asks for one operating system
+/// and for nothing else, such as `[os=windows]` (D530).
+pub open spec fn system_block(os: System) -> CondSet {
+    CondSet {
+        dm: false,
+        encrypted: false,
+        favourite: false,
+        invite: false,
+        low_priority: false,
+        linux: os is Linux,
+        macos: os is MacOs,
+        windows: os is Windows,
+        public: false,
+        thread: false,
+    }
+}
+
+/// SR-27. Where an edit of a setting in a file section goes, from the
+/// condition sets of the section's blocks that set it
+/// (configuration.md, *Syntax and content*, "An edit goes where the value
+/// is"; D530): the block for this system alone when it is among them, and
+/// `None`, the section's plain values, otherwise.
+pub open spec fn spec_edit_block(blocks: Seq<CondSet>, os: System) -> Option<CondSet> {
+    if blocks.contains(system_block(os)) {
+        Some(system_block(os))
+    } else {
+        None
+    }
+}
+
+/// Whether two layers are of one file section: they differ in their
+/// conditions at most.
+pub open spec fn same_section(a: LayerKey, b: LayerKey) -> bool {
+    a.scope == b.scope && a.depth == b.depth && a.source == b.source
+}
+
 /// What an edit does to one key of one layer.
 pub enum EditOp {
     /// Set the key to the value.
@@ -93,6 +131,57 @@ impl View for EditOp {
 pub enum EditError {
     /// The stack holds no layer with that key.
     NoSuchLayer,
+}
+
+/// SR-27. Decides which part of a file section an edit or a reset of a
+/// setting goes to, when the edit names the section and no block: the block
+/// for the system kyubi runs on, or `None` for the section's plain values.
+///
+/// `blocks` holds the condition sets of the blocks of that one section, the
+/// same table of the same file, that set the setting. The answer is a block
+/// exactly when one of them asks for this system and for nothing else. A
+/// block that also asks for a room or a panel, one for another system, and
+/// one for two systems are never edited in place of the plain values.
+#[must_use]
+pub fn edit_block(blocks: &[CondSet], os: System) -> (target: Option<CondSet>)
+    ensures
+        target == spec_edit_block(blocks@, os),
+        // In literal terms.
+        match target {
+            Some(c) => blocks@.contains(c) && !c.dm && !c.encrypted && !c.favourite && !c.invite
+                && !c.low_priority && !c.public && !c.thread && (c.linux <==> os is Linux) && (
+            c.macos <==> os is MacOs) && (c.windows <==> os is Windows),
+            None => forall|i: int|
+                0 <= i < blocks@.len() ==> {
+                    let c = #[trigger] blocks@[i];
+                    c.dm || c.encrypted || c.favourite || c.invite || c.low_priority || c.public
+                        || c.thread || c.linux != (os is Linux) || c.macos != (os is MacOs)
+                        || c.windows != (os is Windows)
+                },
+        },
+{
+    let linux = matches!(os, System::Linux);
+    let macos = matches!(os, System::MacOs);
+    let windows = matches!(os, System::Windows);
+    let mut at = 0;
+    while at < blocks.len()
+        invariant
+            at <= blocks@.len(),
+            linux == (os is Linux),
+            macos == (os is MacOs),
+            windows == (os is Windows),
+            forall|i: int| 0 <= i < at ==> #[trigger] blocks@[i] != system_block(os),
+        decreases blocks@.len() - at,
+    {
+        let c = blocks[at];
+        let asks_room = c.dm || c.encrypted || c.favourite || c.invite || c.low_priority || c.public
+            || c.thread;
+        if !asks_room && c.linux == linux && c.macos == macos && c.windows == windows {
+            return Some(c);
+        }
+        at += 1;
+    }
+    None
 }
 
 /// SR-20. Computes the values a layer holds after an edit, from the values
@@ -502,6 +591,126 @@ pub proof fn lemma_sr5_remove_deletes_the_entry(
                 == s[i],
 {
     lemma_sr20_edit_changes_one_key(s[at].layer.entries, key, EditModel::Remove, key);
+}
+
+/// SR-27. An edit goes to the last word its section has on this system. In
+/// every context of the system, with a room or without one: the part of the
+/// section it goes to applies; the plain values do not stand above it, nor
+/// does any block that asks for the system alone and applies, since that
+/// block is the one it goes to; and it may set exactly what the plain values
+/// may (SR-14), so an edit that may be made in the section is not refused for
+/// where it goes.
+pub proof fn lemma_sr27_nothing_of_the_system_stands_above(
+    blocks: Seq<CondSet>,
+    section: LayerKey,
+    meta: MetaModel,
+    facts: Facts,
+)
+    ensures
+        ({
+            let part = |condition: Option<CondSet>| LayerKey { condition, ..section };
+            let target = part(spec_edit_block(blocks, facts.os));
+            &&& applies(target, facts)
+            &&& key_rank(part(None)) <= key_rank(target)
+            &&& forall|i: int|
+                0 <= i < blocks.len() && system_alone(#[trigger] blocks[i]) && applies(
+                    part(Some(blocks[i])),
+                    facts,
+                ) ==> part(Some(blocks[i])) == target
+            &&& spec_permits(meta, target) == spec_permits(meta, part(None))
+        }),
+{
+    let part = |condition: Option<CondSet>| LayerKey { condition, ..section };
+    let target = part(spec_edit_block(blocks, facts.os));
+    lemma_sr7_plain_then_blocks_fewest_first(part(None), target);
+}
+
+/// SR-27. An edit takes effect on the system it is made on. For a `replace`
+/// setting, after a `Set` to `v` where [`spec_edit_block`] sends it, the
+/// result is `v`, when the section's plain values may hold `v`, no later
+/// section contributes to the key, and no block of the section that asks for
+/// a room or a panel, and sets the key, applies. That last premise holds in
+/// every lookup without a room, whose facts let no condition but the system's
+/// hold. `blocks` need only hold every block of the section that sets the key.
+pub proof fn lemma_sr27_an_edit_takes_effect(
+    s: Seq<Placed>,
+    blocks: Seq<CondSet>,
+    at: int,
+    key: Seq<char>,
+    v: ValueModel,
+    meta: MetaModel,
+    facts: Facts,
+)
+    requires
+        strictly_ordered(s),
+        0 <= at < s.len(),
+        s[at].layer.key.condition == spec_edit_block(blocks, facts.os),
+        forall|i: int|
+            0 <= i < s.len() && same_section((#[trigger] s[i]).layer.key, s[at].layer.key)
+                && s[i].layer.key.condition is Some && defines(s[i], key) ==> blocks.contains(
+                s[i].layer.key.condition->0,
+            ),
+        meta.merge is Replace,
+        s[at].trusted || meta.order is None,
+        permitted(meta, LayerKey { condition: None, ..s[at].layer.key }, v),
+        forall|i: int|
+            at < i < s.len() && !same_section((#[trigger] s[i]).layer.key, s[at].layer.key)
+                ==> contribution(s[i], key, meta, facts) is None,
+        forall|i: int|
+            at < i < s.len() && same_section((#[trigger] s[i]).layer.key, s[at].layer.key)
+                && room_block(s[i].layer.key.condition) && defines(s[i], key) ==> !applies(
+                s[i].layer.key,
+                facts,
+            ),
+    ensures
+        spec_resolve(spec_edit(s, at, key, EditModel::Set(v)), key, meta, facts).value == v,
+{
+    let target = s[at].layer.key;
+    assert forall|i: int| at < i < s.len() implies contribution(
+        #[trigger] s[i],
+        key,
+        meta,
+        facts,
+    ) is None by {
+        let later = s[i].layer.key;
+        if same_section(later, target) && defines(s[i], key) && applies(later, facts) {
+            // Plain values stand below every block, and only one block of
+            // the system alone applies: the one the edit went to.
+            lemma_sr7_plain_then_blocks_fewest_first(later, target);
+        }
+    }
+    lemma_sr5_set_gives_the_value(s, at, key, v, meta, facts);
+}
+
+/// SR-27. The other systems' values stay (D530). An edit or a reset that goes
+/// to the block for one system changes no setting's result on another system,
+/// in any context.
+pub proof fn lemma_sr27_other_systems_keep_their_results(
+    s: Seq<Placed>,
+    blocks: Seq<CondSet>,
+    at: int,
+    os: System,
+    key: Seq<char>,
+    op: EditModel,
+    other: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+)
+    requires
+        0 <= at < s.len(),
+        spec_edit_block(blocks, os) is Some,
+        s[at].layer.key.condition == spec_edit_block(blocks, os),
+        facts.os != os,
+    ensures
+        spec_resolve(spec_edit(s, at, key, op), other, meta, facts) == spec_resolve(
+            s,
+            other,
+            meta,
+            facts,
+        ),
+{
+    // The block does not apply here, so it gives nothing before or after.
+    lemma_steps_agree(spec_edit(s, at, key, op), other, facts, s, other, facts, meta);
 }
 
 } // verus!

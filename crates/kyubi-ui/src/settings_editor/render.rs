@@ -44,6 +44,9 @@ const ROW_ABOUT: f32 = 110.;
 const WITH_SECTIONS: f32 = 640.;
 /// How wide the list of sections is.
 const SECTIONS: f32 = 176.;
+/// How tall the row of tabs is at least: a tab with a button beside it, so
+/// that the settings stay where they are when another tab is chosen.
+const TABS_ROW: f32 = 37.;
 /// The widest a setting's text and fields grow.
 const LINE: f32 = 680.;
 /// How tall a line of scope tabs is.
@@ -141,6 +144,9 @@ pub struct Asked {
     pub searching: bool,
     /// The tooltip of a setting's reset, with its key (D170).
     pub reset_tip: Tip,
+    /// The button that opens the edited scope's file in a text editor, where
+    /// it has one to open.
+    pub open_file: Option<AnyElement>,
     /// The scope tabs.
     pub tabs: Vec<TabView>,
     /// What stands in place of the settings, where the tab last shown is
@@ -363,6 +369,19 @@ fn header(
         .as_ref()
         .filter(|m| !in_row(m))
         .map(|m| message(m, p, t));
+    // Nothing at all where there is neither: in a narrow panel an empty
+    // place would go on a line of its own, below the shown tab's mark.
+    let file = asked.open_file.take();
+    let beside = (message.is_some() || file.is_some()).then(|| {
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(12.))
+            .pb(scaled(5.))
+            .children(message)
+            .children(file)
+    });
     div()
         .flex_none()
         .flex()
@@ -380,11 +399,14 @@ fn header(
                 .flex()
                 .flex_row()
                 .flex_wrap()
-                .items_center()
+                // The tabs' line lies on the border below, however tall the
+                // button beside them is.
+                .items_end()
                 .justify_between()
+                .min_h(scaled(TABS_ROW))
                 .gap_x(scaled(12.))
                 .child(scopes(std::mem::take(&mut asked.tabs), p, t))
-                .children(message),
+                .children(beside),
         )
         .into_any_element()
 }

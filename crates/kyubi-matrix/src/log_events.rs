@@ -430,12 +430,17 @@ pub const ACCOUNT_IMAGE_PACKS_ASKED: &str = "account.image_packs_asked";
 /// `fetched`, `held` (by the room's media settings) or `failed`.
 pub const ACCOUNT_FILE: &str = "account.file";
 /// A fetched file was written where the user chose, or not; `outcome` is
-/// `saved`, `unmarked` (saved, without the system's mark of a file from the
-/// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
+/// `saved`, `no_room_for_mark` (saved on a file system that cannot hold the
+/// system's mark of a file from the internet), `unmarked` (saved where it
+/// could, and the system refused), `exists`, `no_folder`, `not_allowed`,
+/// `full` or `failed`. `code` is the system's error number, or -1.
 pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
 /// An image or a text was fetched for the media viewer, or not; `outcome` is
 /// as `account.preview`'s or `account.text_preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
+/// The schemas a text editor reads beside the settings and keymap files
+/// could not be written at the start.
+pub const CONFIG_SCHEMAS_NOT_WRITTEN: &str = "config.schemas_not_written";
 /// A message's file was looked at for what it gives away, or not; `outcome`
 /// is `not_looked`, `waits` (an own picture that will be downloaded),
 /// `not_here`, `not_read` (a type kyubi does not read) or `read`. What it
@@ -447,6 +452,9 @@ pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
 /// A check of the account's older pictures that the user started has ended
 /// (D584): how many it had left, and whether the user stopped it.
 pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked";
+/// The system reports no changes of the settings and keymap files, so they
+/// are read at the start alone.
+pub const CONFIG_FILES_NOT_WATCHED: &str = "config.files_not_watched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -1210,6 +1218,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("reason", "string")],
     },
     EventDecl {
+        name: CONFIG_SCHEMAS_NOT_WRITTEN,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
+        name: CONFIG_FILES_NOT_WATCHED,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
         name: UI_FONTS_NOT_LOADED,
         level: "warn",
         fields: &[("count", "number")],
@@ -1257,7 +1275,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_FILE_SAVED,
         level: "info|warn",
-        fields: &[("outcome", "string")],
+        fields: &[("outcome", "string"), ("code", "number")],
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,

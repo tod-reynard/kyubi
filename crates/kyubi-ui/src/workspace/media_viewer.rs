@@ -1252,6 +1252,11 @@ impl MediaViewer {
         ws: &Workspace,
         t: &Tokens,
     ) -> AnyElement {
+        // Beside a text there is nothing to keep in the middle, and its
+        // scroll bar stands at the window's edge where nothing else does.
+        if !there && id == "next" && self.at.is_text() {
+            return div().into_any_element();
+        }
         let side = |d: Div| d.flex_none().w(scaled(SIDE)).h_full();
         if !there {
             return side(div()).into_any_element();
@@ -1491,7 +1496,7 @@ impl MediaViewer {
             .flex_row()
             .items_center()
             .gap(scaled(6.))
-            .px(scaled(12.))
+            .pl(scaled(12.))
             .py(scaled(5.))
             .border_b_1()
             .border_color(t.divider)
@@ -1509,12 +1514,23 @@ impl MediaViewer {
                     Box::new(actions::ShowDetails),
                 )
             }))
-            .child(small(
-                Icon::Close,
-                "close",
-                "Close",
-                Box::new(actions::Close),
-            ))
+            .child(
+                // The space round it, up to the window's corner, is part of
+                // it (D812).
+                Self::button("close", "Close", Box::new(actions::Close), ws, &self.focus)
+                    .group("media-viewer-close")
+                    .flex_none()
+                    .my(scaled(-5.))
+                    .py(scaled(5.))
+                    .pr(scaled(12.))
+                    .child(
+                        div()
+                            .p(scaled(6.))
+                            .rounded(scaled(3.))
+                            .group_hover("media-viewer-close", |d| d.bg(t.hover))
+                            .child(icon(Icon::Close, 16.).text_color(t.text_muted)),
+                    ),
+            )
             .into_any_element()
     }
 }
@@ -1595,8 +1611,33 @@ impl Render for MediaViewer {
         let under = [
             note.map(ToOwned::to_owned),
             viewed.as_ref().and_then(|v| v.caption.clone()),
-            ws.status.as_ref().map(ToString::to_string),
         ];
+        // The status bar's, which the viewer covers. It comes and goes by
+        // itself, so it lies over the file and takes no room from it (B247).
+        let message = ws.viewer_message().map(|message| {
+            div()
+                .debug_selector(|| "media-viewer-message".to_owned())
+                .absolute()
+                .bottom(scaled(12.))
+                .left(scaled(48.))
+                .right(scaled(48.))
+                .flex()
+                .flex_row()
+                .justify_center()
+                .child(
+                    div()
+                        .min_w_0()
+                        .occlude()
+                        .p(scaled(4.))
+                        .rounded(scaled(6.))
+                        .border_1()
+                        .border_color(t.divider)
+                        .bg(t.overlay)
+                        .shadow_lg()
+                        .text_size(scaled(12.))
+                        .child(message),
+                )
+        });
         let previous = self.render_side(
             beside(Step::Prev),
             ("previous", "Previous file", Icon::ChevronLeft),
@@ -1729,13 +1770,15 @@ impl Render for MediaViewer {
             .child(head)
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_row()
                     .child(previous)
                     .child(stage)
-                    .child(next),
+                    .child(next)
+                    .children(message),
             )
             .children(under)
             .children(ask.map(|ask| div().flex_none().px(scaled(12.)).pb(spaced(8.)).child(ask)))

@@ -29,13 +29,14 @@ use super::membership::InvitationWords;
 use super::membership::actions::{AcceptInvitation, DeclineInvitation};
 use super::membership_view::waiting_text;
 use super::nav_style::LatestLine;
+use super::status_bar::Ways;
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::notify::actions::{
-    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, RowArg, Select, SetFilter,
-    SetTab, SplitArg, SplitSelected, TabArg, ToggleInbox, ToggleRead, WriteSelected,
+    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, OpenInbox, RowArg, Select,
+    SetFilter, SetTab, SplitArg, SplitSelected, TabArg, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
 use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
@@ -1040,7 +1041,10 @@ impl Workspace {
             label,
             "Inbox",
             ViewKind::Notifications,
-            Box::new(ToggleInbox),
+            Ways {
+                open: Box::new(OpenInbox),
+                toggle: Box::new(ToggleInbox),
+            },
         )
         .child(icon(Icon::Inbox, 13.).text_color(ink))
         .when(waiting > 0, |d| {

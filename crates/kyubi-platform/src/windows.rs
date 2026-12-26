@@ -30,7 +30,9 @@ use windows::Win32::Security::{
     SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
-use windows::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+use windows::Win32::Storage::FileSystem::{
+    GetVolumeInformationByHandleW, GetVolumeInformationW, GetVolumePathNameW,
+};
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
 };
@@ -53,17 +55,24 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+use windows::Win32::UI::Shell::{
+    ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, AssocQueryStringW,
+    ShellExecuteW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, SPI_GETHIGHCONTRAST,
+    MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, SPI_GETHIGHCONTRAST, SW_SHOWNORMAL,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{PCWSTR, PWSTR, w};
 
-use crate::{AceFact, AceKind, AclFacts, FolderFacts, Owner, Rights, Trustee};
+use crate::{AceFact, AceKind, AclFacts, FolderFacts, Opened, Owner, Rights, Trustee};
 
 /// `ACCESS_ALLOWED_ACE_TYPE` and `ACCESS_DENIED_ACE_TYPE` (winnt.h).
 const ACCESS_ALLOWED: u8 = 0;
 const ACCESS_DENIED: u8 = 1;
+
+/// The volume flag of a file system with named streams (winnt.h).
+const FILE_NAMED_STREAMS: u32 = 0x0004_0000;
 
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
@@ -81,6 +90,28 @@ fn win_err(e: &windows::core::Error) -> io::Error {
     } else {
         code
     })
+}
+
+// --- Files -------------------------------------------------------------------
+
+/// Whether the file system an open file is on keeps named streams.
+#[expect(unsafe_code, reason = "Win32 volume query (D304)")]
+pub(crate) fn holds_streams(file: &File) -> io::Result<bool> {
+    let mut flags = 0;
+    // SAFETY: the handle is `file`'s, open for the call, and `flags` is a
+    // writable `u32`; nothing else is asked for.
+    unsafe {
+        GetVolumeInformationByHandleW(
+            HANDLE(file.as_raw_handle()),
+            None,
+            None,
+            None,
+            Some(&raw mut flags),
+            None,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    Ok(flags & FILE_NAMED_STREAMS != 0)
 }
 
 // --- Console and dialog ------------------------------------------------------
@@ -1038,6 +1069,87 @@ pub(crate) fn spawn_detached(
         process: Handle(process.hProcess),
         pid: process.dwProcessId,
     })
+}
+
+/// What the system knows of the program that opens files of an extension
+/// (`.toml`), as `what` asks: `None` when no program is registered for it.
+/// `ASSOCF_INIT_IGNOREUNKNOWN` keeps the "How do you want to open this
+/// file?" dialog from counting as one.
+#[expect(unsafe_code, reason = "the shell's file associations (D35)")]
+fn association(extension: &OsStr, what: ASSOCSTR) -> Option<OsString> {
+    use std::os::windows::ffi::OsStringExt as _;
+    let extension = wide(extension);
+    let mut text = vec![0_u16; 1024];
+    let mut length = u32::try_from(text.len()).ok()?;
+    // SAFETY: `extension` ends in NUL, `text` is writable for the `length`
+    // units given, and both outlive the call.
+    let answer = unsafe {
+        AssocQueryStringW(
+            ASSOCF_INIT_IGNOREUNKNOWN,
+            what,
+            PCWSTR(extension.as_ptr()),
+            w!("open"),
+            Some(PWSTR(text.as_mut_ptr())),
+            &raw mut length,
+        )
+    };
+    answer.ok().ok()?;
+    let end = text.iter().position(|&unit| unit == 0)?;
+    let text = OsString::from_wide(text.get(..end)?);
+    (!text.is_empty()).then_some(text)
+}
+
+/// Opens `path` in the program registered for its extension.
+#[expect(unsafe_code, reason = "the shell starts the program (D35)")]
+fn open_in_registered(path: &Path) -> bool {
+    let Some(extension) = path.extension() else {
+        return false;
+    };
+    let mut dotted = OsString::from(".");
+    dotted.push(extension);
+    // A desktop program has a path, and one from the store an app ID.
+    let program = association(&dotted, ASSOCSTR_EXECUTABLE)
+        .filter(|program| {
+            let name = Path::new(program).file_name().unwrap_or_default();
+            !name.eq_ignore_ascii_case("OpenWith.exe")
+        })
+        .or_else(|| association(&dotted, ASSOCSTR_APPID));
+    if program.is_none() {
+        return false;
+    }
+    let file = wide(path.as_os_str());
+    // SAFETY: both strings end in NUL and outlive the call, and no window
+    // is named as the owner of a dialog.
+    let answer = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(file.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // "If the function succeeds, it returns a value greater than 32."
+    answer.0.addr() > 32
+}
+
+pub(crate) fn open_text(path: &Path) -> io::Result<Opened> {
+    use std::process::Command;
+    if open_in_registered(path) {
+        return Ok(Opened::Editor);
+    }
+    let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let system = Path::new(&system);
+    let notepad = system.join("System32").join("notepad.exe");
+    if Command::new(notepad).arg(path).spawn().is_ok() {
+        return Ok(Opened::Editor);
+    }
+    let folder = path.parent().unwrap_or(path);
+    Command::new(system.join("explorer.exe"))
+        .arg(folder)
+        .spawn()
+        .map(|_explorer| Opened::Folder)
 }
 
 /// Converts a wide NUL-terminated buffer, for tests of the quoting.

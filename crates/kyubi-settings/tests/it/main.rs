@@ -23,8 +23,14 @@ mod convert;
 mod derive;
 #[path = "../examples.rs"]
 mod examples;
+#[path = "../keymap.rs"]
+mod keymap;
+#[path = "../look.rs"]
+mod look;
 #[path = "../random_stacks.rs"]
 mod random_stacks;
+#[path = "../reformat.rs"]
+mod reformat;
 #[path = "../registry.rs"]
 mod registry;
 #[path = "../resolve.rs"]
@@ -37,6 +43,8 @@ mod schema;
 mod shape;
 #[path = "../stack.rs"]
 mod stack;
+#[path = "../systems.rs"]
+mod systems;
 #[path = "../text.rs"]
 mod text;
 #[path = "../theme.rs"]

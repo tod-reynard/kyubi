@@ -71,7 +71,7 @@ impl TextOf {
     fn slot(self) -> Slot {
         Slot {
             scope: self.scope(),
-            condition_block: false,
+            condition: None,
         }
     }
 

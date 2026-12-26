@@ -1001,7 +1001,7 @@ impl EmojiPicker {
                             },
                         )
                     })
-                    .child(icon(face, 14.))
+                    .child(icon(face, 14.).text_color(if here { t.text } else { t.text_muted }))
                     .child(name)
             }))
     }

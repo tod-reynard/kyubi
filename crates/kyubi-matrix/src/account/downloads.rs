@@ -197,20 +197,29 @@ impl ReceivedFile {
         writes: &Writes,
     ) -> Result<InternetMark, NotSaved> {
         // The one place that writes a received file in the clear.
-        let saved = match self.body.allowed(FileUse::Save { chosen: true }) {
-            Ok(bytes) => write_received(target, bytes, replace, writes)
-                .map_err(|error| NotSaved::from(error.kind())),
-            Err(why) => Err(NotSaved::NotPermitted(why.into())),
+        let (saved, code) = match self.body.allowed(FileUse::Save { chosen: true }) {
+            Ok(bytes) => {
+                let written = write_received(target, bytes, replace, writes);
+                let code = match &written {
+                    Ok(InternetMark::Refused(code)) => *code,
+                    Ok(_) => None,
+                    Err(error) => error.raw_os_error(),
+                };
+                (written.map_err(|error| NotSaved::from(error.kind())), code)
+            }
+            Err(why) => (Err(NotSaved::NotPermitted(why.into())), None),
         };
+        let code = code.unwrap_or(-1);
         let outcome = match &saved {
-            Ok(InternetMark::Refused) => "unmarked",
+            Ok(InternetMark::Refused(_)) => "unmarked",
+            Ok(InternetMark::NoRoom) => "no_room_for_mark",
             Ok(InternetMark::Set | InternetMark::Unknown) => "saved",
             Err(why) => why.name(),
         };
         log_events::ended!(
             saved.is_ok(), info | warn,
             name: log_events::ACCOUNT_FILE_SAVED,
-            outcome
+            outcome, code
         );
         saved
     }

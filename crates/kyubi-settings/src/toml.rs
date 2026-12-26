@@ -106,7 +106,7 @@ pub fn parse(text: &str) -> Result<Node, SyntaxError> {
     })
 }
 
-fn toml_value(value: &Value) -> Result<TomlValue, EditError> {
+pub(crate) fn toml_value(value: &Value) -> Result<TomlValue, EditError> {
     Ok(match value {
         Value::Null => return Err(EditError::Unwritable),
         Value::Bool(b) => (*b).into(),
