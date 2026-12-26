@@ -5819,6 +5819,19 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
 
+- **Q970. Is a screen reader told that something slow is done?** (Raised
+  2026-12-23, while D680 was specified.)
+  [D680](architecture.md#decision-records) says that the end of a listed
+  task is said once. That covers a command on many people, and also an
+  image that took more than five seconds and has loaded, or a file that
+  was fetched. Built so, as D680 proposes since, and changed if answered
+  otherwise: (a) the end of an image, a file or an act on one person is
+  said when it failed, and not when it is done, since the picture, the
+  saved file or the person's new state is then there to be read. Or: (b)
+  both are said. Recommended: (a), so that a page of slow pictures does
+  not talk over what is being read.
+  [verification.md, Background tasks](verification.md#138-background-tasks)
+
 - **Q960. Remembering a choice about long messages where something wins
   over the room.** (Raised 2026-12-23 by the specification of component
   135.) A choice remembered from the question of

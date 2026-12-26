@@ -305,6 +305,11 @@ pub struct StatusBar {
     /// A button that shows the log and hides it again.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
     pub log: bool,
+    /// # Show the background tasks button
+    /// A button that shows the background tasks and hides them again, with
+    /// how many go on.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "tasks", "background", "progress", "button"])]
+    pub tasks: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -323,6 +328,7 @@ impl Default for StatusBar {
             shown: true,
             keys: true,
             log: true,
+            tasks: true,
             accounts: true,
             keep_messages: false,
         }

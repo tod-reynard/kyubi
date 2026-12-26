@@ -145,6 +145,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [135. Long messages](#135-long-messages)
   - [136. The lock](#136-the-lock)
   - [137. Log files](#137-log-files)
+  - [138. Background tasks](#138-background-tasks)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
   - [146. When an account is connected](#146-when-an-account-is-connected)
@@ -275,6 +276,7 @@ attempt, successful or not, is recorded in
 | 135 | Long messages | `kyubi-core::long_message` | LM-1 to LM-13 | A message goes as a message exactly when it fits into an event and the user said so, or said nothing and it is within the comfort limit or the setting is `off`; it goes as a file unasked only under `automatic` and only where the file loses nothing; everything else is asked about, a setting that cannot be read included, and no question offers a message that cannot be sent; an event fits with a content of up to 61,440 bytes, or 44,800 where it is encrypted; a room whose encryption is not known counts as encrypted; a remembered file writes `automatic` and a remembered message `off`, in the profile, the account or the room by where the value in force comes from, and nowhere where the room's plain value would not win; the file is Markdown only where the text was read so, or for `/paste --as md`; an extension has 1 to 8 of `a` to `z` and `0` to `9`; and a caption is empty where the text hides something, and else the whole first line or ends with a word in the second half of what is allowed, where one ends there ([D670](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified, frozen, audited and proved 2026-12-23 |
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
+| 138 | Background tasks | `kyubi-core::tasks` | BT-1 to BT-18 | A task is one step for each person, room or setting; a step whose end is known never changes again, and one that the task was told is on its way is never said not to have been sent; the task is over exactly when no step waits or is on its way, and says how; it offers to pause, go on, cancel and try again only where that does something, and says that it is paused only once nothing is on its way; no request begins while it is paused, after it was cancelled, once it is over, or before the pause the homeserver asked for has passed, up to an hour; one that was cut off, by a stop or by a restart, says so, and nothing of it goes on by itself; what is left to ask about leaves out what was done, what the rules refused and a message that may still go out by itself; only commands on more than one person or room are kept over a restart; a slow task is listed after five seconds and for two at least, others at once and until cleared, fifty at most beside those that were cut off ([D680, D681, D682](architecture.md#decision-records)); specified, audited, revised, frozen again and verified 2026-12-23; `kept` (BT-17) narrowed after a second audit the same day and proved again. A run of a broadcast (component 49) can be paused and go on: while it is held no target is asked for, going on asks for the next one of each account that is sending to none, and a run held with targets left has not ended ([D681](architecture.md#decision-records)): BR-16 to BR-18, with BR-9 to BR-11 amended, specified, audited and verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
@@ -25655,6 +25657,12 @@ rooms"), audited, and revised and frozen again the same day; proved on
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
 it decides which accounts post the same text.
 
+BR-16 to BR-18, which pause a run
+([D681](architecture.md#decision-records)), and the words of BR-9 to
+BR-11 that they change were specified, frozen and proved on 2026-12-23
+(ledger entries "Sending to several rooms (a run that is held), not
+verified" and "Background tasks and a run that is held, verified").
+
 *Sketch (as frozen; each function also has the clauses below):*
 
 ```rust
@@ -25700,12 +25708,15 @@ impl Question { pub fn targets(&self) -> &[Target];
 impl Plan { pub fn targets(&self) -> &[Target]; pub fn shares(&self) -> Vec<Share>; }
 
 pub enum Heard { Sent(Target), Failed(Target), Stop }
+    // and Hold, for BR-16
 pub enum Next { Send(Target), Wait, Done }
 pub struct Tally { pub sent: usize, pub failed: usize, pub sending: usize, pub waiting: usize }
 pub struct Run { /* private */ }
 impl Run {
     pub fn start(plan: Plan) -> (Run, Vec<Target>);
     pub fn step(&mut self, heard: Heard) -> Next;
+    pub fn go_on(&mut self) -> Vec<Target>;
+    pub fn held(&self) -> bool;
     pub fn tally(&self) -> Tally;
     pub fn failed(&self) -> Vec<Target>;
     pub fn confirmed(&self) -> bool;
@@ -25856,20 +25867,43 @@ written in the same milestone. The core assumes, and does not prove:
   account at once, and for an account's next one only when it hears how
   the one before ended. A target's state only moves on, so none is asked
   for twice, and an account with targets left always has a send under
-  way unless the run was stopped. An outcome of a target that is not
-  being sent changes nothing. Second statements: the type invariant and
-  the clauses of `start` and `step`, which do not name `spec_heard`, and
-  `lemma_br9_a_run_in_values`.
+  way unless the run was stopped or is held. An outcome of a target that
+  is not being sent changes nothing. Second statements: the type
+  invariant and the clauses of `start` and `step`, which do not name
+  `spec_heard`, and `lemma_br9_a_run_in_values`.
 - BR-10. Stop. A stopped run asks for no further target and stays
   stopped; the sends under way still end and are counted. Second
   statements: the clauses that a stopped run never answers `Send`, and
   the values.
-- BR-11. Accounting. The run is done exactly when no send is under way.
-  Then every target is sent, failed or, only after a stop, not reached,
-  and the four counts always add up to the plan's length. `failed` gives
-  the failed ones, each once, in the plan's order. Second statements:
-  the clauses on `Done`, on the outcome kept, on the sum and on
-  `failed`'s members, and the values.
+- BR-11. Accounting. The run is done exactly when no send is under way
+  and it is not held with a target that waits (BR-18). Then every target
+  is sent, failed or, only after a stop, not reached, and the four
+  counts always add up to the plan's length. `failed` gives the failed
+  ones, each once, in the plan's order. Second statements: the clauses
+  on `Done`, on the outcome kept, on the sum and on `failed`'s members,
+  and the values.
+- BR-16. Hold. From a hold on the run asks for no target until it goes
+  on. The sends under way still end and are counted. A second hold
+  changes nothing, nor does one after a stop; a stop ends the hold, and
+  `held` says whether the run is held. Second statements: the clauses of
+  `step` that a held run never answers `Send` and on what `held` is
+  afterwards, `lemma_br17_a_held_run_in_values` and
+  `lemma_br17_a_hold_leaves_no_trace`.
+- BR-17. Going on. `go_on` asks for the next target of each account that
+  is sending to none, in the plan's order, which may be none at all; an
+  account whose send has not ended goes on when it ends. Afterwards
+  every account with a target that waits has one send under way, and
+  none has two. A run that is not held does not change. Second
+  statements: the clauses of `go_on` in the run's own states, which do
+  not name `spec_went_on`; `lemma_br17_a_hold_leaves_no_trace`: a run
+  that goes on stands where it would without the hold, also when a send
+  ended meanwhile; and the values.
+- BR-18. A held run ends only when it has nothing left. With a target
+  that waits the answer is `Wait`, also when no send is under way. With
+  none left it is done when its last send ends, and a stop ends it at
+  once when no send is under way. Second statement: the clause of `step`
+  on `Done`, in the run's own states; and the clause that a run that is
+  done and was not stopped has no target that waits.
 - BR-12. Totality. No function has a precondition or panics. The
   signatures carry it, and Verus and the [API scan](#api-safety-check)
   check it.
@@ -25946,6 +25980,15 @@ sharpened:
 - Within an account the rooms go in the order they were checked, or
   listed.
 - A run whose outcome never comes does not end; the core reads no clock.
+- A stop ends the hold: a stopped run is not held, and `held` says no.
+- A run can be held when no target waits. Nothing comes of it but that
+  `held` says yes, also after the last send has ended and the run is
+  done: only going on or a stop makes it say no. The view does not offer
+  such a hold (BT-3).
+- Between a hold and going on only sends that were asked for before are
+  told of. `go_on` answers with targets and never with an end: a run
+  that is held has a target that waits or a send under way, or `step`
+  has said `Done` before.
 - After a flag or `--` the text is what follows the one byte that ends
   the word, as SL-3 has it for the command's name, so a text that starts
   with spaces keeps them. A CR LF there is one line end and both bytes
@@ -38736,6 +38779,426 @@ files; and that two kyubis on the same data do not delete each other's.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 138. Background tasks
+
+**Purpose.** A command that acts on many people or rooms sends one
+request after another, waits when the homeserver asks for a pause, and
+can be paused, cancelled or cut off in between. The view "Background
+tasks" lists it, and what loads slowly
+([D680, D681, D682](architecture.md#decision-records)). What each kind
+of task can do, how one stands, when its next request may begin and how
+long a pause the homeserver gets, what of it is left and kept over a
+restart, and which tasks the view lists and for how long are choices
+over plain data, so under D15 the core makes them: `kyubi-core::tasks`,
+specified and frozen on 2026-12-23 by the verus-specifier, audited the
+same day, and revised and frozen again after that (ledger entries
+"Background tasks", "The audit of background tasks and of a run that is
+held" and "Background tasks (amended after its audit)"). All of it is
+proved since the same day against that second freeze (ledger entry
+"Background tasks and a run that is held, verified"). That freeze was
+audited on the same day too, but only after it was proved. The answer to
+that audit changed one function, `kept` (BT-17), and the words of this
+section (ledger entry "Background tasks (what is kept, after a second
+audit)"). `kept` is proved again against its new contract (ledger entry
+"Background tasks (what is kept), verified"). The component is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
+it decides whether another ban goes out after a cancel.
+
+*Sketch (as frozen; each function also has the clauses below):*
+
+```rust
+pub enum Kind { People, Rooms, Settings, Broadcast, Save, Images }
+pub struct Can { pub hold: bool, pub end: bool }
+pub fn can(kind: Kind) -> Can;
+pub fn quiet(kind: Kind, steps: usize) -> bool;
+pub fn kept(kind: Kind, steps: usize, phase: Phase) -> bool;
+
+pub enum Item { Waiting, Out, Done, Refused, Failed, Unclear, NotSent }
+pub enum Wish { Go, Hold, End }
+pub enum Over { Done, Missed, Stopped, Cut }
+pub enum Phase { Running, Holding, Held, Ending, Over(Over) }
+pub struct Offers { pub hold: bool, pub go_on: bool, pub end: bool, pub again: bool }
+pub struct Tally { pub waiting: usize, pub out: usize, pub done: usize, pub refused: usize,
+                   pub failed: usize, pub unclear: usize, pub not_sent: usize }
+pub struct Work { /* private */ }
+impl Work {
+    pub fn begin(kind: Kind, items: usize) -> Work;
+    pub fn cut_off(kind: Kind, items: &[Item]) -> Work;
+    pub fn kind(&self) -> Kind;
+    pub fn hear(&mut self, at: usize, item: Item) -> bool;
+    pub fn hold(&mut self) -> bool;
+    pub fn go_on(&mut self) -> bool;
+    pub fn end(&mut self) -> bool;
+    pub fn cut(&mut self);
+    pub fn wish(&self) -> Wish;
+    pub fn phase(&self) -> Phase;
+    pub fn offers(&self) -> Offers;
+    pub fn tally(&self) -> Tally;
+    pub fn item(&self, at: usize) -> Option<Item>;
+    pub fn left(&self) -> Vec<usize>;
+}
+
+pub enum Gate { Go, Hold, Wait(u64), End }
+pub fn gate(wish: Wish, now_ms: u64, until_ms: Option<u64>) -> Gate;
+
+pub const UNNAMED_PAUSE_MS: u64 = 5_000;
+pub const LEAST_PAUSE_MS: u64 = 100;
+pub const LONGEST_PAUSE_MS: u64 = 3_600_000;
+pub const PAUSES: u32 = 5;
+pub struct PutOff { pub until_ms: u64, pub again: bool }
+pub fn put_off(now_ms: u64, before: Option<u64>, asked_ms: Option<u64>, had: u32) -> PutOff;
+
+pub const SLOW_MS: u64 = 5_000;
+pub const LINGER_MS: u64 = 2_000;
+pub const KEPT: usize = 50;
+pub struct Entry { pub quiet: bool, pub began_ms: u64, pub over: Option<(u64, Over)>, pub seen: bool }
+pub struct Summary { pub active: usize, pub missed: usize }
+pub fn on_list(entry: Entry, now_ms: u64) -> bool;
+pub fn order(entries: &[Entry], now_ms: u64) -> Vec<usize>;
+pub fn turns_in(entries: &[Entry], now_ms: u64) -> Option<u64>;
+pub fn outlived(entries: &[Entry], now_ms: u64) -> Vec<usize>;
+pub fn summary(entries: &[Entry], now_ms: u64) -> Summary;
+pub fn spoken(before: Entry, now_ms: u64, over: Over) -> bool;
+```
+
+**What the shell supplies.** The caller is `kyubi-ui`, with the workers
+in `kyubi-matrix`, written in the same milestone. The core assumes, and
+does not prove:
+
+- **`Out` stands for the request that acts, never for one that only
+  reads.** The worker asks the gate before it begins a step, and reads
+  what it needs (a person's membership, say) while the step still waits.
+  It asks the gate again right before the act, and says `Out` then. A
+  step that is paused or put off after its read is still waiting, and is
+  read again when it goes on.
+- **What is only fetched never says `Out`.** The steps of a file or of
+  images wait until they end, since nothing on its way changes anything.
+  One that the user cancelled is then `NotSent`.
+- **What came of a step is told once.** It waits again when the
+  homeserver asked for a pause, as it answers with `M_LIMIT_EXCEEDED`
+  and has then done nothing (matrix-sdk gives that answer at once with
+  its own retries off, `kyubi-matrix`'s `account/moderation.rs`,
+  `once`), and `put_off` says that the step is sent again.
+- **A step is `Failed` only when it is known that nothing was done**,
+  also when it turned out to need a question of its own, which it has
+  when the user tries again (D681). No answer, or a fault of the
+  server's own, is `Unclear`. One that the core's rules or a room kept
+  read-only held back before anything was sent is `Refused`.
+- **The gate is asked with the account's time.** `until_ms` is one for
+  each account, the last `until_ms` of `put_off`, and all bulk work of
+  the account is asked with it. `put_off` is given that one as `before`,
+  the time of the answer as `now_ms`, and how often this step was put
+  off before as `had`. `asked_ms` is none where the homeserver named no
+  time, or a date, which is what its own clock says.
+- **A pause or a cancel may cross the gate's `Go`.** It can come after
+  that answer and before the worker's `Out` is heard. The request then
+  still goes out, and nothing takes it back. Until `Out` is heard the
+  step still waits, so a cancelled task says `Ending` and a paused one
+  says `Held` for that moment. From `Out` until the answer the task says
+  `Ending` or `Holding`.
+- Once the gate says `End`, the worker reports each step that waits as
+  `NotSent`, and a request it gave up as `Unclear`. Until it has, the
+  task says that it is ending.
+- `cut` is called when the task's worker is gone for good, on the same
+  thread as the other calls, so that what a worker still reports
+  afterwards finds every step ended and is not taken.
+- **A message to several rooms** is one `Work` of the kind `Broadcast`,
+  told of what its queue does: `Run` of
+  [49. Sending to several rooms](#49-sending-to-several-rooms) says when
+  the next message goes, and not `gate`. When one of its accounts stops
+  midway the others go on, so the steps of that account are told by
+  `hear`: one that was not reached as `Failed`, since nothing was sent
+  and it can be sent again, and one that may still go out by itself as
+  `Unclear`. `NotSent` is told only of the steps that were left when the
+  user stopped the broadcast. `cut` is only for the end of kyubi or of
+  all its accounts.
+- The times of an `Entry` and `now_ms` come from one clock that does not
+  go back within a run of kyubi.
+- An `Entry`'s `quiet` is the answer of `quiet` for the task, `over` is
+  entered when `phase` says that the task is over, with that end, and
+  `seen` when the view was on screen since. `spoken` is asked with the
+  entry as it stood right before the end was entered, and with the time
+  that is entered.
+- What `kept` says is asked whenever a task's phase changed, with the
+  number of its steps. How often the shell writes is its own choice: it
+  writes whenever the state of a step changed, as soon as the write
+  before is done.
+- **What is read back is what was written last.** A step whose end was
+  not written yet comes back by the state that was: one written as `Out`
+  as `Unclear`, though its end may have been known, and one written as
+  waiting as `NotSent`, though its request may have gone out since, and
+  may have been carried out. Both are asked about again, in the
+  command's own question, which reads the rooms afresh. A quit and a
+  disconnected profile end the task first and write it then, with every
+  request that went out, so only a crash can leave such a step.
+- **A cut-off task goes as a whole**, its entry in the list and what is
+  kept of it in the session file: when the user agrees to its question
+  again (opening the question is not enough), when they clear it, or
+  when its account is removed.
+
+**Properties.** The seven states of a step: it waits; its request is on
+its way (`Out`); it is done, refused, failed or unclear; or it was never
+sent. The last five are ends.
+
+- BT-1. Steps. A step that waits may go to any other state. One whose
+  request is on its way may be done, failed or unclear, or wait again;
+  it was sent, so it cannot become refused or never sent. A step that
+  has ended does not change. `hear` takes exactly these moves, changes
+  that step alone, and says whether it did; a place the task does not
+  have is not taken. The number of steps never changes. Second
+  statements: the clauses of `hear`, state by state;
+  `lemma_bt1_moves_in_values`; `lemma_bt1_what_is_on_its_way_was_sent`,
+  over everything that can happen to a task; and
+  `lemma_bt2_a_command_in_values`, a whole command.
+- BT-2. Phases. A task is over exactly when no step waits or is on its
+  way. Until then it is, by what the user wants, running, ending, or
+  paused, which it is said to be (`Held`) only where no request that
+  acts is on its way, as far as the task was told, and until then
+  `Holding`. One that is over was cut off (`Cut`); else it is done, when
+  every step is; else it was stopped, when the user cancelled it and a
+  step was never sent; else it has missed something. A task that is over
+  does not change any more. Second statements: the clauses of `phase`,
+  by the steps themselves; the two lemmas in values,
+  `lemma_bt2_a_command_in_values` and `lemma_bt2_ends_in_values`; and
+  `lemma_bt2_the_end_is_for_good`.
+- BT-3. Offers. To pause: when the kind of task can (BT-16), it was
+  neither paused nor cancelled, and a step waits. To go on: when it is
+  paused and not over. To cancel: when the kind can, it is not over and
+  was not cancelled yet. To try again: when it is over and something is
+  left (BT-7). Second statements: the clauses of `offers`, by the kind,
+  the wish and the steps, where the specification function goes by the
+  phase, the tally and `left`; and the values.
+- BT-4. The user's three. `hold`, `go_on` and `end` do what they are
+  named for exactly when that is offered, and nothing otherwise. None
+  changes a step: a cancel does not say of a step that it was never
+  sent, since the worker may be sending it just then. A cancelled task
+  does not go on again. Second statements: the clauses of the three;
+  `lemma_bt4_a_pause_leaves_no_trace`;
+  `lemma_bt4_a_read_is_not_a_request`, the last step of a command before
+  and after its request is on its way; and the values, in which a
+  request crosses the cancel.
+- BT-5. Cut off. When the worker is gone, a step that waited was never
+  sent, one on its way is unclear, and the others are as they were. A
+  task that was over already stays as it was. After a restart the same
+  holds of the states that were written last: a step written as waiting
+  comes back as never sent, one written as on its way as unclear, and
+  one written with its end has that end. So what is read back is the
+  task as a cut at the moment of writing would have left it, whether it
+  was written before the worker was gone or after, and also when it is
+  read back a second time. What became of a step after the last writing
+  is not in it. Second statements: the clauses of `cut` and `cut_off`,
+  state by state; `lemma_bt5_a_restart_is_a_cut` and
+  `lemma_bt5_a_cut_in_values`.
+- BT-6. Tally. Each step is counted once, by its state. Second
+  statements: the clause that the seven counts add up to the number of
+  steps, and `lemma_bt6_a_step_moves_from_count_to_count`.
+- BT-7. What is left. Once the task is over, `left` gives the places of
+  the steps that may be asked about again, rising: of a command on
+  people, rooms or settings those that failed, are unclear or were never
+  sent; of a message to several rooms only those that failed, since one
+  that is unclear may still go out by itself (D231); of what was only
+  fetched none. It leaves out what was done and what the rules refused.
+  While the task goes on it is empty. Second statements: the clauses of
+  `left` and of `offers`, kind by kind;
+  `lemma_bt7_what_is_offered_again_by_kind`; and the values of BT-2 and
+  BT-5.
+- BT-8. The gate. After a cancel, `End`; while paused, `Hold`; while the
+  homeserver's pause lasts, `Wait` with what is left of it; else `Go`.
+  So neither a pause nor going on shortens the homeserver's. `wish` says
+  `End` of every task that is over, however it ended, so that a worker
+  that outlives a cut begins nothing. Second statements: the clauses of
+  `gate`, one an answer, each exactly when; the clause of `wish` on a
+  cut task; and `lemma_bt8_a_pause_of_the_servers_in_values`.
+- BT-9. On the list. A task that is not quiet always is. A quiet one
+  that goes on is from five seconds after it began. A quiet one that is
+  over is only if it was over five seconds or more after it began, and
+  then until seven seconds after it began. Second statements: the
+  clauses of `on_list`, in numbers; `lemma_bt9_a_slow_task_in_values`
+  and `lemma_bt9_a_task_comes_once_and_goes_once`.
+- BT-10. The order. The tasks on the list, each once: those that go on
+  first, the one that began first ahead; then the ended, the one that
+  ended last ahead; ties by the lower place. Second statements: the
+  clauses of `order` on the times; `lemma_bt10_an_order_in_values` and
+  `lemma_bt10_the_order_is_the_only_one`.
+- BT-11. When to draw again. The least number of milliseconds, never 0,
+  after which some task is on the list that is not now, or the other way
+  round, though nothing is told; none when that never comes. Stated in
+  those words over `on_list`'s rule. Second statements: the clauses of
+  `turns_in` that name the moment in numbers.
+- BT-12. What is forgotten. Of the quiet tasks, those that are over and
+  not on the list: they never come back. Of the others, those that ended
+  and were not cut off, but for the fifty that ended last. Never one
+  that goes on, and never one that is not quiet and was cut off, which
+  takes no place among the fifty either. Second statements: the clauses
+  of `outlived`; `lemma_bt12_fifty_are_kept_in_values` for any number up
+  to a thousand, ended in turn or at once;
+  `lemma_bt12_only_ended_loud_ones_count`; and
+  `lemma_bt12_a_cut_off_task_outlives_the_others`, however many end
+  after it.
+- BT-13. The button. `active` counts the tasks on the list that go on;
+  `missed` those that are not quiet, ended with a part not done or were
+  cut off, and were not seen since. One the user cancelled is not
+  counted. Second statements: the clauses of `summary` that say when
+  each is 0; `lemma_bt13_which_ends_count`; and the values of BT-10 and
+  BT-12.
+- BT-14. What is said. A screen reader is told of an end exactly when
+  none was entered before and the task is not quiet, or is on the list
+  at that moment and is not done. Its line may go at the same moment,
+  which changes nothing of it. Second statements: the clauses of
+  `spoken`, in numbers; `lemma_bt14_what_is_said_in_values` and
+  `lemma_bt14_the_end_is_said_once`.
+- BT-15. Totality. No function has a precondition, panics or overflows,
+  whatever the times, also when the clock seems to have gone back. The
+  signatures carry it, and Verus and the [API scan](#api-safety-check)
+  check it.
+- BT-16. Kinds. All but what is only fetched, a file or images, can be
+  paused, and all but images can be cancelled. What is only fetched is
+  quiet, however much of it there is; anything else is when it has fewer
+  than two steps. Second statements: the clauses of `can` and `quiet`,
+  by the kinds; `lemma_bt16_kinds_in_values`; and
+  `lemma_bt16_what_is_listed_at_once_can_be_stopped`.
+- BT-17. What is kept. A command on more than one person or room is
+  written to the session file while it is not over, paused or being
+  cancelled too, and when it was cut off; not once it ended otherwise.
+  An act on one person or room never is, and no other kind ever is.
+  Second statements: the clauses of `kept`, one by the kinds, one by the
+  number of steps and one by the ends; `lemma_bt17_kept_in_values`; and
+  `lemma_bt17_what_is_kept_can_be_gone_on_with`: read back, it is cut
+  off, is kept still and has something left to ask about.
+- BT-18. The homeserver's pause. The account's bulk work waits from the
+  answer for as long as was asked, a tenth of a second at least and an
+  hour at most, and five seconds where no time was named; never for less
+  than it had to already. The step is sent again after that unless it
+  was put off five times before or for longer than an hour; then it is
+  not done, and the next one still waits. Second statements: the clauses
+  of `put_off`, in numbers; `lemma_bt18_a_pause_in_values`; and
+  `lemma_bt18_the_account_waits`, which ties it to the gate.
+
+**Readings chosen**, where D680 to D682 are silent or were sharpened:
+
+1. **The last step cannot be paused once its request is on its way.**
+   With no step that waits, a pause holds nothing back, and the task
+   ends with that answer. The button comes back if the homeserver puts
+   the step off. While the worker still reads for it, it can be paused,
+   and is paused at once. A cancel is offered all along: a request that
+   takes long, such as an invitation that shares a room's history, is
+   given up after it (D681).
+2. **A command of no steps is done as it begins.** It is quiet (BT-16),
+   so it is neither listed nor said.
+3. **What the rules refused is a part not done**: a task with a refused
+   step is `Missed`, although nothing is left to try again.
+4. **Cancelled is said only when it held something back.** A task whose
+   steps were all done all the same is `Done`; one whose last request
+   was given up is `Missed`, and the button counts it.
+5. **A task that was cut off before a restart is cut off after it too.**
+   What is kept of it is then steps that were never sent or are unclear.
+   `cut_off` takes these for unfinished, beside those that wait or are
+   on their way. A `Work` that is made anew, told of each step and then
+   cut would call such a task missed, at the second restart after the
+   cut.
+6. **What was read back can be tried again, never paused or cancelled**,
+   since it is over.
+7. **A cut wins over a cancel.** A task that was ending when its account
+   stopped, or when kyubi quit, says that it was cut off, and is offered
+   again.
+8. **A step can be reported as never sent without a cancel.** The task
+   is then `Missed`, not `Stopped`. A message to several rooms does not
+   end so: when one of its accounts stopped, the steps that were not
+   reached have failed, and it is `Missed` for that.
+9. **`left` holds what is unclear, but for a message.** Asked about
+   again, such a person or room is read and judged afresh. For a message
+   that is no help.
+10. **A message that a stop left unsent is not offered again** (D681:
+    only what failed is), though it cannot go out by itself. A task that
+    was cut off can then have nothing left to try.
+11. **A quiet task that ends within the first five seconds is never
+    listed**, however it ends, and a failure of it is not told by the
+    button. Whoever asked for it is told where they asked.
+12. **Two seconds count from the moment it was due on the list**, five
+    seconds after it began, and not from when it was drawn.
+13. **The end of a quiet task that is done is not said**, an act on one
+    person too: D680's answer, proposed, until
+    [Q970](open-questions.md#for-the-user) is answered.
+14. **A time beyond the end of a 64-bit clock never comes**, so nothing
+    is listed or drawn again for it. A pause that would end there ends
+    at its last millisecond.
+15. **The fifty are of all tasks that are not quiet, have ended and were
+    not cut off**, those nobody has looked at included.
+16. **A quiet task that was cut off is forgotten like any quiet one**,
+    and is not written to the session file: an act on one person that
+    was under way when kyubi quit is not heard of again.
+17. **"Put off five times" are five that were sent again.** The sixth
+    answer in a row that asks for a pause ends the step, as the code
+    before this did.
+18. **An hour itself is not longer than an hour**, and is waited for.
+19. **What a file or images can do is not in D681**, which is about
+    commands: a file that is fetched can be given up, and images are
+    neither paused nor cancelled, since the timeline asks for them.
+20. **The number of steps of a task is fixed as it begins.** Images that
+    a room asks for later are not added to a line that is there.
+
+**What the audit changed.** The verus-auditor read the first freeze
+([D89](architecture.md#decision-records)). Of its fourteen findings, F1
+to F14:
+
+- F1, F6 and F9: the shell decided by the kind of a task what could be
+  done to it, whether it was quiet, whether it was kept and what could
+  be tried again, and `left` named messages that may still go out. The
+  kind is core data now: BT-3, BT-7, BT-16 and BT-17. `Entry` holds how
+  a task ended in place of a flag the shell set: BT-13.
+- F3: the longest pause was the shell's own limit, and a longer one
+  failed each step in turn. BT-18.
+- F4 and F5: `Out` covered requests that only read, so a pause between a
+  read and its act was not shown as one, and a request on its way could
+  be said never to have been sent. BT-1, and the first three assumptions
+  above.
+- F7: a task that was cut off could be pushed out by fifty others before
+  anyone saw it. BT-12, and BT-13 for the button.
+- F8 and F11: `spoken` took whether the task was listed from the shell,
+  which gets another answer once the end is entered. BT-14, which now
+  hears the entry itself; D680 names what is said of a quiet task, and
+  Q970 stays open.
+- F2, F10, F12: taking turns, a step that needs a question of its own,
+  and an account that stops in the middle of a broadcast are stated as
+  the shell's: under *Not proved* and in the assumptions.
+- F13: that a paused message to several rooms is still the profile's one
+  is in D681 now. F14: a reading of
+  [component 49](#49-sending-to-several-rooms) on when a run is held was
+  wrong, and is corrected there.
+
+**What the second audit changed.** The second freeze was audited after
+its proof. `kept` could not see how many steps a task has, so an act on
+one person was written to the session file, against
+[D682](architecture.md#decision-records): BT-17 and reading 16. The rest
+is in the words of this section: what a step is read back as (BT-5),
+what is told of a broadcast whose account stopped (reading 8), when a
+task that was cut off goes, and a pause or a cancel that crosses the
+gate's `Go`.
+
+**Not proved.** Everything under *What the shell supplies*, above all
+that a worker asks the gate before each step and before each act and
+does what it says, and that what is asked again goes through the
+command's own question.
+
+That two commands of an account take turns is the shell's (D681, F2).
+Each step takes a lock of the account that is given out in the order it
+was asked for, holds it for what it reads and what it then sends, and
+gives it back. A task asks the gate before it queues for the lock, again
+when it has it and before each request, and gives it up when the user
+has paused; what it read before is then read again. The lock names the
+next one, so there is no choice left for the core to make. A test
+against a mock server is to check it.
+
+That the list is drawn again when `turns_in` says so, and that a line's
+words fit its phase.
+
+**Cost.** `phase`, `offers`, `wish`, `tally` and the three presses walk
+the steps once, `left` at most twice, and `hear` touches one step alone.
+`summary` and `turns_in` walk the entries once; `order` and `outlived`
+compare entries some *n* log *n* times.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 139. The message a reply answers
 
 **Purpose.** Over a reply stands what it answers. Until
@@ -40346,6 +40809,7 @@ island lands.
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)), and its model changed 2026-12-23 for [D551](architecture.md#decision-records). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text fits is taken from the model of `src/name_rank_tests.rs`); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | Message heads | `kyubi-ui` | Built 2026-12-22 (`workspace/runs.rs`), by the implementer of the shell's part, neither Verus role ([D77](architecture.md#decision-records)), from D264's sentences; two of the specification's helper functions had been seen before. Lists of up to eleven rows as the shell gives them, made of day dividers and of messages by nobody known or by two senders, one of whom has two names, with or without a quote, plain, a thread's root or a thread's reply, drawn or not, with no time and with times around the ends of five minutes and of the clock: the shell's answer against D264 read sentence by sentence, whether the row above is told that the next one goes on, and for every row without a head the name that a reader meets first when looking up. It passes on the proved body and fails on the frozen spec's stub. Unit tests hold which rows open and close a run, for every quote, place in a thread and kind of message, and a view test the drawing |
+| Background tasks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of background tasks and of a broadcast that is held"), by neither Verus role and by an agent that has not read the specification functions of `tasks` ([D77](architecture.md#decision-records)), from D680 to D682 and the prose of section 138: `gate` over the three wishes and the pause at its ends, `can`, `quiet` and `kept` over every kind, every phase and up to three steps, and `spoken` over every end of a quiet and a loud task at the moment it is listed and the one before, each list built through a `match` with no wildcard; `put_off` at the ends of each of its limits; random runs of the five things that happen to a task of any kind and of up to five steps against a list of words kept apart, with what is offered compared to what the three presses then take, and what was kept at any point read back; and random entries on a clock that moves on, against a list made with the standard library's stable sort, where the moment `turns_in` names is found by asking `on_list` for every millisecond before it. For a broadcast that is held (BR-16 to BR-18 and the amended BR-9 to BR-11), beside what `src/broadcast_rules_tests.rs` tests, from D681: `Hold` and `go_on` among the random inputs of the same runs against one queue for each account, and each run also against the same run without its holds |
 | The room's sidebar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D610 and D611 without reading `room_sidebar`'s specification functions, and exhaustive: the five functions over no sidebar and each list with and without the keys, each list asked for, and both widths, the lists built through a `match` with no wildcard, against D611 read sentence by sentence; and that the button drawn as on, a press on it and the place agree over every run of up to four presses, focus actions, changes of the keys and changes of width |
 | Message text | `kyubi-ui` | Not built: `kyubi-core::message_text` is specified and frozen, and its bodies are written and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Message text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D266 without reading the specification functions. Addresses: random texts put together from schemes in mixed case, letters, brackets, the characters D266 names, those beside each range's ends, brackets of both kinds, open and closed, quotation marks and Japanese text, against a reference written with the standard library (`char::is_whitespace`, `char::is_control`, `str::trim_end_matches`, `str::matches`), and D266's examples; the drawn text of a row is its source, character for character, and each link's target is the text it is drawn with. Bodies: random nested HTML through the real parser, against a reference that walks a tree with the names of a text's ancestors. Only emoji: random texts of emoji sequences, digits, letters and white space through `emoji::chars`, against a count of clusters made with `unicode-segmentation` |
 | A space's own room order | `kyubi-ui` | Built 2026-12-22 in `tests/core/space_order.rs`, by the shell's author and not by a Verus role ([D77](architecture.md#decision-records)), from D450's sentences, though the author had seen the contracts: the eight cases of `change_place`; D450's own runs, with the way back; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers arrive in any order and reports in theirs, after which the space shows what the account holds, and what decides over it was said at most once for each accepted change. Its three tests fail on the frozen spec's stubs and pass on the proved bodies |

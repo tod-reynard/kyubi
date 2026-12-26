@@ -158,6 +158,8 @@ pub use put_out::PutOutSnap;
 mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+#[cfg(test)]
+mod kept_tasks_tests;
 mod keys_mark;
 pub(crate) mod labels;
 mod landing;
@@ -242,6 +244,8 @@ mod rich_rows;
 mod room_commands;
 pub use room_commands::RoomsSnap;
 pub use room_commands::actions as room_commands_actions;
+pub use tasks::actions as tasks_actions;
+pub use tasks::{TaskSnap, TasksSnap};
 mod room_info;
 mod room_picker;
 mod room_settings;
@@ -293,6 +297,8 @@ mod sums;
 pub(crate) mod switcher;
 #[cfg(test)]
 mod taskbar_tests;
+mod tasks;
+mod tasks_view;
 mod text_dialog;
 mod text_line;
 mod text_page;
@@ -757,6 +763,8 @@ pub struct Workspace {
     landing: landing::LandingUi,
     /// The privacy dashboard (`privacy.rs`, D590).
     privacy: privacy::PrivacyUi,
+    /// The background tasks of the window's profile (`tasks.rs`).
+    tasks: tasks::TasksUi,
     /// The window, which a notification's tag names.
     window: gpui::WindowId,
     /// Saving and restoring the layout (`session.rs`, D110).
@@ -986,6 +994,7 @@ impl Workspace {
             inbox: inbox::InboxUi::default(),
             landing: landing::LandingUi::default(),
             privacy: privacy::PrivacyUi::new(cx),
+            tasks: tasks::TasksUi::new(cx.background_executor().now()),
             window: window.window_handle().window_id(),
             session,
             lost_rooms: std::collections::BTreeSet::new(),
@@ -1310,6 +1319,8 @@ impl Workspace {
             + self.rests.pending()
             + self.account_page.waiting()
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
+        // Of a command that the user paused nothing is awaited.
+        let busy = busy.saturating_sub(self.tasks.held());
         (busy, self.data_revision)
     }
 
@@ -3055,6 +3066,7 @@ impl Workspace {
             PanelKind::View(ViewKind::PrivacyDashboard) => {
                 Some(ModelSnap::Privacy(self.privacy_snap()))
             }
+            PanelKind::View(ViewKind::Tasks) => Some(ModelSnap::Tasks(self.tasks_snap())),
             PanelKind::View(_) | PanelKind::Kept(_) => None,
         }
     }
@@ -3382,9 +3394,9 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, the inbox, a timeline, a thread, the members,
-                // a search, a room's info, a person, the settings and a space's
-                // rooms run to the panel's edges.
+                // The navigator, the inbox, the background tasks, a timeline, a
+                // thread, the members, a search, a room's info, a person, the
+                // settings and a space's rooms run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
@@ -3392,6 +3404,7 @@ impl Workspace {
                             ViewKind::Navigator
                                 | ViewKind::Notifications
                                 | ViewKind::PrivacyDashboard
+                                | ViewKind::Tasks
                         ) | PanelKind::Timeline(..)
                             | PanelKind::Thread(..)
                             | PanelKind::ThreadList(..)
@@ -3521,6 +3534,9 @@ impl Workspace {
                 PanelKind::View(ViewKind::PrivacyDashboard) => {
                     body.child(self.render_privacy(panel))
                 }
+                PanelKind::View(ViewKind::Tasks) => body
+                    .child(self.render_tasks(panel, cx))
+                    .children(self.render_rooms_question(panel.raw(), view)),
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
                     body.child(self.render_features(panel, cx))
                 }
@@ -3982,6 +3998,7 @@ impl Render for Workspace {
         self.reconcile_source();
         self.reconcile_log(window, cx);
         self.refresh_inbox();
+        self.refresh_tasks(cx);
         self.read_inbox_invitations(cx);
         self.settle_landing(cx);
         self.update_receipts(window, cx);
@@ -4001,6 +4018,7 @@ impl Render for Workspace {
         let centre_root = zoomed.or_else(|| self.layout.root(Region::Centre));
         let centre = centre_root.map(|root| self.render_node(root, None, win, cx));
         self.time_message(window, cx);
+        self.tasks_drawn(cx);
         Self::drag_root(div().id("workspace"), cx)
             // The digits of a count, wherever no field takes them (D563).
             .on_key_down(cx.listener(|this, event, window, cx| {
@@ -4930,6 +4948,7 @@ impl Render for Workspace {
             )
             .map(|root| inbox::on_actions(root, cx))
             .map(|root| privacy::on_actions(root, cx))
+            .map(|root| tasks::on_actions(root, cx))
             .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
                 this.mute(a, w, cx);
             }))
@@ -5865,6 +5884,7 @@ impl Render for Workspace {
             )
             // Heard, and drawn as nothing, also while the bar is hidden.
             .child(self.render_announcer())
+            .child(self.render_tasks_said())
             .children(self.vim_spoken())
             .children(self.render_status_bar(cx))
             .child(self.which_key.clone())
@@ -5930,9 +5950,14 @@ async fn drain_events(
             current
         });
         if !applied.unwrap_or(false) {
-            break;
+            return;
         }
     }
+    let _gone = this.update(cx, |this, cx| {
+        if this.reroutes.run_of(index) == run {
+            this.actor_gone(index, cx);
+        }
+    });
 }
 
 impl Workspace {
@@ -5979,7 +6004,7 @@ impl Workspace {
                 room,
                 answer,
             } => {
-                this.preview_answered(index, room, preview, answer);
+                this.preview_answered(index, room, preview, answer, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::TextPreview { file, room, answer } => {
@@ -6206,6 +6231,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.previews_let_go(index, cx);
                 this.texts.ask_again(Some(index));
                 this.file_facts.ask_again(Some(index), None);
                 this.packs.ask_again(index);

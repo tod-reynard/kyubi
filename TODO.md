@@ -2961,6 +2961,33 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
+- [ ] The mutation pass of background tasks and of a broadcast that is
+      held, and the owner's reading
+      ([verification.md §138](docs/verification.md#138-background-tasks),
+      [§49](docs/verification.md#49-sending-to-several-rooms);
+      [D84](docs/architecture.md#decision-records)). Both are proved
+      (2026-12-23) and on the high-stakes list. *Left:* the planned
+      mutants of the ledger entries "Background tasks, not verified",
+      "Sending to several rooms (a run that is held), not verified" and
+      "Background tasks (amended after its audit), not verified" and
+      "Background tasks (what is kept, after a second audit), not
+      verified", by neither Verus role; and the owner's reading of the
+      top-level statements. Done when each mutant is rejected or
+      answered and the ledger says that the owner has read the
+      statements.
+
+- [ ] The tests of background tasks and of a broadcast that is held
+      ([D681, D682](docs/architecture.md#decision-records)), by neither
+      Verus role and by an agent that has not read the specification
+      functions of `kyubi-core::tasks`, `spec_went_on` or `spec_begins`
+      (D77), in `kyubi-ui`. What they cover is in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      "Background tasks" and "Sending to several rooms". That two bulk
+      commands of one account take turns, and that a paused one holds up
+      neither, is no rule of the core's and needs a test against a mock
+      server, in `kyubi-matrix`. Done when they fail on the frozen
+      spec's stubs and pass on the proved bodies, and that test passes.
+
 - [ ] The property test of image packs
       ([verification.md](docs/verification.md#118-image-packs)), by
       neither Verus role and by an agent that has not read
@@ -5170,31 +5197,42 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       thumbnails (later auto-detection phases tracked separately once
       their spikes and candidate decisions close).
 
-- [ ] Unified background tasks view and rate-limited batch queue
-      ([plan](docs/plans/background-tasks-view.md),
-      [D11, D17, D25, D46](docs/architecture.md#decision-records)).
-      *Problem:* long-running work (uploads, downloads, backup upload,
-      key export/import, `ffmpeg` conversions, model downloads, poll
-      backfills, account removal, Tor bootstrap and bulk room actions)
-      has no single place to inspect progress, see HTTP 429
-      `retry_after_ms` countdowns, or pause, cancel and retry.
-      *Intended outcome:* a verified sans-IO `kyubi-core::tasks` state
-      machine with honest capability flags (`can_pause`, `can_cancel`,
-      `can_retry`), per-account concurrency/backoff isolation (D11), a
-      compact status-line summary, an ordinary dockable `Tasks` panel
-      (default bottom dock) with `ProgressBar` a11y nodes and coarse
-      live-region announcements, and a per-account batch runner with
-      `RequestConfig::retry_limit(1)` so server rate limits surface
-      visibly. Note from locked `matrix-sdk` 0.20.0 (2026-12-08):
-      uploads expose `TransmissionProgress` and backup sync exposes
-      `UploadState`, while `Media::get_media_content` buffers whole
-      responses (streaming byte downloads require a `kyubi-net`
-      `bytes_stream` path). *Done when:* `kyubi-core::tasks` is
-      verified, the status indicator and `Tasks` panel are wired to
-      uploads, backup upload, key export/import, account removal and Tor
-      bootstrap with named `tasks::*` actions, view/a11y tests and a
-      mock-server test of HTTP 429 countdown, pause and cancel on a
-      batch job.
+- [ ] The background tasks view: what is left
+      ([D680, D681, D682](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#background-tasks);
+      the [plan](docs/plans/background-tasks-view.md) is older). Built
+      2026-12-23 on its branch: the list, its button in the status bar,
+      and commands on people and rooms, a room's settings, broadcasts,
+      saved files and slow images in it, with pause, go on, cancel and
+      try again. Built 2026-12-25: a command that a quit cut off is
+      offered again at the next start and sends nothing before the
+      answer (`kept_tasks_tests.rs`). *Left:*
+
+      - the fetching of old messages for the local search, when that is
+        built: one task for each account that fetches, which goes on by
+        itself after a restart and leaves the list with its account. It
+        needs a new kind whose steps, the rooms, can be partly done with
+        a text of their own ("back to March 2025"), can come late and be
+        thousands, and whose own waiting shows as running; no "Try
+        again"; and a way to open the view at one task;
+      - uploads, larger downloads, the upload of the key backup, key
+        export and import, account removal and the start of Tor. An
+        upload can tell how far it is; matrix-sdk 0.20.1 gives a
+        download only when all of it is there.
+
+      *Done when:* each kind of work above is listed or has a reason
+      not to be.
+
+- [ ] A save of the layout waits for every account
+      (`Workspace::save_layout`,
+      `crates/kyubi-ui/src/workspace/session.rs`). It asks each account
+      for the names of the rooms that the file lacks and writes once all
+      have answered. One that does not answer, such as one whose Tor
+      bridge is not up, holds the save up until the quit, which takes
+      the names at hand; after a crash the changes since are lost. The
+      background tasks had the same fault ([B1071](docs/bug-ledger.md)).
+      *Done when:* an account that leaves the question open holds up
+      nothing of the others, with a test.
 
 - [ ] The navigator's room tree: the owner's readings and one decision
       ([verification.md, 41](docs/verification.md#41-room-tree),
@@ -6206,6 +6244,20 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Prove background tasks and a broadcast that is held (2026-12-23,
+      [verification.md §138](docs/verification.md#138-background-tasks),
+      BT-1 to BT-18, and
+      [§49](docs/verification.md#49-sending-to-several-rooms), BR-9 to
+      BR-11 as amended and BR-16 to BR-18;
+      [D680 to D682](docs/architecture.md#decision-records)). The
+      twenty-four stubs of `kyubi-core::tasks`, `Run::step` and
+      `Run::go_on` have bodies that meet the specs frozen in `4da3417`,
+      unchanged. Evidence: the gate on the whole crate with
+      `--no-cheating`, 8,243 verified and 0 errors, and the ledger entry
+      "Background tasks and a run that is held, verified". The mutation
+      pass and the owner's reading are an item of their own, under
+      *Verified core*.
 
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts

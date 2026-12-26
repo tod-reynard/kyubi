@@ -890,6 +890,7 @@ impl Workspace {
             room,
             ask,
             confirmed,
+            stop: None,
             reason,
             done,
         });
