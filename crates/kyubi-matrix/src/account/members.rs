@@ -434,7 +434,8 @@ impl Members {
                     async move {
                         let _busy = busy;
                         let answer = mentionable(&client, &keys, room, full).await;
-                        tracing::info!(
+                        log_events::ended!(
+                            answer.is_some(), debug | warn,
                             name: log_events::ACCOUNT_MENTIONABLE_READ,
                             ok = answer.is_some(),
                             full
@@ -479,7 +480,8 @@ impl Members {
                         let answer = match step {
                             Ok(ChatStep::Create(user)) => {
                                 let started = links::start_dm(&client, &user).await;
-                                tracing::info!(
+                                log_events::ended!(
+                                    started.is_ok(), info | warn,
                                     name: log_events::ACCOUNT_MEMBER_CHAT_STARTED,
                                     ok = started.is_ok()
                                 );
@@ -623,7 +625,7 @@ impl Members {
 fn log_read(outcome: &MembersOutcome) {
     match outcome {
         Ok(members) => {
-            tracing::info!(name: log_events::ACCOUNT_MEMBERS_LISTED, members = members.len());
+            tracing::debug!(name: log_events::ACCOUNT_MEMBERS_LISTED, members = members.len());
         }
         Err(e) => tracing::warn!(name: log_events::ACCOUNT_MEMBERS_FAILED, reason = e.name()),
     }
@@ -760,7 +762,12 @@ pub(super) fn membership(state: &MembershipState) -> Option<Membership> {
 /// A member's power level as the SDK reads it. ruma's `Int` is the
 /// canonical JSON range, which fits an `i64`.
 pub(super) fn power(member: &RoomMember) -> Power {
-    match member.power_level() {
+    power_of(member.power_level())
+}
+
+/// The view's power level of ruma's.
+pub(super) fn power_of(level: UserPowerLevel) -> Power {
+    match level {
         UserPowerLevel::Int(level) => Power::Level(i64::from(level)),
         // `Infinite`, and any variant a later ruma adds, which is above
         // every number as `Infinite` is.
@@ -815,7 +822,7 @@ fn chat(
 /// Logs a member's direct-room answer, without what it named.
 fn log_chat(answer: &ChatOutcome) {
     match answer {
-        Ok(_) => tracing::info!(name: log_events::ACCOUNT_MEMBER_CHAT_FOUND, "direct room found"),
+        Ok(_) => tracing::debug!(name: log_events::ACCOUNT_MEMBER_CHAT_FOUND, "direct room found"),
         Err(e) => tracing::info!(
             name: log_events::ACCOUNT_MEMBER_CHAT_REFUSED,
             reason = e.reason(),

@@ -1010,10 +1010,13 @@ impl Workspace {
             .get(self.nav.account)
             .filter(|m| !tab_has_come(m, self.nav.tab))
             .and_then(|m| super::timeline_view::awaited(m.state, "Loading rooms\u{2026}"));
+        // Its rooms are in a database that nobody has open (D597).
+        let rests = !none && self.rests(self.nav.account);
         let said = match (none, filtered) {
             (true, _) if self.pending_logins > 0 => "",
             (true, _) => "No accounts yet",
             (false, true) => "No room here has that name",
+            (false, false) if rests => "This account is paused. Connect it to see its rooms.",
             (false, false) => awaited.unwrap_or("No rooms here"),
         };
         let empty = div()
@@ -1054,7 +1057,18 @@ impl Workspace {
                     Box::new(navigator::ClearFilter),
                 ))
             })
-            .when(!none && !filtered && awaited.is_none(), |d| {
+            .when(rests && !filtered, |d| {
+                d.child(self.text_button(
+                    p,
+                    format!("kyubi.panel.navigator.{p}.connect"),
+                    "Connect",
+                    true,
+                    Box::new(super::account_actions::Resume {
+                        account: Some(self.nav.account + 1),
+                    }),
+                ))
+            })
+            .when(!none && !rests && !filtered && awaited.is_none(), |d| {
                 d.child(self.text_button(
                     p,
                     format!("kyubi.panel.navigator.{p}.first_room"),

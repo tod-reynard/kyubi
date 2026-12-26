@@ -214,6 +214,7 @@ impl Global for DefaultFailures {}
 /// each row that did not load in [`DefaultFailures`].
 pub fn bind_preset(cx: &mut App, keys: impl Into<Keymap>) {
     let keys = keys.into();
+    cx.set_global(crate::features::InForce(keys));
     cx.set_global(crate::workspace::VimModes(keys.modes()));
     cx.set_global(crate::workspace::VimEverywhere(keys.vim_everywhere()));
     let mut bindings = Vec::new();
@@ -405,6 +406,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
+    // A question of the profile switcher, which has no field.
+    const SWITCH_ASKS: &str = "ProfileSwitcher && asking && !Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
     const TICKS: &str = "Palette && ticks > Input";
     const TICKED: &str = "Palette && ticked > Input";
@@ -429,8 +432,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
     const CONFIRM: &str = "Timeline && confirming && !Input";
-    const SEND_AS: &str = "Timeline && send_confirming && !Input";
-    const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
+    const SEND_AS: &str = "Timeline && send_confirming && !long_asking && !Input";
+    const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !long_asking && !Input";
+    // It is asked in the place of the send-as confirmation.
+    const LONG: &str = "(Timeline || ThreadPanel) && long_asking && !Input";
     const PASTE: &str = "(Timeline || ThreadPanel) && paste_asking && !Input";
     const SOURCE: &str = "EventSource && !Input";
     let mut rows = Vec::new();
@@ -462,6 +467,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
         // browsers do; the last one bound is the one a tooltip shows.
+        // Locking, and the passphrase that makes it possible (D636).
+        all("secondary-shift-k", actions::Lock, "Workspace"),
+        vim("space k l", actions::Lock, WS),
+        vim("space k s", crate::at_rest::actions::Set, WS),
+        vim("space k c", crate::at_rest::actions::Change, WS),
+        vim("space k r", crate::at_rest::actions::UseKeyring, WS),
         all("secondary-=", actions::ZoomIn, "Workspace"),
         all("secondary-+", actions::ZoomIn, "Workspace"),
         all("secondary--", actions::ZoomOut, "Workspace"),
@@ -611,6 +622,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", actions::palette::Close, PAL),
         all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
         all("f2", actions::profile::RenameSelected, SWITCH),
+        all("ctrl-enter", actions::profile::ConnectSelectedNow, SWITCH),
+        all("enter", actions::palette::Confirm, SWITCH_ASKS),
+        all("escape", actions::palette::Close, SWITCH_ASKS),
         all("secondary-s", actions::layouts::SaveNew, LAYOUTS),
         all(
             "secondary-enter",
@@ -803,6 +817,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", accounts::send_as::Cancel, SEND_AS),
         all("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         all("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
+        all("enter", accounts::long_message::SendAsFile, LONG),
+        all("alt-m", accounts::long_message::SendAsMessage, LONG),
+        all("alt-r", accounts::long_message::ToggleRemember, LONG),
+        all("escape", accounts::send_as::Cancel, LONG),
         all("enter", accounts::paste::Confirm, PASTE),
         all("escape", accounts::paste::Cancel, PASTE),
     ]);
@@ -959,6 +977,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g u", accounts::GoToUnread, TL),
             bare("g b", accounts::ReturnToRow, TL),
             bare("g b", accounts::ReturnToRow, THREAD_ROW),
+            bare("g @", accounts::GoToNextMention, TL),
+            bare("g o", accounts::GoToReplied::default(), TL),
             all("enter", report::Send, REPORT),
             all("escape", report::Cancel, REPORT),
         ]);
@@ -1057,6 +1077,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-k", person::SelectPreviousRoom, PERSON),
             all("shift-up", person::SelectPreviousRoom, PERSON),
             all("enter", person::OpenRoom::default(), PERSON),
+            bare("a", person::NextAccount, PERSON),
             bare("j", source::ScrollDown, PERSON),
             all("down", source::ScrollDown, PERSON),
             bare("k", source::ScrollUp, PERSON),
@@ -1178,7 +1199,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 crate::unlock::actions::Submit,
                 "UnlockPassphrase > Input",
             ),
+            // A form with no field: enter presses its main button.
+            all("enter", crate::unlock::actions::Submit, "Unlock && plain"),
             all("secondary-q", crate::unlock::actions::Quit, "Unlock"),
+            all("escape", crate::unlock::actions::Back, "Unlock"),
+            all("secondary-o", crate::unlock::actions::AddKeyFile, "Unlock"),
+            all("alt-o", crate::unlock::actions::ForgetKeyFiles, "Unlock"),
+            all(
+                "secondary-shift-o",
+                crate::unlock::actions::AddNewKeyFile,
+                "Unlock",
+            ),
+            all(
+                "alt-shift-o",
+                crate::unlock::actions::ForgetNewKeyFiles,
+                "Unlock",
+            ),
+            all("alt-l", crate::unlock::actions::StartOver, "Unlock"),
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),
@@ -1239,7 +1276,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::room_commands_actions as rooms;
         const ASKING: &str = "LeavingRoom && !Input";
         const ROOMS: &str = "RoomsQuestion && !Input";
-        rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
+        // The inbox's tab of invitations (D437).
+        const INVITES: &str = "Invites && !Input";
+        rows.extend([
+            bare("a", room::AcceptInvitation, INVITES),
+            all("secondary-enter", room::AcceptInvitation, INVITES),
+            bare("d", room::DeclineInvitation, INVITES),
+            all("secondary-backspace", room::DeclineInvitation, INVITES),
+            bare("shift-d", room::DeclineWithReason, INVITES),
+            all(
+                "secondary-shift-backspace",
+                room::DeclineWithReason,
+                INVITES,
+            ),
+        ]);
+        rows.extend([NAV, PAGE, INVITES].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
                 vim("space i d", room::DeclineInvitation, at),
@@ -1264,6 +1315,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
+            vim("space i j", room::JoinAgain, TL),
+            vim("space i j", room::JoinAgain, "Notifications && !Input"),
             vim("space i s", room::LeaveSpace, NAV),
             bare("y", room::leave_question::Confirm, ASKING),
             all("secondary-enter", room::leave_question::Confirm, ASKING),
@@ -1579,6 +1632,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("p", account::Pause::default(), AM),
+            bare("shift-p", account::Resume::default(), AM),
             bare("d", account::Devices::default(), AM),
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
@@ -1717,9 +1772,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
-            bare("]", inbox::NextFilter, IN),
-            bare("[", inbox::PrevFilter, IN),
+            bare("]", inbox::NextTab, IN),
+            bare("[", inbox::PrevTab, IN),
+            bare("}", inbox::NextFilter, IN),
+            bare("{", inbox::PrevFilter, IN),
             bare("r", inbox::ToggleRead, IN),
+            bare("e", inbox::ShowMore::default(), IN),
+            bare("o", inbox::LookFurther::default(), IN),
             all("enter", inbox::ConfirmMarkAll, ASKING),
             all("escape", inbox::CancelMarkAll, ASKING),
         ]);
@@ -1733,6 +1792,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             way: Some(way),
         };
         rows.extend([
+            all("secondary-shift-y", privacy::OpenDashboard, "Workspace"),
             vim("space o y", privacy::OpenDashboard, WS),
             bare("j", privacy::SelectNext, IN),
             all("down", privacy::SelectNext, IN),
@@ -1749,7 +1809,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("delete", privacy::Dismiss::default(), IN),
             bare("c", privacy::Check::default(), IN),
             bare("shift-c", privacy::CheckAll, IN),
-            bare("v", privacy::ToggleAddresses, IN),
+            bare("v", privacy::ToggleAddress::default(), IN),
+            bare("shift-v", privacy::ToggleAddresses, IN),
+            bare("h", privacy::MarkHomeNetwork::default(), IN),
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),
@@ -1780,6 +1842,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     }
     rows.extend(jump_rows(os));
     rows.extend(message_rows(os));
+    rows.extend(reading_rows(os));
     rows.extend(kyubi_rows(os));
     // The later binding wins: in Insert `ctrl-w` deletes a word, where the
     // `kyubi` preset has it close the tab.
@@ -1934,6 +1997,26 @@ fn message_rows(os: OperatingSystem) -> Vec<Row> {
         all(up, accounts::composer::LeaveUp, "Composer > Input"),
         all(down, accounts::composer::LeaveDown, "Composer > Input"),
     ]
+}
+
+/// Ways through a room's messages that work while one writes, in every
+/// preset (D521): to the newest message and to the next mention, by the
+/// panel modifier, which types nothing on `os` (D119).
+fn reading_rows(os: OperatingSystem) -> Vec<Row> {
+    let (newest, mention) = if matches!(os, OperatingSystem::Mac) {
+        ("ctrl-alt-end", "ctrl-alt-a")
+    } else {
+        ("alt-end", "alt-a")
+    };
+    ["Timeline && !Input", "Timeline > Composer > Input"]
+        .into_iter()
+        .flat_map(|context| {
+            [
+                all(newest, accounts::SelectNewestRow, context),
+                all(mention, accounts::GoToNextMention, context),
+            ]
+        })
+        .collect()
 }
 
 /// The rows of the `kyubi` preset on `os` (D101, D119): bare keys

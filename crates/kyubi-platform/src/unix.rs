@@ -6,6 +6,10 @@
 
 use std::ffi::CStr;
 use std::io;
+use std::path::Path;
+use std::ptr::NonNull;
+
+use crate::{FolderFacts, Owner, Rights};
 
 /// The longest host name read: POSIX's `HOST_NAME_MAX` is 64 on Linux and
 /// 255 on macOS and the BSDs, without the NUL.
@@ -19,6 +23,25 @@ const PASSWD_BUF_MAX: usize = 1 << 20;
 fn c_text(buf: &[u8]) -> String {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(buf.get(..end).unwrap_or_default()).into_owned()
+}
+
+/// Whose `dir` is, and its mode bits.
+#[expect(unsafe_code, reason = "POSIX user query (D35)")]
+pub(crate) fn folder_facts(dir: &Path) -> io::Result<FolderFacts> {
+    use std::os::unix::fs::MetadataExt as _;
+    let about = std::fs::metadata(dir)?;
+    // SAFETY: takes nothing and cannot fail.
+    let user = unsafe { libc::geteuid() };
+    let owner = match about.uid() {
+        uid if uid == user => Owner::CurrentUser,
+        0 => Owner::System,
+        _ => Owner::Other,
+    };
+    Ok(FolderFacts {
+        owner,
+        rights: Rights::Mode(about.mode() & 0o7777),
+        volume_keeps_rights: true,
+    })
 }
 
 /// The host name, from `gethostname`.
@@ -102,4 +125,97 @@ pub(crate) fn set_attribute(file: &std::fs::File, name: &CStr, value: &[u8]) -> 
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// New memory of `len` bytes, all zero, at a page boundary, which is never
+/// given back; and whether the system keeps it out of its page file. On Linux
+/// it is also left out of dumps, and a child process gets zeros for it.
+#[expect(unsafe_code, reason = "POSIX memory locking (D35, D639)")]
+pub(crate) fn locked_pages(len: usize) -> io::Result<(NonNull<u8>, bool)> {
+    // SAFETY: a new private mapping of no file, wherever the system has room,
+    // touches no memory that is in use.
+    let memory = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            len,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON,
+            -1,
+            0,
+        )
+    };
+    if memory == libc::MAP_FAILED {
+        return Err(io::Error::last_os_error());
+    }
+    let start = NonNull::new(memory.cast::<u8>()).ok_or(io::ErrorKind::OutOfMemory)?;
+    // SAFETY: the `len` bytes at `memory` were mapped above.
+    let locked = unsafe { libc::mlock(memory, len) } == 0;
+    #[cfg(target_os = "linux")]
+    for advice in [libc::MADV_DONTDUMP, libc::MADV_WIPEONFORK] {
+        // SAFETY: as above, and neither advice changes the bytes here. A
+        // kernel that knows one of them not refuses it, which changes nothing.
+        let _refused = unsafe { libc::madvise(memory, len, advice) };
+    }
+    Ok((start, locked))
+}
+
+/// Keeps this process from leaving a core dump. On Linux the limit is one
+/// byte and not none: the kernel ignores a limit of zero where a program such
+/// as systemd-coredump takes the dumps, and gives up a dump whose limit is
+/// one (`fs/coredump.c`, read at v6.12); a file of one byte is too small for
+/// it to begin.
+#[expect(unsafe_code, reason = "POSIX resource limit (D632)")]
+pub(crate) fn no_core_dumps() -> io::Result<()> {
+    let bytes = libc::rlim_t::from(cfg!(target_os = "linux"));
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` is a writable `rlimit`.
+    if unsafe { libc::getrlimit(libc::RLIMIT_CORE, &raw mut limit) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // A limit may always be lowered, and never raised again.
+    let bytes = bytes.min(limit.rlim_max);
+    let lowered = libc::rlimit {
+        rlim_cur: bytes,
+        rlim_max: bytes,
+    };
+    // SAFETY: `lowered` is a readable `rlimit`.
+    if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &raw const lowered) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Has the kernel refuse the user's other programs this process's memory and
+/// the rest of its `/proc` entry.
+#[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "Linux process attribute (D632)")]
+pub(crate) fn refuse_others() -> io::Result<()> {
+    let unused: libc::c_ulong = 0;
+    // SAFETY: PR_SET_DUMPABLE takes one number and no pointer.
+    let status = unsafe { libc::prctl(libc::PR_SET_DUMPABLE, unused, unused, unused, unused) };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Has the kernel refuse a debugger from now on.
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "macOS process attribute (D632)")]
+pub(crate) fn refuse_others() -> io::Result<()> {
+    // SAFETY: PT_DENY_ATTACH reads neither the address nor the data.
+    let status = unsafe { libc::ptrace(libc::PT_DENY_ATTACH, 0, std::ptr::null_mut(), 0) };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// The BSDs have no call for it that kyubi uses.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn refuse_others() -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }

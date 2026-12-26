@@ -40,7 +40,6 @@ use super::Workspace;
 use super::broadcast::ForwardRoom;
 use super::focused_row::{MessagePanel, PanelRow};
 use super::media::file_of;
-use super::send_as::PendingSend;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::switcher::{Destination, How};
@@ -570,7 +569,7 @@ impl Workspace {
         let asks = self
             .timeline_ui
             .get(&at.panel)
-            .is_some_and(|ui| matches!(ui.send_confirm, Some(PendingSend::Text { .. })));
+            .is_some_and(super::TimelineUi::asks_to_send);
         let waits = asks
             || self
                 .panel_numbered(at.panel)
@@ -660,7 +659,7 @@ impl Workspace {
                 model.handle.command(fetch).is_ok()
             });
         if !asked {
-            return self.say("Refused: the account has stopped", cx);
+            return self.say("Refused: the account is not connected", cx);
         }
         let task = cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
@@ -698,7 +697,7 @@ impl Workspace {
         let file = match answer {
             Ok(Ok(file)) => file,
             Ok(Err(why)) => return self.say(failed(&why), cx),
-            Err(_stopped) => return self.say(failed(&"the account has stopped"), cx),
+            Err(_stopped) => return self.say(failed(&"the account is not connected"), cx),
         };
         if !self.still_at(to) {
             return self.say(failed(&"its room is no longer open"), cx);
@@ -713,7 +712,10 @@ impl Workspace {
             Placed::Review => {}
             refused => return self.say_not_placed(refused, cx),
         }
-        let (bytes, name) = file.into_parts();
+        let (bytes, name) = match file.into_parts() {
+            Ok(parts) => parts,
+            Err(why) => return self.say(failed(&why), cx),
+        };
         self.open_review(to.panel, bytes, name, window, cx);
         let review = self.review_dialogs.dialogs.get_mut(&to.panel);
         if let Some(review) = review {

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Context, Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{NodeView, OpenKind, PanelId, Region};
+use kyubi_core::membership::JoinRule;
 use kyubi_core::person::{Cause, DeviceReads};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
@@ -18,28 +19,29 @@ use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::downloads::FileKey;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, Power, Role};
 use kyubi_matrix::account::person::{
-    Asked, CutText, DeviceOf, MutualRoom, OtherField, PersonCommand, PersonDetails, PersonEvent,
-    PersonIn, ProfileFields, Verified,
+    Asked, CutText, DeviceOf, OtherField, PersonCommand, PersonDetails, PersonEvent, PersonIn,
+    PersonRef, ProfileFields, RoleThere, SeenRoom, Verified,
 };
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey};
 use kyubi_matrix::account::reporting::Subject;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow, UserKey};
+use kyubi_matrix::account::rows::{Keys, RoomKey, RowKey, TimelineRow, UserKey};
+use kyubi_matrix::account::spaces::SpaceRef;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::person::actions as person;
 use super::super::row_actions::TimelineUi;
 use super::super::{PanelKind, Workspace};
-use super::{message_row, workspace};
+use super::{message_row, workspace_of};
 use crate::snapshot::ModelSnap;
 
 /// Whom the tests look at: user 5 in room 1.
-const HANA: PersonIn = PersonIn {
+pub(super) const HANA: PersonIn = PersonIn {
     room: RoomKey(1),
     user: UserKey(5),
 };
 
 /// What the fake heard, written out.
-type Heard = Arc<Mutex<Vec<String>>>;
+pub(super) type Heard = Arc<Mutex<Vec<String>>>;
 
 /// An actor that records what a person view asks, has no direct chat with
 /// anybody, and starts one in room 8.
@@ -71,6 +73,19 @@ impl AccountHandle for Knowing {
                 format!("ask {} {}", person.user.0, why(cause))
             }
             Command::Person(PersonCommand::Close { person }) => format!("close {}", person.user.0),
+            Command::Person(PersonCommand::Look { .. }) => "look".to_owned(),
+            Command::Person(PersonCommand::EndLook { .. }) => "end look".to_owned(),
+            Command::Person(PersonCommand::LookAsk { cause, turn, .. }) => {
+                let mut said = format!("turn {}", why(cause));
+                for (on, what) in [
+                    (turn.online, " online"),
+                    (turn.rooms, " rooms"),
+                    (turn.names, " names"),
+                ] {
+                    said.push_str(if on { what } else { "" });
+                }
+                said
+            }
             Command::Members(MembersCommand::OpenChat { member, done }) => {
                 let _answered = done.send(Err(ChatError::NoChat));
                 format!("chat {}", member.0)
@@ -81,6 +96,10 @@ impl AccountHandle for Knowing {
             }
             Command::RequestMemberVerification { user, .. } => format!("verify {}", user.0),
             Command::ViewImage { file, .. } => format!("view {}", file.0),
+            Command::LoadAvatars { wants } => {
+                let wants: Vec<String> = wants.iter().map(|w| w.avatar.0.to_string()).collect();
+                format!("pictures {}", wants.join(" "))
+            }
             Command::LoadPreviews { wants } => {
                 // What the media rules decide on is not the view's to ask.
                 let clicked: Vec<String> = wants
@@ -114,20 +133,43 @@ impl AccountHandle for Knowing {
 }
 
 /// What was heard since the last call.
-fn said(heard: &Heard) -> Vec<String> {
+pub(super) fn said(heard: &Heard) -> Vec<String> {
     heard
         .lock()
         .map_or_else(|_| Vec::new(), |mut h| std::mem::take(&mut *h))
 }
 
-fn text(text: &str) -> CutText {
+pub(super) fn text(text: &str) -> CutText {
     CutText {
         text: text.to_owned(),
         cut: false,
     }
 }
 
-fn details() -> PersonDetails {
+/// Room `!<id>:example.org` as an account sees it that calls it `room`, with
+/// the person in it.
+pub(in crate::workspace) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
+    let keys = Keys::default();
+    let full = format!("!{id}:example.org");
+    let interned = keys.room(full.as_str().try_into().expect("a room ID"));
+    SeenRoom {
+        handle: SpaceRef::of(&keys, interned).expect("an interned room"),
+        room: RoomKey(room),
+        name: name.to_owned(),
+        face: Face::default(),
+        space: false,
+        rule: JoinRule::Invite,
+        person: true,
+        nick: None,
+        role: Some(RoleThere {
+            role: Role::User,
+            power: Power::Level(0),
+            everyone: 0,
+        }),
+    }
+}
+
+pub(in crate::workspace) fn details() -> PersonDetails {
     let mut profile = ProfileFields::default();
     profile.name = Some(text("Hana on tour"));
     profile.status = Some(text("Out for tea"));
@@ -145,6 +187,7 @@ fn details() -> PersonDetails {
         this: false,
     };
     PersonDetails {
+        who: PersonRef::of("@hana:example.org").expect("a user ID"),
         user_id: "@hana:example.org".to_owned(),
         own: false,
         name: Some("Hana".to_owned()),
@@ -153,7 +196,6 @@ fn details() -> PersonDetails {
         whole: Some(FileKey(4)),
         banner: None,
         membership: Some(Membership::Joined),
-        role: Some((Role::Moderator, Power::Level(50))),
         verified: Verified::No,
         devices: vec![
             device("Kitchen tablet", "TABLETID", DeviceReads::Reads),
@@ -164,25 +206,36 @@ fn details() -> PersonDetails {
         devices_asked: Asked::No,
         profile: Some(Arc::new(profile)),
         profile_asked: Asked::Answered,
-        mutual: (1..=20)
-            .map(|room| MutualRoom {
-                room: RoomKey(room),
-                name: format!("room {room}"),
-                face: Face::default(),
-            })
-            .collect(),
+        rooms: Arc::new(
+            (1..=20)
+                .map(|room| seen(&format!("r{room}"), room, &format!("room {room:02}")))
+                .collect(),
+        ),
         mutual_asked: Asked::Answered,
     }
 }
 
 /// A window on room 1 with a message of user 5 selected in it.
 fn in_room(cx: &mut TestAppContext) -> (Entity<Workspace>, Heard, u64, &mut VisualTestContext) {
-    let heard = Heard::default();
-    let handle = Arc::new(Knowing {
+    let (workspace, mut heard, panel, cx) = in_room_of(cx, 1);
+    (workspace, heard.remove(0), panel, cx)
+}
+
+/// An account that records what a person view asks.
+pub(super) fn knowing(heard: &Heard) -> Arc<dyn AccountHandle> {
+    Arc::new(Knowing {
         acct: AcctId::new_random(),
-        heard: Arc::clone(&heard),
-    });
-    let (workspace, cx) = workspace(cx, handle);
+        heard: Arc::clone(heard),
+    })
+}
+
+/// The same with `count` accounts, the room being the first one's.
+pub(super) fn in_room_of(
+    cx: &mut TestAppContext,
+    count: usize,
+) -> (Entity<Workspace>, Vec<Heard>, u64, &mut VisualTestContext) {
+    let heard: Vec<Heard> = (0..count).map(|_| Heard::default()).collect();
+    let (workspace, cx) = workspace_of(cx, heard.iter().map(knowing).collect());
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });
@@ -220,7 +273,7 @@ fn say_by(ws: &mut Workspace, user: UserKey, cx: &mut Context<'_, Workspace>) {
 }
 
 /// Focuses the panel numbered `raw`.
-fn to_panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, raw: u64) {
+pub(super) fn to_panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, raw: u64) {
     workspace.update_in(cx, |ws, window, cx| {
         let panel = ws.panel_numbered(raw).expect("the panel is open");
         let group = ws.layout.group_of(panel).expect("it is in a group");
@@ -229,7 +282,7 @@ fn to_panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, raw: u64)
     settle(cx);
 }
 
-fn settle(cx: &mut VisualTestContext) {
+pub(super) fn settle(cx: &mut VisualTestContext) {
     for _ in 0..2 {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -237,7 +290,11 @@ fn settle(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn tell(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, details: PersonDetails) {
+pub(super) fn tell(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    details: PersonDetails,
+) {
     workspace.update(cx, |ws, cx| {
         let event = PersonEvent::Read {
             person: HANA,
@@ -248,7 +305,10 @@ fn tell(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, details: Pers
     settle(cx);
 }
 
-fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (PanelId, PanelKind) {
+pub(super) fn focused(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (PanelId, PanelKind) {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let panel = ws.layout.focused_panel();
@@ -256,7 +316,7 @@ fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (PanelI
     })
 }
 
-fn model(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> ModelSnap {
+pub(super) fn model(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> ModelSnap {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         ws.panel_model(ws.layout.focused_panel(), cx)
@@ -264,7 +324,7 @@ fn model(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> ModelSnap
     })
 }
 
-fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| {
         let status = workspace.read(cx).status.as_ref();
         status.map(|status| status.text().to_string())
@@ -377,7 +437,6 @@ fn a_persons_ids_are_drawn_and_copied_and_nowhere_else(cx: &mut TestAppContext) 
         "Likes trains.",
         "Kitchen tablet",
         "not_signed",
-        "moderator",
         "room 20",
         "other_fields: 1",
         "fields_open: true",
@@ -482,6 +541,7 @@ fn an_account_that_leaves_takes_its_people_along(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, cx| {
         ws.empty_slot(0, cx);
         assert!(!ws.person.shows_anybody());
+        assert!(!ws.through.holds_anything());
     });
 }
 

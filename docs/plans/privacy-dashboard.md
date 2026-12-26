@@ -2,9 +2,13 @@
 
 Status: the first phase is **decided** and built
 ([D590 to D593](../architecture.md#decision-records), 2026-12-23;
-[ui-and-keyboard.md](../ui-and-keyboard.md#the-privacy-dashboard)); the
-second and third are **proposed**. Researched 2026-12-09 and checked
-against `master` on 2026-12-23: see
+[ui-and-keyboard.md](../ui-and-keyboard.md#the-privacy-dashboard)), and
+so is the second ([D594 to D596](../architecture.md#decision-records),
+2026-12-25). Of the third, what an address says is built
+([D980 to D982](../architecture.md#decision-records), 2026-12-26) from
+tables that ship with kyubi, with nothing asked of anybody; the check of
+the exit address over the network is **proposed**. Researched 2026-12-09
+and checked against `master` on 2026-12-23: see
 [What changed since](#what-changed-since-this-plan-was-written). Where
 the two disagree, the decision records win. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).

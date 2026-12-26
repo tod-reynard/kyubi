@@ -344,7 +344,7 @@ pub enum CryptoError {
     #[error(transparent)]
     HeldBack(#[from] super::read_only::HeldBack),
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 

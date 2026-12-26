@@ -26,6 +26,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
+use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
@@ -39,6 +40,7 @@ use self::actions::{At, Subject};
 use super::account_page::actions as account_actions;
 use super::forward::actions::Forward;
 use super::inbox::Line;
+use super::members::MemberAct;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
 use super::navigator::tab_key;
@@ -248,8 +250,9 @@ const USUAL_ORDER: &str = "Use the usual order";
 struct Item {
     /// Names it in its accessibility ID, `kyubi.menu.item.<id>`.
     id: &'static str,
-    label: &'static str,
-    action: Box<dyn Action>,
+    label: SharedString,
+    /// What it does; none for a line that only says something.
+    action: Option<Box<dyn Action>>,
     /// Whether the action acts on what is selected or focused, so that the
     /// subject is chosen again before it runs. Otherwise the action names
     /// its object itself.
@@ -267,7 +270,28 @@ struct Items {
 }
 
 impl Items {
-    fn push(&mut self, id: &'static str, label: &'static str, action: Box<dyn Action>, on: bool) {
+    fn push(
+        &mut self,
+        id: &'static str,
+        label: impl Into<SharedString>,
+        action: Box<dyn Action>,
+        on: bool,
+    ) {
+        self.add(id, label.into(), Some(action), on);
+    }
+
+    /// A line that says something and does nothing.
+    fn says(&mut self, id: &'static str, label: impl Into<SharedString>) {
+        self.add(id, label.into(), None, false);
+    }
+
+    fn add(
+        &mut self,
+        id: &'static str,
+        label: SharedString,
+        action: Option<Box<dyn Action>>,
+        on: bool,
+    ) {
         self.all.push(Item {
             id,
             label,
@@ -391,11 +415,12 @@ impl Workspace {
             self.read_rights(account, room, cx);
         }
         let (label, items) = self.menu_items(&subject, window, cx);
-        if items.is_empty() {
+        let first = items.iter().position(|item| item.action.is_some());
+        let Some(selected) = first else {
             self.status = Some("Refused: there is nothing to do with that".into());
             cx.notify();
             return;
-        }
+        };
         let at = open.at.map_or_else(
             || self.menu_place(&subject, window, cx),
             |at| point(px(at.x), px(at.y)),
@@ -419,7 +444,7 @@ impl Workspace {
                 subject,
                 label,
                 items,
-                selected: 0,
+                selected,
                 at,
                 tokens,
                 back: window.focused(cx),
@@ -494,10 +519,12 @@ impl Workspace {
     /// The inbox's selected row.
     fn selected_in_inbox(&self) -> Option<Subject> {
         Some(match self.inbox_line()? {
-            Line::Room { at, .. } => Subject::Inbox {
-                room: self.interned_context(at.0, at.1),
-                message: None,
-            },
+            Line::Room { at, .. } | Line::More { at, .. } | Line::Older { at, .. } => {
+                Subject::Inbox {
+                    room: self.interned_context(at.0, at.1),
+                    message: None,
+                }
+            }
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
@@ -578,7 +605,7 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(*room, *message, cx);
+                    self.select_inbox_row(*room, *message, None, cx);
                 }
             }
             Subject::Composer { panel } => {
@@ -717,7 +744,20 @@ impl Workspace {
                 if !acts.is_empty() {
                     items.on_chosen("mark", "Mark", members::Mark);
                 }
+                let role = self.chosen_role(*panel).map(|role| role.exact);
+                // Whoever may not change it is told it all the same.
+                if let Some(role) = &role
+                    && !acts.iter().any(|(act, _)| *act == MemberAct::SetRole)
+                {
+                    items.says("role", format!("Role: {role}"));
+                }
                 for (act, label) in acts {
+                    let label: SharedString = match &role {
+                        Some(role) if act == MemberAct::SetRole => {
+                            format!("{label} (now: {role})").into()
+                        }
+                        _ => label.into(),
+                    };
                     items.push(act.id(), label, act.action(), true);
                 }
                 "Member"
@@ -1073,7 +1113,7 @@ impl Workspace {
     fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
         use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
         let Some(line) = self
-            .inbox_place(room, message)
+            .inbox_place(room, message, None)
             .and_then(|at| self.inbox.lines.get(at).copied())
         else {
             return;
@@ -1086,9 +1126,15 @@ impl Workspace {
             items.line();
             items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
         }
-        if !line.is_invitation() {
-            items.line();
-            let (account, room) = line.place();
+        items.line();
+        let (account, room) = line.place();
+        if line.is_invitation() {
+            self.membership_items(items, account, room);
+        } else if let Some(out) = self.put_out_of(account, room) {
+            if rejoins(&out.removal) {
+                items.on_chosen("join_again", "Join again", membership::JoinAgain);
+            }
+        } else {
             self.quiet_items(items, account, room);
         }
     }
@@ -1195,6 +1241,13 @@ impl Workspace {
         );
         let of = Some(account);
         items.line();
+        if self.rests(account - 1) {
+            let connect = account_actions::Resume { account: of };
+            items.named("resume", "Connect", connect);
+        } else if self.can_pause(account - 1) {
+            let pause = account_actions::Pause { account: of };
+            items.named("pause", "Pause", pause);
+        }
         if self.uses_tor(account - 1) {
             let circuit = account_actions::NewTorCircuit { account: of };
             items.named("new_circuit", "New Tor circuit", circuit);
@@ -1633,9 +1686,18 @@ impl Workspace {
 }
 
 impl ContextMenu {
+    /// Selects the next or the previous entry that does something.
     fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
         let n = self.items.len().max(1);
-        self.selected = (self.selected + if forward { 1 } else { n - 1 }) % n;
+        let by = if forward { 1 } else { n - 1 };
+        let mut to = self.selected;
+        for _ in 0..n {
+            to = (to + by) % n;
+            if self.items.get(to).is_some_and(|item| item.action.is_some()) {
+                break;
+            }
+        }
+        self.selected = to;
         cx.notify();
     }
 
@@ -1650,7 +1712,10 @@ impl ContextMenu {
         let Some(item) = self.items.get(self.selected) else {
             return self.close(window, cx);
         };
-        let run = (item.action.boxed_clone(), item.on_chosen);
+        let Some(action) = &item.action else {
+            return;
+        };
+        let run = (action.boxed_clone(), item.on_chosen);
         let (subject, back) = (self.subject.clone(), self.back.clone());
         let _gone = self.workspace.update(cx, |w, cx| {
             w.close_menu(back.as_ref(), window, cx);
@@ -1672,17 +1737,35 @@ impl ContextMenu {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
+        let Some(action) = &item.action else {
+            // Read with the entries around it; no key and no press selects it.
+            return div()
+                .id(SharedString::from(format!("menu-item-{}", item.id)))
+                .debug_selector(|| format!("menu-item-{}", item.id))
+                .role(Role::MenuItem)
+                .aria_label(item.label.clone())
+                .accessibility_id(format!("kyubi.menu.item.{}", item.id))
+                .aria_position_in_set(ix + 1)
+                .aria_size_of_set(self.items.len())
+                .px(scaled(9.))
+                .py(scaled(4.))
+                .text_size(scaled(12.5))
+                .text_color(t.text_muted)
+                .truncate()
+                .child(item.label.clone())
+                .into_any_element();
+        };
         let selected = ix == self.selected;
         // The binding in force where the focus was, as the palette has it.
         let keys = self
             .back
             .as_ref()
-            .and_then(|back| a11y::shortcut(item.action.as_ref(), back, window, cx));
+            .and_then(|back| a11y::shortcut(action.as_ref(), back, window, cx));
         let menu = cx.entity().downgrade();
         div()
             .id(SharedString::from(format!("menu-item-{}", item.id)))
             .role(Role::MenuItem)
-            .aria_label(item.label)
+            .aria_label(item.label.clone())
             .keys_on(selected)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.items.len())
@@ -1722,7 +1805,13 @@ impl ContextMenu {
             .text_size(scaled(12.5))
             .text_color(t.text)
             .when(selected, |d| d.bg(t.selection))
-            .child(div().flex_1().min_w_0().truncate().child(item.label))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(item.label.clone()),
+            )
             .children(keys.map(|keys| {
                 div()
                     .flex_none()
