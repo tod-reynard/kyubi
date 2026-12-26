@@ -51,7 +51,6 @@ use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::room_settings::RoomChange;
 use kyubi_settings::edit::EditOp;
-use kyubi_settings::read::Section as FileSection;
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
 use kyubi_settings::shape::{Shape, one_line};
@@ -111,6 +110,9 @@ gpui::actions!(
         LeaveSearch,
         /// Empty the search field and go back to the settings.
         ClearSearch,
+        /// Open the settings file shown, or the profile's, in your text
+        /// editor, and make it first if there is none.
+        OpenFile,
     ]
 );
 
@@ -468,7 +470,7 @@ const FILE_SCOPES: [Scope; 5] = [
 fn refused(meta: &SettingMeta, scope: Scope) -> Option<&'static str> {
     let slot = Slot {
         scope,
-        condition_block: false,
+        condition: None,
     };
     match kyubi_settings::convert::file_permits(meta, slot) {
         SlotPermit::Never(reason) => Some(reason.code()),
@@ -803,6 +805,27 @@ fn target_file(target: &Target) -> FileId {
     }
 }
 
+/// The file that `subject`'s editor edits in with its `target`th scope
+/// chosen, if the user may open it as text: the application's or a
+/// profile's.
+pub fn file_of(subject: &Subject, target: usize) -> Option<FileId> {
+    let targets = subject.targets();
+    let edited = targets.get(target.min(targets.len().saturating_sub(1)))?;
+    Some(target_file(edited)).filter(|id| matches!(id, FileId::Application | FileId::Profile(_)))
+}
+
+/// A settings file as messages name it.
+pub(crate) fn file_label(id: &FileId) -> String {
+    let say = |name: &str| layer_label(name, Reader::Eye, &[]);
+    match id {
+        FileId::Application => say("application"),
+        FileId::Profile(name) => say(&format!("profile:{name}")),
+        FileId::Account(_) | FileId::Rooms(_) => say("account"),
+        FileId::UserPolicy => say("policy"),
+        FileId::MachinePolicy => say("machine-policy"),
+    }
+}
+
 /// A file section's name for "Also set in", without an identifier.
 fn section_name(id: &FileId, section: &kyubi_settings::read::Section, subject: &Subject) -> String {
     let file = match id {
@@ -1034,10 +1057,14 @@ impl Found {
         let targets = subject.targets();
         let inspection = stack.inspect(meta.key)?;
         let occurrences = settings.occurrences(meta.key);
-        let holds = |target: &Target| {
-            let place = (target_file(target), FileSection::top());
-            occurrences.contains(&place)
+        // The plain values of a scope's file, or the file's block for this
+        // system where that sets the setting (D530).
+        let place = |target: &Target| {
+            let file = target_file(target);
+            let section = settings.own_section(&file, meta.key);
+            (file, section)
         };
+        let holds = |target: &Target| occurrences.contains(&place(target));
         let permitted: Vec<bool> = targets
             .iter()
             .map(|t| refused(meta, target_scope(t)).is_none())
@@ -1050,18 +1077,18 @@ impl Found {
             .into_iter()
             .flatten()
             .find(|i| targets.get(*i).is_some_and(holds));
+        let shown_section = reset_in.and_then(|i| targets.get(i)).map(place);
         let own = reset_in
             .and_then(|i| targets.get(i))
             .and_then(target_origin)
-            .and_then(|origin| {
+            .zip(shown_section.as_ref())
+            .and_then(|(origin, (_, section))| {
+                let conditions = section.condition.as_deref().unwrap_or_default();
                 inspection
                     .layers
                     .iter()
-                    .position(|l| l.origin == origin && l.conditions.is_empty() && !l.unread)
+                    .position(|l| l.origin == origin && l.conditions == conditions && !l.unread)
             });
-        let shown_section = reset_in
-            .and_then(|i| targets.get(i))
-            .map(|t| (target_file(t), FileSection::top()));
         let mut also_set_in: Vec<String> = occurrences
             .iter()
             .filter(|place| shown_section.as_ref() != Some(*place))
@@ -1950,6 +1977,37 @@ mod tests {
             "[dm] for this account (could not be read)"
         );
         assert_eq!(row(&view, "composer.send_key").origin, "default");
+    }
+
+    /// A value in the file's block for this system is the file's own: the row
+    /// shows it, names the block and offers to reset it. One in another
+    /// system's block changes nothing here (D530).
+    #[test]
+    fn rows_show_the_block_for_this_system() {
+        use kyubi_core::keys::System;
+        let text = "{ \"composer.send_key\": \"enter\", \
+            \"[os=linux]\": { \"composer.send_key\": \"ctrl-enter\" }, \
+            \"[os=macos]\": { \"timeline.show_membership_events\": false } }";
+        let dir = config("systems", &[("profiles/default/settings.jsonc", text)]);
+        let mut settings = load(&dir);
+        let subject = window();
+        let shown = |settings: &Settings| {
+            let view = shown_in(settings, &subject, 1, "");
+            let send = row(&view, "composer.send_key");
+            let events = row(&view, "timeline.show_membership_events");
+            [send, events].map(|r| (r.value.clone(), r.origin.clone(), r.reset_in))
+        };
+        settings.set_system(System::Linux);
+        let [send, events] = shown(&settings);
+        assert_eq!(send.0, "\"ctrl-enter\"");
+        assert_eq!(send.1, "[os=linux] in profile:default");
+        assert_eq!(send.2, Some(1), "it can be reset here");
+        assert_eq!((events.1.as_str(), events.2), ("default", None));
+        settings.set_system(System::MacOs);
+        let [send, events] = shown(&settings);
+        assert_eq!(send.0, "\"enter\"");
+        assert_eq!(send.1, "profile:default");
+        assert_eq!(events.1, "[os=macos] in profile:default");
     }
 
     /// The rows follow the registry; each shows its value, its origin, the

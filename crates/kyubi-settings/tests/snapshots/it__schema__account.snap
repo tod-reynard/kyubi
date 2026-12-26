@@ -3128,7 +3128,20 @@ expression: s
     }
   },
   "patternProperties": {
-    "^(\\[[a-z_]+\\])+$": {
+    "^(\\[os=(linux|macos|windows)\\])+$": {
+      "type": "object",
+      "properties": {
+        "(as in the section)": {
+          "without": [
+            "$schema",
+            "rooms",
+            "spaces"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
       "type": "object",
       "properties": {
         "calls.enabled": {
@@ -7611,7 +7624,18 @@ expression: s
         }
       },
       "patternProperties": {
-        "^(\\[[a-z_]+\\])+$": {
+        "^(\\[os=(linux|macos|windows)\\])+$": {
+          "type": "object",
+          "properties": {
+            "(as in the section)": {
+              "without": [
+                "settings_parent"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
           "type": "object",
           "properties": {
             "calls.enabled": {
@@ -12148,7 +12172,18 @@ expression: s
         }
       },
       "patternProperties": {
-        "^(\\[[a-z_]+\\])+$": {
+        "^(\\[os=(linux|macos|windows)\\])+$": {
+          "type": "object",
+          "properties": {
+            "(as in the section)": {
+              "without": [
+                "settings_parent"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
           "type": "object",
           "properties": {
             "calls.enabled": {
