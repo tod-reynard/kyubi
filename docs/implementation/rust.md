@@ -696,6 +696,9 @@ Each sanctioned function carries
   trait impl the list cannot catch, so review does. Built 2026-12-13:
   `kyubi_ui::workspace::labels::system_zone`, for a timeline row's
   accessible label, under an `#[expect]` naming this reason.
+- **Decrypting an event in a test** (2026-12-23, dev-only): the `reads`
+  of `kyubi-matrix/tests/device_block.rs`, by which an invented account
+  shows whether it got the key of an invented message.
 - **`open_url` and `open_with_system`** (proposed): only the link
   opener, which asks `kyubi-core` whether the account's network policy
   allows leaving through the browser. Built 2026-12-07:

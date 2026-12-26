@@ -448,6 +448,13 @@ impl Workspace {
             person.rooms,
             &["person::SelectNextRoom", "person::SelectPreviousRoom"],
         );
+        needs(
+            person.devices,
+            &["person::SelectNextDevice", "person::SelectPreviousDevice"],
+        );
+        needs(person.blocks, &["person::BlockDevice"]);
+        needs(person.asks_all, &["person::BlockForAll"]);
+        needs(person.asks_others, &["person::BlockForOthers"]);
         needs(self.mutual_selected(), &["person::OpenRoom"]);
         needs(self.mutual_has_others(), &["person::NextAccount"]);
         let offered = self.membership_offers();

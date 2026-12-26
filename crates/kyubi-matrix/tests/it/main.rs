@@ -33,6 +33,8 @@ mod cross_verify;
 mod custom_reactions;
 #[path = "../databases.rs"]
 mod databases;
+#[path = "../device_block.rs"]
+mod device_block;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]

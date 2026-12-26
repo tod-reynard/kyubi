@@ -8136,3 +8136,95 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test activates its window first, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy and a resource limit on the proof of blocking one device, slip
+
+- **Check**: `cargo clippy` on `kyubi-core` with all targets, and Verus
+  on the module `person` alone, in the cloud container.
+- **Change under test**: the bodies and proofs of PV-9, PV-16 and PV-30
+  to PV-38 in `person.rs` (component 111).
+- **What failed**: `semicolon_if_nothing_returned` on a `proof` block
+  that ended a branch; and, on one text of the trimming,
+  `lemma_pv18_to_pv20_in_values` ran out of its resource limit, a lemma
+  the change did not touch.
+- **Cause**: a `proof` block as the last statement of a branch; and a
+  lemma in values that unfolded a recursive function nine deep, whose
+  cost went from 3.4 million units to over 30 million with unrelated
+  lines of the module.
+- **Bug**: none.
+- **Follow-up**: the block stands before the statement it is for; the
+  lemma calls `lemma_best_source` instead and takes 1.5 million units.
+  Its statement is unchanged.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-23, clippy and `inventory` on blocking one device, slip
+
+- **Check**: `cargo clippy --workspace --all-targets` and the
+  `inventory` tests of `kyubi-e2e`, in the cloud container.
+- **Change under test**: D444 as a whole, with the vendored
+  `matrix-sdk-crypto`.
+- **What failed**: clippy compiled the vendored crate's own tests, whose
+  crates and files the copy leaves out (218 errors), and named eight
+  smaller things in kyubi's own code; `inventory` found a test's use of
+  `Room::decrypt_event` that was no sanctioned site, and an inventory
+  row that named a module where it needs a function. After the fifth
+  change to the copy clippy named nine futures of `kyubi-matrix` that
+  had grown past 16 KiB.
+- **Cause**: `members = ["crates/*"]` takes in every vendored copy with
+  its test targets. The futures held a second set of the store's changes
+  while a save waited for its turn.
+- **Bug**: none.
+- **Follow-up**: the root workspace excludes the copy; the site is
+  listed and the row names `carry_out`; the copy boxes that part of a
+  save.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, clippy and the build on a merge of D444, an import and a path
+
+- **Check**: `cargo clippy --workspace --all-targets` on D444 merged
+  with the features that a landing ahead of it held.
+- **Change under test**: the keymap test of D444 that finds one key with
+  two meanings.
+- **What failed**: first E0252: both sides had added an import of
+  `BTreeMap`, which merges as text. Then, with the full path in its
+  place, `unused_qualifications`, since the other side's import makes
+  the path longer than it needs to be.
+- **Cause**: two features that need one name in one test file.
+- **Bug**: none.
+- **Follow-up**: the test keeps its keys in a list and needs no import.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a test of a blocked device that never ends, upstream
+
+- **Check**: the `it` tests of `kyubi-matrix` in a cloud container, with
+  those of `kyubi-ui` beside them.
+- **Change under test**: D444 merged with what a landing held.
+- **What failed**:
+  `device_block::a_blocked_device_reads_nothing_new_under_any_setting`
+  had done its work and then used a whole core for fourteen minutes, in
+  one of about a dozen runs of the suite.
+- **Cause**: the one of 2026-12-22: `wiremock` 0.6.5 waits for its lock
+  in `drop`, inside a poll whose budget tokio had used up. The stack
+  shows the server's `verify` under the test's own `drop`.
+- **Bug**: none in kyubi.
+- **Follow-up**: the tests that D444 adds drop their servers through
+  `tests/mock_server.rs`, and the one guard at the start of a new poll.
+  The other files stay with `TODO.md`, "Mock servers dropped in a fresh
+  poll".
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `person::a_known_device_is_blocked_at_once`, wrong test
+
+- **Check**: the `it` tests of `kyubi-matrix` in a cloud container, with
+  those of `kyubi-ui` beside them.
+- **Change under test**: D444 merged with what a landing held. Earlier
+  runs of the same test had passed.
+- **What failed**: the reading after the fifth act said that the device
+  is not blocked, once; then in 3 of 160 runs with forty at a time.
+- **Cause**: the test took the first reading after the act's answer. One
+  that began before the act can still come after that answer; the
+  follower hears of the change and sends a right one behind it.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test waits for the reading that shows the act, and
+  fails if none comes: 400 runs with forty at a time pass.
+- **Model**: Claude Opus 5.6 in Claude Code.

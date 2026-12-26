@@ -26,6 +26,7 @@ pub mod crypto;
 mod databases;
 pub mod deed;
 pub mod device;
+pub mod device_blocks;
 pub mod devices;
 pub mod downloads;
 pub mod drafts;
