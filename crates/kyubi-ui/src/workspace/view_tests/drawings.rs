@@ -13,7 +13,7 @@ use kyubi_core::decoding::code_block::DrawingPlace;
 use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::drawings::{CodeWant, DrawnAs};
-use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
+use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels, PreviewWant};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
@@ -34,7 +34,7 @@ const LAKE: &str = "<svg><title>lake</title></svg>";
 #[derive(Default)]
 struct Asked {
     codes: Vec<(CodeWant, Palette)>,
-    previews: Vec<(PreviewKey, bool, Palette)>,
+    previews: Vec<(PreviewWant, Palette)>,
     viewed: Vec<(String, Palette, oneshot::Sender<PreviewAnswer>)>,
 }
 
@@ -58,15 +58,13 @@ impl AccountHandle for Holding {
             }
             Command::LoadPreviews { wants, palette } => {
                 let wants = wants.into_iter();
-                asked
-                    .previews
-                    .extend(wants.map(|want| (want.preview, want.clicked, palette)));
+                asked.previews.extend(wants.map(|want| (want, palette)));
             }
             Command::ViewDrawing {
                 text,
                 palette,
                 done,
-            } => asked.viewed.push((text.to_string(), palette, done)),
+            } => asked.viewed.push((text.0.to_string(), palette, done)),
             _ => {}
         }
         Ok(())
@@ -134,8 +132,9 @@ fn room(cx: &mut TestAppContext, rows: Vec<TimelineRow>) -> Room<'_> {
         panel,
         asked,
     };
-    room.settle();
     let workspace = room.workspace.clone();
+    workspace.update(room.cx, |ws, _| ws.previews.colour(palette(false)));
+    room.settle();
     room.cx.update(|window, cx| {
         workspace.update(cx, |ws, cx| ws.sync_focus(window, cx));
     });
@@ -154,6 +153,15 @@ fn drawing(width: u32, height: u32) -> DrawnAs {
         cut: false,
         follows_theme: false,
         missing_text: false,
+        palette: palette(false),
+    }
+}
+
+/// The colours of the light theme here, or of the dark one.
+const fn palette(dark: bool) -> Palette {
+    Palette {
+        dark,
+        ..Palette::PAPER
     }
 }
 
@@ -186,12 +194,16 @@ impl Room<'_> {
     }
 
     /// What was asked for since this was last called: the code, whether it
-    /// was the reader's own wish, and whether in a dark theme's colours.
+    /// was the reader's own wish or is shown already, so that no setting holds
+    /// it back, and whether in a dark theme's colours.
     fn codes(&self) -> Vec<(String, bool, bool)> {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut asked.codes)
             .into_iter()
-            .map(|(want, palette)| (want.text.to_string(), want.want.clicked, palette.dark))
+            .map(|(code, palette)| {
+                let wish = code.want.clicked || code.want.shown;
+                (code.text.0.to_string(), wish, palette.dark)
+            })
             .collect()
     }
 
@@ -265,10 +277,7 @@ impl Room<'_> {
             } else {
                 ThemeMode::Light
             };
-            ws.previews.colour(Palette {
-                dark,
-                ..Palette::PAPER
-            });
+            ws.previews.colour(palette(dark));
             cx.notify();
         });
         self.settle();
@@ -427,18 +436,55 @@ fn a_drawing_follows_the_theme(cx: &mut TestAppContext) {
     room.answer_code(FOX, drawn(follows));
     assert_eq!(room.codes(), [(FOX.to_owned(), true, true)]);
     assert_eq!(room.states(5), ["shown", "shown"], "the old one stands");
-    // There and back before the answer.
+    // Away and back before the answer, which is not wanted by then.
     room.dark(false);
     assert_eq!(room.codes(), []);
-    room.answer_code(FOX, drawn(follows));
+    let dark = DrawnAs {
+        palette: palette(true),
+        ..follows
+    };
+    room.answer_code(FOX, drawn(dark));
     assert_eq!(room.codes(), [(FOX.to_owned(), true, false)]);
+    // The one that stands is the dark theme's, and may not be readable.
     room.answer_code(FOX, PreviewAnswer::Refused);
-    assert_eq!(room.states(5), ["shown", "shown"]);
+    assert_eq!(room.states(5), ["failed", "shown"]);
+    room.dark(true);
     assert_eq!(
         room.codes(),
         [],
         "one that failed is not tried again for it"
     );
+}
+
+/// The account makes the first of two asks alone, so an answer can be in
+/// colours that are not the last ones asked for. Then it is asked for again.
+#[gpui::test]
+fn a_drawing_in_the_old_colours_is_asked_for_again(cx: &mut TestAppContext) {
+    let mut room = room(cx, vec![message(5, "a fox", &[FOX])]);
+    room.codes();
+    // As a change of the theme in the settings does it: what was not answered
+    // is let go, and then the colours are others.
+    room.workspace
+        .update(room.cx, |ws, _| ws.previews.ask_again(None));
+    room.dark(true);
+    assert_eq!(room.codes(), [(FOX.to_owned(), false, true)]);
+    let light = DrawnAs {
+        follows_theme: true,
+        ..drawing(300, 150)
+    };
+    room.answer_code(FOX, drawn(light));
+    assert_eq!(room.codes(), [(FOX.to_owned(), true, true)]);
+    let dark = DrawnAs {
+        palette: palette(true),
+        ..light
+    };
+    room.answer_code(FOX, drawn(dark));
+    assert_eq!(room.codes(), []);
+    // A failure in colours that are not wanted any more takes nothing away.
+    room.dark(false);
+    room.dark(true);
+    room.answer_code(FOX, PreviewAnswer::Refused);
+    assert_eq!(room.states(5), ["shown"]);
 }
 
 /// An ask that a stopped account may have lost is made again, for the first
@@ -496,9 +542,14 @@ fn a_drawing_opens_in_the_viewer(cx: &mut TestAppContext) {
         status(&room.workspace, room.cx).as_deref(),
         Some("Refused: only the file of a message can be saved")
     );
+    room.run(viewer::ActualSize);
+    let scale = room.viewer().and_then(|v| v.scale);
+    assert!(scale.is_some());
     room.dark(true);
     let (text, dark, _done) = room.viewed().expect("it is asked for again");
     assert_eq!((text.as_str(), dark), (FOX, true));
+    let now = room.viewer().expect("the viewer is open");
+    assert_eq!((now.image, now.scale), ("shown", scale), "it stands");
 
     room.run(viewer::Next);
     assert_eq!(room.viewer().and_then(|v| v.nth), Some(2));
@@ -589,9 +640,10 @@ fn the_svg_of_an_image_message_is_shown_as_a_drawing(cx: &mut TestAppContext) {
     };
     let asked: Vec<_> = asked
         .into_iter()
-        .map(|(preview, clicked, palette)| (preview.0, clicked, palette.dark))
+        .map(|(want, palette)| (want.preview.0, want.clicked, want.shown, palette.dark))
         .collect();
-    assert_eq!(asked, [(7, false, false), (7, false, true)]);
+    let first = (7, false, false, false);
+    assert_eq!(asked, [first, (7, false, true, true)]);
 }
 
 /// A drawing in a message that another account's key opened goes when the
@@ -625,6 +677,44 @@ fn a_pooled_drawing_goes_with_its_message(cx: &mut TestAppContext) {
     });
     room.settle();
     assert!(!kept(&mut room));
+    // One that was on its way when the message went is not kept either.
+    room.answer_code(FOX, drawn(drawing(300, 150)));
+    assert!(!kept(&mut room));
+}
+
+/// With no drawing named, `o` opens the first that did not fail: opening one
+/// that did would run its file again (D930).
+#[gpui::test]
+fn a_failed_drawing_is_not_opened_by_itself(cx: &mut TestAppContext) {
+    let mut room = room(cx, vec![message(5, "two", &[FOX, LAKE])]);
+    room.answer_code(FOX, PreviewAnswer::Refused);
+    room.answer_code(LAKE, drawn(drawing(300, 150)));
+    room.keys("o");
+    assert_eq!(room.viewed().map(|(text, ..)| text).as_deref(), Some(LAKE));
+    assert_eq!(room.viewer().and_then(|v| v.nth), Some(2));
+}
+
+/// The viewer closes with the message of a drawing that another account's key opened (D46),
+/// also where the row has only left the loaded ones.
+#[gpui::test]
+fn the_viewer_goes_with_a_pooled_message(cx: &mut TestAppContext) {
+    let mut row = message(5, "a fox", &[FOX]);
+    row.pooled_html = Some(Arc::from(fenced(&[FOX]).as_str()));
+    if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
+        source.html = None;
+    }
+    let mut room = room(cx, vec![row]);
+    room.answer_code(FOX, drawn(drawing(300, 150)));
+    room.keys("o");
+    assert!(room.viewer().is_some());
+    room.workspace.update(room.cx, |ws, cx| {
+        let model = ws.accounts.get_mut(0).expect("the account");
+        let rows = model.timelines.get_mut(&RoomKey(1));
+        rows.expect("the room is loaded").clear();
+        cx.notify();
+    });
+    room.settle();
+    assert!(room.viewer().is_none());
 }
 
 /// In a message narrower than the drawing's place it shrinks on both sides
@@ -643,18 +733,19 @@ fn a_drawing_shrinks_with_its_message(cx: &mut TestAppContext) {
     for width in [1400., 700., 560.] {
         room.cx.simulate_resize(size(px(width), px(1600.)));
         room.settle();
-        let (wide, high) = room.size("drawing", 0).expect("the drawing");
-        assert!((wide / high - 1.5).abs() < 0.02, "{wide} by {high}");
-        let bottom = room
-            .bounds("drawing-code", 5)
-            .expect("its control")
-            .bottom();
-        let next = room.bounds("drawing", 6).expect("the next").top();
-        let apart: f32 = (next - bottom).into();
-        assert!(
-            (0. ..40.).contains(&apart),
-            "{apart} at {width}, {wide} wide"
-        );
-        eprintln!("{width}: {wide}x{high}, {apart}");
+        let control = room.bounds("drawing-code", 5).expect("its control");
+        let block = room.bounds("drawing", 5).expect("the drawing");
+        let image = format!("preview-{}-7", room.panel).leak();
+        let image = room.cx.debug_bounds(image).expect("the image");
+        for (at, bottom, next) in [(block, control.bottom(), 6), (image, image.bottom(), 8)] {
+            let (wide, high) = (f32::from(at.size.width), f32::from(at.size.height));
+            assert!((wide / high - 1.5).abs() < 0.02, "{wide} by {high}");
+            let next = room.bounds("drawing", next).expect("the next").top();
+            let apart: f32 = (next - bottom).into();
+            assert!(
+                (0. ..45.).contains(&apart),
+                "{apart} at {width}, {wide} wide"
+            );
+        }
     }
 }

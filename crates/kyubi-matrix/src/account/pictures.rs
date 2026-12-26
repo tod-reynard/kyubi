@@ -82,7 +82,7 @@ impl Pictures {
         self.in_turn(move |decoder| {
             decoder
                 .drawing(wanted.side(), palette, svg.bytes())
-                .map(|drawing| wanted.shown(drawing))
+                .map(|drawing| wanted.shown(drawing, palette))
         })
         .await
     }

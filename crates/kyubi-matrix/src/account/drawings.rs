@@ -11,11 +11,11 @@
 //! picture that somebody else chose.
 
 use std::hash::{BuildHasher as _, RandomState};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Weak};
 
 use image::RgbaImage;
 use kyubi_core::decoding::code_block::{DrawingPlace, drawing_place};
-use kyubi_decoder::Drawing;
+use kyubi_decoder::{Drawing, Palette};
 
 use super::previews::{PreviewKey, PreviewWant};
 
@@ -50,22 +50,34 @@ impl PreviewKey {
     }
 }
 
-/// A code block the UI draws.
+/// The text of a code block, which nothing prints.
 #[derive(Clone, PartialEq, Eq)]
+pub struct CodeText(pub Arc<str>);
+
+impl std::fmt::Debug for CodeText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CodeText(..)")
+    }
+}
+
+/// A code block the UI draws.
+#[derive(Clone, Debug)]
 pub struct CodeWant {
     /// Under which key ([`PreviewKey::of_code`]), in which room and by whose
     /// wish.
     pub want: PreviewWant,
     /// Its text, just as it is shown as code.
-    pub text: Arc<str>,
+    pub text: CodeText,
+    /// The message, where another account's key opened it: once that is gone
+    /// its text is not kept for this either (D46).
+    pub pooled: Option<Weak<str>>,
 }
 
-impl std::fmt::Debug for CodeWant {
-    /// Without the text.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CodeWant")
-            .field("want", &self.want)
-            .finish_non_exhaustive()
+impl CodeWant {
+    /// Whether the message it was asked for is gone.
+    pub(super) fn is_gone(&self) -> bool {
+        let message = self.pooled.as_ref();
+        message.is_some_and(|message| message.strong_count() == 0)
     }
 }
 
@@ -82,6 +94,9 @@ pub struct DrawnAs {
     pub follows_theme: bool,
     /// Whether some of its text may be missing.
     pub missing_text: bool,
+    /// The theme's colours it was drawn in, which need not be those of the
+    /// last ask: one that comes while an earlier is on its way is not made.
+    pub palette: Palette,
 }
 
 impl std::fmt::Debug for DrawnAs {
@@ -91,7 +106,7 @@ impl std::fmt::Debug for DrawnAs {
             .field("cut", &self.cut)
             .field("follows_theme", &self.follows_theme)
             .field("missing_text", &self.missing_text)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -120,14 +135,15 @@ impl DrawnFor {
     }
 
     /// The part of `drawing` that is shown, at no more pixels than a display
-    /// scaled to 200 % has for it, and how.
-    pub(super) fn shown(self, drawing: Drawing) -> (RgbaImage, DrawnAs) {
+    /// scaled to 200 % has for it, and how. It was drawn in `palette`.
+    pub(super) fn shown(self, drawing: Drawing, palette: Palette) -> (RgbaImage, DrawnAs) {
         let Drawing { image, says } = drawing;
         let mut shown = DrawnAs {
             place: None,
             cut: false,
             follows_theme: says.follows_theme,
             missing_text: says.missing_text,
+            palette,
         };
         let Self::Message { declared } = self else {
             return (image, shown);
@@ -156,7 +172,7 @@ impl DrawnFor {
 mod tests {
     use image::{Rgba, RgbaImage};
     use kyubi_core::decoding::code_block::DrawingPlace;
-    use kyubi_decoder::{Drawing, Says};
+    use kyubi_decoder::{Drawing, Palette, Says};
 
     use super::{DrawnAs, DrawnFor};
     use crate::account::previews::PreviewKey;
@@ -234,21 +250,22 @@ mod tests {
                 true,
             ),
         ] {
-            let (image, shown) =
-                DrawnFor::Message { declared }.shown(drawing(pixels.0, pixels.1, own));
+            let (image, shown) = DrawnFor::Message { declared }
+                .shown(drawing(pixels.0, pixels.1, own), Palette::PAPER);
             assert_eq!(image.dimensions(), pixels_shown, "{pixels:?}");
             let wanted = DrawnAs {
                 place: Some(there),
                 cut,
                 follows_theme: true,
                 missing_text: false,
+                palette: Palette::PAPER,
             };
             assert_eq!(shown, wanted, "{pixels:?}");
             let last = image.get_pixel(0, image.height() - 1).0;
             assert_eq!(last[0] > 200, cut, "the upper part and no more");
         }
         for whole in [DrawnFor::Viewer, DrawnFor::Sticker] {
-            let (image, shown) = whole.shown(drawing(512, 2560, 3000));
+            let (image, shown) = whole.shown(drawing(512, 2560, 3000), Palette::PAPER);
             assert_eq!(image.dimensions(), (512, 2560));
             assert_eq!((shown.place, shown.cut), (None, false));
         }

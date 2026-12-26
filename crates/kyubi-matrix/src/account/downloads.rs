@@ -45,7 +45,7 @@ pub use kyubi_platform::{InternetMark, Writes};
 
 use super::actor::{Busy, BusyGuard};
 use super::avatars::{AuthenticatedMedia, altered};
-use super::drawings::DrawnFor;
+use super::drawings::{CodeText, DrawnFor};
 use super::file_facts::Known;
 use super::media_rules::MediaGate;
 use super::pictures::{Pictures, Svg};
@@ -390,7 +390,7 @@ impl Downloads {
     /// (D932). The user asked for it, and no server is.
     pub fn view_drawing(
         &mut self,
-        text: Arc<str>,
+        CodeText(text): CodeText,
         palette: Palette,
         done: oneshot::Sender<PreviewAnswer>,
     ) {

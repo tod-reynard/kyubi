@@ -82,7 +82,7 @@ use super::device::{self, RenameCommand};
 use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
-use super::drawings::CodeWant;
+use super::drawings::{CodeText, CodeWant};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
@@ -728,7 +728,7 @@ pub enum Command {
     /// (D932). Dropping the receiver of `done` gives it up.
     ViewDrawing {
         /// The code.
-        text: Arc<str>,
+        text: CodeText,
         /// The colours of the reader's theme.
         palette: Palette,
         /// Answered with its pixels, or with why there are none.

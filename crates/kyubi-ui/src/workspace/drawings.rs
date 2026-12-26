@@ -380,17 +380,19 @@ impl Workspace {
             .map(|drawn| drawn.drawing.text)
     }
 
-    /// Whether the text of `row` in `panel` has a drawing to open: one that a
-    /// spoiler does not hide and that was not refused.
-    pub(super) fn opens_drawing(
+    /// The first drawing in the text of `row` in `panel` that is opened where
+    /// none is named: one that a spoiler does not hide and that did not fail,
+    /// since opening it would run its file again.
+    pub(super) fn drawing_to_open(
         &self,
         panel: PanelId,
         place: (usize, RoomKey),
         row: &TimelineRow,
-    ) -> bool {
+    ) -> Option<usize> {
         let all = self.row_drawings(panel.raw(), place, row, true);
         all.iter()
-            .any(|drawn| !drawn.facts.masked && drawn.facts.state != BlockState::Failed)
+            .find(|drawn| !drawn.facts.masked && drawn.facts.state != BlockState::Failed)
+            .map(|drawn| drawn.drawing.nth)
     }
 
     /// The name of each drawing of row `key` for the snapshot, in document
@@ -417,6 +419,8 @@ impl Workspace {
         match self.find_drawings(action) {
             Ok((found, presses)) => {
                 let (account, room) = (found.at.account, found.at.room);
+                let pooled = self.row_at(found).and_then(|row| row.pooled_html.as_ref());
+                let pooled = pooled.map(Arc::downgrade);
                 for (drawing, pressed) in presses {
                     let codes = &mut self.timeline_ui.entry(found.at.panel).or_default().codes;
                     if pressed.code_asked {
@@ -425,8 +429,9 @@ impl Workspace {
                         codes.remove(&(found.row, drawing.nth));
                     }
                     if pressed.draws {
+                        let place = (account, room, drawing.key);
                         self.previews
-                            .press_code((account, room, drawing.key), &drawing.text);
+                            .press_code(place, &drawing.text, pooled.clone());
                     }
                 }
                 // What is drawn for one panel is drawn for all.

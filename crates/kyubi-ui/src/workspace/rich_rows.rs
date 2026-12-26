@@ -61,6 +61,7 @@ use kyubi_core::copied::copied_pieces;
 use kyubi_core::decoding::code_block::draws_block;
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
+use kyubi_core::layout::PanelId;
 use kyubi_core::message_text::{looked_through, only_emoji};
 use kyubi_core::renderer::FallbackRow;
 use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
@@ -2862,6 +2863,24 @@ impl Workspace {
                 drawing: drawing.clone(),
             })
             .collect()
+    }
+
+    /// Has the bodies of `panel`'s messages that may hold a drawing parsed in
+    /// the background, for the media viewer, which steps to messages that no
+    /// frame has drawn.
+    pub(super) fn prepare_drawings(&self, panel: PanelId, cx: &mut Context<'_, Self>) {
+        let theme = reading(&self.tokens);
+        let Some((account, room, rows)) = self.message_rows(panel) else {
+            return;
+        };
+        for row in rows {
+            let source = RichSource::of(row).filter(|source| may_be_drawn(&source.text));
+            if let Some(source) = source
+                && cached(&source.text, theme).is_none()
+            {
+                parse_in_background(source, theme, (account, room, row.key), cx);
+            }
+        }
     }
 
     /// Whether a code block of `row` is drawn under `preview`, whatever panel

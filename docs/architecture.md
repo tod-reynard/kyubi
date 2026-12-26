@@ -14543,8 +14543,9 @@ readable, such as the Mermaid source, in `body`.
 - **A quiet tile stands while it is drawn**, with "Show code" under it,
   since the code of a diagram can be a hundred lines. Where there is no
   drawing, because it waits for a click, was refused or was too slow,
-  the code stands, with a button to draw it. A block in a masked spoiler
-  is neither drawn nor asked for, and says nothing of it.
+  the code stands, with a button to draw it. So it does after some
+  seconds in which no decoding process starts. A block in a masked
+  spoiler is neither drawn nor asked for, and says nothing of it.
 - **The code is a press away.** Under a drawing stands "Show code", and
   under code that has a drawing "Show drawing".
   `timeline::ToggleDrawing` does the same from the keyboard (`g k`), the

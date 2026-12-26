@@ -37,7 +37,7 @@ use kyubi_core::decoding::code_block::{
 };
 use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::drawings::{CodeWant, DrawnAs};
+use kyubi_matrix::account::drawings::{CodeText, CodeWant, DrawnAs};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewWant};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
 use tokio::sync::mpsc;
@@ -160,6 +160,17 @@ struct Asked {
     pooled: Option<Weak<str>>,
 }
 
+/// Whose wish an ask is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wish {
+    /// A row is drawn.
+    Nobodys,
+    /// What is shown already is wanted in the theme's new colours.
+    NewColours,
+    /// The reader pressed.
+    Readers,
+}
+
 /// What the task that carries the asks to the actors is given.
 enum Ask {
     Preview(PreviewWant),
@@ -256,12 +267,12 @@ impl PreviewsUi {
                 code_asked: false,
             };
             if entry.drawn_as.is_some() && asks_for_colours(facts, self.asked_in_these(place)) {
-                self.ask(place, None, false);
+                self.ask(place, None, Wish::NewColours);
             }
             return entry.shown.clone();
         }
         if !self.asked.borrow().contains_key(&place) {
-            self.ask(place, None, false);
+            self.ask(place, None, Wish::Nobodys);
         }
         Shown::Loading
     }
@@ -308,11 +319,12 @@ impl PreviewsUi {
         if let Some(entry) = self.answers.get(&place) {
             entry.drawn.set(frame);
         }
+        let code = || Some((text, pooled.clone()));
         if asks_by_itself(facts) {
-            self.ask(place, Some(text), false);
+            self.ask(place, code(), Wish::Nobodys);
             facts.state = BlockState::Asked;
         } else if asks_for_colours(facts, self.asked_in_these(place)) {
-            self.ask(place, Some(text), true);
+            self.ask(place, code(), Wish::NewColours);
         }
         if let Some(asked) = self.asked.borrow_mut().get_mut(&place) {
             asked.pooled = pooled;
@@ -321,10 +333,11 @@ impl PreviewsUi {
     }
 
     /// Asks for the drawing of the code block at `place` as the reader's own
-    /// wish, for which no setting has it wait.
-    pub(super) fn press_code(&mut self, place: Place, text: &Arc<str>) {
+    /// wish, for which no setting has it wait. `pooled` is as in
+    /// [`Self::draw_code`]: the row need not be drawn again.
+    pub(super) fn press_code(&mut self, place: Place, text: &Arc<str>, pooled: Option<Weak<str>>) {
         self.answers.remove(&place);
-        self.ask(place, Some(text), true);
+        self.ask(place, Some((text, pooled)), Wish::Readers);
     }
 
     /// Drops the drawings of messages that another account's key opened and
@@ -351,27 +364,33 @@ impl PreviewsUi {
     }
 
     /// Asks for the preview at `place`, or for the drawing of the code block
-    /// there, whose text is `code`.
-    fn ask(&self, place: Place, code: Option<&Arc<str>>, clicked: bool) {
+    /// there: its text, and its message where another account's key opened
+    /// that.
+    fn ask(&self, place: Place, code: Option<(&Arc<str>, Option<Weak<str>>)>, wish: Wish) {
         let (account, room, preview) = place;
         let want = PreviewWant {
             preview,
             room,
-            clicked,
+            clicked: wish == Wish::Readers,
+            shown: wish == Wish::NewColours,
+        };
+        let (ask, pooled) = match code {
+            Some((text, pooled)) => {
+                let code = CodeWant {
+                    want,
+                    text: CodeText(Arc::clone(text)),
+                    pooled: pooled.clone(),
+                };
+                (Ask::Code(code), pooled)
+            }
+            None => (Ask::Preview(want), None),
         };
         let asked = Asked {
             colours: Some(self.palette),
             waits: true,
-            pooled: None,
+            pooled,
         };
         self.asked.borrow_mut().insert(place, asked);
-        let ask = match code {
-            Some(text) => Ask::Code(CodeWant {
-                want,
-                text: Arc::clone(text),
-            }),
-            None => Ask::Preview(want),
-        };
         // The task ends only with the workspace.
         let _closed = self.wants.send((account, self.palette, ask));
     }
@@ -388,7 +407,7 @@ impl PreviewsUi {
         let waits = self.waits(place);
         if waits {
             self.answers.remove(&place);
-            self.ask(place, None, true);
+            self.ask(place, None, Wish::Readers);
         }
         waits
     }
@@ -397,14 +416,23 @@ impl PreviewsUi {
     /// ago while there are too many: never one the last frame drew, which
     /// the next would ask for again.
     pub(super) fn answered(&mut self, place: Place, answer: PreviewAnswer, frame: u64) {
-        if let Some(asked) = self.asked.borrow_mut().get_mut(&place) {
-            asked.waits = false;
-        }
-        let refused = place.2.is_code() && matches!(answer, PreviewAnswer::Refused);
         let drawn_as = match &answer {
             PreviewAnswer::Drawn(_, drawn) => Some(*drawn),
             _ => None,
         };
+        if let Some(asked) = self.asked.borrow_mut().get_mut(&place) {
+            asked.waits = false;
+            // The account answers the first of two asks alone, so these need
+            // not be the colours of the last.
+            if let Some(drawn) = drawn_as {
+                asked.colours = Some(drawn.palette);
+            }
+        } else if place.2.is_code() {
+            // Its message is gone, and with it what would drop this (D46). A
+            // block that is still there is asked for again as it is drawn.
+            return;
+        }
+        let refused = place.2.is_code() && matches!(answer, PreviewAnswer::Refused);
         let (shown, bytes) = match answer {
             PreviewAnswer::Loaded(pixels) | PreviewAnswer::Drawn(pixels, _) => {
                 let bytes = pixels.rgba.len();
@@ -417,10 +445,17 @@ impl PreviewsUi {
             PreviewAnswer::TooLarge => (Shown::TooLarge, 0),
             PreviewAnswer::Failed | PreviewAnswer::Refused => (Shown::Failed, 0),
         };
-        // An answer that nobody asked for by now, or a slower one that
-        // would take an image away, changes nothing.
-        let known = self.answers.get(&place).map(|entry| &entry.shown);
-        if matches!(known, Some(Shown::Picture(_))) && !matches!(shown, Shown::Picture(_)) {
+        // A slower answer that would take an image away changes nothing, but
+        // for a drawing in the colours of another theme: those may not be
+        // readable on the ground of this one (section 161).
+        let known = self.answers.get(&place);
+        let good = known.is_some_and(|entry| {
+            matches!(entry.shown, Shown::Picture(_))
+                && entry
+                    .drawn_as
+                    .is_none_or(|drawn| !drawn.follows_theme || drawn.palette == self.palette)
+        });
+        if good && !matches!(shown, Shown::Picture(_)) {
             return;
         }
         let entry = Entry {

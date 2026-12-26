@@ -70,9 +70,13 @@ const IN_MEMORY: usize = 8;
 /// How long one preview's request may take, the SDK's retries included: as
 /// long as the fetcher gives an encrypted file.
 const TIMEOUT: Duration = Duration::from_secs(60);
-/// The longest that a code block waits between two questions while no decoding
-/// process starts.
-const MOST_WAIT: Duration = Duration::from_secs(64);
+/// How long a code block waits before it asks again for a decoding process
+/// while none starts. Then its code is shown, which can be read.
+const WAITS: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
 /// The longest a request nobody clicked for waits before it takes a slot, in
 /// milliseconds, as an avatar's does (D11).
 const SPREAD_MS: u32 = 1000;
@@ -206,6 +210,9 @@ pub struct PreviewWant {
     pub room: RoomKey,
     /// Whether the user asked for this one.
     pub clicked: bool,
+    /// Whether it is a drawing that is shown already, wanted in other colours.
+    /// The file the account has kept is not held back for it (section 161).
+    pub shown: bool,
 }
 
 /// A preview's pixels: straight RGBA, 4 bytes a pixel, row by row.
@@ -417,40 +424,55 @@ impl Loader {
     }
 
     /// Draws a code block, and answers it.
-    async fn draw(&self, CodeWant { want, text }: CodeWant, palette: Palette) {
+    async fn draw(&self, code: CodeWant, palette: Palette) {
+        let want = code.want;
         self.answered(want, async {
             let learnt = locked(&self.learnt).get(&want.preview).copied();
             if learnt.is_some_and(|learnt| learnt.no_image) && !want.clicked {
                 return PreviewAnswer::Refused;
             }
-            let Some(rules) = self.gate.rules(Some(want.room)).await else {
-                return PreviewAnswer::Failed;
-            };
-            if !MediaGate::allows_drawing(&rules, want.clicked) {
-                return PreviewAnswer::Held;
-            }
             let wanted = DrawnFor::Message { declared: None };
-            let mut wait = Duration::from_secs(1);
+            let mut waits = WAITS.into_iter();
             loop {
-                let drawn = self
-                    .pictures
-                    .drawing(wanted, palette, Svg::Code(Arc::clone(&text)));
-                match drawn.await {
-                    Ok((image, shown)) => return PreviewAnswer::Drawn(image.into(), shown),
+                if let Some(answer) = self.held_back(want).await {
+                    return answer;
+                }
+                if code.is_gone() {
+                    return PreviewAnswer::Failed;
+                }
+                let text = Svg::Code(Arc::clone(&code.text.0));
+                match self.pictures.drawing(wanted, palette, text).await {
+                    Ok((image, shown)) => {
+                        // It may have waited long for its turn, and the rules
+                        // may be others by now.
+                        let held = self.held_back(want).await;
+                        return held.unwrap_or_else(|| PreviewAnswer::Drawn(image.into(), shown));
+                    }
                     Err(NotDecoded::Refused) => {
                         self.learn(want, |learnt| learnt.no_image = true);
                         return PreviewAnswer::Refused;
                     }
                     // Kyubi's own lack says nothing of the text (section 153),
-                    // and nothing else would ask again.
-                    Err(NotDecoded::Unavailable) => {
-                        tokio::time::sleep(wait).await;
-                        wait = (wait * 2).min(MOST_WAIT);
-                    }
+                    // so this is no refusal: it is asked for again as an image
+                    // is that could not be fetched.
+                    Err(NotDecoded::Unavailable) => match waits.next() {
+                        Some(wait) => tokio::time::sleep(wait).await,
+                        None => return PreviewAnswer::Failed,
+                    },
                 }
             }
         })
         .await;
+    }
+
+    /// Why the code block `want` is not drawn under the room's rules as they
+    /// are now; `None` where it is.
+    async fn held_back(&self, want: PreviewWant) -> Option<PreviewAnswer> {
+        let Some(rules) = self.gate.rules(Some(want.room)).await else {
+            return Some(PreviewAnswer::Failed);
+        };
+        (!MediaGate::allows_drawing(&rules, want.clicked || want.shown))
+            .then_some(PreviewAnswer::Held)
     }
 
     /// Loads one preview, from the account's media cache or else from its
@@ -495,6 +517,11 @@ impl Loader {
         let Some(request) = files.request(file) else {
             return PreviewAnswer::Failed;
         };
+        if want.shown
+            && let Some(answer) = self.stored(want, fetch, &request, made).await
+        {
+            return answer;
+        }
         if !self.allows(&request, rules, want.clicked) {
             return PreviewAnswer::Held;
         }

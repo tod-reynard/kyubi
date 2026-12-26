@@ -21,7 +21,7 @@ use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::attachments::{self, RoomAttachments};
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
-use kyubi_matrix::account::drawings::{CodeWant, DrawnFor};
+use kyubi_matrix::account::drawings::{CodeText, CodeWant, DrawnFor};
 use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{
     PreviewAnswer, PreviewFiles, PreviewKey, PreviewWant, Previews,
@@ -196,7 +196,8 @@ impl Account {
         let want = self.want(PreviewKey::of_code(text), clicked);
         let code = CodeWant {
             want,
-            text: text.into(),
+            text: CodeText(text.into()),
+            pooled: None,
         };
         self.previews.draw(vec![code], Palette::PAPER);
         self.answer(want).await
@@ -207,6 +208,7 @@ impl Account {
             preview,
             room: self.keys.room(joined()),
             clicked,
+            shown: false,
         }
     }
 
@@ -363,9 +365,10 @@ async fn code_that_is_not_drawn_is_refused() {
     }
 }
 
-/// While no decoding process starts, a code block has no answer: that says
-/// nothing of it (section 153).
-#[tokio::test(flavor = "multi_thread")]
+/// While no decoding process starts, a code block is asked for again a few
+/// times, and then its code is shown: no refusal, since that says nothing of
+/// it (section 153). Once its message is gone nothing waits for it (D46).
+#[tokio::test]
 async fn code_waits_for_a_process() {
     let mut account = Account::new("joined").await;
     let gone = Pictures::new(kyubi_decoder::Decoder::default());
@@ -378,13 +381,58 @@ async fn code_waits_for_a_process() {
         Some(settings("joined", "joined", true)),
         gone,
     );
+    let message: Arc<str> = Arc::from("the message");
     let code = CodeWant {
         want: account.want(PreviewKey::of_code(SVG), false),
-        text: SVG.into(),
+        text: CodeText(SVG.into()),
+        pooled: Some(Arc::downgrade(&message)),
     };
+    let from = tokio::time::Instant::now();
+    account.previews.draw(vec![code.clone()], Palette::PAPER);
+    let event = events.recv().await;
+    let answer = |event| match event {
+        Some(AccountEvent::Preview { answer, .. }) => Some(answer),
+        _ => None,
+    };
+    assert_eq!(answer(event), Some(PreviewAnswer::Failed));
+    let waited = from.elapsed().as_secs();
+    assert!((7..12).contains(&waited), "{waited} s");
+    drop(message);
+    let from = tokio::time::Instant::now();
     account.previews.draw(vec![code], Palette::PAPER);
-    let answer = tokio::time::timeout(Duration::from_millis(2500), events.recv()).await;
-    assert!(answer.is_err(), "it still waits");
+    assert_eq!(answer(events.recv().await), Some(PreviewAnswer::Failed));
+    assert!(from.elapsed().as_secs() < 7);
+}
+
+/// A drawing that is shown already is drawn in other colours from the file
+/// the account has kept, also where the room's media waits for a click, and
+/// is never fetched for it (D933).
+#[tokio::test(flavor = "multi_thread")]
+async fn new_colours_come_from_the_file_that_was_kept() {
+    let mut account = Account::new("never").await;
+    account.serves(format!("{DOWNLOADS}/fox"), SVG.into()).await;
+    let mut files = bare(plain("fox"));
+    files.drawing = Some(DrawnFor::Message { declared: None });
+    let key = account.keys.preview(files.clone());
+    let again = PreviewWant {
+        shown: true,
+        ..account.want(key, false)
+    };
+    let dark = Palette {
+        dark: true,
+        ..Palette::PAPER
+    };
+    account.previews.load(vec![again], dark);
+    assert_eq!(account.answer(again).await, PreviewAnswer::Held);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    assert!(is_drawn(&account.load(&files, true).await));
+    assert_eq!(account.asked().await.len(), 1);
+    account.previews.load(vec![again], dark);
+    let PreviewAnswer::Drawn(_, shown) = account.answer(again).await else {
+        panic!("it is drawn");
+    };
+    assert!(shown.palette.dark, "it says in which colours");
+    assert_eq!(account.asked().await.len(), 1);
 }
 
 /// The settings hold a drawing back as any picture, and one over 1 MiB is too
@@ -636,6 +684,7 @@ async fn no_request_goes_out_after_a_stop() {
         preview: account.keys.preview(bare(plain(id))),
         room,
         clicked: false,
+        shown: false,
     });
     account.previews.load(wants.to_vec(), Palette::PAPER);
     account.previews.stop().await;
@@ -662,6 +711,7 @@ async fn an_image_on_its_way_is_not_fetched_twice() {
         preview: account.keys.preview(bare(plain("fox"))),
         room: account.keys.room(joined()),
         clicked: false,
+        shown: false,
     };
     account.previews.load(vec![want], Palette::PAPER);
     account.previews.load(vec![want, want], Palette::PAPER);

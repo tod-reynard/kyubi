@@ -211,6 +211,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         preview,
         room,
         clicked: true,
+        shown: false,
     };
     previews.load(vec![want], Palette::PAPER);
     let shown = match in_time(sent.recv()).await {

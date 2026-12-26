@@ -40282,15 +40282,20 @@ shell is to do:
   answer is there at once. Leaving the question out because nothing is
   fetched would draw in a room whose media waits.
 - **Kyubi's own lack**, of a process or of memory, leaves the block
-  `Asked`, and the account goes on with it as section 153 says of every
-  request. It is never `Failed` for that.
+  `Asked` for some seconds, in which the account asks for a process
+  again. Then the block is `Failed`, as an image is that could not be
+  fetched, so that its code can be read where no process ever starts
+  (B966). That is no refusal: it goes back to `Unasked` when the account
+  syncs again or a setting changes.
 - **A change of the theme leaves `state` as it is.** A `Ready` block
   keeps its old drawing and stays `Ready` until the answer in the new
   colours is there. The shell notes for which colours it asked last, and
   asks where `asks_for_colours` says so: when the theme changes, when a
-  spoiler is unmasked, and when an answer has come. That question says
-  that it is one for a drawing that was shown, and is not held. One that
-  `Failed` stays so.
+  spoiler is unmasked, and when an answer has come. The answer says in
+  which colours it is, and the shell goes by those: the account makes
+  the first of two questions alone. That question says that it is one
+  for a drawing that was shown, and is not held. One that `Failed` stays
+  so.
 - **A tile stands for the drawing while the block waits**, where
   `block_shown` says `Drawing`. How large the tile of a code block is,
   is the shell's, since nothing says its size before it is drawn.

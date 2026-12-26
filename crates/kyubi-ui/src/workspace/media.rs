@@ -285,7 +285,7 @@ impl Workspace {
     fn opens(&self, panel: PanelId, place: (usize, RoomKey), row: &TimelineRow) -> Opens {
         let file = match file_of(row) {
             // A drawing opens as an image does (D932).
-            None if self.opens_drawing(panel, place, row) => MessageFile::Image,
+            None if self.drawing_to_open(panel, place, row).is_some() => MessageFile::Image,
             None => MessageFile::None,
             Some(file) if file.kind == FileKind::Image => MessageFile::Image,
             Some(file) if claims_text(file) => MessageFile::Text,
