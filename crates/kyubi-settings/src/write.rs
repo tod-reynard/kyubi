@@ -426,7 +426,7 @@ impl Settings {
     /// The edit is refused before anything is written: see [`WriteError`].
     pub fn write(&mut self, edit: &Edit) -> Result<(), WriteError> {
         let checked = self.checked(edit)?;
-        self.write_checked(checked)
+        self.write_checked(&checked)
     }
 
     /// Writes as [`Self::write`] does, but to the section that `edit` names
@@ -435,10 +435,10 @@ impl Settings {
     pub(crate) fn write_in_place(&mut self, edit: &Edit) -> Result<(), WriteError> {
         let mut checked = self.checked(edit)?;
         checked.exact = true;
-        self.write_checked(checked)
+        self.write_checked(&checked)
     }
 
-    fn write_checked(&mut self, checked: Checked) -> Result<(), WriteError> {
+    fn write_checked(&mut self, checked: &Checked) -> Result<(), WriteError> {
         let id = checked.file.clone();
         match &id {
             FileId::Rooms(_) => return Err(WriteError::Sealed),
@@ -447,7 +447,7 @@ impl Settings {
                     let meta = store.registry().get(checked.edit.key);
                     if meta.is_some_and(|meta| meta.identifies == Some(true)) {
                         let now = store.account_file(account, old.clone())?.read;
-                        let edit = store.placed(&checked, &now)?;
+                        let edit = store.placed(checked, &now)?;
                         old.keep(&edit);
                         // A text that could not be split holds it still.
                         let gone = Checked {
@@ -462,7 +462,7 @@ impl Settings {
                         };
                         old.text = store.edited(&gone, &old.text, old.format)?;
                     } else {
-                        old.text = store.edited(&checked, &old.text, old.format)?;
+                        old.text = store.edited(checked, &old.text, old.format)?;
                     }
                     Ok(old)
                 });
@@ -475,7 +475,7 @@ impl Settings {
             let old = current
                 .clone()
                 .unwrap_or_else(|| new_file(id.schema(), format));
-            let new = self.edited(&checked, &old, format)?;
+            let new = self.edited(checked, &old, format)?;
             if read_text(&path)? != current {
                 continue;
             }

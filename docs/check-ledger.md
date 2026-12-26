@@ -7642,6 +7642,19 @@ Backfilled on 2026-12-19 (issue 2).
   `waking::sleep_through`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, Clippy of a merge into the profiles' names, slip
+
+- **Check**: Clippy in `check.yml`, on the branch.
+- **Change under test**: a merge of master into the renaming of profiles
+  (D243, D244).
+- **What failed**: `needless_pass_by_value` in `kyubi-settings`'
+  `write.rs`.
+- **Cause**: a function was split in two while the merge was settled, and
+  only the tests were run on it before the push.
+- **Bug**: none.
+- **Follow-up**: the argument is a reference.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, Clippy of the pause, slip
 
 - **Check**: Clippy of `kyubi-ui` in `check.yml`, on the branch.
