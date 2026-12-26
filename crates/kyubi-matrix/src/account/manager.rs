@@ -831,7 +831,11 @@ impl Manager {
                 let book = Arc::clone(&shared.book);
                 drop(tokio::task::spawn_blocking(move || windows.drain(&book)));
             }
-            tracing::info!(name: log_events::ACCOUNT_MOVED, ok = written);
+            log_events::ended!(
+                written, info | warn,
+                name: log_events::ACCOUNT_MOVED,
+                ok = written
+            );
             let _heard = done.send(written);
         });
         moved
@@ -853,7 +857,11 @@ impl Manager {
             for (acct, order) in placed.iter().flatten() {
                 shared.key_pool.reorder(*acct, *order);
             }
-            tracing::info!(name: log_events::ACCOUNT_ARRANGED, ok = placed.is_some());
+            log_events::ended!(
+                placed.is_some(), info | warn,
+                name: log_events::ACCOUNT_ARRANGED,
+                ok = placed.is_some()
+            );
             let registry = shared.book.registry().unwrap_or_default();
             let orders = registry.accounts.iter().map(|e| (e.acct, e.order));
             let _heard = done.send((placed.is_some(), orders.collect()));
@@ -1055,7 +1063,8 @@ impl Manager {
         let step = ticket.step();
         let acct = ticket_acct(&ticket);
         let next = self.removals().done(ticket, ok);
-        tracing::info!(
+        log_events::ended!(
+            ok, info | warn,
             name: log_events::ACCOUNT_REMOVAL_STEP,
             step = step_name(step),
             ok,
@@ -1216,7 +1225,7 @@ async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSes
     .ok()
     .flatten();
     if read.is_none() {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "keys");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "keys");
     }
     read
 }
@@ -1233,7 +1242,7 @@ pub(super) async fn restore_all(
     // A registry that cannot be read is not an empty one: no answer is
     // sent, and the window restores no layout and saves none (D110).
     let Ok(registry) = shared.book.registry() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "registry");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "registry");
         return;
     };
     let mut entries = registry.accounts;
@@ -1333,7 +1342,7 @@ pub(super) async fn restore_all(
         // One seed for the start delay, one for the server-facts timer
         // (D11): neither depends on the other or on another account's.
         let (Ok(seed), Ok(timer_seed)) = (seeds(), seeds()) else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
             let _stepped = state.stopped();
             continue;
         };
@@ -1414,7 +1423,7 @@ async fn start_restored(
     // A `tor-external` account's slots are made for it here and kept in
     // memory only; build_client reads them for that policy alone.
     let Ok(slots) = SocksSlots::random() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
         let _stepped = state.stopped();
         return;
     };
@@ -1481,7 +1490,7 @@ const RESTART_GRACE: Duration = Duration::from_secs(4);
 /// told to end and has not within [`CUT`] ends with the runtime.
 pub(super) async fn launch(shared: Shared, settings: ClientSettings, mut start: Launch) {
     let Ok(runtime) = shared.runtimes.start() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "runtime");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "runtime");
         let _stepped = start.state.stopped();
         return;
     };
@@ -1568,7 +1577,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
             return;
         };
         let Ok(lease) = service.lease(asked_for) else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
             let _stepped = state.stopped();
             return;
         };
@@ -1635,7 +1644,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         .await
         .is_err()
     {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "actor");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "actor");
         let _stepped = state.stopped();
     }
 }
@@ -1644,7 +1653,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
 /// restored.
 fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     if matches!(error, LoginError::Build(BuildError::Unsupported)) {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
         // The server's answer lacks simplified sliding sync (AS-13).
         let _stepped = state.server_checked(false);
         return;
@@ -1656,7 +1665,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
         LoginError::Build(_) => "build",
         _ => "session",
     };
-    tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
+    tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
     if refused_for_tor {
         // The window says why; a closed window has no reader.
         let _told = pending.events().send(AccountEvent::TorRequired);

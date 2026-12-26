@@ -602,7 +602,7 @@ impl Workspace {
         self.recoveries.remove(&index);
         self.avatars.ask_again(Some(index));
         self.previews.ask_again(Some(index));
-        self.unread.end_reading();
+        self.readers.end_reading();
         self.rows_shown_changed(index, cx);
     }
 }

@@ -531,7 +531,11 @@ impl Looker {
             Ok(Ok(_)) => "too_large",
             Ok(Err(_)) | Err(_) => "failed",
         };
-        tracing::debug!(name: log_events::ACCOUNT_OWN_PICTURE_FETCHED, outcome);
+        log_events::ended!(
+            outcome != "failed", debug | warn,
+            name: log_events::ACCOUNT_OWN_PICTURE_FETCHED,
+            outcome
+        );
         true
     }
 

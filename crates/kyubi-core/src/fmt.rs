@@ -9177,6 +9177,91 @@ impl fmt::Debug for crate::privacy_audit::devices::Renewed {
     }
 }
 
+// The taskbar's icon (TB-1 to TB-7): interned rooms, counts and flags.
+debug_variants!(crate::taskbar::BadgeStyle { Number, Dot, Off });
+debug_variants!(crate::taskbar::BadgeProfiles { Active, Shown });
+debug_variants!(crate::taskbar::FlashStyle {
+    Brief,
+    UntilOpened,
+    Off
+});
+debug_variants!(crate::taskbar::FlashAct {
+    Nothing,
+    Brief,
+    UntilOpened,
+    Stop
+});
+
+impl fmt::Debug for crate::taskbar::RoomUnread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomUnread")
+            .field("room", &self.room)
+            .field("level", &self.level)
+            .field("messages", &self.messages)
+            .field("mentions", &self.mentions)
+            .field("muted", &self.muted)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::taskbar::ProfileUnread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProfileUnread")
+            .field("shown", &self.shown)
+            .field("total", &self.total)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::taskbar::Badge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Dot => f.write_str("Dot"),
+            Self::Count(count) => f.debug_tuple("Count").field(count).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::taskbar::Overlay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Dot => f.write_str("Dot"),
+            Self::Digit(digit) => f.debug_tuple("Digit").field(digit).finish(),
+            Self::OverNine => f.write_str("OverNine"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::taskbar::Attention {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Attention")
+            .field("asked", &self.asked)
+            .field("total", &self.total)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::taskbar::FlashEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Notified {
+                is_new,
+                window_active,
+                style,
+            } => f
+                .debug_struct("Notified")
+                .field("is_new", is_new)
+                .field("window_active", window_active)
+                .field("style", style)
+                .finish(),
+            Self::Activated => f.write_str("Activated"),
+            Self::Total(total) => f.debug_tuple("Total").field(total).finish(),
+        }
+    }
+}
+
 // Encrypted databases (DB-1 to DB-7): variants and flags, which name no
 // file.
 debug_variants!(crate::database::FileSeen {

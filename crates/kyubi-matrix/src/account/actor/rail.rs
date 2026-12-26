@@ -581,7 +581,11 @@ impl Rail {
         let Some(sending) = self.sending.remove(&id) else {
             return false;
         };
-        tracing::info!(name: log_events::ACCOUNT_SPACE_ORDER_SENT, ok = accepted);
+        log_events::ended!(
+            accepted, debug | warn,
+            name: log_events::ACCOUNT_SPACE_ORDER_SENT,
+            ok = accepted
+        );
         let space = sending.space;
         let more = self.waiting.contains_key(&space);
         let Some(room) = self.reader.room(space) else {

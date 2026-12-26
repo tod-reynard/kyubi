@@ -85,6 +85,7 @@ use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::file_facts::{FileAnswer, FileLooks, FileWant};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
+use super::heard::Heard;
 use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
@@ -1417,6 +1418,13 @@ pub trait AccountHandle: Send + Sync {
     fn table(&self) -> Option<KeyTable> {
         None
     }
+
+    /// The number room `room` of this account has for every account of its
+    /// profile, so that a room two of them are in is told as one (D830).
+    /// None before its actor runs and for a room it does not know.
+    fn shared_room(&self, _room: RoomKey) -> Option<u64> {
+        None
+    }
 }
 
 /// What an actor's keys name: its rooms, people, threads, files and devices.
@@ -1445,6 +1453,17 @@ impl KeyTable {
 impl std::fmt::Debug for KeyTable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KeyTable").finish_non_exhaustive()
+    }
+}
+
+/// What numbers an account's rooms for its whole profile, once its actor
+/// runs.
+#[derive(Clone, Default)]
+struct RoomNumbers(Arc<std::sync::OnceLock<ProfileIds>>);
+
+impl std::fmt::Debug for RoomNumbers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoomNumbers").finish_non_exhaustive()
     }
 }
 
@@ -1483,6 +1502,7 @@ pub struct ActorHandle {
     busy: Busy,
     halt: Halt,
     table: KeyTable,
+    numbers: RoomNumbers,
 }
 
 impl AccountHandle for ActorHandle {
@@ -1519,6 +1539,11 @@ impl AccountHandle for ActorHandle {
     fn table(&self) -> Option<KeyTable> {
         Some(self.table.clone())
     }
+
+    fn shared_room(&self, room: RoomKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
 }
 
 /// Where a refreshed session is written: the keyring entry or
@@ -1545,9 +1570,11 @@ impl SessionWriter {
             crate::storage::session::persist(store.as_ref(), &data, acct, &key, &session)
         })
         .await;
-        tracing::info!(
+        let ok = matches!(written, Ok(Ok(_)));
+        log_events::ended!(
+            ok, debug | error,
             name: log_events::ACCOUNT_SESSION_PERSISTED,
-            ok = matches!(written, Ok(Ok(_)))
+            ok
         );
     }
 }
@@ -1613,6 +1640,7 @@ pub struct Pending {
     busy: Busy,
     halt: Halt,
     table: KeyTable,
+    numbers: RoomNumbers,
 }
 
 /// An account's commands: its end of their channel, those taken out of it
@@ -1784,12 +1812,14 @@ pub(super) fn prepare_with(
     let (commands, commands_rx) = mpsc::unbounded_channel();
     let busy = Busy::default();
     let halt = Halt::default();
+    let numbers = RoomNumbers::default();
     let handle = ActorHandle {
         acct,
         commands,
         busy: busy.clone(),
         halt: halt.clone(),
         table: table.clone(),
+        numbers: numbers.clone(),
     };
     let pending = Pending {
         acct,
@@ -1798,6 +1828,7 @@ pub(super) fn prepare_with(
         busy,
         halt,
         table,
+        numbers,
     };
     (handle, pending, events_rx)
 }
@@ -1823,6 +1854,7 @@ pub async fn start_prepared(
         busy,
         halt,
         table,
+        numbers,
     } = pending;
     let halts = Halts {
         own: halt,
@@ -1871,6 +1903,9 @@ pub async fn start_prepared(
     } = table;
     if let Some(own) = client.user_id() {
         keys.set_own(own);
+    }
+    if let Some(ids) = options.notify.clone() {
+        let _first = numbers.0.set(ids);
     }
     // The store key also seals the thread memory (`threads`) and the
     // drafts (`drafts`).
@@ -2158,6 +2193,11 @@ pub async fn start_prepared(
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }
 
+    // Before sync starts, so that no answer is missed.
+    let list_states = sync.room_list_service().state();
+    let (heard, listens) = Heard::listen(&client, list_states);
+    tasks.push(tokio::spawn(listens.instrument(span.clone())));
+
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
     // An account told to end while it started sends nothing: the command
@@ -2371,6 +2411,7 @@ pub async fn start_prepared(
             threads,
             polls,
             receipts,
+            heard,
             marks,
             quiet,
             send_checks,
@@ -2513,6 +2554,9 @@ struct Actor {
     polls: Polls,
     /// Automatic read receipts and typing notices.
     receipts: Receipts,
+    /// The first sync answer, which a question for the receipt waits for
+    /// (D520).
+    heard: Heard,
     /// What a room is marked read with (D431).
     marks: MarkReader,
     /// The mutes, and what "Does this notify?" is answered from.
@@ -2777,6 +2821,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             () = restart::due(&mut actor.resend.timer) => {
                 actor.resend.timer = None;
                 actor.switch_queue_if_due().await;
+                continue;
+            }
+            Some((room, question)) = actor.heard.due.recv() => {
+                let _busy = actor.busy.raise();
+                actor.heard.settle(room);
+                actor.unread(question).await;
                 continue;
             }
             command = actor.commands.recv() => command,
@@ -3050,7 +3100,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::EnableRecovery { done } => {
                 let _busy = actor.busy.raise();
                 let result = actor.enable_recovery().await;
-                tracing::info!(name: log_events::ACCOUNT_RECOVERY_ENABLED, ok = result.is_ok());
+                log_events::ended!(
+                    result.is_ok(), info | warn,
+                    name: log_events::ACCOUNT_RECOVERY_ENABLED,
+                    ok = result.is_ok()
+                );
                 let _answered = done.send(result);
             }
             Command::RenewRecoveryKey { done } => {
@@ -3528,18 +3582,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::Unread(command) => {
                 let _busy = actor.busy.raise();
-                let timelines = &actor.timelines;
-                unread::command(
-                    &actor.keys,
-                    &mut actor.links,
-                    |room| {
-                        timelines
-                            .get(&room)
-                            .map(|open| (Arc::clone(&open.timeline), open.generation))
-                    },
-                    command,
-                )
-                .await;
+                actor.unread(command).await;
             }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
@@ -3575,7 +3618,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let ok = tokio::time::timeout(SIGN_OUT_LIMIT, actor.client.logout())
                     .await
                     .is_ok_and(|answer| answer.is_ok());
-                tracing::info!(name: log_events::ACCOUNT_SIGNED_OUT, ok);
+                log_events::ended!(
+                    ok, info | warn,
+                    name: log_events::ACCOUNT_SIGNED_OUT,
+                    ok
+                );
                 let _answered = done.send(ok);
             }
             Command::Stop { done } => return Some(done),
@@ -3744,6 +3791,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
 /// words and a count only.
 fn prepared_logged(answer: Result<&Review, &PrepareError>) {
     use kyubi_media::{Done, MediaError};
+    let broke = matches!(answer, Err(e) if !matches!(e, PrepareError::Stopped));
     let (outcome, findings) = match answer {
         Ok(review) => (
             match review.done {
@@ -3775,7 +3823,12 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
             0,
         ),
     };
-    tracing::info!(name: log_events::ACCOUNT_ATTACHMENT_PREPARED, outcome, findings);
+    log_events::ended!(
+        !broke, debug | warn,
+        name: log_events::ACCOUNT_ATTACHMENT_PREPARED,
+        outcome,
+        findings
+    );
 }
 
 /// What a [`Command::PrepareAttachment`] is answered with.
@@ -3976,8 +4029,8 @@ impl Actor {
             .room_list_service()
             .set_room_subscriptions(&rooms)
             .await;
-        tracing::info!(name: log_events::ACCOUNT_VERIFICATION_ROOMS, rooms = flows.len());
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_SUBSCRIBED, rooms = rooms.len());
+        tracing::debug!(name: log_events::ACCOUNT_VERIFICATION_ROOMS, rooms = flows.len());
+        tracing::debug!(name: log_events::ACCOUNT_ROOMS_SUBSCRIBED, rooms = rooms.len());
     }
 
     /// Whether the account trusts `user`'s identity, from its own store.
@@ -4384,10 +4437,11 @@ impl Actor {
             (Some(room), Some(user)) if alone(&room, &user, None).await => InviteSent::Yes,
             _ => InviteSent::No,
         };
-        tracing::info!(
+        log_events::ended!(
+            sent != InviteSent::No, info | warn,
             name: log_events::ACCOUNT_INVITE_SENT,
             history = share,
-            ok = sent != InviteSent::No,
+            ok = sent != InviteSent::No
         );
         sent
     }
@@ -4588,7 +4642,7 @@ impl Actor {
             // Kept until the new timeline is in, so a build that fails
             // leaves the next opening this generation.
             self.closed.insert(room, generation);
-            tracing::info!(name: log_events::ACCOUNT_TIMELINE_REBUILT, generation);
+            tracing::debug!(name: log_events::ACCOUNT_TIMELINE_REBUILT, generation);
         }
         let Some(room_id) = self.keys.room_id(room) else {
             return;
@@ -4620,7 +4674,7 @@ impl Actor {
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
+        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
         let (resend, resends) = mpsc::unbounded_channel();
         let typists = Arc::new(Typists::new(room, self.events.clone()));
         let roots = self.threads.roots();
@@ -4693,7 +4747,7 @@ impl Actor {
         open.typists.end();
         let generation = open.generation + 1;
         self.closed.insert(room, generation);
-        tracing::info!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
+        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
         self.subscribe_rooms().await;
     }
 
@@ -4781,6 +4835,34 @@ impl Actor {
             }
             .in_current_span(),
         ));
+    }
+
+    /// Answers a question about what is unread. One for the receipt waits
+    /// until what the account's first sync answers say of the room is in its
+    /// timeline, or they have had time to come (D520).
+    async fn unread(&mut self, command: UnreadCommand) {
+        if let UnreadCommand::Receipt { room, .. } = &command
+            && let Some(open) = self.timelines.get(room)
+            && self.heard.waits(open.timeline.room().room_id())
+        {
+            let timeline = Arc::clone(&open.timeline);
+            self.tasks.push(self.heard.hold(command, timeline));
+            return;
+        }
+        let timelines = &self.timelines;
+        let receipts = &self.receipts;
+        unread::command(
+            &self.keys,
+            &mut self.links,
+            |room| {
+                timelines
+                    .get(&room)
+                    .map(|open| (Arc::clone(&open.timeline), open.generation))
+            },
+            |room| receipts.sent(room),
+            command,
+        )
+        .await;
     }
 
     /// A command about mutes, or a question of what notifies. A question
@@ -5617,7 +5699,7 @@ impl Forward {
         let Some(timeline) = self.timeline.upgrade() else {
             return;
         };
-        tracing::info!(name: log_events::ACCOUNT_TIMELINE_REFILLED, rows);
+        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_REFILLED, rows);
         let mut fills = self
             .fills
             .lock()
