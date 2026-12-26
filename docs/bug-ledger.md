@@ -10450,7 +10450,7 @@ found is answered under I or V, which would have come before it.
   the new button.
 - **Fixed by**: this entry's commit: the shadow is taken off first.
 
-### B1100. 2026-12-26, a name typed after a removal was asked for can be wiped by it
+### B1140. 2026-12-26, a name typed after a removal was asked for can be wiped by it
 
 - **Found by**: the `shell-reviewer`, before the landing of D545; it
   never reached `master`.
