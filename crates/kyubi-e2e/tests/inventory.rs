@@ -232,6 +232,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "drawing",
         Class::Decoding,
     ),
+    (
+        "crates/kyubi-decoder/src/drawing.rs",
+        "colour",
+        Class::Decoding,
+    ),
     ("crates/kyubi-decoder/src/main.rs", "serve", Class::Decoding),
     (
         "crates/kyubi-decoder/src/client.rs",
@@ -241,6 +246,16 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     (
         "crates/kyubi-decoder/tests/it/drawings.rs",
         "draw",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-decoder/tests/it/theme.rs",
+        "draw",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-decoder/tests/it/theme.rs",
+        "draw_large",
         Class::Decoding,
     ),
     (
