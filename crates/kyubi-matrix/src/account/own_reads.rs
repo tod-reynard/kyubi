@@ -4,23 +4,23 @@
 //! Where the account's read receipts go, and what is kept here of those
 //! that go nowhere ([D522](../../../../docs/architecture.md#decision-records)).
 //!
-//! Every read receipt of an account passes [`goes`]: the ones that follow
+//! Every read receipt of an account passes `goes`: the ones that follow
 //! what is on screen (`super::receipts`), a thread's (`super::threads`) and
 //! those of "mark read" (`super::mark_read`). It reads
 //! `privacy.receipts.send` and asks the read-only gate, and the core says
 //! from both whether the receipt is public, private or not sent
-//! (`kyubi_core::send::receipt_goes`, SA-9). [`sent_as`] has no type for a
+//! (`kyubi_core::send::receipt_goes`, SA-9). `sent_as` has no type for a
 //! receipt that is not sent, so none can reach the SDK's receipt calls,
 //! which take back the `m.marked_unread` flag too.
 //!
-//! Such a receipt is [`keep`]t instead: as a receipt of the account in the
+//! Such a receipt is `keep`t instead: as a receipt of the account in the
 //! SDK's own encrypted store, under a type no homeserver sends. What asks
 //! how far the account has read takes it into account beside the public and
-//! the private one ([`kinds`]). A room's unread counts are kept by the SDK
+//! the private one (`kinds`). A room's unread counts are kept by the SDK
 //! in the room's own record, from the latest receipt it knows (matrix-sdk
-//! 0.20.1, `event_cache/caches/read_receipts.rs`), so [`keep`] makes the
+//! 0.20.1, `event_cache/caches/read_receipts.rs`), so `keep` makes the
 //! event it kept that latest one. A thread's record cannot be written from
-//! outside the SDK, so [`thread_counts`] counts what follows the event kept.
+//! outside the SDK, so `thread_counts` counts what follows the event kept.
 //! Which of two reads is the later one, and what is unread after it, is the
 //! core's (`kyubi_core::kept_read`).
 
