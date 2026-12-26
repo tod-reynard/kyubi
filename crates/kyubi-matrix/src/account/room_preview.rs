@@ -118,7 +118,10 @@ pub enum PreviewError {
     /// The homeserver did not answer.
     #[error("the homeserver gave no answer about the room")]
     Failed,
-    /// The homeserver did not let the account join the room.
+    /// The homeserver does not allow the account to join the room.
+    #[error("the room does not let this account join")]
+    JoinForbidden,
+    /// The room could not be joined for another reason.
     #[error("the room could not be joined")]
     JoinFailed,
     /// The preview is not open any more.
@@ -415,7 +418,10 @@ impl RoomPreviews {
             tracing::info!(name: log_events::ACCOUNT_ROOM_PREVIEW_JOINED, ok = joined.is_ok());
             joined
                 .map(|room| keys.room(room.room_id()))
-                .map_err(|_refused| PreviewError::JoinFailed)
+                .map_err(|error| match error.client_api_error_kind() {
+                    Some(ErrorKind::Forbidden) => PreviewError::JoinForbidden,
+                    _ => PreviewError::JoinFailed,
+                })
         })
     }
 

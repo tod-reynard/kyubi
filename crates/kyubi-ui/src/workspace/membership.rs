@@ -309,6 +309,8 @@ pub struct InvitationSnap {
     pub inviter: bool,
     /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// What became of the account's request to join, by name (D741).
+    pub answered: Option<&'static str>,
     /// Whether the account has verified them, by `Verified::name`; none until
     /// the invitation was read.
     pub verified: Option<&'static str>,
@@ -1062,6 +1064,7 @@ impl Workspace {
             reason_chars: read
                 .and_then(|i| i.reason.as_ref())
                 .map_or(0, |reason| reason.text.chars().count()),
+            answered: self.answered_name(account, room),
             verified: read.map(|i| i.verified.name()),
             encrypted: read.is_some_and(|i| i.encrypted),
             rooms: common.as_ref().map_or_default(|c| c.rooms.snap()),

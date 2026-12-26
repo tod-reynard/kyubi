@@ -29,9 +29,11 @@ use gpui::{
     Role, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kyubi_core::ids::{MatrixUri, UriKind};
-use kyubi_core::layout::PanelId;
+use kyubi_core::knocking;
+use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_core::room_preview::{Act, Request, Says};
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::knocking::Place;
 use kyubi_matrix::account::room_preview::{
     Found, PreviewCommand, PreviewError, PreviewOf, PreviewOutcome, PreviewState, RoomAbout,
 };
@@ -42,11 +44,15 @@ use tokio::sync::oneshot;
 use super::create_join::Arriving;
 use super::focused::EVENT_VIEW;
 use super::identity::Element;
-use super::link_opener::LinkAsk;
+use super::knocking::{From as Asking, Wish};
+use super::link_opener::{LINK_WAITS, LinkAsk};
+use super::put_out::core_membership;
 use super::saved_layouts::AskedAt;
+use super::space_browser::core_rule;
 use super::space_rows::{dotted, members_text, standing};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::typed_in::Stand;
 use super::{PanelKind, Workspace, id_draw};
 use crate::accounts::Reader;
 use crate::snapshot::RoomPreviewSnap;
@@ -63,7 +69,8 @@ pub mod actions {
             /// joining it, where anyone may read them.
             Open,
             /// Join the room the focused preview shows, or accept the
-            /// invitation to it. Once the account is in the room, go to it.
+            /// invitation to it, or ask to join it. Once the account is in
+            /// the room, or has asked, go to it.
             Join,
             /// Ask for the newest messages of the focused preview again.
             Reload,
@@ -167,6 +174,10 @@ enum WayIn {
     Accept,
     /// It may try to join.
     Join,
+    /// It can ask to join.
+    Ask,
+    /// It has asked, and nobody has answered yet.
+    Waiting,
     /// Nothing it can do here.
     None,
 }
@@ -178,6 +189,8 @@ impl WayIn {
             Self::Go => Some(("Go to the room", "go")),
             Self::Accept => Some(("Accept", "accept")),
             Self::Join => Some(("Join", "join")),
+            Self::Ask => Some(("Ask to join…", "ask")),
+            Self::Waiting => Some(("Go to your request", "waiting")),
             Self::None => None,
         }
     }
@@ -518,7 +531,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if !space {
-            let how = kyubi_core::layout::OpenKind::Target;
+            let how = OpenKind::Target;
             return self.open_room(account, room, how, window, cx);
         }
         if self.nav.account != account {
@@ -705,8 +718,9 @@ impl Workspace {
         }
     }
 
-    /// What the way into the previewed room is. That of a room that takes
-    /// requests to join is not offered: Kyubi cannot send one yet.
+    /// What the way into the previewed room is. The core says what the
+    /// account can do (KN-1); a room that takes only people somebody invited
+    /// offers nothing.
     fn way_in(&self, account: usize, room: RoomKey, focus: u64) -> WayIn {
         let offered = self.offers_for(account, room);
         if self.membership_of(account, room) == Some(Membership::Joined) {
@@ -718,16 +732,20 @@ impl Workspace {
         let Some(panel) = self.focused.preview(focus) else {
             return WayIn::None;
         };
-        match (panel.says(), panel.about().map(|about| about.join_rule)) {
-            (Says::NoSuchRoom, _) | (_, None) => WayIn::None,
-            // The actor that would join knows nothing of the preview yet.
-            (_, Some(_)) if panel.cut => WayIn::None,
-            (_, Some(JoinRule::Public | JoinRule::Restricted | JoinRule::KnockRestricted)) => {
-                WayIn::Join
-            }
-            (_, Some(JoinRule::Invite | JoinRule::Private | JoinRule::Knock | JoinRule::Other)) => {
-                WayIn::None
-            }
+        let Some(rule) = panel.about().map(|about| about.join_rule) else {
+            return WayIn::None;
+        };
+        let membership = self.membership_of(account, room).map(core_membership);
+        match (knocking::way_in(core_rule(rule), membership, false), rule) {
+            (knocking::WayIn::Waiting, _) => WayIn::Waiting,
+            // The actor that would send it knows nothing of the preview yet.
+            _ if panel.cut || panel.says() == Says::NoSuchRoom => WayIn::None,
+            (knocking::WayIn::Ask, _) => WayIn::Ask,
+            (
+                knocking::WayIn::Join,
+                JoinRule::Public | JoinRule::Restricted | JoinRule::KnockRestricted,
+            ) => WayIn::Join,
+            _ => WayIn::None,
         }
     }
 
@@ -740,6 +758,10 @@ impl Workspace {
             self.status = Some(StatusLine::refused("Refused: go to a room's preview first"));
             return;
         };
+        let panel = self.layout.focused_panel();
+        if self.knocking.question(panel.raw()).is_some() {
+            return self.refuse(LINK_WAITS, cx);
+        }
         match self.way_in(account, room, focus) {
             WayIn::Go => self.enter_previewed(account, room, focus, window, cx),
             WayIn::Accept => {
@@ -755,7 +777,34 @@ impl Workspace {
                 ));
             }
             WayIn::Join => self.send_preview_join(account, focus, window, cx),
+            WayIn::Ask => {
+                let stand = self.stand(panel, window, cx);
+                self.ask_from_preview(account, focus, (stand, false), window, cx);
+            }
+            WayIn::Waiting => self.open_room(account, room, OpenKind::Target, window, cx),
         }
+    }
+
+    /// Asks to join the room of preview `focus`. `stand` is where the user
+    /// was when they pressed the button, `refused` whether a join was
+    /// refused since.
+    fn ask_from_preview(
+        &mut self,
+        account: usize,
+        focus: u64,
+        (stand, refused): (Stand, bool),
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let wish = Wish {
+            panel: self.layout.focused_panel().raw(),
+            account,
+            place: Place::Preview(focus),
+            join_refused: refused,
+            reason: String::new(),
+            from: Asking::Panel(Box::new(stand)),
+        };
+        self.ask_to_knock(wish, window, cx);
     }
 
     fn send_preview_join(
@@ -777,6 +826,7 @@ impl Workspace {
             return;
         }
         panel.joining = Some(ask);
+        let stand = self.stand(self.layout.focused_panel(), window, cx);
         let (done, answer) = oneshot::channel();
         self.status = None;
         if !self.send_preview(
@@ -802,6 +852,10 @@ impl Workspace {
                     Ok(room) => {
                         this.notice = Some("Joined".into());
                         this.enter_previewed(account, room, focus, window, cx);
+                    }
+                    // The room may take requests all the same.
+                    Err(PreviewError::JoinForbidden) => {
+                        this.ask_from_preview(account, focus, (stand, true), window, cx);
                     }
                     Err(why) => {
                         this.status = Some(StatusLine::failed(format!("Not joined: {why}")));

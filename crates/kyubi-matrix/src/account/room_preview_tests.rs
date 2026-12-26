@@ -415,6 +415,29 @@ async fn a_moved_alias_changes_neither_what_is_read_nor_what_is_joined() {
     assert_eq!(joined, Ok(rig.keys.room(room_id!("!open:hs.test"))));
 }
 
+/// A join the homeserver forbids is told from one that failed: the room may
+/// take requests to join.
+#[tokio::test]
+async fn a_forbidden_join_is_no_failed_one() {
+    let mut rig = Rig::new().await;
+    rig.summary(ok(summary_of(ROOM, false)), 1).await;
+    rig.open(ALIAS).await.unwrap();
+    rig.settle().await;
+    for (status, code, why) in [
+        (403, "M_FORBIDDEN", PreviewError::JoinForbidden),
+        (404, "M_NOT_FOUND", PreviewError::JoinFailed),
+    ] {
+        Mock::given(method("POST"))
+            .and(path_regex("/join/"))
+            .respond_with(refused(status, code))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(rig.server.server())
+            .await;
+        assert_eq!(rig.previews.join(1).unwrap().await, Err(why));
+    }
+}
+
 /// A closed preview has nothing to join and answers nothing, and its room
 /// can be opened again by its number.
 #[tokio::test]

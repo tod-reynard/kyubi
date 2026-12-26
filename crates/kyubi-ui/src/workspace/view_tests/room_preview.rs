@@ -13,11 +13,13 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::knocking::WayIn;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::room_preview::{Act, Request, Says};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent};
+use kyubi_matrix::account::knocking::{KnockCommand, KnockOutcome, LookOutcome, Looked, Place};
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget};
 use kyubi_matrix::account::membership::{ChangeMembership, MembershipAsk, MembershipChange};
 use kyubi_matrix::account::room_preview::{
@@ -41,6 +43,15 @@ enum Asked {
     Open(u64, PreviewOf, oneshot::Sender<PreviewOutcome<Found>>),
     Join(u64, oneshot::Sender<PreviewOutcome<RoomKey>>),
     Change(ChangeMembership),
+    /// A look at a room, with whether a join was refused.
+    Look(Place, bool, oneshot::Sender<LookOutcome>),
+    /// A request to join, with the room it is about and its reason.
+    Knock(
+        Place,
+        Option<RoomKey>,
+        String,
+        oneshot::Sender<KnockOutcome>,
+    ),
     /// Anything else, written out.
     Said(String),
 }
@@ -72,6 +83,18 @@ impl AccountHandle for Keeping {
             Command::Focus(FocusCommand::Paginate { .. }) => Asked::Said("focus page".to_owned()),
             Command::OpenTimeline { room, .. } => Asked::Said(format!("timeline {}", room.0)),
             Command::ChangeMembership(change) => Asked::Change(change),
+            Command::Knock(KnockCommand::Look {
+                place,
+                join_refused,
+                done,
+            }) => Asked::Look(place, join_refused, done),
+            Command::Knock(KnockCommand::Ask {
+                place,
+                named,
+                reason,
+                done,
+                ..
+            }) => Asked::Knock(place, named, reason, done),
             Command::Links(LinkCommand::Open { done, .. }) => {
                 let _answered = done.send(Ok(LinkTarget::AskJoin));
                 return Ok(());
@@ -179,6 +202,8 @@ fn said(inbox: &Inbox) -> Vec<String> {
             Asked::Open(..) => "open".to_owned(),
             Asked::Join(..) => "join".to_owned(),
             Asked::Change(_) => "change".to_owned(),
+            Asked::Look(..) => "look".to_owned(),
+            Asked::Knock(..) => "knock".to_owned(),
         })
         .collect()
 }
@@ -405,6 +430,130 @@ fn a_links_room_is_read_and_then_joined(cx: &mut TestAppContext) {
     );
 }
 
+/// Opens the preview of [`HREF`]'s room from a link's question, where
+/// `rule` says who may join; gives its number.
+fn previewing(
+    workspace: &Entity<Workspace>,
+    inbox: &Inbox,
+    rule: JoinRule,
+    cx: &mut VisualTestContext,
+) -> u64 {
+    workspace.update(cx, |ws, cx| {
+        let panel = ws.layout.focused_panel().raw();
+        let ask = LinkAsk::Join {
+            href: HREF.to_owned(),
+        };
+        ws.ask_link(panel, ask, cx);
+    });
+    press(cx, "p");
+    let number = found(workspace, cx, opening(inbox), FAR);
+    let mut state = state(number, Says::Shown);
+    state.about = Some(about(rule));
+    tell(workspace, cx, state);
+    take(inbox);
+    number
+}
+
+/// The one look that waits says that the account can ask; gives what was
+/// looked at.
+fn looked(inbox: &Inbox, cx: &mut VisualTestContext) -> (Place, bool) {
+    let mut asked = take(inbox);
+    assert_eq!(asked.len(), 1, "one look and nothing else");
+    let Some(Asked::Look(place, refused, done)) = asked.pop() else {
+        panic!("a look");
+    };
+    done.send(Ok(Looked {
+        room: Some(FAR),
+        name: None,
+        way: WayIn::Ask,
+    }))
+    .expect("the window waits");
+    cx.run_until_parked();
+    (place, refused)
+}
+
+/// Whether the focused panel asks before a request to join.
+fn questioned(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let ws = workspace.read(cx);
+        let panel = ws.layout.focused_panel().raw();
+        ws.knock_snap(cx).is_some_and(|asks| asks.panel == panel)
+    })
+}
+
+/// A room that takes requests is asked from its preview, by the button as by
+/// `a`: the question is drawn there and its own keys answer it, one request
+/// goes out for the room that was read, and then the room's page opens. The
+/// preview then leads to the request that waits.
+#[gpui::test]
+fn a_previewed_room_is_asked_to_join(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    let number = previewing(&workspace, &inbox, JoinRule::Knock, cx);
+    press(cx, "a");
+    assert_eq!(looked(&inbox, cx), (Place::Preview(number), false));
+    assert!(questioned(&workspace, cx));
+    // The preview's own action does nothing while the question waits.
+    cx.dispatch_action(preview::Join);
+    cx.run_until_parked();
+    assert!(take(&inbox).is_empty());
+    press(cx, "n");
+    assert!(!questioned(&workspace, cx));
+    assert!(take(&inbox).is_empty(), "nothing goes out");
+
+    click(cx, ".preview.join");
+    assert_eq!(looked(&inbox, cx), (Place::Preview(number), false));
+    click(cx, ".knock.confirm");
+    let mut asked = take(&inbox);
+    assert_eq!(asked.len(), 1, "one request");
+    let Some(Asked::Knock(place, named, reason, done)) = asked.pop() else {
+        panic!("a request to join");
+    };
+    assert_eq!((place, named), (Place::Preview(number), Some(FAR)));
+    assert_eq!(reason, "");
+    list(
+        &workspace,
+        cx,
+        vec![
+            entry(HOME, Membership::Joined),
+            entry(FAR, Membership::Knocked),
+        ],
+    );
+    let (snap, ..) = focused(&workspace, cx).expect("the preview");
+    assert_eq!(snap.way_in, Some("waiting"));
+    done.send(Ok(FAR)).expect("the window waits");
+    cx.run_until_parked();
+    let shown = workspace.update(cx, |ws, _| ws.panel_kind(ws.layout.focused_panel()));
+    assert!(matches!(shown, PanelKind::Timeline(0, FAR)));
+}
+
+/// A join the homeserver forbids leads to the question where the user still
+/// is, and to nothing but a word where they went on.
+#[gpui::test]
+fn a_forbidden_join_of_a_preview_leads_to_the_question(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    let number = previewing(&workspace, &inbox, JoinRule::KnockRestricted, cx);
+    let refuse = |cx: &mut VisualTestContext, meanwhile: &dyn Fn(&mut VisualTestContext)| {
+        press(cx, "a");
+        let Some(Asked::Join(_, done)) = take(&inbox).pop() else {
+            panic!("a join");
+        };
+        meanwhile(cx);
+        take(&inbox);
+        done.send(Err(PreviewError::JoinForbidden))
+            .expect("the window waits");
+        cx.run_until_parked();
+    };
+    refuse(cx, &|_| ());
+    assert_eq!(looked(&inbox, cx), (Place::Preview(number), true));
+    assert!(questioned(&workspace, cx));
+    press(cx, "n");
+
+    refuse(cx, &|cx| open_room(&workspace, cx, HOME));
+    assert!(!said(&inbox).iter().any(|what| what == "look"));
+    assert!(status(&workspace, cx).is_some_and(|why| why.contains("went on")));
+}
+
 /// The dialog that joins a room offers it for an address of a room alone,
 /// says in itself why none came, and closes when one opens. One that was
 /// closed meanwhile gets nothing.
@@ -560,7 +709,7 @@ fn an_empty_preview_says_why(cx: &mut TestAppContext) {
         (JoinRule::KnockRestricted, Some("join")),
         (JoinRule::Invite, None),
         (JoinRule::Private, None),
-        (JoinRule::Knock, None),
+        (JoinRule::Knock, Some("ask")),
     ] {
         let mut state = state(number, Says::MembersOnly);
         state.about = Some(about(rule));
@@ -568,6 +717,9 @@ fn an_empty_preview_says_why(cx: &mut TestAppContext) {
         let (snap, ..) = focused(&workspace, cx).expect("the preview");
         assert_eq!(snap.way_in, way);
     }
+    let mut state = state(number, Says::MembersOnly);
+    state.about = Some(about(JoinRule::Private));
+    tell(&workspace, cx, state);
     take(&inbox);
     cx.dispatch_action(preview::Join);
     cx.run_until_parked();
