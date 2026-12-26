@@ -66,6 +66,9 @@ fn act(side: u32, file: &str) {
         "babble" => {
             let _closed = io::stdout().lock().write_all(&[9; 64]);
         }
+        // The size a drawing must have, and one it must not, smaller though it is.
+        "drawn" => send(Some((side, 1)), &pixel.repeat(side as usize)),
+        "narrow" => send(Some((side - 1, 1)), &pixel.repeat(side as usize - 1)),
         // Goes on after its answer.
         "more" => send(Some((1, 1)), &pixel.repeat(1 << 20)),
         // Everything else, "end" among them, ends without an answer.

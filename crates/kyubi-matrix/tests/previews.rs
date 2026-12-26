@@ -229,6 +229,7 @@ fn bare(source: MediaSource) -> PreviewFiles {
         thumbnail: None,
         thumbnail_bytes: None,
         pending: false,
+        drawing: false,
         small: false,
     }
 }
@@ -273,6 +274,81 @@ async fn a_plain_image_is_shown_by_the_homeservers_thumbnail_once() {
         .unwrap_or_default();
     for part in ["width=800", "height=600", "method=scale", "animated=false"] {
         assert!(query.contains(part), "{part} in {query}");
+    }
+}
+
+/// A small SVG that names its own size, which counts for nothing.
+const SVG: &str = "\u{feff}<?xml version=\"1.0\"?>\n\
+    <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"12\">\
+    <rect width=\"24\" height=\"12\" fill=\"red\"/></svg>";
+
+/// Whether `answer` is `SVG`, drawn.
+fn is_drawn(answer: &PreviewAnswer) -> bool {
+    matches!(answer, PreviewAnswer::Loaded(p)
+        if (p.width, p.height) == (640, 320) && p.rgba.starts_with(&[255, 0, 0, 255]))
+}
+
+/// A drawing is fetched itself, encrypted or not and whatever thumbnail there
+/// is (D931), and kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawing_is_fetched_itself_and_drawn() {
+    let mut account = Account::new("joined").await;
+    account.serves(format!("{DOWNLOADS}/fox"), SVG.into()).await;
+    let mut files = bare(plain("fox"));
+    files.drawing = true;
+    files.thumbnail = Some(plain("small"));
+    for _ in 0..2 {
+        assert!(is_drawn(&account.load(&files, false).await));
+        assert_eq!(account.asked().await, [format!("{DOWNLOADS}/fox")]);
+    }
+
+    let mut account = Account::new("joined").await;
+    files.image = account.encrypted("photo", SVG.as_bytes()).await;
+    files.thumbnail = Some(account.encrypted("small", PIXEL).await);
+    files.thumbnail_bytes = Some(1000);
+    assert!(is_drawn(&account.load(&files, false).await));
+    assert_eq!(account.asked().await, [format!("{DOWNLOADS}/photo")]);
+
+    // What declares a drawing and is a picture is shown as one.
+    files.image = account.encrypted("other", PIXEL).await;
+    assert!(is_pixel(&account.load(&files, false).await));
+}
+
+/// The settings hold a drawing back as any picture, and one over 1 MiB is too
+/// large, clicked or not: declared so, it is not fetched at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_drawing_is_too_large_clicked_or_not() {
+    let mut account = Account::new("never").await;
+    let mut large = SVG.as_bytes().to_vec();
+    large.resize(1_048_577, b' ');
+    account.serves(format!("{DOWNLOADS}/fox"), large).await;
+    let mut files = bare(plain("fox"));
+    files.drawing = true;
+    assert_eq!(account.load(&files, false).await, PreviewAnswer::Held);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    for _ in 0..2 {
+        assert_eq!(account.load(&files, true).await, PreviewAnswer::TooLarge);
+        assert_eq!(account.asked().await.len(), 1);
+    }
+    files.bytes = Some(1_048_577);
+    assert_eq!(account.load(&files, true).await, PreviewAnswer::TooLarge);
+    assert_eq!(account.asked().await.len(), 1);
+}
+
+/// What a homeserver sends as its thumbnail is never drawn, so no avatar,
+/// custom emoji or pack's picture is (D931).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_homeservers_thumbnail_is_never_drawn() {
+    let mut account = Account::new("joined").await;
+    account
+        .serves(format!("{THUMBNAILS}/fox"), SVG.into())
+        .await;
+    for small in [false, true] {
+        let files = PreviewFiles {
+            small,
+            ..bare(plain("fox"))
+        };
+        assert_eq!(account.load(&files, false).await, PreviewAnswer::Refused);
     }
 }
 
@@ -650,13 +726,32 @@ async fn a_row_names_its_image() {
         assert_eq!(answer, PreviewAnswer::Held);
     }
 
+    // Which file is fetched goes by the type the event declares (D931).
+    let mut svg = image("mxc://example.org/svg", "$c:example.org")
+        .deserialize_as_unchecked::<Value>()
+        .expect("it is JSON");
+    svg["content"]["info"]["mimetype"] = json!("Image/SVG+XML; charset=utf-8");
+    let svg = Raw::new(&svg).expect("it serialises").cast_unchecked();
+    account
+        .server
+        .sync_room(
+            &account.client,
+            JoinedRoomBuilder::new(joined()).add_timeline_event(svg),
+        )
+        .await;
+    account.serves(format!("{DOWNLOADS}/svg"), SVG.into()).await;
+    let drawing = images(&account, &timeline, 3).await[2];
+    assert!(is_drawn(&account.load_key(drawing.preview, true).await));
+    let asked = [format!("{DOWNLOADS}/svg")];
+    assert_eq!(account.asked().await, asked);
+
     // The homeserver takes no upload, so the message stays on its way.
     send_pixel(&account, &timeline).await;
-    let own = images(&account, &timeline, 3).await;
+    let own = images(&account, &timeline, 4).await;
     let own = own.last().expect("the image being sent");
     assert!(!own.captioned);
     assert!(is_pixel(&account.load_key(own.preview, false).await));
-    assert_eq!(account.asked().await, Vec::<String>::new());
+    assert_eq!(account.asked().await, asked);
 }
 
 #[tokio::test(flavor = "multi_thread")]

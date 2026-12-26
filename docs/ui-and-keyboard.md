@@ -5273,7 +5273,9 @@ the [media viewer](#media-viewer), which fetches the image itself.
   or fewer is fetched in place of a thumbnail that has more. The core's
   `media_loads` then says whether that file may load, as for an avatar.
   The account's own image that is still being sent is read from the
-  store the SDK put it in.
+  store the SDK put it in. An image whose event declares an SVG is
+  always fetched itself, up to 1 MiB, and one over that is not, clicked
+  or not ([D931](architecture.md#decision-records)).
 - **Where it comes from.** As [avatars](#avatars) do: drawing the row
   asks the actor of the panel's account once, naming the image by an
   interned key and the room it is shown in; a request nobody clicked for
@@ -5282,12 +5284,12 @@ the [media viewer](#media-viewer), which fetches the image itself.
   two accounts show one room, both fetch its images; that only the
   focused panel's account does so by itself is decided and not built
   ([Q481](open-questions.md#for-the-user)). The actor decodes the image
-  (jpeg, png, gif or webp, the first frame alone) on a blocking thread,
-  shrinks it to at most 640 pixels a side and hands the window its
-  pixels. No bytes from a server or a sender reach GPUI. A file is kept
-  in the account's media cache once it proved to be an image, a
-  decrypted one under a hash of its keys, so no other message is drawn
-  from it.
+  (jpeg, png, gif or webp, the first frame alone, or an SVG, which is
+  drawn at 640 pixels a side) in the decoding process, shrinks it to at
+  most 640 pixels a side and hands the window its pixels. No bytes from
+  a server or a sender reach GPUI. A file is kept in the account's media
+  cache once it proved to be an image, a decrypted one under a hash of
+  its keys, so no other message is drawn from it.
 - **Its size.** It is drawn at the size the event declares, shrunk to
   fit 320 by 320 design pixels and the panel's width, and never
   enlarged. A row whose event declares no size is measured again when

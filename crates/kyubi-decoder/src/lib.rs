@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 mod client;
+mod drawing;
 pub mod log_events;
 pub mod wire;
 
@@ -33,6 +34,14 @@ pub const MEMORY: u64 = 768 * 1024 * 1024;
 /// The processor time a decoding process may take: more than any picture has
 /// until kyubi ends it, and an end where kyubi itself is gone.
 pub const PROCESSOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Draws the SVG in `bytes` in this process, `side` pixels on its longer side
+/// (D931). Only the decoding process calls this, and tests that have none:
+/// a file made for it runs without end or aborts the process.
+#[must_use]
+pub fn draw(side: u32, bytes: &[u8]) -> Option<RgbaImage> {
+    drawing::drawing(bytes, side)
+}
 
 /// Decodes `bytes` in this process. Only the decoding process calls this,
 /// and tests that have none.

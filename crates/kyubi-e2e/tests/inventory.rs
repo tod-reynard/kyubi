@@ -228,6 +228,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     ),
     ("crates/kyubi-decoder/src/lib.rs", "decode", Class::Decoding),
     (
+        "crates/kyubi-decoder/src/drawing.rs",
+        "drawing",
+        Class::Decoding,
+    ),
+    (
         "crates/kyubi-matrix/src/account/attachments.rs",
         "picture",
         Class::Decoding,

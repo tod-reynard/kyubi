@@ -37,6 +37,35 @@ fn a_process_that_lies_or_ends_costs_only_its_own_file() {
     }
 }
 
+/// A drawing has exactly the size that was asked for (DS-2), and one that
+/// ends or holds up its process is not tried again (DS-4).
+#[test]
+fn a_drawing_is_asked_for_once() {
+    let decoder = hostile("honest");
+    let draw = |file: &str| {
+        let image = decoder.drawing(64, file.as_bytes());
+        image.map(|image| image.dimensions())
+    };
+    assert_eq!(draw("drawn"), Ok((64, 1)));
+    for file in [
+        "narrow", "wide", "fine", "nothing", "short", "end", "refuse",
+    ] {
+        assert_eq!(draw(file), Err(NotDecoded::Refused), "{file}");
+    }
+    let from = Instant::now();
+    assert_eq!(draw("hang"), Err(NotDecoded::Refused));
+    let took = from.elapsed();
+    assert!(took >= Duration::from_secs(3), "{took:?}");
+    assert!(
+        took < Duration::from_secs(6),
+        "it was asked twice: {took:?}"
+    );
+    assert_eq!(
+        Decoder::default().drawing(64, b"drawn"),
+        Err(NotDecoded::Unavailable)
+    );
+}
+
 /// Three files are worked on at once, over all accounts, and no more: each
 /// process may take 768 MiB (D850).
 #[test]

@@ -263,6 +263,27 @@ async fn an_encrypted_file_is_decrypted_and_checked() {
     assert_eq!(refused, Err(NotFetched::Altered));
 }
 
+/// The viewer draws an SVG by its bytes, larger than a message does, and one
+/// over 1 MiB not at all, though it can be saved (D931).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_viewer_draws_an_svg() {
+    let mut account = Account::new().await;
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 1\"/>";
+    account.serves("fox", svg.into()).await;
+    let answer = account.view(&sent(plain("fox"), "fox.svg")).await;
+    assert!(
+        matches!(&answer, PreviewAnswer::Loaded(p) if (p.width, p.height) == (2560, 1280)),
+        "{answer:?}"
+    );
+    let mut large = svg.as_bytes().to_vec();
+    large.resize(1_048_577, b' ');
+    account.serves("large", large.clone()).await;
+    let file = sent(plain("large"), "large.svg");
+    assert_eq!(account.view(&file).await, PreviewAnswer::Refused);
+    let saved = account.fetch(&file).await.expect("it is fetched");
+    assert_eq!(bytes_of(&saved), large);
+}
+
 /// Where kyubi keeps the encrypted file of `source`. Everybody who can read
 /// the message can work it out.
 fn place_of(source: &MediaSource) -> MediaSource {
@@ -396,7 +417,7 @@ async fn an_image_over_the_limit_is_not_viewed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_no_image_is_not_viewed_and_not_kept() {
     let mut account = Account::new().await;
-    account.serves("fox", b"<svg/>".to_vec()).await;
+    account.serves("fox", b"No picture.".to_vec()).await;
     let file = sent(plain("fox"), "fox.png");
     for asks in 1..=2 {
         assert_eq!(account.view(&file).await, PreviewAnswer::Refused);

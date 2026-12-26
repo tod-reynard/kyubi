@@ -951,6 +951,8 @@ overflow-checks = true       # a missed checked_* stops one supervised task inst
 [profile.dev.package]
 taffy = { opt-level = 3 }    # GPUI layout (a gpui 0.3.0 dependency); Zed does the same
 resvg = { opt-level = 3 }
+tiny-skia = { opt-level = 3 } # with usvg: a received SVG has two seconds (D930)
+usvg = { opt-level = 3 }
 ```
 
 No GPUI crate needs a profile override. `gpui_renderer_d3d11` 0.3.0

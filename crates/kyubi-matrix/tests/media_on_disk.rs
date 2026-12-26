@@ -203,6 +203,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         thumbnail: None,
         thumbnail_bytes: None,
         pending: false,
+        drawing: false,
         small: false,
     });
     previews.load(vec![PreviewWant {

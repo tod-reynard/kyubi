@@ -16,7 +16,7 @@ use std::io::{self, Read, Write};
 use std::time::Duration;
 
 use image::RgbaImage;
-use kyubi_core::decoding::{Bound, PROTOCOL, ProcessReport, Request};
+use kyubi_core::decoding::{Bound, PROTOCOL, ProcessReport};
 use kyubi_platform::Reach;
 
 /// What a picture is wanted for: which limits it is decoded under, and which
@@ -53,20 +53,33 @@ impl Kind {
             Self::Preview => Duration::from_secs(15),
         }
     }
+}
 
+/// What a file is to be made into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    /// A picture, decoded and made no larger than asked.
+    Picture(Kind),
+    /// An SVG, drawn at the side asked for (D931).
+    Drawing,
+}
+
+impl Wanted {
     const fn to_byte(self) -> u8 {
         match self {
-            Self::Avatar => 1,
-            Self::Thumbnail => 2,
-            Self::Preview => 3,
+            Self::Picture(Kind::Avatar) => 1,
+            Self::Picture(Kind::Thumbnail) => 2,
+            Self::Picture(Kind::Preview) => 3,
+            Self::Drawing => 4,
         }
     }
 
     const fn of_byte(byte: u8) -> Option<Self> {
         match byte {
-            1 => Some(Self::Avatar),
-            2 => Some(Self::Thumbnail),
-            3 => Some(Self::Preview),
+            1 => Some(Self::Picture(Kind::Avatar)),
+            2 => Some(Self::Picture(Kind::Thumbnail)),
+            3 => Some(Self::Picture(Kind::Preview)),
+            4 => Some(Self::Drawing),
             _ => None,
         }
     }
@@ -147,8 +160,8 @@ impl Hello {
 /// What is sent before a file's bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Question {
-    /// What the picture is for.
-    pub kind: Kind,
+    /// What the file is to be made into.
+    pub wanted: Wanted,
     /// The side it is bound by.
     pub side: u32,
     /// How many bytes follow.
@@ -163,7 +176,7 @@ impl Question {
     /// When the pipe is closed.
     pub fn write(self, out: &mut impl Write) -> io::Result<()> {
         let mut head = Vec::with_capacity(13);
-        head.push(self.kind.to_byte());
+        head.push(self.wanted.to_byte());
         head.extend_from_slice(&self.side.to_le_bytes());
         head.extend_from_slice(&self.bytes.to_le_bytes());
         out.write_all(&head)
@@ -173,11 +186,11 @@ impl Question {
     ///
     /// # Errors
     ///
-    /// When the pipe ends first, or the kind is none.
+    /// When the pipe ends first, or nothing kyubi knows is wanted.
     pub fn read(from: &mut impl Read) -> io::Result<Self> {
-        let [kind] = array(from)?;
+        let [wanted] = array(from)?;
         Ok(Self {
-            kind: Kind::of_byte(kind).ok_or(io::ErrorKind::InvalidData)?,
+            wanted: Wanted::of_byte(wanted).ok_or(io::ErrorKind::InvalidData)?,
             side: u32::from_le_bytes(array(from)?),
             bytes: u64::from_le_bytes(array(from)?),
         })
@@ -236,8 +249,9 @@ impl Head {
     }
 }
 
-/// Reads the pixels of a picture of `width` by `height`, if that size may
-/// answer `request`. Makes no room for them before the core has agreed.
+/// Reads the pixels of a picture of `width` by `height`, where `bytes` is what
+/// the request it answers says of that size: how many follow, or `None` where
+/// the size does not fit. Makes no room for them before the core has agreed.
 ///
 /// # Errors
 ///
@@ -245,13 +259,11 @@ impl Head {
 /// the pipe ends before the last pixel.
 pub fn read_pixels(
     from: &mut impl Read,
-    request: &Request,
+    bytes: Option<u64>,
     width: u32,
     height: u32,
 ) -> io::Result<RgbaImage> {
-    let bytes = request
-        .answer_bytes(width, height)
-        .ok_or(io::ErrorKind::InvalidData)?;
+    let bytes = bytes.ok_or(io::ErrorKind::InvalidData)?;
     let len = usize::try_from(bytes).map_err(|_too_long| io::ErrorKind::OutOfMemory)?;
     let mut pixels = Vec::new();
     pixels
@@ -275,15 +287,20 @@ mod tests {
     use kyubi_core::decoding::{ProcessReport, Starts, started};
     use kyubi_platform::Reach;
 
-    use super::{Head, Hello, Kind, Question};
+    use super::{Head, Hello, Kind, Question, Wanted};
 
     type Says = fn(&ProcessReport) -> bool;
 
     #[test]
     fn a_question_and_an_answer_are_read_as_they_were_written() {
-        for kind in [Kind::Avatar, Kind::Thumbnail, Kind::Preview] {
+        for wanted in [
+            Wanted::Picture(Kind::Avatar),
+            Wanted::Picture(Kind::Thumbnail),
+            Wanted::Picture(Kind::Preview),
+            Wanted::Drawing,
+        ] {
             let question = Question {
-                kind,
+                wanted,
                 side: 640,
                 bytes: 1 << 33,
             };

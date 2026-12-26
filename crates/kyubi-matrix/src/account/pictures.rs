@@ -47,6 +47,26 @@ impl Pictures {
         side: u32,
         bytes: Arc<Vec<u8>>,
     ) -> Result<RgbaImage, NotDecoded> {
+        self.in_turn(move |decoder| decoder.picture(kind, side, &bytes))
+            .await
+    }
+
+    /// The SVG in `bytes`, drawn with `side` pixels on its longer side (D931).
+    /// It waits as [`Self::picture`] does.
+    pub(super) async fn drawing(
+        &self,
+        side: u32,
+        bytes: Arc<Vec<u8>>,
+    ) -> Result<RgbaImage, NotDecoded> {
+        self.in_turn(move |decoder| decoder.drawing(side, &bytes))
+            .await
+    }
+
+    /// What `work` gives, once the account and kyubi have a place for it.
+    async fn in_turn(
+        &self,
+        work: impl FnOnce(&Decoder) -> Result<RgbaImage, NotDecoded> + Send + 'static,
+    ) -> Result<RgbaImage, NotDecoded> {
         let own = Arc::clone(&self.own).acquire_owned().await;
         let (Ok(own), Ok(turn)) = (own, AT_ONCE.acquire().await) else {
             return Err(NotDecoded::Unavailable);
@@ -56,7 +76,7 @@ impl Pictures {
         // ended.
         tokio::task::spawn_blocking(move || {
             let _turns = (own, turn);
-            decoder.picture(kind, side, &bytes)
+            work(&decoder)
         })
         .await
         .unwrap_or(Err(NotDecoded::Unavailable))

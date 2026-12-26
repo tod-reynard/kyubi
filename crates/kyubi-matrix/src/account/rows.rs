@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
 use futures_util::{StreamExt as _, stream};
+use kyubi_core::decoding::drawing::declares_drawing;
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 pub use kyubi_core::replied::{QuoteShown, Quoted};
 use kyubi_core::rich_text::HtmlToken;
@@ -1758,6 +1759,7 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
     let side = |side: Option<UInt>| u32::try_from(u64::from(side?)).ok().filter(|s| *s > 0);
     let bytes = info.and_then(|info| info.size).map(u64::from);
     let thumbnail = info.and_then(|info| info.thumbnail_info.as_deref());
+    let declared = info.and_then(|info| info.mimetype.as_deref());
     Some(RowImage {
         preview: keys.preview(PreviewFiles {
             pending: event.is_local_echo() && unsent(&source),
@@ -1765,6 +1767,7 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
             bytes,
             thumbnail: info.and_then(|info| info.thumbnail_source.clone()),
             thumbnail_bytes: thumbnail.and_then(|info| info.size).map(u64::from),
+            drawing: declares_drawing(declared.unwrap_or_default()),
             small: false,
         }),
         size: info.and_then(|info| side(info.width).zip(side(info.height))),

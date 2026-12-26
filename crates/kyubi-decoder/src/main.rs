@@ -15,8 +15,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::ExitCode;
 
 use kyubi_core::decoding::MOST_FILE_BYTES;
-use kyubi_decoder::wire::{Head, Hello, Question};
-use kyubi_decoder::{MEMORY, PROCESSOR, decode};
+use kyubi_decoder::wire::{Head, Hello, Question, Wanted};
+use kyubi_decoder::{MEMORY, PROCESSOR, decode, draw};
 use kyubi_platform::{Attempts, STARTED_BY_REACH, confine_self, reach};
 
 fn main() -> ExitCode {
@@ -57,8 +57,9 @@ fn serve() -> io::Result<()> {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     // A decoder that panics refuses its file. Nothing of it is used again.
-    let image = catch_unwind(AssertUnwindSafe(|| {
-        decode(question.kind, question.side, &file)
+    let image = catch_unwind(AssertUnwindSafe(|| match question.wanted {
+        Wanted::Picture(kind) => decode(kind, question.side, &file),
+        Wanted::Drawing => draw(question.side, &file),
     }))
     .unwrap_or(None);
     let mut out = io::stdout().lock();

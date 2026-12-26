@@ -3332,17 +3332,11 @@ What M6 built is under Done. What is left of the rules in
       core accepts. Done when they fail on bodies that refuse everything
       and pass on the proved ones.
 
-- [ ] The tests of received drawings (DS-1 to DS-7, component 161, and
-      PI-10 of component 82;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by somebody who has not read the specification functions of
-      `kyubi-core::decoding::drawing` and `kyubi-core::egress`'s
-      `preview` (D77), in `kyubi-decoder` and `kyubi-matrix`, written
-      from [D930 and D931](docs/architecture.md#decision-records) and
-      the prose of [§161](docs/verification.md#161-received-drawings)
-      and [§82](docs/verification.md#82-image-previews). What they cover
-      is in the row "Received drawings". Done when they fail on the
-      frozen spec's stubs and pass on the proved bodies.
+- [ ] The mutation pass of component 161 and of PI-10 (verification.md
+      sections 161 and 82,
+      [D84](docs/architecture.md#decision-records)), by neither Verus
+      role. The specifier tried its planned mutants itself (2026-12-26).
+      Done when an independent run has killed or explained each.
 
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
@@ -6028,22 +6022,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Windows, Linux and macOS, and no decoder of received media runs in
       the main process.
 
-- [ ] Draw the SVG pictures people send
-      ([D930](docs/architecture.md#decision-records)). *Problem:* kyubi
-      decodes only JPEG, PNG, GIF and WebP, so an SVG picture is a file
-      to be opened in a browser, which runs its scripts. *Outcome:* it
-      is drawn in the timeline and the viewer like any other picture, by
-      resvg in the decoding process, within the record's limits, which
-      the core decides. It waits for that process
-      ([D841](docs/architecture.md#decision-records)) to be on `master`.
-      *Done when:* everyday SVGs with text and embedded pictures are
-      drawn on Windows, Linux and macOS; an SVG that names a local file
-      or an address shows nothing of it and asks for nothing; the
-      hostile files of
-      [the research](docs/research/2026-12-25-svg-and-mermaid.md) end as
-      a file card within the time limit, with the app still responsive;
-      and a fuzz target covers the drawing.
-
 ## Work from questions decided by recommendation
 
 What the answers of 2026-12-23 call for and no other item holds
@@ -6263,6 +6241,25 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Draw the SVG pictures people send
+      ([D930, D931](docs/architecture.md#decision-records)). Done
+      2026-12-26: an image message that declares an SVG is fetched
+      itself and drawn by resvg in the decoding process, in the timeline
+      and the viewer, within the core's limits (component 161).
+      Evidence: `kyubi-decoder`'s `tests/it/drawings.rs` draws an
+      everyday file with text, a style sheet and an embedded picture,
+      shows nothing of a linked file or address, and ends each hostile
+      file once within its time with the next file drawn;
+      `kyubi-matrix`'s `drawing_rules.rs`, `previews.rs` and
+      `downloads.rs`; and the fuzz target `drawing`. An SVG larger than
+      1 MiB keeps its tile and can be saved.
+
+- [x] The tests of received drawings (DS-1 to DS-7, component 161, and
+      PI-10 of component 82). Done 2026-12-26 by the shell's author, who
+      had read the contracts and none of the specification functions:
+      the eight tests of `kyubi-matrix`'s `tests/drawing_rules.rs` fail
+      on the frozen spec's stubs and pass on the proved bodies.
 
 - [x] A setting for what makes a preview a tab
       ([D960](docs/architecture.md#decision-records)). Done 2026-12-25:

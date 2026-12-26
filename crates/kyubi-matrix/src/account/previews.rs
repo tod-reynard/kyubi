@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use kyubi_core::decoding::drawing::is_drawing;
 use kyubi_core::egress::{
     MediaKind, PreviewFetch, PreviewFile, PreviewImage, PreviewOver, SenderThumbnail,
     preview_fetch, preview_limit, preview_over,
@@ -92,6 +93,8 @@ pub struct PreviewFiles {
     /// a local echo that names the SDK's copy of it. What another user's
     /// event says never makes it so.
     pub pending: bool,
+    /// Whether the message declares an SVG (`declares_drawing`, D931).
+    pub drawing: bool,
     /// Whether it is drawn small, as a custom emoji and a pack's pictures
     /// are: the homeserver's small thumbnail is enough for it.
     pub small: bool,
@@ -115,6 +118,7 @@ impl PreviewFiles {
             thumbnail: None,
             thumbnail_bytes: None,
             pending: false,
+            drawing: false,
             small: true,
         }
     }
@@ -128,6 +132,7 @@ impl PreviewFiles {
             self.thumbnail,
             self.thumbnail_bytes,
             self.pending,
+            self.drawing,
             self.small
         ])
         .to_string()
@@ -147,6 +152,7 @@ impl PreviewFiles {
                 },
             },
             size: learnt.image.or(self.bytes),
+            drawing: self.drawing,
             clicked,
         }
     }
@@ -166,7 +172,7 @@ impl PreviewFiles {
                 }),
             ),
             PreviewFile::SenderThumbnail => (self.thumbnail.clone()?, MediaFormat::File),
-            PreviewFile::Image => (self.image.clone(), MediaFormat::File),
+            PreviewFile::Image | PreviewFile::Drawing => (self.image.clone(), MediaFormat::File),
         };
         Some(MediaRequestParameters { source, format })
     }
@@ -480,14 +486,14 @@ impl Loader {
         side: u32,
     ) -> PreviewAnswer {
         if len(bytes) <= preview_limit(fetch, want.clicked) {
-            let answer = decoded(&self.pictures, Arc::clone(bytes), side).await;
+            let answer = decoded(&self.pictures, fetch, Arc::clone(bytes), (side, side)).await;
             if answer == PreviewAnswer::Refused {
                 self.learn(want, |learnt| learnt.no_image = true);
             }
             return answer;
         }
         match fetch {
-            PreviewFetch::Fetch(PreviewFile::Image) => {
+            PreviewFetch::Fetch(PreviewFile::Image | PreviewFile::Drawing) => {
                 self.learn(want, |learnt| learnt.image = Some(len(bytes)));
             }
             PreviewFetch::Fetch(PreviewFile::SenderThumbnail) => {
@@ -530,9 +536,21 @@ pub(super) fn len(bytes: &[u8]) -> u64 {
     u64::try_from(bytes.len()).unwrap_or(u64::MAX)
 }
 
-/// The pixels of the image in `bytes`, at most `side` on either side.
-pub(super) async fn decoded(pictures: &Pictures, bytes: Arc<Vec<u8>>, side: u32) -> PreviewAnswer {
-    match pictures.picture(Kind::Preview, side, bytes).await {
+/// The pixels of the image in `bytes`, which came of `fetch`: of a picture at
+/// most the first of `sides` on either side, and of a drawing the second on
+/// its longer side (D931).
+pub(super) async fn decoded(
+    pictures: &Pictures,
+    fetch: PreviewFetch,
+    bytes: Arc<Vec<u8>>,
+    sides: (u32, u32),
+) -> PreviewAnswer {
+    let image = if is_drawing(fetch, &bytes) {
+        pictures.drawing(sides.1, bytes).await
+    } else {
+        pictures.picture(Kind::Preview, sides.0, bytes).await
+    };
+    match image {
         Ok(image) => PreviewAnswer::Loaded(PreviewPixels {
             width: image.width(),
             height: image.height(),

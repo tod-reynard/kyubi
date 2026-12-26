@@ -763,6 +763,18 @@ has. `fuzz/` depends on it and on `kyubi-platform` since the same day,
 for the `decoder_answer` target, which adds `windows` and the `objc2`
 crates to `fuzz/Cargo.lock` at the root's versions.
 
+`resvg` 0.49.0 (Apache-2.0 OR MIT) is declared since 2026-12-26 to draw
+received SVG pictures ([D930, D931](architecture.md#decision-records)),
+in this crate alone. It is the version that `gpui` 0.3.0 has in the
+build, so the root lockfile gains an edge and no package;
+`fuzz/Cargo.lock` gains the packages below it, at the root's versions,
+for the `drawing` target. Of its features it takes `raster-images`, for
+the pictures an SVG embeds, and `text`, and leaves out `memmap-fonts`
+and `system-fonts`: the process can open no font, and text is drawn with
+the fonts in the program. An upgrade goes with GPUI's. Upstream's fixes
+are followed as `resvg-hostile-files` in [upstream.toml](upstream.toml);
+the time limit stays after them.
+
 ### kyubi-media: attachments
 
 **Proposed.** The [crate map](architecture.md#crate-map) gives

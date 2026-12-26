@@ -67467,3 +67467,28 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   message to everybody").
 
 - **Human help**: none.
+
+### 2026-12-26, Received drawings, the second audit and the independent test (D77), not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-1
+  to DS-7, and PI-10 of
+  [82. Image previews](verification.md#82-image-previews). No
+  specification, proof or body changes.
+
+- **The audit** (D89): the verus-auditor (Fable 5.2, `high`) read the
+  revised spec as frozen, after the changes that its first audit asked
+  for. It had no finding.
+
+- **Who wrote the test**: the author of the shell, `claude-opus-5-6`,
+  from D930 and D931. The author had read the contracts' top clauses and
+  none of the specification functions or bodies, so it is a weaker
+  second opinion than one by somebody who had seen neither.
+
+- **Result**: eight tests, in `kyubi-matrix`'s `tests/drawing_rules.rs`.
+  All pass on the proved bodies and all fail on the frozen spec's stubs.
+  No mistakes were planted.
+
+- **Human help**: none. The owner has not read the clauses of DS-1 to
+  DS-3, DS-6 and PI-10. The independent mutation pass has not run
+  ([TODO.md](../TODO.md)).

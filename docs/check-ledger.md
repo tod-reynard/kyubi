@@ -7540,3 +7540,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a draw of 0 waits 1 ms, so that nothing happens in the
   moment of waking. Both tests pass with the shortest wait.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `media_on_disk::no_picture_that_arrives_is_on_disk_in_the_clear`, wrong check
+
+- **Check**: `kyubi-matrix`'s test, in a cloud container whose cargo
+  target directory lay in the temporary directory.
+- **Change under test**: SVG pictures are drawn (D930, D931).
+- **What failed**: "holds JPEG, the file", and the file named was the
+  test's own program.
+- **Cause**: the test reads every file in the temporary directory that
+  changed since two seconds before it began. Cargo had just linked the
+  program there, and a JPEG's fixed tables are in the encoder that is
+  part of it. Run again without a build, it passes.
+- **Bug**: none.
+- **Follow-up**: none. The builds of CI and of a checkout are not in the
+  temporary directory.
+- **Model**: `claude-opus-5-6`, in Claude Code.

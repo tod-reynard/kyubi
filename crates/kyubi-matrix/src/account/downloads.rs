@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_core::attachment::saved_name;
-use kyubi_core::egress::MediaKind;
+use kyubi_core::egress::{MediaKind, PreviewFetch, PreviewFile};
 use kyubi_core::received::{
     FileRefusal, FileUse, ReceivedImage, WholeFetch, image_fetch, image_kept,
 };
@@ -64,6 +64,9 @@ pub(super) const TIMEOUT: Duration = Duration::from_mins(30);
 /// The longer side of the pixels the viewer gets, at most: a texture this
 /// large is drawn by every GPU GPUI runs on.
 const VIEW_SIDE: u32 = 4096;
+/// The longer side a drawing gets in the viewer (D931): sharp over the whole
+/// height of a 4K screen, and quick to draw.
+const DRAWN_SIDE: u32 = 2560;
 
 /// A message's file, as the UI names it: an interned key, never the
 /// `mxc://` URI.
@@ -477,7 +480,9 @@ impl Loader {
             return PreviewAnswer::TooLarge;
         }
         let bytes = Arc::new(bytes);
-        let answer = decoded(&self.pictures, Arc::clone(&bytes), VIEW_SIDE).await;
+        let itself = PreviewFetch::Fetch(PreviewFile::Image);
+        let sides = (VIEW_SIDE, DRAWN_SIDE);
+        let answer = decoded(&self.pictures, itself, Arc::clone(&bytes), sides).await;
         if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
             let body = Body::fetched(self.gate.acct(), &request, bytes);
             keep(&self.client, &body).await;

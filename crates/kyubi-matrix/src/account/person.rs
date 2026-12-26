@@ -969,6 +969,7 @@ impl Follower {
             thumbnail: None,
             thumbnail_bytes: None,
             pending: false,
+            drawing: false,
             small: false,
         })
     }
