@@ -43,7 +43,9 @@
 //! the order its table shows them in and the sort a press gives
 //! ([`log_order`]), and which rows a click or a key chooses
 //! ([`log_select`]). For the log's button: how many warnings and errors
-//! nobody has seen ([`log_badge`]). For
+//! nobody has seen ([`log_badge`]). For a room whose state is encrypted:
+//! what is taken from inside such an event, which value is shown, in which
+//! form one leaves and when one is sent again ([`encrypted_state`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
@@ -246,6 +248,8 @@ pub mod dirs;
 pub mod egress;
 
 pub mod emoji;
+
+pub mod encrypted_state;
 
 pub mod exposure;
 

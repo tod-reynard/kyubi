@@ -155,6 +155,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [154. Key badges](#154-key-badges)
   - [157. The message index](#157-the-message-index)
   - [167. What an address says](#167-what-an-address-says)
+  - [185. Encrypted room state](#185-encrypted-room-state)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -288,6 +289,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
+| 185 | Encrypted room state | `kyubi-core::encrypted_state` | ES-1 to ES-9 | From inside an encrypted state event a value is taken only if its sender encrypted it, it is the state its key names and it is of no type a homeserver has to read; a room whose state was ever encrypted stays so; an encrypted value that can be read is shown over any plain one, and one that can't, or a plain one in such a room, is never shown without a mark; nothing leaves for such a room in the clear but the types a homeserver acts on or knows anyway; a value is sent again only as it is shown, and nothing is sent for a new member while the user does nothing, unless they turned that on ([D1090 to D1094](architecture.md#decision-records)); specified and audited 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -650,6 +652,7 @@ existing one:
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the window bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
+| Which value of a state a room shows where its state is encrypted, and with what mark; what is taken from inside an encrypted state event; in which form a state event leaves; and what is sent again for new members, and when | [185. Encrypted room state](#185-encrypted-room-state) | [D1090 to D1094](architecture.md#decision-records) |
 | Which log records count for the badge of the log's button, how many of them nobody has seen, what counts as seen, and whether the badge is loud | [151. The badge of the log's button](#151-the-badge-of-the-logs-button) | [D814](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
@@ -41324,6 +41327,145 @@ registry needs a new freeze of AF-2, and no table depends on it.
 **Effort.** The ledger entry gives what the specification and the proof
 took.
 
+### 185. Encrypted room state
+
+**Purpose.** In a room with encrypted state (MSC4362) the name, the
+topic and most other state are `m.room.encrypted` events whose state key
+is `<type>:<state key>` of the event inside
+([D1090 to D1094](architecture.md#decision-records),
+[plans/encrypted-state.md](plans/encrypted-state.md)). What is taken
+from inside such an event, which value a room shows, in which form Kyubi
+sends one and when it sends one again are choices over plain data, so
+under D15 the core makes them: `kyubi-core::encrypted_state`, specified
+on 2026-12-26, audited (D89) and amended the same day.
+
+*Sketch (as frozen after the audit):*
+
+```rust
+pub const ASK_EVERY_MS: u64 = 60_000;
+pub enum Reading { Taken, OtherSender, NotState, OtherState, StaysPlain }
+pub enum Sealed { Absent, Open, Locked, Void }
+pub enum Plain { Absent, Older, Newer }
+pub enum Shown { Nothing, Plain, PlainMarked, Sealed, SealedDespitePlain, Locked,
+    PlainWhileLocked }
+pub enum Sending { Plain, Sealed, Refused }
+pub enum Resending { Again, NotEncrypted, Nothing, Picture, NotAllowed, Locked }
+pub enum History { Shared, Invited, Joined }
+pub enum AfterInvite { Never, Now, Later }
+pub fn stays_plain(kind: &str) -> (plain: bool);
+pub fn reading(by_sender: bool, named: Option<(&str, &str)>, inner: Option<(&str, &str)>)
+    -> (r: Reading);
+pub fn turned_on(before: bool, says: bool) -> (on: bool);
+pub fn shown(on: bool, sealed: Sealed, plain: Plain) -> (shown: Shown);
+pub fn wait_to_ask(asked: Option<u64>, now: u64) -> (wait: u64);
+pub fn sending(kind: &str, on: Option<bool>, can_seal: bool) -> (sending: Sending);
+pub fn resending(kind: &str, on: bool, sealed: Sealed, plain: Plain, may_change: bool)
+    -> (r: Resending);
+pub fn after_invite(on: bool, keys_sent: bool, history: History, joined: bool, acts: bool,
+    at_once: bool) -> (r: AfterInvite);
+```
+
+**The callers**, planned with D1090 to D1094 in `kyubi-matrix`:
+
+- `account/encrypted_state.rs` follows the rooms that have the flag. It
+  asks `turned_on` for each `m.room.encryption`, `wait_to_ask` before a
+  request, `reading` for each event it decrypts, and `shown` for the
+  name, the topic and the picture, which the room list, room info,
+  Manage, search and notifications take from it.
+- Every writer of a room's state asks `sending`.
+- `/resendstate`, the button in Manage and the conversion of a room ask
+  `resending` for each value. The task that follows the user's own
+  invitations asks `after_invite` at the invitation, at each message the
+  user sends to the room and at the join, with `acts` false at the last.
+
+**What the specification assumes**, and does not check:
+
+- `named` is the packed key split at its first colon, by
+  `str::split_once`. No event type has a colon, so an event whose inner
+  type has one is refused as another state.
+- `by_sender` is that matrix-sdk decrypted the event and did not find
+  that its key came from somebody else than the event's sender
+  (`VerificationLevel::MismatchedSender`). A key from the key backup
+  says nothing of its owner, and is taken, as it is for a message.
+- `Open` means that the event could be decrypted *and* was `Taken`. One
+  that was decrypted and not taken counts as `Void`, as does one that
+  was deleted; one that could not be decrypted counts as `Locked`, and
+  as `Absent` where its packed key names a type that stays plain, or no
+  state.
+- `Newer` goes by the server's time of both events. Where one has none,
+  the plain one counts as older. It changes a mark only.
+- `before` is remembered by the account over restarts. `on` is `None`
+  for `sending` until the account has read the room's
+  `m.room.encryption`, or learnt that it has none.
+- `can_seal` is matrix-sdk's own word that it will encrypt the event
+  (`EncryptionState::StateEncrypted`), read right before sending.
+- `may_change` goes by the level of `m.room.encrypted`, which is what
+  homeservers check, and by that of the type itself.
+- `keys_sent` is that the invitation went out with the room's keys
+  without an error, and that the present state was sent after the room's
+  history was last made shared: matrix-sdk decides for each key when it
+  is made whether an invitation takes it along.
+- The caller stops asking `after_invite` once the state was sent or the
+  person has left, and doesn't ask at all when they decline.
+
+**Properties.**
+
+- ES-1. The types that stay plain: exactly MSC4362's eight. Second
+  statement: the literal clause of `stays_plain`.
+- ES-2. What is taken from inside an event: only what its sender
+  encrypted, only a state event, only the state its packed key names,
+  and no type that stays plain; the answer is the first of these that
+  fails. So the members, roles and encryption of a room are never read
+  from inside one. Second statements: the literal clauses of `reading`,
+  and `lemma_es2_events_in_values`.
+- ES-3. Once encrypted, a room's state stays so. The clause of
+  `turned_on` is the whole rule.
+- ES-4. What is shown. Without encrypted state the plain value; with it
+  the encrypted one wherever it can be read, else the plain one or none,
+  and always with a mark. A value that was deleted or not taken is none.
+  Second statements: the clauses of `shown`, one for each mark.
+- ES-5. What leaves. In a room with encrypted state, and in one of which
+  that isn't known yet, only these leave as they are: the types that
+  stay plain, `m.space.child`, `m.space.parent`, and four more that a
+  homeserver acts on or knows anyway: `m.room.server_acl`,
+  `m.room.policy`, `m.room.canonical_alias` and `m.room.tombstone`. What
+  can't be encrypted doesn't leave. Second statements: the literal
+  clauses of `sending`, and `lemma_es5_what_is_read_is_sent_encrypted`.
+- ES-6. What is sent again: every value that belongs encrypted, that the
+  account can read and may change, among them a plain one, but for a
+  picture (D1092). One that can't be read, or that was deleted, never
+  is, so that no older plain value takes its place. Second statements:
+  the clause of `resending` on `Again`, and those that hold it against
+  `sending` and `shown`.
+- ES-7. After an invitation the state is sent again as soon as the one
+  invited can get a new key of the room, and only while the user does
+  something there themself, unless the setting allows more. Never where
+  the keys went along with a shared history. Second statements: the
+  literal clauses of `after_invite`.
+- ES-8. The homeserver is asked for a room's encrypted state at once the
+  first time, and then at most once in a minute. Second statement: the
+  clause of `wait_to_ask` on the sum.
+- ES-9. Totality. No function has a precondition, and none panics.
+
+**Readings chosen**, where the decisions are silent:
+
+1. **A packed key without a colon** names no state.
+2. **A clock that went back** makes the request wait a whole minute.
+3. **Asked for a room whose state isn't encrypted**, `shown` passes over
+   an encrypted value it may have: Kyubi asks for none there.
+4. **The order of the refusals** of `resending`: a value that isn't
+   there is `Nothing` and a plain picture `Picture` also for an account
+   that may not change it, and one that may not be changed is
+   `NotAllowed` also where it can't be read.
+5. **The keys of an invitation with a history that isn't shared** don't
+   count as sent: matrix-sdk marks no key of such a room as shareable.
+
+**Not proved.** What is assumed, above; that the value shown is the
+newest one, which a homeserver can withhold as it can any state; and
+that every writer asks `sending`, which a test of the sources holds.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -41566,6 +41708,7 @@ island lands.
 | The lock | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
+| Encrypted room state | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of encrypted room state"), by neither Verus role ([D77](architecture.md#decision-records)), from D1090 to D1094 and MSC4362 without reading the specification functions: random types and state keys, among them MSC4362's eight and near misses; every combination of forms, permissions, histories and moments; and random times around the minute |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |

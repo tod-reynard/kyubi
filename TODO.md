@@ -3343,6 +3343,17 @@ What M6 built is under Done. What is left of the rules in
     that takes it back (0.3.0, read 2026-12-23). Done when the end of a
     flash (TB-6) clears it (upstream wait `gpui-attention-end`).
 
+- [ ] **The property test of encrypted room state** (ES-1 to ES-9,
+      [verification.md §185](docs/verification.md#185-encrypted-room-state)),
+      in `kyubi-matrix`, by neither Verus role (D77), from D1090 to
+      D1094 and MSC4362 without reading `encrypted_state`'s
+      specification functions. Done when random types and state keys
+      (among them the eight that stay plain, the two of a space, and
+      names one letter off) and every combination of forms, permissions,
+      histories and moments are checked against tables the test writes
+      from the design, the property-test table has a row that says so,
+      and the test fails on the frozen stubs.
+
 - [ ] **The property test of the log button's badge** (LU-1 to LU-5,
       [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),
       in `kyubi-ui`, by neither Verus role (D77), from D814 without

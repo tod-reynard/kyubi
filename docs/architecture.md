@@ -14923,3 +14923,91 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The owner asked for encrypted state (MSC4362, an open draft)
+and chose to build all of it, off by default. Plan:
+[plans/encrypted-state.md](plans/encrypted-state.md).
+
+- **Reading has no switch.** It sends nothing that tells others, and a
+  room another client set up is readable from the start.
+- **Kyubi does it itself**, not through matrix-sdk's
+  `experimental-encrypted-state-events`: the SDK's room list never asks
+  for such state, a value whose key is missing isn't looked at again,
+  and the core decides what is taken from inside an event (ES-2).
+- **The one request** is a sliding sync of its own, like that for image
+  packs (D511): it names the rooms whose `m.room.encryption` has the
+  flag, asks for `m.room.encrypted` state alone and carries no
+  extension. It goes out when the account starts, when a room gets the
+  flag and when a sync left something out, at most once a minute for a
+  room (ES-8).
+- **What comes is kept encrypted** in the account's store. What is read
+  from it stays in memory.
+- **Only from its sender, only for the state it names.** An event whose
+  inside names another state, or one of the eight types that are never
+  encrypted, is not taken.
+- **Once on it stays on** (ES-3), whatever a later `m.room.encryption`
+  says. Kyubi keeps that with the account.
+
+### D1091. A readable encrypted value is shown over a plain one, and what is not encrypted is marked (accepted; the choices listed as proposed are proposed)
+
+- **The encrypted value wins** wherever it can be read, also over a
+  plain one set later, as MSC4362 asks. Manage and room info then say
+  that somebody set another one without encryption.
+- **An encrypted value that can't be read is said to be there**: "The
+  name is encrypted, and nobody has sent you its key." The room goes by
+  its last plain name, marked as an earlier one, or by its members
+  (**proposed**).
+- **A plain value in such a room has a mark** in Manage and room info:
+  the homeserver can read it.
+
+### D1092. In a room with encrypted state nothing leaves in the clear that need not (accepted; the choices listed as proposed are proposed)
+
+- **One place sends state.** Every part of Kyubi that writes a room's
+  state asks the core (ES-5) for the form. What would have to be
+  encrypted and can't be isn't sent, and the user is told.
+- **What stays readable**: MSC4362's eight types; the two by which a
+  space lists its rooms, as in matrix-rust-sdk; and four more that would
+  be useless encrypted or hide nothing (**proposed**): the list of
+  servers kept out (`m.room.server_acl`), the policy server
+  (`m.room.policy`), the room's address and its successor. A homeserver
+  can't keep out a server it is told of in secret.
+- **While it isn't known** whether a room's state is encrypted, nothing
+  of the rest is sent either.
+- **The room's picture stays plain** while Q1330 is open (**proposed**):
+  its file is readable on the media server. Kyubi offers no change of
+  it, and leaves it out when it encrypts a room's present state, so that
+  its mark stays.
+
+### D1093. A room's state is encrypted from its creation, or later in Manage, after a question (accepted; the choices listed as proposed are proposed)
+
+- **`labs.encrypted_state`**, off by default (D651), shows the choice in
+  the dialog for a new room and in Manage. Without it Kyubi still reads,
+  and still encrypts in rooms that have it on.
+- **A new room** is created without its name and topic, which follow
+  encrypted once Kyubi sees that the room's state is.
+- **An existing room** gets the flag beside the algorithm and rotation
+  it had, and its present state is sent again, encrypted.
+- **The question** says that it can't be undone, what the homeserver
+  keeps and still sees, and which clients won't show the name; for a
+  room people can join without an invitation, also that they won't read
+  it until it is sent again.
+
+### D1094. Encrypted state is sent again for new members, never by itself on a join (accepted; the choices listed as proposed are proposed)
+
+- **`/resendstate`**, and a button in Manage, send every value the
+  account can read and may change once more, unchanged, after reading
+  the newest from the homeserver. One that can't be read is left alone,
+  and so is one that was deleted: no older plain value takes its place
+  (ES-6).
+- **After the user's own invitation** Kyubi does it for them, unless the
+  keys went with it (MSC4268), and in a room whose history starts with
+  the join with the user's next message after it.
+- **Nothing is sent because somebody joined.** It would tell everybody
+  that the user is online (owner, 2026-12-26).
+  `encryption.resend_state_on_join`, off by default, allows it.
+- **No key is handed on for a state alone**, since it opens messages
+  too.
+- **A repeat that changes nothing** has no line in the timeline
+  (**proposed**).

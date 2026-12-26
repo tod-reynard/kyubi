@@ -9466,6 +9466,54 @@ impl fmt::Debug for crate::log_badge::LogBadge {
     }
 }
 
+// Encrypted room state (ES-1 to ES-9): decisions without a value.
+debug_variants!(crate::encrypted_state::Reading {
+    Taken,
+    OtherSender,
+    NotState,
+    OtherState,
+    StaysPlain
+});
+debug_variants!(crate::encrypted_state::Sealed {
+    Absent,
+    Open,
+    Locked,
+    Void
+});
+debug_variants!(crate::encrypted_state::Plain {
+    Absent,
+    Older,
+    Newer
+});
+debug_variants!(crate::encrypted_state::Shown {
+    Nothing,
+    Plain,
+    PlainMarked,
+    Sealed,
+    SealedDespitePlain,
+    Locked,
+    PlainWhileLocked
+});
+debug_variants!(crate::encrypted_state::Sending {
+    Plain,
+    Sealed,
+    Refused
+});
+debug_variants!(crate::encrypted_state::Resending {
+    Again,
+    NotEncrypted,
+    Nothing,
+    Picture,
+    NotAllowed,
+    Locked
+});
+debug_variants!(crate::encrypted_state::History {
+    Shared,
+    Invited,
+    Joined
+});
+debug_variants!(crate::encrypted_state::AfterInvite { Never, Now, Later });
+
 // The taskbar's icon (TB-1 to TB-7): interned rooms, counts and flags.
 debug_variants!(crate::taskbar::BadgeStyle { Number, Dot, Off });
 debug_variants!(crate::taskbar::BadgeProfiles { Active, Shown });

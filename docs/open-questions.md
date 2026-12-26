@@ -5864,6 +5864,15 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
 
+- **Q1330. The picture of a room whose state is encrypted.** (Raised
+  2026-12-26 with [D1092](architecture.md#decision-records).) MSC4362
+  encrypts the event that names the picture, not the file, which stays
+  readable on the media server. Kyubi could (a) not change such a room's
+  picture; (b) change it and say that the homeserver can see the picture
+  itself; (c) encrypt the file as attachments are, which on 2026-12-26
+  no other client would read. Recommended: (a) until other clients agree
+  on (c), and keep showing a picture somebody else set.
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

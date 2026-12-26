@@ -68182,3 +68182,114 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   thread was asked from, and that the split it finds keeps its widths;
   tested in `view_tests/room_sidebar.rs`.
 - **Notes**: none.
+
+### 2026-12-26, Encrypted room state, not verified
+
+- **Component and properties**:
+  [185. Encrypted room state](verification.md#185-encrypted-room-state),
+  a new component, ES-1 to ES-9, in a new module,
+  `kyubi-core::encrypted_state`, for
+  [D1090 to D1094](architecture.md#decision-records). Specified and
+  frozen with stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, in the
+  session that builds the feature (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8, following the
+  verus-specifier's instructions. No switch of model.
+
+- **Size**: ten specification functions, two lemmas and eight exec
+  functions, all stubs.
+
+- **Effort**: one session, with Verus in its own container. The module
+  in the crate: 11 verified, 8 errors, all postconditions of the eight
+  stubs, each at its specification function's clause or the literal one.
+  After the audit, the module by itself outside the tree (2 s a run): 13
+  verified, 8 errors. Two earlier drafts didn't parse: `when` is
+  reserved, and `->0.0` needs parentheses. A draft that found the packed
+  key's colon itself was dropped before it was proved: over `str` it
+  needs lemmas about UTF-8 for what `str::split_once` does. Before the
+  freeze the statements were tried against bodies: all verified on the
+  first run (20 verified, and 22 after the audit), so every clause is
+  provable.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 185 names them.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - ES-1. Misreading: the types a space needs stay plain on reading too.
+    Slip: one of the eight left out.
+  - ES-2. Misreadings: a type that stays plain is taken; the state key
+    inside need not match. Slip: the sender is checked last.
+  - ES-3. Misreading: the newest event decides. Slip: both have to say
+    so.
+  - ES-4. Misreadings: the newer value wins; an unreadable value shows
+    the plain one without a mark. Slip: `Older` and `Newer` exchanged.
+  - ES-5. Misreadings: what can't be encrypted leaves plain; a space's
+    children are encrypted. Slip: `can_seal` ignored.
+  - ES-6. Misreadings: a plain value is not sent; an unreadable one is
+    replaced by the plain one. Slip: permission not asked.
+  - ES-7. Misreadings: a join is answered by itself; the keys of an
+    invitation count whatever the history. Slip: `joined` ignored.
+  - ES-8. Slip: the wait of a minute from now on. Misreading: asked
+    again only after more than a minute.
+  - Since the audit also: ES-4, a deleted value counts as unreadable;
+    ES-5, a room not known yet counts as one without encrypted state;
+    ES-6, a deleted value is replaced by the plain one.
+
+  All 23 were tried on the trial bodies. Two misreadings verified: the
+  types of a space counted as ones that stay plain on reading (ES-1),
+  and the keys of an invitation counted whatever the history (ES-7).
+  Both functions got a literal clause that refuses it, and then all 23
+  were rejected.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of encrypted room state").
+
+- **Human help**: the owner's wishes behind D1090 to D1094, among them
+  that nothing is sent by itself on a join; none with the specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: by its author, against the decisions, MSC4362 and
+  matrix-sdk 0.20.1's sources.
+
+  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor
+  (Claude Fable 5.2, a subagent of the session), on `b3d34f71e`, which
+  is folded into the frozen spec. It could not reach the proposal's text
+  on GitHub. Six findings, and the answers:
+
+  1. WRONG: `sending` and `resending` send a room's picture, which D1092
+     says isn't changed. *Changed*: `resending` leaves a plain picture
+     out. `sending` gives a form alone; D1092 now says that Kyubi offers
+     no change of a picture.
+  2. WEAK: a room whose encryption isn't known counted as one without
+     encrypted state, and a name would leave plain. *Changed*: `on` may
+     be unknown for `sending`, which then refuses.
+  3. WEAK: a deleted encrypted name counted as none, so the old plain
+     name would be sent as the present one. *Changed*: `Sealed::Void`.
+  4. DOUBT: an invitation takes along only keys made while the history
+     was shared. *Changed*: the assumption on `keys_sent` says so.
+  5. DOUBT: a server ACL sent encrypted is never enforced. *Changed*:
+     four more types leave plain, proposed in D1092.
+  6. DOUBT: a key from the backup says nothing of its owner. *Kept*, and
+     written down: it is the same for messages.
+
+  From its list of dropped doubts, which level a homeserver checks (that
+  of `m.room.encrypted`) and when a caller stops asking `after_invite`
+  are now among the assumptions. The amended text was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 185's *Not proved*
+  lists.
+
+- **Notes**: none.
