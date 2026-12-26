@@ -83,7 +83,7 @@ impl AccountHandle for Account {
             Command::LoadImagePacks { room, .. } => asked.packs.push(room),
             Command::HeldImagePacks { room } => asked.held.push(room),
             Command::LookAtReactionUses => asked.looks += 1,
-            Command::LoadPreviews { wants } => {
+            Command::LoadPreviews { wants, .. } => {
                 let wants = wants.iter().map(|want| (want.preview, want.room));
                 asked.pictures.extend(wants);
             }

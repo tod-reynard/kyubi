@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 79;
+pub const PROTOCOL_VERSION: u32 = 80;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -2327,6 +2327,14 @@ pub struct RichSnapshot {
     /// is `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.
     #[serde(default)]
     pub details: Vec<String>,
+    /// How each drawing in the body's text is shown, in document order (D932,
+    /// protocol 80): `loading`, `shown`, `code` where the reader asked for
+    /// it, `held` until `timeline::ToggleDrawing` asks for it, `failed`, or
+    /// `masked` in a masked spoiler. One in a closed `details` is left out.
+    /// It is `kyubi.panel.<view>.<p>.row.<k>.drawing.<n>`, and the control
+    /// under it `….drawing.<n>.code`.
+    #[serde(default)]
+    pub drawings: Vec<String>,
     /// What the quote over a reply shows of the message it answers (D691):
     /// `loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,
     /// `refused`, or `failed` until `timeline::LoadReplied` asks again; none

@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
 use futures_util::{StreamExt as _, stream};
+use kyubi_core::decoding::drawing::declares_drawing;
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 pub use kyubi_core::replied::{QuoteShown, Quoted};
 use kyubi_core::rich_text::HtmlToken;
@@ -50,6 +51,7 @@ use matrix_sdk_ui::timeline::{
 use super::avatars::{AvatarKey, Face, seed};
 use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
+use super::drawings::DrawnFor;
 use super::edits::{Replaces, Unsent};
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
@@ -636,6 +638,9 @@ pub struct RowImage {
     /// Whether it is a sticker (`m.sticker`), which is drawn smaller and
     /// whose body describes it.
     pub sticker: bool,
+    /// Whether it declares an SVG and is no sticker, so that the core's rule
+    /// for drawings says how large it is (D932).
+    pub drawing: bool,
 }
 
 /// A media message's file, by what the event declares of it. The sender sets
@@ -1686,8 +1691,21 @@ fn names(html: &str, name: &str) -> bool {
         .any(|w| w.eq_ignore_ascii_case(name.as_bytes()))
 }
 
+/// A message's plain `body` where it stands as a line of text: with the word
+/// "Drawing" for each code block tagged `svg`, whose markup says nothing there
+/// (D932). Most bodies hold nothing like it, and are not read for one.
+#[must_use]
+pub fn body_as_line(body: &str) -> String {
+    if names(body, "svg") {
+        kyubi_core::decoding::code_block::without_drawings(body)
+    } else {
+        body.to_owned()
+    }
+}
+
 /// A message's text for a view that quotes it and cannot reveal a spoiler,
 /// such as the quote over a reply and a thread's summary: its plain `body`,
+/// as [`body_as_line`] reads it,
 /// or [`SPOILER_TEXT`] when its formatted body or caption may hold a
 /// spoiler, whose text `body` gives in the clear.
 pub(crate) fn quoted_text(message: &MessageType) -> String {
@@ -1695,7 +1713,7 @@ pub(crate) fn quoted_text(message: &MessageType) -> String {
     if html.as_deref().is_some_and(may_hold_spoiler) {
         SPOILER_TEXT.to_owned()
     } else {
-        message.body().to_owned()
+        body_as_line(message.body())
     }
 }
 
@@ -1763,6 +1781,16 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
     let side = |side: Option<UInt>| u32::try_from(u64::from(side?)).ok().filter(|s| *s > 0);
     let bytes = info.and_then(|info| info.size).map(u64::from);
     let thumbnail = info.and_then(|info| info.thumbnail_info.as_deref());
+    let declared = info.and_then(|info| info.mimetype.as_deref());
+    let size = info.and_then(|info| side(info.width).zip(side(info.height)));
+    let drawing = declares_drawing(declared.unwrap_or_default()).then(|| {
+        if sticker {
+            DrawnFor::Sticker
+        } else {
+            let declared = size.map(|(width, height)| width.max(height));
+            DrawnFor::Message { declared }
+        }
+    });
     Some(RowImage {
         preview: keys.preview(PreviewFiles {
             pending: event.is_local_echo() && unsent(&source),
@@ -1770,12 +1798,14 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
             bytes,
             thumbnail: info.and_then(|info| info.thumbnail_source.clone()),
             thumbnail_bytes: thumbnail.and_then(|info| info.size).map(u64::from),
+            drawing,
             small: false,
         }),
-        size: info.and_then(|info| side(info.width).zip(side(info.height))),
+        size,
         bytes,
         captioned,
         sticker,
+        drawing: matches!(drawing, Some(DrawnFor::Message { .. })),
     })
 }
 

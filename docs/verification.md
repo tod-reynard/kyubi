@@ -292,7 +292,7 @@ attempt, successful or not, is recorded in
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
-| 161 | Received drawings | `kyubi-core::decoding::drawing`, `decoding::code_block` | DS-1 to DS-13 | A message declares a drawing exactly when its type is `image/svg+xml`, in any ASCII case and without its parameters; a file is drawn exactly when it is no homeserver's thumbnail and its first byte after a byte order mark and white space is `<`; a request to draw one is made only under a permit of component 153, for a file of at most 1 MiB and for at most 8192 pixels a side; an answer is believed only when its longer side is just what was asked for; the process has two seconds; and nothing follows a request but its answer: there is no second one ([D930, D931](architecture.md#decision-records)); specified, audited, changed and proved 2026-12-26. A message's code block is drawn exactly when its language is `svg`, its text is one that would be drawn as a file, and fewer than eight before it are; the drawing, or a tile until it is here, stands in its place exactly when it neither waits for a press nor failed, no spoiler masks it and the code was not asked for, and nothing of a masked one is asked for; each is asked for once, and once more for other colours of the theme; a press shows the other of the two, or asks for what is held or failed; a drawing that names no colour of the theme stands on white in a dark one; `body` reads as itself with the word `Drawing` for each fence tagged `svg`; and a drawing is in the timeline as large as it says, within 600 by 400 pixels, whole where it is at most 600 high at that width, and else its upper part at two thirds ([D932, D933](architecture.md#decision-records), DS-8 to DS-13); specified, audited and revised 2026-12-26, not proved |
+| 161 | Received drawings | `kyubi-core::decoding::drawing`, `decoding::code_block` | DS-1 to DS-13 | A message declares a drawing exactly when its type is `image/svg+xml`, in any ASCII case and without its parameters; a file is drawn exactly when it is no homeserver's thumbnail and its first byte after a byte order mark and white space is `<`; a request to draw one is made only under a permit of component 153, for a file of at most 1 MiB and for at most 8192 pixels a side; an answer is believed only when its longer side is just what was asked for; the process has two seconds; and nothing follows a request but its answer: there is no second one ([D930, D931](architecture.md#decision-records)); specified, audited, changed and proved 2026-12-26. A message's code block is drawn exactly when its language is `svg`, its text is one that would be drawn as a file, and fewer than eight before it are; the drawing, or a tile until it is here, stands in its place exactly when it neither waits for a press nor failed, no spoiler masks it and the code was not asked for, and nothing of a masked one is asked for; each is asked for once, and once more for other colours of the theme; a press shows the other of the two, or asks for what is held or failed; a drawing that names no colour of the theme stands on white in a dark one; `body` reads as itself with the word `Drawing` for each fence tagged `svg`; and a drawing is in the timeline as large as it says, within 600 by 400 pixels, whole where it is at most 600 high at that width, and else its upper part at two thirds ([D932, D933](architecture.md#decision-records), DS-8 to DS-13); specified, audited, revised and proved 2026-12-26 |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
@@ -42178,9 +42178,11 @@ ground a drawing stands, how large it is in the timeline, and what a
 message reads as without its markup are the core's as well:
 `kyubi-core::decoding::code_block`, DS-8 to DS-13, specified on
 2026-12-26 by the verus-specifier and revised the same day, when the
-owner asked for a limit on the size (ledger entries "Drawings in code
-blocks, not verified" and "The size of drawings, not verified"), and not
-proved yet. DS-1 to DS-7 are unchanged.
+owner asked for a limit on the size and again after the audit (ledger
+entries "Drawings in code blocks, not verified", "The size of drawings,
+not verified" and "Drawings in code blocks after the audit, not
+verified"), and proved that day (ledger entry "Drawings in code blocks,
+verified"). DS-1 to DS-7 are unchanged.
 
 *Sketch (as frozen):*
 
@@ -42209,7 +42211,7 @@ pub const MOST_DRAWING_WIDTH: u32 = 600;
 pub const MOST_DRAWING_HEIGHT: u32 = 400;
 pub const MOST_WHOLE_HEIGHT: u32 = 600;
 pub const MOST_OWN_SIDE: u32 = 3_840;
-pub enum BlockState { Waiting, Ready, Held, Failed }
+pub enum BlockState { Unasked, Asked, Ready, Held, Failed }
 pub struct BlockFacts { pub masked: bool, pub state: BlockState, pub code_asked: bool }
 pub enum Stands { Drawing, Code }
 pub enum Offer { Nothing, ShowCode, ShowDrawing, Draw, DrawAgain }
@@ -42279,15 +42281,20 @@ shell is to do:
   answer is there at once. Leaving the question out because nothing is
   fetched would draw in a room whose media waits.
 - **Kyubi's own lack**, of a process or of memory, leaves the block
-  `Asked`, and the account goes on with it as section 153 says of every
-  request. It is never `Failed` for that.
+  `Asked` for some seconds, in which the account asks for a process
+  again. Then the block is `Failed`, as an image is that could not be
+  fetched, so that its code can be read where no process ever starts
+  (B966). That is no refusal: it goes back to `Unasked` when the account
+  syncs again or a setting changes.
 - **A change of the theme leaves `state` as it is.** A `Ready` block
   keeps its old drawing and stays `Ready` until the answer in the new
   colours is there. The shell notes for which colours it asked last, and
   asks where `asks_for_colours` says so: when the theme changes, when a
-  spoiler is unmasked, and when an answer has come. That question says
-  that it is one for a drawing that was shown, and is not held. One that
-  `Failed` stays so.
+  spoiler is unmasked, and when an answer has come. The answer says in
+  which colours it is, and the shell goes by those: the account makes
+  the first of two questions alone. That question says that it is one
+  for a drawing that was shown, and is not held. One that `Failed` stays
+  so.
 - **A tile stands for the drawing while the block waits**, where
   `block_shown` says `Drawing`. How large the tile of a code block is,
   is the shell's, since nothing says its size before it is drawn.

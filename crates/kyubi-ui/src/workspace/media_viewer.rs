@@ -23,22 +23,25 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use gpui::{
     Action as _, AnyElement, AppContext as _, Bounds, Context, Div, FocusHandle, Focusable, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity,
-    Window, canvas, div, point, prelude::FluentBuilder as _, px, size,
+    Window, canvas, div, fill, point, prelude::FluentBuilder as _, px, size,
 };
 use image::RgbaImage;
 use kyubi_core::layout::PanelId;
 use kyubi_core::navigator::{Step, move_selection};
 use kyubi_core::received::{ViewZoom, zoom_clicked, zoom_stepped};
 use kyubi_core::text_file::TextClaim;
+use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::FileKey;
-use kyubi_matrix::account::previews::{PreviewAnswer, PreviewPixels};
+use kyubi_matrix::account::drawings::{CodeText, DrawnAs};
+use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey, TimelineRow};
 use kyubi_matrix::account::texts::{NoText, WholeText};
 use tokio::sync::oneshot;
@@ -49,6 +52,7 @@ use super::emoji_picker::For;
 use super::key_tip::Words;
 use super::media::file_of;
 use super::messages_at::MessagesAt;
+use super::previews::Place;
 use super::rich_rows::document;
 use super::row_actions::Act;
 use super::text_page::{self, Go, Page, Width};
@@ -230,24 +234,52 @@ impl Shown {
 /// What the account was asked for, and will answer; none where it was not
 /// there to ask.
 enum Asked {
-    Image(Option<oneshot::Receiver<PreviewAnswer>>),
+    /// With the theme's colours it is drawn in, should it be a drawing, and
+    /// the message of one that another account's key opened (D46).
+    Image(
+        Option<oneshot::Receiver<PreviewAnswer>>,
+        Palette,
+        Option<Weak<str>>,
+    ),
     Text(Option<oneshot::Receiver<Result<WholeText, NoText>>>),
 }
 
-/// An image or a text file among a panel's messages, or a person view's one
-/// picture, which is no message's.
+/// An image, a text file or a drawing among a panel's messages, or a person
+/// view's one picture, which is no message's.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct At {
     pub(super) row: Option<RowKey>,
-    file: FileKey,
-    /// Whether it is a text file, and one of Markdown, by what its sender
-    /// says; nothing for an image.
-    text: TextClaim,
+    what: What,
+}
+
+/// What is looked at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum What {
+    /// A file, and whether it is a text file, and one of Markdown, by what its
+    /// sender says; nothing for an image.
+    File(FileKey, TextClaim),
+    /// The drawing at a place among those in the message's text, of the code
+    /// that has this key (D932). It has no file to save.
+    Drawing(usize, PreviewKey),
 }
 
 impl At {
+    fn text(self) -> TextClaim {
+        match self.what {
+            What::File(_, text) => text,
+            What::Drawing(..) => TextClaim::Nothing,
+        }
+    }
+
     fn is_text(self) -> bool {
-        self.text != TextClaim::Nothing
+        self.text() != TextClaim::Nothing
+    }
+
+    const fn file(self) -> Option<FileKey> {
+        match self.what {
+            What::File(file, _) => Some(file),
+            What::Drawing(..) => None,
+        }
     }
 }
 
@@ -266,6 +298,13 @@ pub(crate) struct MediaViewer {
     pub(super) place: (usize, RoomKey),
     pub(super) at: At,
     pub(super) shown: Shown,
+    /// How the image is shown, where it is a drawing, and the theme's colours
+    /// it was asked for in.
+    drawn: Option<DrawnAs>,
+    colours: Palette,
+    /// The message of a drawing that another account's key opened: the viewer
+    /// closes when that goes (D46).
+    pooled: Option<Weak<str>>,
     zoom: ViewZoom,
     /// How far the middle of the image is from the middle of the stage.
     offset: Pair,
@@ -300,13 +339,15 @@ struct Viewed {
     count: usize,
     /// The preview the row shows, and the size its sender declares.
     preview: Option<Rc<Picture>>,
+    /// Whether that is a drawing which stands on white (DS-11).
+    preview_on_white: bool,
     declared: Option<(u32, u32)>,
     /// The message, where it can be answered from here.
     answered: Option<TimelineRow>,
 }
 
 /// The image or the text file of a row that has one the viewer can show.
-fn viewed_at(row: &TimelineRow) -> Option<At> {
+fn file_at(row: &TimelineRow) -> Option<At> {
     let file = file_of(row)?;
     let text = match file.kind {
         FileKind::Image => TextClaim::Nothing,
@@ -315,8 +356,7 @@ fn viewed_at(row: &TimelineRow) -> Option<At> {
     };
     Some(At {
         row: Some(row.key),
-        file: file.file,
-        text,
+        what: What::File(file.file, text),
     })
 }
 
@@ -324,25 +364,41 @@ fn viewed_at(row: &TimelineRow) -> Option<At> {
 const fn picture_at(file: FileKey) -> At {
     At {
         row: None,
-        file,
-        text: TextClaim::Nothing,
+        what: What::File(file, TextClaim::Nothing),
     }
 }
 
 impl Workspace {
-    /// Opens the media viewer on the image or the text file of `row` in `panel`, over one that
-    /// is open already.
+    /// Opens the media viewer on what `row` in `panel` holds first, or on the
+    /// `drawing` in its text, over one that is open already.
     pub(super) fn open_viewer(
         &mut self,
         panel: PanelId,
-        row: RowKey,
+        (row, drawing): (RowKey, Option<usize>),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let found = self.message_rows(panel).and_then(|(account, room, rows)| {
             let row = rows.iter().find(|r| r.key == row)?;
-            Some(((account, room), viewed_at(row)?))
+            let drawing = drawing.or_else(|| {
+                let place = (account, room);
+                let none = file_at(row).is_none();
+                none.then(|| self.drawing_to_open(panel, place, row))?
+            });
+            let all = self
+                .viewed_at(panel, (account, room), row, true)
+                .into_iter();
+            let wanted = |at: &At| match (drawing, at.what) {
+                (None, _) => true,
+                (Some(wanted), What::Drawing(nth, _)) => nth == wanted,
+                (Some(_), What::File(..)) => false,
+            };
+            Some(((account, room), all.into_iter().find(wanted)?))
         });
+        self.prepare_drawings(panel, cx);
+        if found.is_none() && drawing.is_some() {
+            return self.say("Refused: the message has no such drawing", cx);
+        }
         self.open_viewer_at(panel, found, window, cx);
     }
 
@@ -377,12 +433,16 @@ impl Workspace {
             return;
         };
         self.menu = None;
-        let answer = self.ask_whole(place, at);
+        let answer = self.ask_whole(panel, place, at);
         let workspace = cx.entity();
         let viewer = cx.new(|cx| {
             let watch = cx.observe_in(&workspace, window, |this: &mut MediaViewer, ws, w, cx| {
                 if this.is_gone(ws.read(cx)) {
                     this.close(w, cx);
+                } else {
+                    let panel = this.panel;
+                    ws.update(cx, |ws, cx| ws.prepare_drawings(panel, cx));
+                    this.follow_theme(ws.read(cx).previews.palette(), w, cx);
                 }
             });
             let mut viewer = MediaViewer {
@@ -391,6 +451,9 @@ impl Workspace {
                 place,
                 at,
                 shown: Shown::Loading,
+                drawn: None,
+                colours: Palette::PAPER,
+                pooled: None,
                 zoom: ViewZoom::Fit,
                 offset: (0., 0.),
                 stage: Rc::default(),
@@ -412,39 +475,92 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Asks the account at `place` for the file at `at` whole.
-    fn ask_whole(&self, (account, room): (usize, RoomKey), at: At) -> Asked {
-        let file = at.file;
+    /// Asks the account at `place` for what is at `at` in `panel`, whole.
+    fn ask_whole(&self, panel: PanelId, (account, room): (usize, RoomKey), at: At) -> Asked {
+        let palette = self.previews.palette();
         let ask = |view| {
             let model = self.accounts.get(account).filter(|m| !m.removed)?;
             model.handle.command(view).ok()
         };
-        if at.is_text() {
-            let (done, answer) = oneshot::channel();
-            Asked::Text(ask(Command::ViewText { file, room, done }).map(|()| answer))
-        } else {
-            let (done, answer) = oneshot::channel();
-            Asked::Image(ask(Command::ViewImage { file, room, done }).map(|()| answer))
-        }
+        let file = match at.what {
+            What::File(file, TextClaim::Nothing) => file,
+            What::File(file, _) => {
+                let (done, answer) = oneshot::channel();
+                return Asked::Text(ask(Command::ViewText { file, room, done }).map(|()| answer));
+            }
+            What::Drawing(nth, _) => {
+                let (done, answer) = oneshot::channel();
+                let view = at
+                    .row
+                    .and_then(|row| self.drawing_code(panel, row, nth))
+                    .map(|text| Command::ViewDrawing {
+                        text: CodeText(text),
+                        palette,
+                        done,
+                    });
+                let pooled = self.message_rows(panel).and_then(|(_, _, rows)| {
+                    let row = rows.iter().find(|row| Some(row.key) == at.row)?;
+                    row.pooled_html.as_ref().map(Arc::downgrade)
+                });
+                return Asked::Image(view.and_then(ask).map(|()| answer), palette, pooled);
+            }
+        };
+        let (done, answer) = oneshot::channel();
+        let view = Command::ViewImage {
+            file,
+            room,
+            palette,
+            done,
+        };
+        Asked::Image(ask(view).map(|()| answer), palette, None)
     }
 
-    /// The images and text files `panel` has loaded, in the order it shows
-    /// them.
-    fn images(&self, panel: PanelId) -> Vec<At> {
+    /// What the viewer can show of `row` in `panel`: its image or its text
+    /// file, and then the drawings in its text that no spoiler hides (D932).
+    /// With `now` its text is parsed on the spot if it has to be; else one
+    /// that is not parsed yet has no drawings.
+    fn viewed_at(
+        &self,
+        panel: PanelId,
+        place: (usize, RoomKey),
+        row: &TimelineRow,
+        now: bool,
+    ) -> Vec<At> {
+        let drawings = self.row_drawings(panel.raw(), place, row, now).into_iter();
+        let drawings = drawings
+            .filter(|drawn| !drawn.facts.masked)
+            .map(|drawn| At {
+                row: Some(row.key),
+                what: What::Drawing(drawn.drawing.nth, drawn.drawing.key),
+            });
+        file_at(row).into_iter().chain(drawings).collect()
+    }
+
+    /// The images, text files and drawings `panel` has loaded, in the order it
+    /// shows them. Of the messages that are not parsed yet, that of row
+    /// `shown` alone is at once: the others come as the background has them
+    /// ([`Workspace::prepare_drawings`]).
+    fn images(&self, panel: PanelId, shown: Option<RowKey>) -> Vec<At> {
         if let Some((_, details)) = self.person_picture(panel) {
             let whole = details.whole.map(picture_at);
             return whole.into_iter().collect();
         }
         self.message_rows(panel)
             .into_iter()
-            .flat_map(|(_, _, rows)| rows.iter().filter_map(viewed_at))
+            .flat_map(|(account, room, rows)| {
+                let rows = rows.iter();
+                rows.flat_map(move |row| {
+                    let now = Some(row.key) == shown;
+                    self.viewed_at(panel, (account, room), row, now)
+                })
+            })
             .collect()
     }
 
     /// The image a step from `at` in `panel`; none where that is `at` itself,
     /// at either end, or `at` is not among them any more.
     fn image_beside(&self, panel: PanelId, at: At, step: Step) -> Option<At> {
-        let images = self.images(panel);
+        let images = self.images(panel, at.row);
         let place = images.iter().position(|image| *image == at)?;
         let (place, count) = (
             u32::try_from(place).ok()?,
@@ -462,26 +578,47 @@ impl Workspace {
         };
         let (account, room, rows) = self.message_rows(panel)?;
         let row = rows.iter().find(|r| r.key == row)?;
-        let file = file_of(row)?;
-        let images = self.images(panel);
-        let caption = match &row.content {
-            RowContent::Message { body, .. } if file.captioned => {
-                Some(super::rich_rows::plain_body(row, body))
+        let images = self.images(panel, at.row);
+        let (name, caption, preview, declared) = match at.what {
+            What::File(..) => {
+                let file = file_of(row)?;
+                let caption = match &row.content {
+                    RowContent::Message { body, .. } if file.captioned => {
+                        Some(super::rich_rows::plain_body(row, body))
+                    }
+                    _ => None,
+                };
+                let image = row.source.as_deref()?.image;
+                let preview = image.map(|image| image.preview);
+                let declared = image.and_then(|image| image.size);
+                (file.name.to_string(), caption, preview, declared)
             }
-            _ => None,
+            What::Drawing(_, key) => ("Drawing".to_owned(), None, Some(key), None),
         };
-        let image = row.source.as_deref()?.image;
+        let preview = preview.map(|preview| (account, room, preview));
+        // Only a part of one that goes on below what the message shows can
+        // not stand in for all of it.
+        let whole = |place: &Place| {
+            self.previews
+                .drawn_as(*place)
+                .is_none_or(|drawn| !drawn.cut)
+        };
+        let preview = preview.filter(whole);
+        let preview_on_white = preview
+            .and_then(|place| self.previews.drawn_as(place))
+            .is_some_and(|drawn| self.drawing_on_white(drawn));
         Some(Viewed {
             sender: super::id_draw::name_or_id(&row.sender_name, row.named_by_id())
                 .into_any_element(),
             said: accounts::sender_label(row).to_owned(),
             time: row.time.and_then(super::labels::moment),
-            name: file.name.to_string(),
+            name,
             caption,
             nth: images.iter().position(|image| *image == at)? + 1,
             count: images.len(),
-            preview: image.and_then(|image| self.preview_picture((account, room, image.preview))),
-            declared: image.and_then(|image| image.size),
+            preview: preview.and_then(|place| self.preview_picture(place)),
+            preview_on_white,
+            declared,
             answered: self
                 .messages_at(panel)
                 .filter(|_| !self.reads_only(panel))
@@ -510,6 +647,7 @@ impl Workspace {
             count: 1,
             preview: picture
                 .and_then(|picture| self.preview_picture((account, person.room, picture))),
+            preview_on_white: false,
             declared: None,
             answered: None,
         })
@@ -518,7 +656,7 @@ impl Workspace {
     /// The open viewer, for the snapshot.
     pub(super) fn viewer_snap(&self, cx: &gpui::App) -> Option<ViewerSnap> {
         let viewer = self.viewer.as_ref()?.read(cx);
-        let images = self.images(viewer.panel);
+        let images = self.images(viewer.panel, viewer.at.row);
         Some(ViewerSnap {
             panel: viewer.panel.raw(),
             row: viewer.at.row.map(|row| row.0),
@@ -575,11 +713,19 @@ impl Workspace {
     }
 
     /// Closes the viewer once something it covers has the focus, so that no
-    /// key goes to what is not seen.
+    /// key goes to what is not seen, and with a message that another account's
+    /// key opened.
     pub(super) fn reconcile_viewer(&self, window: &Window, cx: &mut Context<'_, Self>) {
         let Some(viewer) = &self.viewer else {
             return;
         };
+        // Another account's key opened the message, which is gone (D46). The
+        // cache of parsed bodies has let it go before this in the frame.
+        let message = viewer.read(cx).pooled.as_ref();
+        if message.is_some_and(|message| message.strong_count() == 0) {
+            cx.defer_in(window, Self::close_viewer);
+            return;
+        }
         let (panel, reacted) = (viewer.read(cx).panel, viewer.read(cx).reacted);
         let asks = self.threads.waits(panel.raw())
             || self
@@ -715,27 +861,45 @@ impl MediaViewer {
     /// Shows the file at `at`, which `answer` brings.
     fn show(&mut self, at: At, answer: Asked, window: &Window, cx: &mut Context<'_, Self>) {
         self.at = at;
+        self.pooled = None;
         self.shown = Shown::Loading;
+        self.drawn = None;
         self.zoom = ViewZoom::Fit;
         self.offset = (0., 0.);
         self.press = None;
         self.scrolled = 0.;
-        let answer = match answer {
-            Asked::Image(answer) => answer,
-            Asked::Text(answer) => {
-                self.show_text(at, answer, window, cx);
-                return;
+        match answer {
+            Asked::Image(answer, palette, pooled) => {
+                self.colours = palette;
+                self.pooled = pooled;
+                self.show_image(at, answer, window, cx);
             }
-        };
+            Asked::Text(answer) => self.show_text(at, answer, window, cx),
+        }
+    }
+
+    /// Shows the image or the drawing at `at`, which `answer` brings, in place
+    /// of what is shown.
+    fn show_image(
+        &mut self,
+        at: At,
+        answer: Option<oneshot::Receiver<PreviewAnswer>>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.loading = cx.spawn_in(window, async move |this, cx| {
             let answer = match answer {
                 Some(answer) => answer.await.unwrap_or(PreviewAnswer::Failed),
                 None => PreviewAnswer::Failed,
             };
+            let drawn = match &answer {
+                PreviewAnswer::Drawn(_, drawn) => Some(*drawn),
+                _ => None,
+            };
             let shown = match answer {
                 // What stands in stays until the image can be drawn, so that
                 // no frame is without either (B246).
-                PreviewAnswer::Loaded(pixels) => {
+                PreviewAnswer::Loaded(pixels) | PreviewAnswer::Drawn(pixels, _) => {
                     let own = (pixels.width, pixels.height);
                     let Ok(size) = this.update_in(cx, |this, window, _| this.first(own, window))
                     else {
@@ -753,11 +917,12 @@ impl MediaViewer {
             let _closed = this.update(cx, |this, cx| {
                 // The account keeps the file it fetched for this.
                 let here = matches!(shown, Shown::Picture(_));
-                let place = (this.place.0, this.place.1, at.file);
-                if here {
+                if let Some(file) = at.file().filter(|_| here) {
+                    let place = (this.place.0, this.place.1, file);
                     let _gone = this.workspace.update(cx, |ws, _| ws.file_came(place));
                 }
                 this.shown = shown;
+                this.drawn = drawn;
                 this.tell(cx);
             });
         });
@@ -798,8 +963,10 @@ impl MediaViewer {
                 if read.is_ok() {
                     let panel = this.panel;
                     let _gone = this.workspace.update(cx, |ws, cx| {
-                        if let Some((account, room, _)) = ws.message_rows(panel) {
-                            ws.texts.opened((account, room, at.file));
+                        if let (Some((account, room, _)), Some(file)) =
+                            (ws.message_rows(panel), at.file())
+                        {
+                            ws.texts.opened((account, room, file));
                             cx.notify();
                         }
                     });
@@ -825,7 +992,7 @@ impl MediaViewer {
         let ws = self.workspace.upgrade();
         let ws = ws.as_ref().map(|ws| ws.read(cx));
         let viewed = ws.and_then(|ws| ws.viewed(self.panel, at));
-        let markdown = ws.filter(|_| at.text == TextClaim::Markdown);
+        let markdown = ws.filter(|_| at.text() == TextClaim::Markdown);
         (
             viewed.map_or_default(|viewed| viewed.name),
             Width::of(window),
@@ -862,14 +1029,40 @@ impl MediaViewer {
         let Some(row) = self.at.row else {
             // A person view's, whose picture may have changed.
             return ws.accounts.get(self.place.0).is_none_or(|m| m.removed)
-                || !ws.images(self.panel).contains(&self.at);
+                || !ws.images(self.panel, None).contains(&self.at);
         };
         let Some((account, _, rows)) = ws.message_rows(self.panel) else {
             return true;
         };
         let row = rows.iter().find(|r| r.key == row);
         ws.accounts.get(account).is_none_or(|m| m.removed)
-            || row.is_some_and(|row| viewed_at(row) != Some(self.at))
+            || row.is_some_and(|row| {
+                let there = ws.viewed_at(self.panel, self.place, row, true);
+                !there.contains(&self.at)
+            })
+    }
+
+    /// Has a drawing that uses the theme's colours drawn again once they are
+    /// others (D933). The old one stands as it is until then, and for good
+    /// where the message has left the loaded rows and its code with it.
+    fn follow_theme(&mut self, palette: Palette, window: &Window, cx: &mut Context<'_, Self>) {
+        let follows = self.drawn.is_some_and(|drawn| drawn.follows_theme);
+        if !follows || self.colours == palette {
+            return;
+        }
+        let (panel, place, at) = (self.panel, self.place, self.at);
+        cx.defer_in(window, move |this, window, cx| {
+            if this.at != at || this.colours == palette {
+                return;
+            }
+            let asked = this
+                .workspace
+                .update(cx, |ws, _| ws.ask_whole(panel, place, at));
+            this.colours = palette;
+            if let Ok(Asked::Image(Some(answer), ..)) = asked {
+                this.show_image(at, Some(answer), window, cx);
+            }
+        });
     }
 
     fn close(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -893,7 +1086,7 @@ impl MediaViewer {
         let (panel, place, at) = (self.panel, self.place, self.at);
         let next = self.workspace.update(cx, |ws, _| {
             let next = ws.image_beside(panel, at, step)?;
-            Some((next, ws.ask_whole(place, next)))
+            Some((next, ws.ask_whole(panel, place, next)))
         });
         if let Ok(Some((next, answer))) = next {
             self.show(next, answer, window, cx);
@@ -903,7 +1096,7 @@ impl MediaViewer {
 
     /// Saves the image's file, or gives it up while it is being fetched.
     fn save(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(row) = self.at.row else {
+        let Some(row) = self.at.row.filter(|_| self.at.file().is_some()) else {
             let _closed = self.workspace.update(cx, |ws, cx| {
                 ws.say("Refused: only the file of a message can be saved", cx);
             });
@@ -936,8 +1129,11 @@ impl MediaViewer {
         if !matches!(self.shown, Shown::Failed) {
             return;
         }
-        let (place, at) = (self.place, self.at);
-        if let Ok(answer) = self.workspace.update(cx, |ws, _| ws.ask_whole(place, at)) {
+        let (panel, place, at) = (self.panel, self.place, self.at);
+        let asked = self
+            .workspace
+            .update(cx, |ws, _| ws.ask_whole(panel, place, at));
+        if let Ok(answer) = asked {
             self.show(at, answer, window, cx);
             self.tell(cx);
         }
@@ -1160,6 +1356,15 @@ impl MediaViewer {
         let failed = matches!(self.shown, Shown::Failed);
         let stage = Rc::clone(&self.stage);
         let (zoom, offset) = (self.zoom, self.offset);
+        // What a drawing made for paper stands on (DS-11).
+        let white = if standing {
+            viewed.is_some_and(|viewed| viewed.preview_on_white)
+        } else {
+            self.drawn.is_some_and(|drawn| {
+                let ws = self.workspace.upgrade();
+                ws.is_some_and(|ws| ws.read(cx).drawing_on_white(drawn))
+            })
+        };
         div()
             .id("media-viewer-stage")
             .debug_selector(|| "media-viewer-stage".to_owned())
@@ -1193,6 +1398,9 @@ impl MediaViewer {
                     move |bounds, (), window, cx| {
                         if let Some((picture, image)) = &picture {
                             let at = image_bounds(*image, zoom, offset, bounds, window);
+                            if white {
+                                window.paint_quad(fill(at, gpui::white()));
+                            }
                             if standing {
                                 paint_standing(picture, at, window);
                             } else {
@@ -1437,7 +1645,8 @@ impl MediaViewer {
         let scale = self
             .drawn_in()
             .map(|(image, stage)| scale_of(self.zoom, fitting(image, stage, display)));
-        let step = ws.saving((self.place.0, self.place.1, self.at.file));
+        let file = self.at.file();
+        let step = file.and_then(|file| ws.saving((self.place.0, self.place.1, file)));
         let count = viewed
             .as_ref()
             .filter(|v| v.count > 1)
@@ -1466,7 +1675,7 @@ impl MediaViewer {
                         .child(crate::emoji::text(v.name)),
                 )
         });
-        let save = self.at.row.map(|row| {
+        let save = self.at.row.filter(|_| file.is_some()).map(|row| {
             ws.save_button(
                 self.panel.raw(),
                 row,

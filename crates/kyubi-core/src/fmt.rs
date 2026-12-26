@@ -10638,6 +10638,66 @@ impl fmt::Debug for crate::decoding::drawing::DrawingRequest {
     }
 }
 
+debug_variants!(crate::decoding::code_block::BlockState {
+    Unasked,
+    Asked,
+    Ready,
+    Held,
+    Failed
+});
+debug_variants!(crate::decoding::code_block::Stands { Drawing, Code });
+debug_variants!(crate::decoding::code_block::Offer {
+    Nothing,
+    ShowCode,
+    ShowDrawing,
+    Draw,
+    DrawAgain
+});
+debug_variants!(crate::decoding::code_block::KeyPress {
+    Drawings,
+    Code,
+    Again,
+    Nothing
+});
+
+impl fmt::Debug for crate::decoding::code_block::BlockFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BlockFacts")
+            .field("masked", &self.masked)
+            .field("state", &self.state)
+            .field("code_asked", &self.code_asked)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::decoding::code_block::BlockShown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BlockShown")
+            .field("stands", &self.stands)
+            .field("offer", &self.offer)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::decoding::code_block::Pressed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pressed")
+            .field("code_asked", &self.code_asked)
+            .field("draws", &self.draws)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::decoding::code_block::DrawingPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DrawingPlace")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("rows", &self.rows)
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::decoding::Starts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Starts")

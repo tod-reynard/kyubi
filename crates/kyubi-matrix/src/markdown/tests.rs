@@ -91,6 +91,11 @@ fn blocks_are_sent() {
         html("```rust\nfn x() {}\n\n  y\n```"),
         "<pre><code class=\"language-rust\">fn x() {}\n\n  y</code></pre>"
     );
+    // A drawing (D932) goes out as an ordinary code block, never as markup.
+    assert_eq!(
+        html("```svg\n<svg><path/></svg>\n```"),
+        "<pre><code class=\"language-svg\">&lt;svg&gt;&lt;path/&gt;&lt;/svg&gt;</code></pre>"
+    );
     assert_eq!(html("```\n**x**\n```"), "<pre><code>**x**</code></pre>");
     assert_eq!(html("a\n\n---\nb"), "<p>a</p><hr><p>b</p>");
     // A line of dashes makes no heading of the text above it.

@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use image::{DynamicImage, ImageFormat, RgbaImage};
+use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::avatars::{AvatarWant, Avatars};
 use kyubi_matrix::account::build_client;
@@ -203,13 +204,16 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         thumbnail: None,
         thumbnail_bytes: None,
         pending: false,
+        drawing: None,
         small: false,
     });
-    previews.load(vec![PreviewWant {
+    let want = PreviewWant {
         preview,
         room,
         clicked: true,
-    }]);
+        shown: false,
+    };
+    previews.load(vec![want], Palette::PAPER);
     let shown = match in_time(sent.recv()).await {
         Some(AccountEvent::Preview {
             answer: PreviewAnswer::Loaded(shown),
@@ -237,7 +241,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         picture: true,
     });
     let (done, answer) = oneshot::channel();
-    downloads.view(file, room, done);
+    downloads.view(file, room, Palette::PAPER, done);
     let viewed = match in_time(answer).await {
         Ok(PreviewAnswer::Loaded(viewed)) => Some(viewed),
         _ => None,

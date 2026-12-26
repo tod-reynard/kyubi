@@ -24,12 +24,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use image::RgbaImage;
+use kyubi_core::decoding::drawing::is_drawing;
 use kyubi_core::egress::{
     MediaKind, PreviewFetch, PreviewFile, PreviewImage, PreviewOver, SenderThumbnail,
     preview_fetch, preview_limit, preview_over,
 };
 use kyubi_core::timing::delay_in;
-use kyubi_decoder::{Kind, NotDecoded};
+use kyubi_decoder::{Kind, NotDecoded, Palette};
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings};
 use matrix_sdk::ruma::events::room::MediaSource;
@@ -40,8 +42,9 @@ use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
 use super::avatars::over_limit;
+use super::drawings::{CodeWant, DrawnAs, DrawnFor};
 use super::media_rules::{MediaGate, Rules};
-use super::pictures::Pictures;
+use super::pictures::{Pictures, Svg};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
@@ -67,6 +70,13 @@ const IN_MEMORY: usize = 8;
 /// How long one preview's request may take, the SDK's retries included: as
 /// long as the fetcher gives an encrypted file.
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a code block waits before it asks again for a decoding process
+/// while none starts. Then its code is shown, which can be read.
+const WAITS: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
 /// The longest a request nobody clicked for waits before it takes a slot, in
 /// milliseconds, as an avatar's does (D11).
 const SPREAD_MS: u32 = 1000;
@@ -92,6 +102,9 @@ pub struct PreviewFiles {
     /// a local echo that names the SDK's copy of it. What another user's
     /// event says never makes it so.
     pub pending: bool,
+    /// What an SVG in it is drawn for, where the message declares one
+    /// (`declares_drawing`, D931).
+    pub drawing: Option<DrawnFor>,
     /// Whether it is drawn small, as a custom emoji and a pack's pictures
     /// are: the homeserver's small thumbnail is enough for it.
     pub small: bool,
@@ -115,6 +128,7 @@ impl PreviewFiles {
             thumbnail: None,
             thumbnail_bytes: None,
             pending: false,
+            drawing: None,
             small: true,
         }
     }
@@ -128,6 +142,11 @@ impl PreviewFiles {
             self.thumbnail,
             self.thumbnail_bytes,
             self.pending,
+            self.drawing.map(|drawing| match drawing {
+                DrawnFor::Message { declared } => ("message", declared),
+                DrawnFor::Sticker => ("sticker", None),
+                DrawnFor::Viewer => ("viewer", None),
+            }),
             self.small
         ])
         .to_string()
@@ -147,6 +166,7 @@ impl PreviewFiles {
                 },
             },
             size: learnt.image.or(self.bytes),
+            drawing: self.drawing.is_some(),
             clicked,
         }
     }
@@ -166,7 +186,7 @@ impl PreviewFiles {
                 }),
             ),
             PreviewFile::SenderThumbnail => (self.thumbnail.clone()?, MediaFormat::File),
-            PreviewFile::Image => (self.image.clone(), MediaFormat::File),
+            PreviewFile::Image | PreviewFile::Drawing => (self.image.clone(), MediaFormat::File),
         };
         Some(MediaRequestParameters { source, format })
     }
@@ -190,6 +210,9 @@ pub struct PreviewWant {
     pub room: RoomKey,
     /// Whether the user asked for this one.
     pub clicked: bool,
+    /// Whether it is a drawing that is shown already, wanted in other colours.
+    /// The file the account has kept is not held back for it (section 161).
+    pub shown: bool,
 }
 
 /// A preview's pixels: straight RGBA, 4 bytes a pixel, row by row.
@@ -217,6 +240,8 @@ impl std::fmt::Debug for PreviewPixels {
 pub enum PreviewAnswer {
     /// The image.
     Loaded(PreviewPixels),
+    /// An SVG that was drawn, and how it is shown (D932).
+    Drawn(PreviewPixels, DrawnAs),
     /// It loads only when the user clicks.
     Held,
     /// It is larger than any preview may be.
@@ -228,9 +253,15 @@ pub enum PreviewAnswer {
 }
 
 impl PreviewAnswer {
+    /// Whether it is an image or a drawing.
+    pub(super) const fn has_pixels(&self) -> bool {
+        matches!(self, Self::Loaded(_) | Self::Drawn(..))
+    }
+
     pub(super) const fn name(&self) -> &'static str {
         match self {
             Self::Loaded(_) => "loaded",
+            Self::Drawn(..) => "drawn",
             Self::Held => "held",
             Self::TooLarge => "too_large",
             Self::Failed => "failed",
@@ -275,9 +306,10 @@ impl Previews {
         }
     }
 
-    /// Starts loading `wants`. The rules are read once for each room, and
-    /// again before each request.
-    pub fn load(&mut self, wants: Vec<PreviewWant>) {
+    /// Starts loading `wants`, the drawings among them in the colours of
+    /// `palette`. The rules are read once for each room, and again before each
+    /// request.
+    pub fn load(&mut self, wants: Vec<PreviewWant>, palette: Palette) {
         while self.tasks.try_join_next().is_some() {}
         let mut rooms: HashMap<RoomKey, Vec<PreviewWant>> = HashMap::new();
         for want in wants {
@@ -286,7 +318,20 @@ impl Previews {
         for (room, wants) in rooms {
             let loader = self.loader.clone();
             self.tasks.spawn(
-                async move { loader.load_for(room, wants).await }
+                async move { loader.load_for(room, wants, palette).await }
+                    .instrument(tracing::Span::current()),
+            );
+        }
+    }
+
+    /// Starts drawing the code blocks `wants` in the colours of `palette`
+    /// (D932). Each is answered as a preview is.
+    pub fn draw(&mut self, wants: Vec<CodeWant>, palette: Palette) {
+        while self.tasks.try_join_next().is_some() {}
+        for want in wants {
+            let loader = self.loader.clone();
+            self.tasks.spawn(
+                async move { loader.draw(want, palette).await }
                     .instrument(tracing::Span::current()),
             );
         }
@@ -342,38 +387,98 @@ impl Drop for OnItsWay<'_> {
 
 impl Loader {
     /// Loads the previews shown in one room, and answers each.
-    async fn load_for(&self, room: RoomKey, wants: Vec<PreviewWant>) {
+    async fn load_for(&self, room: RoomKey, wants: Vec<PreviewWant>, palette: Palette) {
         let rules = self.gate.rules(Some(room)).await;
         let rules = rules.as_ref();
         futures_util::future::join_all(wants.into_iter().map(async |want| {
-            // The UI asks again for what is not answered when the account
-            // syncs again: the first ask's answer serves both.
-            let of = (want.preview, want.room);
-            if !locked(&self.loading).insert(of) {
-                return;
-            }
-            let on_its_way = OnItsWay { loader: self, of };
-            let answer = match rules {
-                Some(rules) => self.load_one(want, rules).await,
-                None => PreviewAnswer::Failed,
-            };
-            // Before the answer goes out: who asks again on reading it, as a
-            // click does, must not be taken for the ask it answers.
-            drop(on_its_way);
-            tracing::debug!(name: log_events::ACCOUNT_PREVIEW, outcome = answer.name());
-            let _gone = self.events.send(AccountEvent::Preview {
-                preview: want.preview,
-                room: want.room,
-                answer,
-            });
+            self.answered(want, async {
+                match rules {
+                    Some(rules) => self.load_one(want, rules, palette).await,
+                    None => PreviewAnswer::Failed,
+                }
+            })
+            .await;
         }))
         .await;
+    }
+
+    /// Answers `want` with what `load` gives, unless it is on its way already.
+    async fn answered(&self, want: PreviewWant, load: impl Future<Output = PreviewAnswer>) {
+        // The UI asks again for what is not answered when the account syncs
+        // again: the first ask's answer serves both.
+        let of = (want.preview, want.room);
+        if !locked(&self.loading).insert(of) {
+            return;
+        }
+        let on_its_way = OnItsWay { loader: self, of };
+        let answer = load.await;
+        // Before the answer goes out: who asks again on reading it, as a
+        // click does, must not be taken for the ask it answers.
+        drop(on_its_way);
+        tracing::debug!(name: log_events::ACCOUNT_PREVIEW, outcome = answer.name());
+        let _gone = self.events.send(AccountEvent::Preview {
+            preview: want.preview,
+            room: want.room,
+            answer,
+        });
+    }
+
+    /// Draws a code block, and answers it.
+    async fn draw(&self, code: CodeWant, palette: Palette) {
+        let want = code.want;
+        self.answered(want, async {
+            let learnt = locked(&self.learnt).get(&want.preview).copied();
+            if learnt.is_some_and(|learnt| learnt.no_image) && !want.clicked {
+                return PreviewAnswer::Refused;
+            }
+            let wanted = DrawnFor::Message { declared: None };
+            let mut waits = WAITS.into_iter();
+            loop {
+                if let Some(answer) = self.held_back(want).await {
+                    return answer;
+                }
+                if code.is_gone() {
+                    return PreviewAnswer::Failed;
+                }
+                let text = Svg::Code(Arc::clone(&code.text.0));
+                match self.pictures.drawing(wanted, palette, text).await {
+                    Ok((image, shown)) => {
+                        // It may have waited long for its turn, and the rules
+                        // may be others by now.
+                        let held = self.held_back(want).await;
+                        return held.unwrap_or_else(|| PreviewAnswer::Drawn(image.into(), shown));
+                    }
+                    Err(NotDecoded::Refused) => {
+                        self.learn(want, |learnt| learnt.no_image = true);
+                        return PreviewAnswer::Refused;
+                    }
+                    // Kyubi's own lack says nothing of the text (section 153),
+                    // so this is no refusal: it is asked for again as an image
+                    // is that could not be fetched.
+                    Err(NotDecoded::Unavailable) => match waits.next() {
+                        Some(wait) => tokio::time::sleep(wait).await,
+                        None => return PreviewAnswer::Failed,
+                    },
+                }
+            }
+        })
+        .await;
+    }
+
+    /// Why the code block `want` is not drawn under the room's rules as they
+    /// are now; `None` where it is.
+    async fn held_back(&self, want: PreviewWant) -> Option<PreviewAnswer> {
+        let Some(rules) = self.gate.rules(Some(want.room)).await else {
+            return Some(PreviewAnswer::Failed);
+        };
+        (!MediaGate::allows_drawing(&rules, want.clicked || want.shown))
+            .then_some(PreviewAnswer::Held)
     }
 
     /// Loads one preview, from the account's media cache or else from its
     /// homeserver. A request nobody clicked for waits first, as an avatar's
     /// does, and the rules are read again after the wait for a slot.
-    async fn load_one(&self, want: PreviewWant, rules: &Rules) -> PreviewAnswer {
+    async fn load_one(&self, want: PreviewWant, rules: &Rules, palette: Palette) -> PreviewAnswer {
         let Some(files) = self.keys.preview_files(want.preview) else {
             return PreviewAnswer::Failed;
         };
@@ -384,7 +489,14 @@ impl Loader {
         if learnt.no_image && !want.clicked {
             return PreviewAnswer::Refused;
         }
-        let side = if files.small { SMALL_SIDE } else { SIDE };
+        let made = Made {
+            side: if files.small { SMALL_SIDE } else { SIDE },
+            // A file that no message calls a drawing is one by its bytes.
+            drawing: files
+                .drawing
+                .unwrap_or(DrawnFor::Message { declared: None }),
+            palette,
+        };
         let fetch = preview_fetch(&files.facts(learnt, want.clicked));
         let file = match fetch {
             PreviewFetch::Fetch(file) => file,
@@ -395,7 +507,7 @@ impl Loader {
                 };
                 let _turn = self.reads.acquire().await;
                 return match waiting(&self.client, &request).await {
-                    Some(bytes) => self.made(want, fetch, &Arc::new(bytes), side).await,
+                    Some(bytes) => self.made(want, fetch, &Arc::new(bytes), made).await,
                     None => PreviewAnswer::Failed,
                 };
             }
@@ -405,10 +517,15 @@ impl Loader {
         let Some(request) = files.request(file) else {
             return PreviewAnswer::Failed;
         };
+        if want.shown
+            && let Some(answer) = self.stored(want, fetch, &request, made).await
+        {
+            return answer;
+        }
         if !self.allows(&request, rules, want.clicked) {
             return PreviewAnswer::Held;
         }
-        if let Some(answer) = self.stored(want, fetch, &request, side).await {
+        if let Some(answer) = self.stored(want, fetch, &request, made).await {
             return answer;
         }
         if !want.clicked {
@@ -422,7 +539,7 @@ impl Loader {
             return PreviewAnswer::Failed;
         };
         // The same image shown in another room may have come meanwhile.
-        if let Some(answer) = self.stored(want, fetch, &request, side).await {
+        if let Some(answer) = self.stored(want, fetch, &request, made).await {
             return answer;
         }
         let Some(rules) = self.gate.rules(Some(want.room)).await else {
@@ -447,8 +564,8 @@ impl Loader {
         // request of this one may not (D134).
         drop(slot);
         let bytes = Arc::new(bytes);
-        let answer = self.made(want, fetch, &bytes, side).await;
-        if matches!(answer, PreviewAnswer::Loaded(_)) {
+        let answer = self.made(want, fetch, &bytes, made).await;
+        if answer.has_pixels() {
             let body = Body::fetched(self.gate.acct(), &request, bytes);
             keep(&self.client, &body).await;
         }
@@ -456,18 +573,17 @@ impl Loader {
     }
 
     /// The answer made of the file the account's media store holds for
-    /// `request`, at most `side` pixels a side, or `None` where it holds
-    /// none.
+    /// `request`, or `None` where it holds none.
     async fn stored(
         &self,
         want: PreviewWant,
         fetch: PreviewFetch,
         request: &MediaRequestParameters,
-        side: u32,
+        made: Made,
     ) -> Option<PreviewAnswer> {
         let _turn = self.reads.acquire().await.ok()?;
         let bytes = Arc::new(kept(&self.client, request).await?);
-        Some(self.made(want, fetch, &bytes, side).await)
+        Some(self.made(want, fetch, &bytes, made).await)
     }
 
     /// The answer made of the bytes of `fetch`, or what the core says of one
@@ -477,17 +593,17 @@ impl Loader {
         want: PreviewWant,
         fetch: PreviewFetch,
         bytes: &Arc<Vec<u8>>,
-        side: u32,
+        made: Made,
     ) -> PreviewAnswer {
         if len(bytes) <= preview_limit(fetch, want.clicked) {
-            let answer = decoded(&self.pictures, Arc::clone(bytes), side).await;
+            let answer = decoded(&self.pictures, fetch, Arc::clone(bytes), made).await;
             if answer == PreviewAnswer::Refused {
                 self.learn(want, |learnt| learnt.no_image = true);
             }
             return answer;
         }
         match fetch {
-            PreviewFetch::Fetch(PreviewFile::Image) => {
+            PreviewFetch::Fetch(PreviewFile::Image | PreviewFile::Drawing) => {
                 self.learn(want, |learnt| learnt.image = Some(len(bytes)));
             }
             PreviewFetch::Fetch(PreviewFile::SenderThumbnail) => {
@@ -530,14 +646,44 @@ pub(super) fn len(bytes: &[u8]) -> u64 {
     u64::try_from(bytes.len()).unwrap_or(u64::MAX)
 }
 
-/// The pixels of the image in `bytes`, at most `side` on either side.
-pub(super) async fn decoded(pictures: &Pictures, bytes: Arc<Vec<u8>>, side: u32) -> PreviewAnswer {
-    match pictures.picture(Kind::Preview, side, bytes).await {
-        Ok(image) => PreviewAnswer::Loaded(PreviewPixels {
+/// What is made of a file.
+#[derive(Clone, Copy)]
+pub(super) struct Made {
+    /// The most pixels a picture has on either side.
+    pub side: u32,
+    /// What a drawing is drawn for.
+    pub drawing: DrawnFor,
+    /// The colours it is drawn in where it asks for the reader's (D933).
+    pub palette: Palette,
+}
+
+impl From<RgbaImage> for PreviewPixels {
+    fn from(image: RgbaImage) -> Self {
+        Self {
             width: image.width(),
             height: image.height(),
             rgba: image.into_raw(),
-        }),
+        }
+    }
+}
+
+/// The pixels of the image in `bytes`, which came of `fetch`, as `made` says.
+pub(super) async fn decoded(
+    pictures: &Pictures,
+    fetch: PreviewFetch,
+    bytes: Arc<Vec<u8>>,
+    made: Made,
+) -> PreviewAnswer {
+    let shown = if is_drawing(fetch, &bytes) {
+        let drawn = pictures.drawing(made.drawing, made.palette, Svg::File(bytes));
+        let drawn = drawn.await;
+        drawn.map(|(image, shown)| PreviewAnswer::Drawn(image.into(), shown))
+    } else {
+        let picture = pictures.picture(Kind::Preview, made.side, bytes).await;
+        picture.map(|image| PreviewAnswer::Loaded(image.into()))
+    };
+    match shown {
+        Ok(answer) => answer,
         Err(NotDecoded::Refused) => PreviewAnswer::Refused,
         Err(NotDecoded::Unavailable) => PreviewAnswer::Failed,
     }

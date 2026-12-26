@@ -4973,6 +4973,7 @@ dependencies = [
  "kyubi-media",
  "kyubi-platform",
  "moxcms",
+ "resvg",
  "thiserror 2.0.21",
  "tracing",
 ]

@@ -218,6 +218,7 @@ mod pausing;
 #[cfg(test)]
 mod pausing_tests;
 pub use pausing::start_mode;
+mod drawings;
 mod people;
 mod person;
 mod pins;
@@ -366,6 +367,7 @@ pub use create_join::actions as create_join_actions;
 pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
 pub use deed_dialog::{DeedSnap, actions as account_deed_actions};
 pub use devices_sheet::{DeviceSnap, DevicesSnap, actions as account_devices_actions};
+pub use drawings::actions as drawing_actions;
 pub use emoji_picker::actions as emoji_picker_actions;
 pub use file_facts::actions as file_facts_actions;
 pub use focused::actions as event_panel_actions;
@@ -1265,6 +1267,8 @@ impl Workspace {
         let look = Look::wanted(&setting, window, cx);
         self.mode = look.mode;
         self.tokens = Tokens::with_expansion(look, expand);
+        self.previews
+            .colour(drawings::palette(&self.tokens, self.mode));
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
         if self.zoom != zoom {
@@ -4035,6 +4039,7 @@ impl Render for Workspace {
         }
         self.frames = self.frames.wrapping_add(1);
         rich_rows::forget_gone();
+        self.previews.forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
@@ -5106,6 +5111,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &rich_rows::actions::ToggleDetails, _, cx| {
                     this.toggle_details(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &drawings::actions::ToggleDrawing, _, cx| {
+                    this.toggle_drawing(a, cx);
                 }),
             )
             .on_action(

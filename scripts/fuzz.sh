@@ -8,7 +8,8 @@
 # KYUBI_FUZZ_TOOLCHAIN names another (CI pins a dated one). Each target
 # starts from its committed seeds in fuzz/seeds/<target>/ and keeps what it
 # finds in fuzz/corpus/<target>/, which git ignores. Prints RAN or FAILED per
-# target; a crash leaves its input under fuzz/artifacts/<target>/.
+# target; a crash leaves its input under fuzz/artifacts/<target>/. `drawing`
+# goes on after a crash, a hang and a want of memory (see `run_drawing`).
 #
 # On Windows the address sanitizer's runtime DLL comes from the MSVC build
 # tools (clang_rt.asan_dynamic-x86_64.dll), which must be on PATH when the
@@ -66,11 +67,48 @@ else
     targets=$target
 fi
 
+# `run <target> [<libFuzzer flag> ...]`
+run() {
+    t=$1
+    shift
+    CARGO_INCREMENTAL=0 cargo "+$toolchain" fuzz run --target "$host" "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" \
+        -- "-max_total_time=$seconds" "$@" </dev/null
+}
+
+# The library that draws SVG pictures is known to run without end, take all
+# memory or panic twice on a crafted file, and the decoding process is there
+# for that (D930), so those don't fail the target. Any other error does: one in
+# memory, or an answer of the wrong size. libFuzzer's own exit status is that
+# of its last child, whatever it was told to ignore, so its last line says
+# whether it ran to the end.
+run_drawing() {
+    # A seed that ends its child is left out without a word, so they run alone
+    # first, with nothing ignored.
+    CARGO_INCREMENTAL=0 cargo "+$toolchain" fuzz run --target "$host" drawing fuzz/seeds/drawing \
+        -- -runs=0 </dev/null || return 1
+    log=$(mktemp)
+    ran=0
+    run drawing -fork=1 -max_len=4096 -timeout=5 -rss_limit_mb=1024 \
+        -ignore_timeouts=1 -ignore_ooms=1 -ignore_crashes=1 >"$log" 2>&1 || true
+    grep 'INFO: exiting: ' "$log" || ran=1
+    if grep 'ERROR: ' "$log" | grep -v \
+        -e 'ERROR: libFuzzer: \(timeout\|out-of-memory\|deadly signal\)' \
+        -e 'ERROR: AddressSanitizer: \(stack-overflow\|requested allocation size\|out of memory\|allocator is out of memory\)'; then
+        ran=1
+    fi
+    [ "$ran" = 0 ] || cat "$log"
+    rm -f "$log"
+    return "$ran"
+}
+
 failed=0
 for t in $targets; do
     mkdir -p "fuzz/corpus/$t"
-    if CARGO_INCREMENTAL=0 cargo "+$toolchain" fuzz run --target "$host" "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" \
-        -- "-max_total_time=$seconds" </dev/null; then
+    case $t in
+    drawing) runs=run_drawing ;;
+    *) runs="run $t" ;;
+    esac
+    if $runs; then
         echo "RAN tier=fuzz target=$t seconds=$seconds"
     else
         echo "FAILED tier=fuzz target=$t"

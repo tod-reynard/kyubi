@@ -67630,6 +67630,355 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-26, Received drawings, not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-1
+  to DS-7, in the new module `kyubi-core::decoding::drawing`, for
+  [D930 and D931](architecture.md#decision-records). Specified and
+  frozen with DS-1 to DS-5 in `45de6576a`; audited (D89); then changed
+  to D931 as the audit's answers left it, and frozen again in the commit
+  "Freeze the spec of received drawings, revised". Not proved. New: DS-6
+  (`is_drawing`) and DS-7 (`declares_drawing`). Changed: DS-2, whose
+  longer side is now just what was asked for. `request_drawing`,
+  `limit_ms`, `answer_bytes`, `is_drawing` and `declares_drawing` have
+  stub bodies: they ask for nothing, give no time, let no answer fit and
+  take nothing for a drawing.
+
+  Outside the module: `PROTOCOL` of component 153 is 2, and none of its
+  statements changed. In `text_file::claim`, component 124, five
+  specification functions are `open` instead of `closed` and
+  `lemma_type_parts` is `pub(crate)`, so that DS-7 is stated with them;
+  no definition, clause or body of it changed, and all of it verifies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The change after the audit: a second subagent, with the same
+  model, role and setting. The audit: the verus-auditor, on the model
+  its definition sets (Fable 5.2, `high`). No switch of model.
+
+- **Size**: one token with a type invariant, two constants, seven exec
+  functions, two of them written out since they only read a field,
+  twelve specification functions with the invariant, and seven lemmas,
+  one of them a helper.
+
+- **Effort**: two sessions, each together with the next entry. The
+  revised modules in the crate
+  (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module <module>`,
+  for `decoding::drawing`, `egress::preview`, `decoding` and `text_file`
+  with its three) are well formed: 242 verified and 7 errors in 2
+  minutes 16 s with the build. The seven are the stubs, five here and
+  two in the next entry. Every lemma verifies as it stands: those of
+  DS-1 and of the answers in values with empty bodies, those of DS-6 and
+  DS-7 and the relation to component 153 with short ones, which the
+  specifier wrote. The doctests of `decoding` (14), rustdoc with
+  warnings denied and `scripts/verus-api-check.py` pass. Clippy finds
+  one thing, an import in `egress::preview` that no stub uses yet.
+  verusfmt 0.7.4 laid the files out. The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DS-1: the literal clauses of `request_drawing`,
+  `DrawingRequest::side` and `DrawingRequest::bytes`,
+  `lemma_ds1_what_may_be_asked_in_values` and
+  `lemma_ds1_a_drawing_is_a_small_picture`. DS-2: the clauses of
+  `answer_bytes` on `Some` and on the number,
+  `lemma_ds2_answers_in_values` and
+  `lemma_ds2_a_drawing_reaches_its_bound`. DS-3: the clause of
+  `limit_ms` with the number. DS-4: the doctests on `DrawingRequest`.
+  DS-5 is the signatures, which have no `requires`. DS-6: the literal
+  clause of `is_drawing` with `spec_opens_at`, and
+  `lemma_ds6_files_in_values`. DS-7: the clause of `declares_drawing`
+  with `spec_svg_at`, and `lemma_ds7_types_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. DS-1: (1) a drawing has to be under 1 MiB; (2) the limit is
+  1,000,000 bytes, in the constant; (3) the side has the limit of a
+  shorter one, 2896; (4) or that of the viewer, 2,560; (5) a drawing may
+  be as large as a picture's file. DS-2: (6) a smaller answer fits, as
+  for a picture; (7) the width is what was asked for; (8) the shorter
+  side is; (9) a side of 0 lets nothing through; (10) the shorter side
+  may be 0. DS-3: (11) 15 seconds, a preview's limit, in the constant.
+  DS-6: (12) a homeserver's thumbnail goes by its bytes too; (13) only a
+  declared drawing is drawn; (14) a sender's thumbnail never is; (15) an
+  upload in the store never is; (16) a byte order mark is not passed
+  over; (17) vertical tab and form feed are white space; (18) line ends
+  are none; (19) `<?` is not enough; (20) every first byte below 80 is;
+  (21) white space may stand before the mark. DS-7: (22) parameters
+  count; (23) the case counts; (24) the spaces about it count; (25) a
+  type that begins with it is one; (26) the type is `image/svg`. Slips,
+  the body alone: (27) a larger side lowered to 8192; (28) a request
+  always for 640 pixels; (29) three bytes for a pixel; (30) the limit
+  given in seconds; (31) only one side held to what was asked; (32) a
+  mark known by two bytes; (33) one byte of white space passed over;
+  (34) spaces behind the type left on; (35) the homeserver's thumbnail
+  let by. DS-4, each a slip that Verus accepts and a doctest is to
+  catch: (36) `DrawingRequest` is `Clone`; (37) `request_drawing`
+  borrows the permit; (38) `From<DrawingRequest>` for `Request`; (39)
+  the same for `Again`. The specifier tried (1) to (35) on a copy
+  outside the tree, with bodies thrown away since, and Verus rejected
+  each. The misreadings of DS-1, DS-2 and DS-6 fail at the literal
+  clause and in at least one lemma in values, that of DS-3 at its
+  literal clause, and those of DS-7 in the body, at or on the way to one
+  of its two clauses, and in `lemma_declared_so`, on which the types in
+  values rest. (36) to (39) were tried at the first freeze, and the
+  doctests, which caught them, are unchanged. That is the specifier's
+  own check and no independent one.
+
+- **Second check**: none yet: the row "Received drawings" of
+  *Property tests in the shell* and the `TODO.md` item "The tests of
+  received drawings", for somebody who has not read the specification
+  functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D930, D931 and
+  component 153, and against `ask` and `within` of
+  `kyubi_decoder::client`, whose time runs from the handing over of the
+  file; the revision also against `made` of `kyubi-matrix`'s
+  `account/previews.rs`, which has the `PreviewFetch` at hand with the
+  bytes. On a copy outside the tree all of the revised spec verified
+  with bodies written for that (150 verified and 0 errors with
+  components 153 and 82 and `text_file::claim`), so it can be met. Each
+  stub fails its contract.
+
+  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor
+  (Fable 5.2, `high`), on `45de6576a`, with the next entry. The
+  specifier of the revision had its findings and the answers from the
+  session that started both, not the auditor's report. Five findings,
+  all accepted:
+
+  1. Weak: `request_drawing` cannot tell a homeserver's thumbnail, which
+     must never be drawn. Answered by DS-6: `is_drawing` decides which
+     file is drawn, told by a `PreviewFetch` where its bytes came from.
+  2. Wrong, in component 82: a sender's thumbnail that turns out over
+     its limit made a drawing wait for a click. See the next entry.
+  3. Weak: how a drawing is told, by its bytes and by its declared type,
+     was left to the shell. D931 now says both, and DS-6 and DS-7 are
+     the core's.
+  4. Weak: an answer smaller than what was asked for was believed.
+     Answered by DS-2: the longer side is just what was asked for.
+  5. Doubt: `PROTOCOL` stayed 1, though its own line has a change of the
+     messages raise it. It is 2. The one place in the documents that
+     repeated the number is changed too.
+
+  The revised spec has not been audited. The component is on the
+  high-stakes list; the owner has not read the clauses of DS-1, DS-2,
+  DS-3 and DS-6.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies, the verus-prover's; what section
+  161 lists under *Not proved*.
+
+- **Notes**: until the proof lands no drawing is handed to a decoding
+  process. `characters` and `folded` of `text_file::claim` have what
+  `declares_drawing` needs, and the prover may make them `pub(crate)`,
+  or take the reading of a type out of `type_claim` as a function of its
+  own, with component 124's contracts as they are. The specifier's body
+  for it failed in one run and passed in the next until the step from a
+  letter to its capital was a lemma.
+
+### 2026-12-26, Image previews, drawings, not verified
+
+- **Component and properties**:
+  [82. Image previews](verification.md#82-image-previews), for
+  [D931](architecture.md#decision-records). New: PI-10, what the preview
+  of a drawing is made from. Reworded, since they now speak of images
+  that are no drawings: PI-1 to PI-4 and PI-6. PI-5, PI-7, PI-8 and PI-9
+  hold for drawings as they stand. Specified and frozen for the fifth
+  time in `45de6576a`, and for the sixth, after the audit, in the commit
+  "Freeze the spec of received drawings, revised"; not proved. The entry
+  before is
+  ["Image previews, a large thumbnail comes first on a click, verified"](#2026-12-22-image-previews-a-large-thumbnail-comes-first-on-a-click-verified).
+
+  What changed: `PreviewImage::drawing`, `PreviewFile::Drawing`, and
+  `spec_drawing_fetch` beside the old rule, which is now
+  `spec_picture_fetch` and has no other change. After the audit a
+  drawing is always fetched itself, and no thumbnail is looked at.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, in the two sessions of the entry above, at a
+  reasoning-effort setting of 8. The audit: the verus-auditor (Fable
+  5.2, `high`). No switch of model.
+
+- **Size**: three exec functions, seven specification functions, two of
+  them new, and fourteen lemmas with empty bodies, three of them new.
+
+- **Effort**: the runs of the entry above. `preview_fetch` and
+  `preview_limit` fail their contracts: the first has its old body,
+  which answers a drawing as any other image, and the second a stub for
+  the new file, which accepts nothing. `preview_over` and all fourteen
+  lemmas verify as they stand.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: PI-10: the clause of `preview_fetch` on
+  `Drawing`, `!image.drawing` in those on `ServerThumbnail`, `Image` and
+  `NeedsClick` and in that on `SenderThumbnail`, and the second clause
+  on `TooLarge`; the clauses of `preview_limit` and `preview_over` on a
+  drawing; `lemma_pi10_only_the_size_of_a_drawing_counts`,
+  `lemma_pi10_a_refused_body_is_answered_as_if_declared` and
+  `lemma_pi10_drawings_in_values`. That other images are answered as
+  before: their values lemmas, with `drawing: false` and no value
+  changed. The rest as in the earlier entries.
+
+- **Mutants**: planned for the independent mutation pass (D84), beside
+  the earlier ones. Misreadings of PI-10, applied to the specification
+  function and the body together: (42) a drawing that is not encrypted
+  is the homeserver's thumbnail; (43) the sender's encrypted thumbnail
+  comes before the drawing; (44) it comes in place of one over 1 MiB;
+  (45) a drawing over 1 MiB waits for a click; (46) a click fetches one;
+  (47) a drawing has to be under 1 MiB; (48) it may have 8 MiB; (49) one
+  of undeclared size waits for a click; (50) one of undeclared size is
+  too large; (51) a drawing that is being sent is fetched; (52) the
+  drawing itself is answered as `Image`; (53) its body may have 8 MiB;
+  (54) its limit rises on a click. Slips, the body alone: (55)
+  `preview_over` lets a drawing's body wait for a click; (56) every
+  image that is not encrypted is answered as a drawing; (57) the
+  thumbnail is looked at before the drawing. The specifier tried each on
+  a copy outside the tree: Verus rejected each slip in the function it
+  changed, and each misreading by a literal clause and by at least one
+  lemma.
+
+- **Second check**: partial. `kyubi-matrix`'s `tests/preview_rules.rs`
+  covers every image that is no drawing, and does not build until it
+  names the new field and the new file. It has nothing of PI-10: the
+  `TODO.md` item "The tests of received drawings".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D931 and
+  `kyubi-matrix`'s `account/previews.rs`. On a copy outside the tree all
+  of it verified with a straightforward body and no proof step.
+
+  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor
+  (Fable 5.2, `high`), with the entry above. One of its five findings is
+  about this component, and accepted. Wrong: PI-10 took the sender's
+  encrypted thumbnail where it loads without a click, and one whose body
+  turned out over its limit made the drawing wait for a click, although
+  no click is needed or helps. The first specifier had written that down
+  as a reading. D931 now has a sender's thumbnail never used for a
+  drawing, so PI-10 looks at the size alone, and the readings on a
+  drawing's thumbnail are gone. The revised spec has not been audited.
+  The component is on the high-stakes list; the owner has not read the
+  clauses of PI-10.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies of `preview_fetch` and `preview_limit`
+  for a drawing, the verus-prover's; the shell's calls.
+
+- **Notes**: `kyubi-matrix` does not compile at this commit, since it
+  builds a `PreviewImage` and matches on `PreviewFile`. The session that
+  builds the shell changes it.
+
+### 2026-12-26, Received drawings and their previews, verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-1
+  to DS-7, and [82. Image previews](verification.md#82-image-previews),
+  PI-1 to PI-10, against the spec frozen in `2056ad509`, of the two
+  entries before this one. All proved, but for DS-4, which the types
+  hold and the doctests check. No specification function, contract or
+  lemma's statement was changed.
+
+  In `text_file::claim`, component 124, the loops that find a declared
+  type's parts are a function of their own, `type_places`, which
+  `type_claim` calls, and `characters` and `folded` are `pub(crate)`.
+  Its contracts are as they were and it verifies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification as in the two entries before.
+  The proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+  session that builds the shell (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. No escalation to the specifier, no
+  switch of model.
+
+- **Size**: the seven bodies, two private exec functions
+  (`opens_as_a_drawing` and `type_places`) and four private lemmas. The
+  bodies for component 82 need no proof step. `drawing.rs` has 899
+  lines, 733 of them before the proof.
+
+- **Effort**: one session. The bodies were written from the contracts,
+  without the specifier's. The focused run on the changed modules
+  (`decoding`, `decoding::drawing`, `egress::preview` and `text_file`
+  with its three) passed the first time, 257 verified and 0 errors, in 2
+  minutes 33 s with the build. One failed run, from a trim that took out
+  six hints: three were needed (the length of the folded type, and that
+  its characters are neither a semicolon nor, at its ends, a space) and
+  went back in. The trimmed text verifies with eight seeds of the solver
+  (`--smt-option smt.random_seed=<n>`), each 109 verified and 0 errors
+  for the three modules changed. `decoding::drawing` takes 4.9 million
+  rlimit units in all.
+
+  What made the specifier's body for `declares_drawing` unstable, the
+  step from a letter to its capital, is `lemma_itself_or_its_capital`
+  from the start. Each direction of the clause on `spec_svg_at` has a
+  lemma of its own.
+
+  The gate, in the container and not on CI, as the launching session
+  asked: `cargo verus verify -p kyubi-core` with
+  `--fwd-verus-args-to roots --check-toolchain -- --no-cheating`, 9,983
+  verified, 0 errors, in 7 minutes 54 s. `scripts/verus-api-check.py`: 0
+  findings. The doctests of `decoding` (14),
+  `cargo doc -p kyubi-core --no-deps` with warnings denied,
+  `CARGO_BUILD_WARNINGS=deny cargo clippy -p kyubi-core --all-targets`
+  and verusfmt 0.7.4: passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the two entries before list them, all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  two entries before stand as they are, for the independent mutation
+  pass.
+
+- **Second check**: missing for DS-1 to DS-7 and PI-10, as the entries
+  before say: the `TODO.md` item "The tests of received drawings".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entries before. The revised spec has
+  not been audited, and the owner has not read the clauses of DS-1 to
+  DS-3, DS-6 and PI-10. The prover found no gap in the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 161 lists under *Not proved*, and
+  the shell's calls. `kyubi-matrix` does not compile at this commit,
+  since its caller names neither the new field nor the new file yet; the
+  session that builds the shell writes that part.
+
 ### 2026-12-25, The message index, not verified
 
 - **Component and properties**:
@@ -69974,3 +70323,423 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `keys.enc` the harness wins, which D392 does not say.
 
 - **Human help**: none.
+
+### 2026-12-26, Received drawings, the second audit and the independent test (D77), not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-1
+  to DS-7, and PI-10 of
+  [82. Image previews](verification.md#82-image-previews). No
+  specification, proof or body changes.
+
+- **The audit** (D89): the verus-auditor (Fable 5.2, `high`) read the
+  revised spec as frozen, after the changes that its first audit asked
+  for. It had no finding.
+
+- **Who wrote the test**: the author of the shell, `claude-opus-5-6`,
+  from D930 and D931. The author had read the contracts' top clauses and
+  none of the specification functions or bodies, so it is a weaker
+  second opinion than one by somebody who had seen neither.
+
+- **Result**: eight tests, in `kyubi-matrix`'s `tests/drawing_rules.rs`.
+  All pass on the proved bodies and all fail on the frozen spec's stubs.
+  No mistakes were planted.
+
+- **Human help**: none. The owner has not read the clauses of DS-1 to
+  DS-3, DS-6 and PI-10. The independent mutation pass has not run
+  ([TODO.md](../TODO.md)).
+
+### 2026-12-26, Drawings in code blocks, not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-8
+  to DS-12, in the new module `kyubi-core::decoding::code_block`, for
+  [D932 and D933](architecture.md#decision-records). Specified and
+  frozen in the commit "Freeze the spec of drawings in code blocks". Not
+  proved. The eight exec functions have stub bodies: they draw no block,
+  show code with nothing offered, ask for nothing, keep or turn round
+  what was asked for, take the ground the wrong way round and give an
+  empty text.
+
+  Outside the module: `PROTOCOL` of component 153 is 3, since the
+  question and the answer grow (D933). No statement names the number.
+  DS-1 to DS-7 are as they were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: seven types of plain data, one constant, eight exec
+  functions, 28 specification functions and 42 lemmas, eight of them
+  public, in 1,979 lines. The lemmas and their proofs take 1,371.
+
+- **Effort**: one session. In the crate
+  (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module <module>`,
+  for `decoding`, `decoding::drawing` and `decoding::code_block`) the
+  spec is well formed: 122 verified and 8 errors in 2 minutes 23 s with
+  the build. The eight are the stubs. Every lemma verifies, with proofs
+  the specifier wrote, and with six seeds of the solver in a harness of
+  the one module, which took 4 to 10 s a run. Clippy with warnings
+  denied, rustdoc with warnings denied, `scripts/verus-api-check.py` and
+  verusfmt 0.7.4 pass. The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DS-8: the literal clause of `draws_block` and
+  `lemma_ds8_blocks_in_values`. DS-9: the clauses of `block_shown` and
+  `asks_by_itself` on the facts, and
+  `lemma_ds9_a_masked_block_says_nothing`. DS-10: the clauses of
+  `pressed`, `key_press` and `pressed_by_key` on the facts,
+  `lemma_ds10_a_press_and_what_follows`,
+  `lemma_ds10_the_key_moves_all_one_way` and
+  `lemma_ds10_the_key_in_values`. DS-11: the three clauses of `on_white`
+  and `lemma_ds11_the_ground_in_values`. DS-12: the clauses of
+  `without_drawings` on a body without a drawing's fence and on the
+  length, `lemma_ds12_a_fence_among_its_neighbours` and
+  `lemma_ds12_bodies_in_values`. DS-5, which holds for these functions
+  too, is the signatures, which have no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. DS-8: (1) the case of the language counts; (2) a language
+  that begins with `svg` is one; (3) the first byte does not count; (4)
+  nine blocks are drawn; (5) the text has to be under 1 MiB. DS-9: (6) a
+  masked block is shown like any other; (7) or asked for; (8) a block
+  whose code is wanted is not asked for; (9) one that failed offers
+  nothing; (10) one that is held is asked for by itself. DS-10: (11) to
+  draw keeps the code asked for; (12) "show drawing" asks the account;
+  (13) the key goes to the code first; (14) a failed block counts with
+  the drawings; (15) the key takes every offer, of whatever kind. DS-11:
+  (16) white in every dark theme; (17) white in a light one too. DS-12:
+  (18) a fence closes only with just as many backticks; (19) or with any
+  three; (20) a tag inside another fence counts; (21) a fence that
+  nothing closes stays; (22) the tag is all that stands behind the
+  backticks; (23) four spaces may stand before them; (24) two backticks
+  open a fence; (25) a backtick may stand behind them; (26) words may
+  stand behind the closing ones; (27) a carriage return is no blank;
+  (28) the case of the tag counts; (29) the word is another; (30) the
+  closing line stays. Slips, the body alone: (31) the spoiler is not
+  looked at; (32) a failed block is asked for by itself; (33) "show
+  code" does not ask for it; (34) the key passes over the first block;
+  (35) it takes each block's offer, whatever its answer was; (36) the
+  ground goes by the wrong answer; (37) the line break behind a closing
+  line is lost; (38) the last line is lost where no line break ends it;
+  (39) `before` is not looked at.
+
+  The specifier tried (1) to (36) on copies outside the tree, with
+  bodies for DS-9 to DS-11 thrown away since, and Verus rejected each.
+  For DS-8 and DS-12 there was no body: (1) to (5) fail at the literal
+  clause, stated of the specification function, and (1) to (4) in
+  `lemma_ds8_blocks_in_values` too; and (18) to (30) fail in a lemma,
+  most of them in one that ties the walk to the places
+  (`lemma_svg_line`, `lemma_closes`, `lemma_opens_at`,
+  `lemma_read_a_fence`), on which the public lemmas rest. That is the
+  specifier's own check and no independent one.
+
+- **Second check**: none yet: the row "Drawings in code blocks" of
+  *Property tests in the shell* and the `TODO.md` item "The tests of
+  drawings in code blocks", for somebody who has not read the
+  specification functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D930 to D933, and
+  against what the callers have today: the sanitizer's reading of a code
+  block's language (HS-2) and the composer's (`markdown.rs` of
+  `kyubi-matrix`), the masks of `workspace/rich_rows.rs`, and the
+  answers of `account/previews.rs`. The callers themselves are not
+  written yet. Two rules of the task were changed for D932's purpose: a
+  fence is tagged by its first word, since Markdown libraries name the
+  language so and the block is then drawn, and a tab or any carriage
+  return is a blank behind the backticks, since a fence that is not seen
+  to close would swallow the text after it. On a copy the contracts of
+  DS-9 to DS-11 verified with bodies, and the clauses of
+  `without_drawings` and `draws_block` were proved to follow from their
+  specification functions, so they contradict nothing. Each stub fails
+  its contract. Not audited yet (D89). The owner has not read it. None
+  of it is on the high-stakes list, on which DS-1 to DS-3 and DS-6 of
+  this component are.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the eight bodies, the verus-prover's; what
+  section 161 lists under *Not proved*.
+
+- **Notes**: `is_drawing` with `Fetch(Image)` has both forms of what
+  `draws_block` promises of the text, and `lemma_svg_letters` has those
+  of the language. For `without_drawings`, `lemma_without_a_drawing` and
+  `lemma_no_longer` give the second and third clause from the first.
+  Fuel, and `by (compute_only)`, over these walks did not end on a body
+  of 16 characters, so each body in values has a small lemma that goes
+  through the rule by parts. A lemma that put the walk, the places and
+  the grouping of five texts in one proof spent its budget with some
+  seeds, until each had a lemma of its own and the walk was hidden from
+  the last.
+
+### 2026-12-26, The size of drawings, not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-8
+  to DS-13, in `kyubi-core::decoding::code_block`, for
+  [D932 and D933](architecture.md#decision-records) as the owner's wish
+  for a limit on the size changed them that day. This revises the spec
+  that the entry above froze, before its proof, in the commit "Freeze
+  the spec of drawings in code blocks, revised". Not proved. All nine
+  exec functions have stub bodies.
+
+  Changed: DS-9 and DS-10. A tile stands for a drawing that is waited
+  for, so `Waiting` is shown and offered as `Ready` is, and only a
+  masked block has no offer. The key therefore counts a tile as a
+  drawing. A change of the theme leaves a block `Ready`. New: DS-13,
+  `drawing_place`. DS-8, DS-11 and DS-12 are as they were, and so are
+  the signatures of the eight functions.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, in a session of its own after the first specifier's. No switch
+  of model.
+
+- **Size**: beside what was there one type of plain data, four
+  constants, one exec function, five specification functions and seven
+  lemmas, three of them public. The module has 2,516 lines.
+
+- **Effort**: one session. In the crate
+  (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module <module>`,
+  for `decoding`, `decoding::drawing` and `decoding::code_block`) the
+  spec is well formed: 161 verified and 9 errors in 3 minutes. The nine
+  are the stubs. Every lemma verifies, with proofs the specifier wrote,
+  those of DS-13 with six seeds of the solver too, in a harness of its
+  parts that takes 3 s a run. Clippy and rustdoc with warnings denied,
+  `scripts/verus-api-check.py` and verusfmt 0.7.4 pass. The whole
+  crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DS-9: the clauses of `block_shown` and
+  `asks_by_itself` on the facts, and `lemma_ds9_what_is_not_there_yet`,
+  which was `lemma_ds9_a_masked_block_says_nothing`. DS-10: the same
+  clauses and lemmas as before, which now speak of what is waited for as
+  well. DS-13: the clauses of `drawing_place` on its bounds;
+  `spec_well_placed` in its contract, by products and without the steps,
+  which `lemma_ds13_every_drawing` shows to hold of them;
+  `lemma_ds13_drawings_in_values`; and `lemma_ds13_the_shape_alone`. The
+  rest is as in the entry above.
+
+- **Mutants**: planned for the independent mutation pass (D84), beside
+  the 39 of the entry above, which all still apply. Misreadings, applied
+  to the specification function and the body together. DS-9: (40) a
+  block that is waited for shows its code with no offer; (41) its tile
+  has no offer; (42) its tile stands also where the code was asked for;
+  (43) the code of one that is waited for has no offer; (44) one whose
+  code was asked for is not asked for. DS-10: (45) "show drawing" asks
+  the account again where the drawing is waited for. DS-13: (46) every
+  drawing is shown whole; (47) every one over 400 high is cut; (48) one
+  of 601 is whole; (49) what is cut keeps its full size; (50) or half of
+  it; (51) the rows are those of 400 at full size; (52) all rows are
+  named where it is cut; (53) a drawing shrunk to a height of 400 keeps
+  its width; (54) one shrunk to a width of 600 keeps its height; (55)
+  `own` is the width; (56) `own` is the shorter side; (57) a small
+  drawing is widened to 600; (58) what is said counts beyond 3840.
+  Slips, the body alone: (59) width and height are exchanged where it is
+  shrunk to 400; (60) the rows can be 0; (61) a width of 0 is divided
+  by; (62) the height is shrunk from the rounded one; (63) one of just
+  400 goes the way of a higher one.
+
+  The specifier tried (40) to (63) on copies outside the tree, with
+  bodies thrown away since, and Verus rejected each: (40) to (43) in two
+  clauses and four lemmas, (44) and (45) in the function's own clause,
+  (46) to (58) in `lemma_ds13_drawings_in_values`, and without that
+  lemma in `lemma_ds13_every_drawing` or a lemma it rests on, and (59)
+  to (63) in `drawing_place`. (39) and the others of the entry above
+  were not tried again. That is the specifier's own check and no
+  independent one.
+
+- **Second check**: none yet: the row "Drawings in code blocks" of
+  *Property tests in the shell*, which now has `drawing_place`, and the
+  `TODO.md` item "The tests of drawings in code blocks".
+
+- **Human help**: none on the spec. The owner asked for the limit; the
+  numbers are proposed (D932).
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D932 and D933 as
+  changed, and against what sizes an image message's preview today
+  (`preview_size` in `kyubi-ui`'s `device_px.rs`), which goes on doing
+  so for other pictures. It has two things that DS-13 has not: slivers
+  are widened so that they can be seen, and a picture whose shape is off
+  by less than a fiftieth keeps the place its event declared. The
+  callers are not written yet. On copies the contracts of DS-9, DS-10
+  and DS-13 verified with bodies, so they contradict nothing, and each
+  stub fails its contract. The rule was also run over three million
+  random sizes in Python, which found that a drawing of one pixel row
+  can't be cut, and that the width of one row alone can be far from its
+  shape; both are said in the section. By the rule as it was given, with
+  a width of 640, a square drawing over 600 lost a little of its lower
+  edge. The author of the feature then made the greatest width 600, so
+  that no square is cut, with `lemma_ds13_no_square_is_cut`. Not audited
+  yet (D89). The owner has not read it. None of it is on the high-stakes
+  list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the nine bodies, the verus-prover's; what section
+  161 lists under *Not proved*.
+
+- **Notes**: `lemma_ds13_every_drawing` gives every clause of
+  `drawing_place` but the first from the first. The body needs the
+  products bounded: `own * h` and `own * w` stay under 3840 times the
+  greatest `u32`, so `u64` holds all. It needs `lemma_narrowed` for the
+  bounds of a size, and `by (nonlinear_arith)` with the side facts
+  named, as in `lemma_side`. The values are proved by `compute_only`,
+  since the solver does not divide by a number that stands behind an
+  `if`; a misreading there ends the whole run before the other lemmas
+  are looked at.
+
+### 2026-12-26, Drawings in code blocks after the audit, not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-9,
+  DS-10 and DS-13, in `kyubi-core::decoding::code_block`. This answers
+  the verus-auditor's findings on the entries above, before the proof,
+  in the commit "Freeze the spec of drawings in code blocks, audited".
+  Not proved. All ten exec functions have stub bodies.
+
+- **What the audit found** (`claude-fable-5-2`, D89): three weak places,
+  one wrong number in the table of components and six doubts. Weak: a
+  block that was asked for could be asked for again, and only a note to
+  the shell stood against it; nothing named the call that holds a block
+  back; and `spec_well_placed` let a cut drawing be smaller than two
+  thirds. Changed: `Waiting` is now `Unasked` and `Asked`;
+  `asks_for_colours` is new and takes the place of a state that the
+  shell was to make up; three clauses pin the two thirds; and the notes
+  for the callers name the call of `media_loads`, keep the size an event
+  declares as a bound (D931) and say that kyubi's own lack is no
+  failure. Kept, as readings: the key and failed blocks, a message
+  narrower than the place, and a fence that nothing closes.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the revision by `claude-opus-5-6` at a
+  reasoning-effort setting of 8, in the session that builds the shell.
+
+- **Effort**:
+  `cargo verus focus -p kyubi-core -- --verify-only-module decoding::code_block`:
+  96 verified and 10 errors, which are the stubs.
+
+- **Second statements**: as in the entries above, and the clauses of
+  `asks_for_colours`.
+
+- **Mutants**: beside those above, for the mutation pass (D84): `Asked`
+  asked for again; colours asked for while masked, or when the drawing
+  failed; a cut drawing at half its size.
+
+### 2026-12-26, Drawings in code blocks, verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-8
+  to DS-13, and DS-5 for these functions, in
+  `kyubi-core::decoding::code_block`, against the spec frozen in
+  `88f535665`, of the three entries "Drawings in code blocks, not
+  verified", "The size of drawings, not verified" and "Drawings in code
+  blocks after the audit, not verified". All proved. No specification
+  function, contract or lemma's statement was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification as in the three entries. The
+  proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+  session that builds the shell (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. No escalation to the specifier, no
+  switch of model.
+
+- **Size**: the ten bodies, thirteen private exec functions
+  (`names_svg`, `taken_by`, `at_least_one`, `narrowed`, `push_part`,
+  `line_end`, `run_end`, `fence`, `has_backtick`, `blank`, `tagged_svg`,
+  `closes` and `fence_end`) and one private lemma, `lemma_read_a_line`.
+  The module has 3,051 lines, 465 more than frozen.
+
+- **Effort**: one session. The bodies were written from the contracts.
+  Failed runs: (1) `hide` stood in a `proof` block and not first in the
+  body, which Verus refuses; (2) 129 verified and 2 errors:
+  `pressed_by_key`, whose `==` between two values of `KeyPress` the
+  proof learned nothing from, and which now matches both, and `closes`,
+  whose loop did not know that the characters it walks are what stands
+  behind the backticks. The third run passed, 131 verified and 0 errors.
+  The ones before the trim were focused runs in the crate, one and a
+  half to two and a half minutes each.
+
+  A scripted trim, in a harness of the four modules this one reaches (14
+  s a run), took out eight of 24 hints, and the module's rlimit units
+  did not grow. It verifies there with eight seeds of the solver
+  (`--smt-option smt.random_seed=<n>`), each 131 verified and 0 errors.
+  `without_drawings` takes 5 to 8 million units, by the seed.
+
+  The gate, in the container and not on CI, as the launching session
+  asked: `cargo verus verify -p kyubi-core` with
+  `--fwd-verus-args-to roots --check-toolchain -- --no-cheating`, 10,114
+  verified, 0 errors, in 8 minutes 19 s. `scripts/verus-api-check.py`: 0
+  findings.
+  `CARGO_BUILD_WARNINGS=deny cargo clippy -p kyubi-core --all-targets`,
+  `cargo doc -p kyubi-core --no-deps` with warnings denied and verusfmt
+  0.7.4: passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the three entries list them, all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  three entries stand as they are, for the independent mutation pass.
+
+- **Second check**: missing: the row "Drawings in code blocks" of
+  *Property tests in the shell* and the `TODO.md` item "The tests of
+  drawings in code blocks", for somebody who has not read the
+  specification functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entries before. The prover found no
+  gap in the clauses. The sketch of `code_block` in section 161 still
+  names a state `Waiting`, which the frozen spec has as `Unasked` and
+  `Asked`; it is the specifier's text and was left.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 161 lists under *Not proved*, and
+  the shell's calls.
+
+- **Notes**: the loops walk as the specification recurs, so each needs
+  one hint, that a text without its first character begins one place
+  further on. `without_drawings` reads each line a fixed number of times
+  and goes on behind what it read, also where a fence is never closed,
+  so its time grows with the length of the body. That is no clause of
+  the contract. Tried outside the tree with ten hostile texts, 64 KiB
+  took at most 0.4 ms and 4 MiB at most 31 ms, in a release build.
