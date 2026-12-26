@@ -1073,6 +1073,9 @@ What M6 built is under Done. What is left of the rules in
   - Component 112, "Message text" and "Message text, typed Matrix
     names".
   - Component 114, the command language.
+  - Component 141, "App links" and "App links (the guard of an opened
+    setting)", with HS-2 and HS-3 of component 16 for the target of an
+    `a`.
   - Component 122, "The palette's order, verified"; its slips on the
     second pass concern `keys::highest_first`.
   - Component 128, "The room's sidebar, verified" and "The width of a
@@ -1333,8 +1336,8 @@ What M6 built is under Done. What is left of the rules in
       2026-12-22 and 2026-12-23). Proposed, each on its own:
   - the person's permalink, and moderation (kick, ban, change of role)
     where the account may;
-  - the profile from a mention in a message, a reader's avatar, a
-    reaction's sender and a search result;
+  - the profile from a reader's avatar, a reaction's sender and a search
+    result (from a mention since 2026-12-26, D714);
   - a biography's formatting, once its HTML can be drawn without the
     images it may name;
   - reading whether the account still follows a person it shares no
@@ -5346,6 +5349,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a D-record says why not, and has lost the workarounds the plan
       lists. *Done* when the plan's table is worked off, its checks pass
       and Q64 is answered. Start once the landing queue is short.
+
+- [ ] Setting up recovery can wait forever (B729, found 2026-12-26).
+      *Problem:* matrix-sdk-crypto takes two locks in one order when it
+      signs a key backup and in the other when it collects what to send,
+      in 0.20.1 and in 0.21.0 (both read 2026-12-26; upstream wait
+      `sdk-backup-locks`). Beside a sync, `set_up_recovery`
+      (`account/identity_reset.rs`) can then wait for good, and the
+      account uploads no keys meanwhile. *Intended:* each step that
+      makes a backup has a time limit. Dropping the call frees its lock,
+      so the account goes on, and the step is tried again or says that
+      it failed; a backup the server has made by then is what the core's
+      `BackupInTheWay` is for. *Done:* a test that holds such a call up
+      sees the step end and the account upload keys after it.
 
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused

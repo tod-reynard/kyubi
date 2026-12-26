@@ -2185,7 +2185,7 @@ impl Workspace {
         if details.own {
             return None;
         }
-        let note = self.shared_note(whom, details);
+        let note = self.rooms_note(whom, details);
         let count = self.shared_with(whom).map_or(0, |with| with.rooms.len());
         Some(
             div()
@@ -2286,7 +2286,7 @@ impl Workspace {
             rooms_asked: details.map(|d| d.mutual_asked.name()),
             rooms_note: details
                 .filter(|d| !d.own)
-                .and_then(|d| self.shared_note(whom, d)),
+                .and_then(|d| self.rooms_note(whom, d)),
             selected: self
                 .selected_mutual(key)
                 .and_then(|at| self.drawn_shared(key).0.get(at).map(|s| s.number)),

@@ -926,6 +926,10 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
     ),
+    on_reactable(
+        "timeline::ShowLinks",
+        "Show what the selected message's links name",
+    ),
     on_message(
         "timeline::ViewSource",
         "Show or hide the selected message's source",
@@ -1685,6 +1689,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_SETTINGS,
         "settings_editor::Reset",
         "Reset the selected setting here",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::CopyLink",
+        "Copy a link to the selected setting",
     ),
     one(
         SETTINGS,

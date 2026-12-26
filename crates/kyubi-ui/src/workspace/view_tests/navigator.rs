@@ -1262,6 +1262,7 @@ fn an_avatar_is_asked_for_once_through_its_own_account(cx: &mut TestAppContext) 
     let want = Said::Avatars(vec![AvatarWant {
         avatar,
         room: Some(RoomKey(10)),
+        asks: true,
     }]);
     let asked = |heard: &Heard| {
         take(heard)

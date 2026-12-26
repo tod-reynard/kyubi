@@ -8093,6 +8093,35 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test looks after the last second too. 1,200 rounds
   pass, where three tries before had failed within 200.
+
+### 2026-12-26, the keys of the links' card are taken on master, slip
+
+- **Check**: `kyubi-ui`'s
+  `keymap::tests::each_presets_defaults_pass_the_startup_check` and
+  `no_keys_mean_two_things_on_a_message`, in the cloud container, before
+  the landing.
+- **Change under test**: the tooltips of links (D713), moved onto a
+  `master` with D521.
+- **What failed**: `g o` was bound to `timeline::ShowLinks` and to
+  `timeline::GoToReplied`.
+- **Cause**: both were chosen at the same time, in two branches. The
+  texts did not conflict.
+- **Bug**: none.
+- **Follow-up**: `timeline::ShowLinks` has `g k`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, an icon of a link's tooltip has no colour, bug
+
+- **Check**: `kyubi-ui`'s `a11y::tests::every_icon_has_a_colour`, which
+  another waiting feature adds, in the cloud container, on both
+  together.
+- **Change under test**: the tooltips of links (D713).
+- **What failed**: the icon beside the account whose keys decrypted a
+  linked message.
+- **Cause**: the colour was set on what holds the icon, which GPUI does
+  not pass on.
+- **Bug**: B1136.
+- **Follow-up**: the icon has its colour.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, `an_answer_the_sync_does_not_tell_is_asked_for` ran out of time, bug in the change

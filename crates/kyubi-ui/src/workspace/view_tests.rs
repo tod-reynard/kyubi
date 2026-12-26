@@ -1969,6 +1969,12 @@ mod links;
 /// (`view_tests/long_messages.rs`, D670).
 mod long_messages;
 
+/// Links to a setting (`view_tests/setting_links.rs`, D710).
+mod setting_links;
+
+/// What a link names (`view_tests/link_tips.rs`, D713).
+mod link_tips;
+
 /// What is marked by what is on screen and what was used last: docks'
 /// buttons, dimmed panels, the keys' row, fields and the way back
 /// (`view_tests/marks.rs`, D491, D493 to D495).

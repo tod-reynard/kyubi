@@ -256,6 +256,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         avatars.load(vec![AvatarWant {
             avatar: keys.avatar(uri),
             room: Some(room),
+            asks: true,
         }]);
         let image = match in_time(sent.recv()).await {
             Some(AccountEvent::Avatar { image, .. }) => Some(image),

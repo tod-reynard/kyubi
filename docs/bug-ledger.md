@@ -6599,6 +6599,215 @@ found is answered under I or V, which would have come before it.
   `unpin_acts_on_the_message_chosen_last`.
 - **Fixed by**: this entry's commit.
 
+### B720. 2026-12-23, a key pressed out of habit changes the setting that a message's link opened
+
+- **Found by**: the `shell-reviewer`, on the links to settings before
+  they landed (D710).
+- **Where**: `kyubi-ui`'s `settings_editor` and `workspace/settings.rs`,
+  unverified shell.
+- **What goes wrong**: a link to a web page asks first and `enter`
+  answers. A link to a setting asked nothing and selected the setting,
+  so `enter` pressed at once switched it, and the second click of a
+  double click could land on its control. Whoever wrote the message
+  chose which setting that was.
+- **Since**: `2ebbee3f`, unlanded.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with links to settings among its
+  messages, judged by the settings files: a setting changes only by an
+  input made after the frame that showed it had stood for a time a
+  person can react in. The walk has neither.
+- **Regression test**: `kyubi-ui`'s `view_tests/setting_links.rs`, and
+  `tests/core/link_guard.rs` for the rule (component 141).
+- **Fixed by**: this entry's commit.
+
+### B721. 2026-12-23, opening a setting from a link drops a question that waits for an answer
+
+- **Found by**: the `shell-reviewer`, in the same review as B720.
+- **Where**: `kyubi-ui`'s `workspace/settings.rs`, unverified shell.
+- **What goes wrong**: the settings can take the place of the room last
+  looked at. A dialog or a question open in that room, such as a poll
+  half written, went with it, by a click on somebody else's message.
+- **Since**: `2ebbee3f`, unlanded.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "a question or a dialog
+  goes only by its answer, its own close, or the panel's close by the
+  user". The walk does not judge that.
+- **Regression test**: `kyubi-ui`'s
+  `setting_links::a_question_is_not_replaced`.
+- **Fixed by**: this entry's commit.
+
+### B722. 2026-12-23, the tooltip of one link stays while the pointer is on the next
+
+- **Found by**: an agent moving the pointer between two links of one
+  message in the running app, for the screenshots of D710.
+- **Where**: `kyubi-ui`'s `rich_rows::render_rich`, unverified shell,
+  with GPUI 0.3's `InteractiveText`, which builds a tooltip when the
+  pointer comes to rest on a text and keeps it until the pointer leaves
+  the text.
+- **What goes wrong**: the tooltip shows where a link leads. With two
+  links in one paragraph, the address of the first stayed on screen
+  while the pointer was on the second, so a sender could put a harmless
+  one before the one they wanted clicked. A web link still showed its
+  own address in the question that a click asks.
+- **Since**: the tooltips of links in a message's text; not looked up.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with several links in a text,
+  judged by the tooltip drawn being the one of what is under the
+  pointer. The walk has no such messages and does not judge tooltips.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::links::a_tooltip_stays_with_its_link`.
+- **Fixed by**: this entry's commit: the text is another element for
+  each link under the pointer.
+
+### B723. 2026-12-25, a link's tooltip stays on "Loading the message…"
+
+- **Found by**: an agent looking at the real window with a homeserver,
+  before the feature landed.
+- **Where**: `kyubi-ui`'s `workspace/link_tips.rs`, unverified shell.
+- **What goes wrong**: the account answers what a link names, and tells
+  of later changes on another channel. A change told before the first
+  answer was taken found no link to read again, so the tooltip kept what
+  the answer said, "Loading the message…", and the homeserver was not
+  asked. It happened at nearly every first look at a message that the
+  device does not hold.
+- **Since**: the tooltips of D713, not on master.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), with the account's answers held
+  back between any two steps: what is drawn agrees with what the account
+  says once everything has arrived.
+- **Regression test**:
+  `view_tests::link_tips::a_change_before_the_first_answer_is_read`.
+- **Fixed by**: this entry's commit.
+
+### B724. 2026-12-26, an invitation after the click has the other accounts ask about a stranger
+
+- **Found by**: the `shell-reviewer`, before the landing (D90).
+- **Where**: `kyubi-ui`'s `workspace/shared_rooms.rs`, unverified shell.
+- **What goes wrong**: the profile's other accounts ask nothing about
+  somebody that a link named and the panel's account has not met (D714).
+  They did ask once that account learnt of a room it shares with them.
+  Who sent the link can bring the made-up person into a room of the
+  reader's right after the click, and so learn what the rule hides: that
+  a second account, on that person's server, belongs to the reader.
+- **Since**: the profile links of D714, not on master.
+- **Would have caught it first**: an independent test of the rule
+  ([I](#checks-the-entries-call-for)) over random orders of clicks,
+  invitations and refreshes: other accounts ask only at an act of the
+  user, about somebody who was met when it was done.
+- **Regression test**:
+  `view_tests::shared_rooms::nobody_else_asks_about_a_stranger`.
+- **Fixed by**: this entry's commit.
+
+### B725. 2026-12-26, a message of hundreds of links keeps its card asking
+
+- **Found by**: the `shell-reviewer`, before the landing (D90).
+- **Where**: `kyubi-ui`'s `workspace/link_tips.rs`, unverified shell.
+- **What goes wrong**: what 256 links name was kept, and all of it
+  dropped for the next. The card of a message with more asked for the
+  dropped ones at its next frame, dropped others with their answers, and
+  so on for as long as it was open. The account did little else.
+- **Since**: the tooltips of D713, not on master.
+- **Would have caught it first**: rate budgets on what a window asks its
+  accounts while nothing happens ([S](#checks-the-entries-call-for)),
+  over messages of any size.
+- **Regression test**:
+  `view_tests::link_tips::a_message_of_many_links_is_looked_at_once`.
+- **Fixed by**: this entry's commit.
+
+### B726. 2026-12-26, a link is asked about after the setting forbids it
+
+- **Found by**: the `shell-reviewer`, before the landing (D90).
+- **Where**: `kyubi-ui`'s `workspace/link_tips.rs` and `kyubi-matrix`'s
+  `account/quotes.rs`, unverified shell.
+- **What goes wrong**: whether the homeserver may be asked for what a
+  link names was kept with what it names. After the user set
+  `privacy.tooltips.look_up` to `never`, the next tooltip of a link
+  looked at before could still have a message asked for. After the
+  account left the room of the message it could, too.
+- **Since**: the tooltips of D713, not on master.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a change of settings among
+  its steps: what a window asks for is what the settings of that moment
+  let it.
+- **Regression tests**: `view_tests::link_tips`'
+  `a_change_of_the_settings_drops_what_links_were_said_to_name` and
+  `kyubi-matrix`'s
+  `quotes::a_linked_message_of_a_room_left_since_is_not_asked_for`.
+- **Fixed by**: this entry's commit.
+
+### B727. 2026-12-26, a tooltip has the backup asked for a key
+
+- **Found by**: the `shell-reviewer`, before the landing (D90).
+- **Where**: `kyubi-matrix`'s `account/quotes.rs`, unverified shell.
+- **What goes wrong**: a message that a link names was told to the key
+  pool as an undecryptable row. Under
+  `encryption.backup_download = once-and-per-message` its key was then
+  asked of the backup, also where the homeserver may not be asked for
+  what the link names. The request names the key's session, and so says
+  which message it is about.
+- **Since**: the tooltips of D713, not on master.
+- **Would have caught it first**: an independent test
+  ([I](#checks-the-entries-call-for)) of the sentence that a look asks
+  nothing, over messages in every state and every value of the settings
+  that let an account ask by itself.
+- **Regression test**: `kyubi-matrix`'s
+  `quotes::a_look_asks_for_no_key_where_it_may_not`.
+- **Fixed by**: this entry's commit.
+
+### B728. 2026-12-26, a tooltip loads a picture under another room's settings
+
+- **Found by**: the `shell-reviewer`, before the landing (D90).
+- **Where**: `kyubi-matrix`'s `account/links.rs` and `kyubi-ui`'s
+  `workspace/link_tips.rs`, unverified shell.
+- **What goes wrong**: a person's name and picture may come from a
+  direct chat with them, where the link's room has none. The picture was
+  loaded as one of the link's room, so that the settings of the chat,
+  which may hold pictures back, did not count.
+- **Since**: the tooltips of D713, not on master.
+- **Would have caught it first**: a rule over the sources: a picture is
+  asked for with the room it was read from. No family fits yet; the lint
+  for settings read in too broad a place looks at the setting only.
+- **Regression tests**: `kyubi-matrix`'s
+  `quotes::a_linked_messages_sender_is_named_from_the_links_room` and
+  `view_tests::link_tips::a_link_to_a_person_shows_them`.
+- **Fixed by**: this entry's commit.
+
+### B729. 2026-12-26, setting up recovery beside a sync can stop an account's encryption
+
+- **Found by**: a new test that makes a key backup while its account
+  syncs, which hung in about one run of eight.
+- **Where**: matrix-sdk-crypto 0.20.1, `backups/mod.rs`, `sign_backup`,
+  and `machine/mod.rs`, `outgoing_requests`. Kyubi calls the first when
+  it sets up recovery (`kyubi-matrix`'s `account/identity_reset.rs`,
+  `set_up_recovery`), without a time limit.
+- **What goes wrong**: `sign_backup` holds the private identity and
+  waits for the store's cache. `outgoing_requests` holds the cache and
+  waits for the private identity. Once a third task waits to write to
+  the cache, no new reader gets it, and all of them wait for good: the
+  backup is never made, and the account uploads no keys until Kyubi
+  starts again. The order of the locks is read from the source; that it
+  is what happened is inferred from the requests in a run that hung,
+  which end before the one that makes the backup.
+- **Since**: not looked for in older releases.
+- **Would have caught it first**: every schedule of the tasks that share
+  the store ([C](#checks-the-entries-call-for)).
+- **Regression test**: none.
+- **Fixed by**: open: `TODO.md`, "Setting up recovery can wait forever".
+
+### B1136. 2026-12-26, the key in a link's tooltip is blank
+
+- **Found by**: a rule over the sources that a waiting feature adds,
+  `a11y::tests::every_icon_has_a_colour`, run on both together.
+- **Where**: `kyubi-ui`'s `workspace/link_tips.rs`, unverified shell.
+- **What goes wrong**: the icon beside the account whose keys decrypted
+  a linked message draws nothing; its words are there. GPUI draws an
+  icon only in a colour set on the icon itself.
+- **Since**: the tooltips of D713, not on master.
+- **Would have caught it first**: that rule. No family fits, since
+  nothing is run.
+- **Regression test**: the same.
+- **Fixed by**: this entry's commit.
+
 ### B215. 2026-12-22, a quick click on a link does nothing
 
 - **Found by**: an agent clicking a link in the running app with a

@@ -39,6 +39,7 @@ use super::{
 };
 use crate::accounts::{self, composer, long_message, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
+use crate::settings_editor;
 
 /// The actions of the spaces module that answer a question, which this crate
 /// knows by name.
@@ -243,6 +244,12 @@ fn once_a_press(action: &dyn Action) -> bool {
             manage::Save::name_for_type(),
             manage::Confirm::name_for_type(),
             super::room_settings_actions::ConfirmReset::name_for_type(),
+            // The key that opened a link to a setting holds on over it
+            // (D710).
+            super::rich_rows::actions::OpenLink::name_for_type(),
+            settings_editor::Edit::name_for_type(),
+            settings_editor::Apply::name_for_type(),
+            settings_editor::Reset::name_for_type(),
         ]
         .contains(&name)
 }

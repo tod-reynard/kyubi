@@ -14224,6 +14224,225 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
+### D710. A link can open a setting: `kyubi://settings/<key>` (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a copy button on every setting, which
+gives an address that opens the setting when it is clicked in a message
+in Kyubi, in a form that can later name more than settings, and that
+nobody can misuse.
+
+- **The form.** `kyubi://`, in any ASCII case, then a *kind*, `/` and a
+  rest. A kind is one to 32 of the small ASCII letters, digits and `-`.
+  A rest is one or more ASCII letters, digits and `. _ ~ % / ? = & + -`.
+  The whole is at most 1,024 bytes. It is an *app link*.
+
+- **One kind exists: `settings`.** Its rest is a setting's key as the
+  settings files spell it: one to 128 small ASCII letters, digits, `_`
+  and dots, where no dot stands first, last or next to another. So
+  `kyubi://settings/appearance.theme` names one setting. An app link of
+  another kind, or with a rest that is no key, is *unknown*: Kyubi says
+  that this version does not know what it opens, and does nothing. There
+  is no version number (**proposed**): what a kind means never changes,
+  and another meaning gets another kind.
+
+- **An app link only shows something.** It holds no value, no scope, no
+  account, profile or room, and no action's name. Opening one changes no
+  setting, sends nothing, contacts nothing and answers no question. A
+  new kind needs a decision record and must keep to this; one whose
+  target would do more asks first, as a Matrix link does before a join
+  (LA-10).
+
+- **The reader's own setting.** The settings open on the reader's own
+  values: on the tab they already show, else on the profile's, since
+  every tab lists every setting. The link says nothing of what the
+  sender has set, nor of any account of theirs. A key that this version
+  lacks is answered with a plain sentence that does not repeat it.
+
+- **No key or click meant for something else changes the setting.** A
+  link to a web page asks first, and `enter` answers it, so somebody who
+  takes a link to a setting for one presses `enter` at once; and the
+  second click of a double click lands on what the first one opened. The
+  sender chose the setting, so either would change what the sender
+  wants. An editor that a link opened is therefore *guarded*:
+  - a key that would change, reset or edit the setting does nothing the
+    first time but say that a link opened it, and acts when it is
+    pressed again a second or more later. A press before that does
+    nothing either and starts the second again. A key that is held never
+    acts, since the window also drops its repeats until it is released
+    ([Held keys](ui-and-keyboard.md#held-keys)), however slowly a system
+    repeats;
+  - a click does nothing within a second of the opening, or of the last
+    key or click that did nothing, and acts after it. That is so for a
+    click on a control, on another setting, a section or a tab, which
+    would lead away from what the link named, and on a copy button;
+  - moving to another setting, section or tab by key, or to the search,
+    is never held back, and ends the guard once that second is over.
+
+  The second is **proposed**. A link does not open the settings either
+  in the place of a panel that waits for the answer to a question.
+
+- **In messages.** An app link typed as text is a link, found outside
+  the web addresses of D266 and before the names of D269, and the target
+  of an `a` in a `formatted_body` may be one. A link is drawn with the
+  words it has, and its tooltip names the setting by its title in the
+  reader's Kyubi, or says that this version does not know it. Every
+  other scheme that HS-2 does not list is still dropped. A Markdown file
+  in the media viewer (D571) holds such links as a message does, and one
+  that names a setting closes the viewer as it opens.
+
+- **What Kyubi sends** is the address as text, in Markdown too: the
+  specification lets a client drop a link of a scheme it does not list,
+  and then the address would be lost with it.
+
+- **Copying one** is the action `settings_editor::CopyLink`, on a button
+  beside the setting's title, on keys and in the command palette. It
+  copies the address alone (**proposed**), without the setting's title:
+  the key reads as one, and a text with more in it could not be handed
+  to a program as an address.
+
+- **What it tells others.** Who posts an app link tells the room that
+  they use Kyubi. D23 is about what Kyubi adds by itself, and this is
+  the person's own text; the settings editor adds none anywhere by
+  itself. A click on one tells nobody anything.
+
+What a link is, and what it opens, is decided by the core (component
+141, KL-1 onwards; HS-3 for the target of an `a`). The shell looks the
+key up among the settings and shows it.
+
+What remains is persuasion: a message can lead somebody to a setting and
+ask them to change it. The setting then stands before them with its own
+title and description, and the change is theirs to make, as if they had
+been told its name.
+
+Reason: the owner's request. `vscode://settings/<key>` is
+[the same form](https://code.visualstudio.com/docs/configure/settings)
+for the same purpose. A web address, as Sable has, needs a site that
+answers it, which would learn of every click made outside Kyubi.
+
+### D713. A link to a message or a person says what it names, and asks the homeserver only where that tells it nothing new (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 that a link to a message find it, on the
+computer or at the server, and show it in a tooltip with its room and
+its sender, and that a link to a person show their name and picture.
+Until this record the tooltip of a Matrix link was its address.
+
+- **A person** is shown with their picture, their name and their user
+  ID, as the room the link stands in knows them, or else as a direct
+  chat with them does. The name is never the sender's: a link may call
+  itself what it likes, so the user ID always stands with it.
+
+- **A message** is shown with its sender, the name of its room and its
+  text, cut after some lines. Where its room holds no name for the
+  sender, since a homeserver tells a client only of members it has use
+  for, the name is found as a person's is. The message is looked for
+  among the messages the account has loaded, then in those it keeps on
+  this device, and then at the account's own homeserver, by the way and
+  under the rules of D690: one request at a time, in the account's turn,
+  once, and only for a room the account has joined. A text that a
+  spoiler hides stays hidden, and what somebody the account ignores
+  wrote is not shown.
+
+- **On hover, what is on this computer is always shown; the homeserver
+  is asked only where `privacy.tooltips.look_up` lets it**
+  (**proposed**). A request on hover tells the homeserver that this
+  account has a link to that message before it, and when. In a room that
+  is not encrypted the homeserver can read the link anyway, so what it
+  learns is the moment. In an encrypted room it would learn a piece of
+  what a message says, which nothing else tells it. So the values are:
+  - `never`: nothing is asked for;
+  - `unencrypted`, the default: asked for a link in a message that came
+    in the clear, in a room that is known not to be encrypted;
+  - `always`: asked for a link in an encrypted message too.
+
+  Where it may not be asked the tooltip says that the message is not on
+  this computer and that opening the link loads it. A click asks as it
+  always has. The same rule holds for a picture that is not kept here,
+  on top of the settings for media (`privacy.media.autoload` and
+  `privacy.media.autoload_other_servers`). A picture that the homeserver
+  does not hold yet it fetches from the server that has it, which so
+  learns that somebody there looked, as it does of every avatar on
+  screen.
+
+- **A link in a text that only another account's keys decrypted (D46)
+  asks nothing under any value**: the homeserver of the account that
+  shows it would learn what that account could not read.
+
+- **A link in a spoiler that is still hidden says nothing.**
+
+- **No key is asked for either** where the homeserver may not be asked.
+  A message that is on this computer and cannot be decrypted, and that
+  only a link names, is no undecryptable row of the account's: a request
+  for its key to the backup would tell which message the link means.
+
+- **By key** the card of the selected message (`timeline::ShowLinks`,
+  `g k`) shows the links of it, the first 50 and how many more there
+  are: what a tooltip shows for a link to a person or a message, and the
+  address of any other. It is of the kind of D267 and D514, and one of
+  the three is open at a time. A link in it opens as a click on it in
+  the message does.
+
+- **The core decides** between those values
+  (`kyubi_core::egress::link_looked_up`, EG-30). That the room is a
+  joined one and that the link is not in a hidden spoiler comes before:
+  for such a link nothing is looked up at all, on the device or
+  elsewhere.
+
+A link to a room keeps its address as its tooltip, and so does a link in
+the document viewer.
+
+Reason: a link to a message says nothing about where it leads, and to
+open it to find out leaves the place one is reading.
+
+### D714. A link to a person opens their profile (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 that a click on an @ mention open the
+person's information and not ask about a direct chat. Until this record
+a link to a user opened the direct chat with them, or asked whether to
+start one (LA-9).
+
+- **A followed link to a user opens the profile view of D440**, for the
+  panel's account, as a click on a sender's name does: where the tab for
+  rooms is, with the way back. It is one rule for every link to a user
+  that somebody follows, a mention as well as another `matrix.to` or
+  `matrix:` link, in a message, a document of the viewer and the card of
+  D713 and by `link::OpenUri`, by mouse and by key (**proposed** for the
+  links that are no mention). Whether there is a direct chat with them
+  already changes nothing.
+- **Writing to them is a button there.** The view opens the direct chat,
+  or asks before it starts one, as it did.
+- **Somebody the account has never met** has a view too. It names them
+  by their user ID until their profile is there, and lists the account's
+  rooms as rooms they are not in.
+- **What it asks.** Opening the view is the user's own act, so the
+  account's homeserver is asked for the profile, as D440 has it, and
+  asks the person's own server when that is another. Who sends a link
+  can so learn that somebody of the reader's homeserver followed it, if
+  they run the server the link names: what a click on a sender from that
+  server tells it too. The tooltip shows the user ID before the click
+  and asks nothing for a person's name.
+- **The profile's other accounts are not asked about a stranger**
+  (**proposed**; narrows D442). D442 has every account of the profile
+  ask its homeserver about the person whose view opens. A link can name
+  somebody of a server its sender runs, made up for one reader. If a
+  second account of that reader lives on that server, one click would
+  have shown the sender that both are one person's. So the others take
+  their turns only where the panel's own account knew of a room it
+  shares with the person when the view opened, or when the user presses
+  *Refresh*, and the view says that they were not asked. A room it
+  learns of later changes nothing: the sender can invite the made-up
+  person into one of the reader's rooms after the click. The same holds
+  for the names of devices. For the sender of a message and for a member
+  of a room, who share one, nothing changes.
+- **Where a chat is what was asked for** it still is one: `/msg` (D461)
+  and the navigator's dialog (D177) go by `link_opens` as before, and
+  ask first.
+
+The core tells the two kinds of link apart (`link_shows`, LA-12) and
+says whether the others are asked (`others_asked`, PV-39).
+
+Reason: the owner's request. A mention says who somebody is, and to look
+at them should not end in a message to them.
+
 ### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that TLS prefer post-quantum key exchange

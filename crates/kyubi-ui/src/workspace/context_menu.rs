@@ -1015,6 +1015,7 @@ impl Workspace {
             items.line();
         }
         let has_emoji = !self.emoji_of(panel, (at.account, at.room), row).is_empty();
+        let has_links = !self.links_of(panel, row).is_empty();
         // A thread panel's rows take only these of the rest.
         if at.thread.is_some() {
             items.on_chosen("react", "React", accounts::PickReaction);
@@ -1023,6 +1024,9 @@ impl Workspace {
             }
             if has_emoji {
                 items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
+            }
+            if has_links {
+                items.on_chosen("links", "Links in this message", accounts::ShowLinks);
             }
             if super::completion::may_mention(row) {
                 items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
@@ -1052,6 +1056,9 @@ impl Workspace {
         }
         if has_emoji {
             items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
+        }
+        if has_links {
+            items.on_chosen("links", "Links in this message", accounts::ShowLinks);
         }
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {

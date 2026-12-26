@@ -794,6 +794,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Its emoji in the same kind of card (D514).
         bare("g e", accounts::ShowEmoji, TL),
         bare("g e", accounts::ShowEmoji, THREAD_ROW),
+        // And what its links open (D713).
+        bare("g k", accounts::ShowLinks, TL),
+        bare("g k", accounts::ShowLinks, THREAD_ROW),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -1804,6 +1807,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("e", settings_editor::Edit, SET_ROWS),
         bare("x", settings_editor::Reset, SET_ROWS),
         all("delete", settings_editor::Reset, SET_ROWS),
+        bare("shift-y", settings_editor::CopyLink, SET_ROWS),
+        all("secondary-c", settings_editor::CopyLink, SET_ROWS),
         bare("/", settings_editor::FocusSearch, SET_ROWS),
         all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
         all("escape", settings_editor::ClearSearch, SET_ROWS),

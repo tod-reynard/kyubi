@@ -194,6 +194,7 @@ pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
 mod link_opener;
+mod link_tips;
 mod log_view;
 mod long_message;
 mod manage;
@@ -567,6 +568,10 @@ pub struct Workspace {
     list_keys: Option<u64>,
     /// How many frames `render` has drawn (`frames`).
     frames: u64,
+    /// What the pointer is over in a message's text.
+    named_under: Option<rich_rows::NamedUnder>,
+    /// What the links that were looked at name (D713).
+    link_tips: link_tips::LinkTips,
     /// How far each text of a row's head is moved down to share one
     /// baseline, measured in `render` (D125).
     head_baseline: head_line::HeadBaseline,
@@ -959,6 +964,8 @@ impl Workspace {
             focus_handles: HashMap::new(),
             list_keys: None,
             frames: 0,
+            named_under: None,
+            link_tips: link_tips::LinkTips::default(),
             head_baseline: head_line::HeadBaseline::default(),
             mode: ThemeMode::Light,
             tokens: Tokens::for_look(ThemeMode::Light),
@@ -1839,6 +1846,8 @@ impl Workspace {
         // A setting may have held an avatar or an image back
         // (`privacy.media`).
         self.avatars.ask_again(None);
+        // One says whether a link's account may ask what it names.
+        self.link_tips.forget_all();
         self.previews.ask_again(None);
         self.texts.ask_again(None);
         // And whether a file is looked at, or marked, is one.
@@ -4745,6 +4754,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &settings_editor::Reset, w, cx| {
                 this.editor_action(EditorAction::Reset, w, cx);
             }))
+            .on_action(cx.listener(|this, _: &settings_editor::CopyLink, _, cx| {
+                this.copy_setting_link(cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &settings_editor::FocusSearch, w, cx| {
                     this.editor_action(EditorAction::FocusSearch, w, cx);
@@ -5221,6 +5233,7 @@ impl Render for Workspace {
                 this.mention_sender(w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::ShowEmoji, _, cx| this.show_emoji(cx)))
+            .on_action(cx.listener(|this, _: &accounts::ShowLinks, _, cx| this.show_links(cx)))
             .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
                 this.show_reactions(cx);
             }))
@@ -6445,6 +6458,7 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Quotes { room } => {
                 this.drafts.quotes_changed(index, room);
+                this.linked_changed(index, room, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {

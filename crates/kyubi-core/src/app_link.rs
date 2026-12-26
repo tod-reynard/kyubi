@@ -457,6 +457,906 @@ impl View for AppLink {
     }
 }
 
+// What follows up to `parse` is the exec helpers of the three functions, each
+// proved against the specification function it computes, and the proof's own
+// specification functions and lemmas.
+// KL-1. `spec_link_char`.
+fn link_char(code: u32) -> (r: bool)
+    ensures
+        r == spec_link_char(code),
+{
+    matches!(
+        code,
+        0x25 | 0x26 | 0x2B | 0x2D..=0x39 | 0x3D | 0x3F | 0x41..=0x5A | 0x5F | 0x61..=0x7A | 0x7E
+    )
+}
+
+// KL-6. `spec_letter_or_digit`.
+fn letter_or_digit(code: u32) -> (r: bool)
+    ensures
+        r == spec_letter_or_digit(code),
+{
+    matches!(code, 0x30..=0x39 | 0x41..=0x5A | 0x61..=0x7A)
+}
+
+// KL-1. `spec_kind_char`.
+fn kind_char(code: u32) -> (r: bool)
+    ensures
+        r == spec_kind_char(code),
+{
+    matches!(code, 0x2D | 0x30..=0x39 | 0x61..=0x7A)
+}
+
+// KL-1. `spec_small`.
+fn small(code: u32) -> (r: u32)
+    ensures
+        r == spec_small(code),
+{
+    match code {
+        0x41..=0x5A => code + 0x20,
+        _ => code,
+    }
+}
+
+// KL-1. `spec_scheme`.
+fn scheme_at(text: &[u32], at: usize) -> (r: bool)
+    requires
+        at <= text.len(),
+    ensures
+        r == spec_scheme(text@, at as int),
+{
+    text.len() - at >= 8 && small(text[at]) == 0x6B && small(text[at + 1]) == 0x79 && small(
+        text[at + 2],
+    ) == 0x75 && small(text[at + 3]) == 0x62 && small(text[at + 4]) == 0x69 && text[at + 5] == 0x3A
+        && text[at + 6] == 0x2F && text[at + 7] == 0x2F
+}
+
+// KL-1. `spec_app_link` of the characters from `from` up to `to`, and the place
+// of the `/` behind the kind, counted from `from`.
+fn link_in(text: &[u32], from: usize, to: usize) -> (slash: Option<usize>)
+    requires
+        from <= to <= text.len(),
+    ensures
+        slash is Some <==> spec_app_link(text@.subrange(from as int, to as int)),
+        slash matches Some(place) ==> place == spec_kind_end(
+            text@.subrange(from as int, to as int),
+            8,
+        ),
+{
+    let ghost cut = text@.subrange(from as int, to as int);
+    let len = to - from;
+    if len > 1024 {
+        return None;
+    }
+    if len < 8 || !scheme_at(text, from) {
+        return None;
+    }
+    let mut slash: usize = 8;
+    while slash < len && kind_char(text[from + slash])
+        invariant
+            from + len == to <= text@.len(),
+            cut == text@.subrange(from as int, to as int),
+            8 <= slash <= len,
+            spec_kind_end(cut, slash as int) == spec_kind_end(cut, 8),
+        decreases len - slash,
+    {
+        slash += 1;
+    }
+    if slash == 8 || slash > 40 || slash + 1 >= len || text[from + slash] != 0x2F {
+        return None;
+    }
+    let mut at = slash + 1;
+    while at < len && link_char(text[from + at])
+        invariant
+            from + len == to <= text@.len(),
+            cut == text@.subrange(from as int, to as int),
+            slash < at <= len,
+            spec_run_end(cut, Seq::empty(), at as int) == spec_run_end(
+                cut,
+                Seq::empty(),
+                slash + 1,
+            ),
+        decreases len - at,
+    {
+        at += 1;
+    }
+    if at == len {
+        Some(slash)
+    } else {
+        None
+    }
+}
+
+// KL-2. `spec_key` of the characters from `first` on.
+fn key_from(text: &[u32], first: usize) -> (r: bool)
+    requires
+        first <= text.len(),
+    ensures
+        r == spec_key(text@.skip(first as int)),
+{
+    let ghost rest = text@.skip(first as int);
+    if text.len() - first > 128 {
+        return false;
+    }
+    let mut at = first;
+    let mut fresh = true;
+    while at < text.len()
+        invariant
+            first <= at <= text@.len(),
+            rest == text@.skip(first as int),
+            spec_names(rest, at - first, fresh) == spec_names(rest, 0, true),
+        decreases text@.len() - at,
+    {
+        let code = text[at];
+        if code == 0x2E {
+            if fresh {
+                return false;
+            }
+            fresh = true;
+        } else if matches!(code, 0x30..=0x39 | 0x5F | 0x61..=0x7A) {
+            fresh = false;
+        } else {
+            return false;
+        }
+        at += 1;
+    }
+    !fresh
+}
+
+// The code points of an ASCII text of at most `most` characters, and nothing for
+// every other text.
+fn ascii_codes(text: &str, most: usize) -> (codes: Option<Vec<u32>>)
+    ensures
+        codes is Some <==> vstd::utf8::is_ascii_chars(text@) && text@.len() <= most,
+        codes matches Some(codes) ==> codes@ == spec_codes(text@),
+{
+    if !text.is_ascii() {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() > most {
+        return None;
+    }
+    let mut codes: Vec<u32> = Vec::new();
+    let mut at: usize = 0;
+    while at < bytes.len()
+        invariant
+            at <= bytes@.len(),
+            bytes@.len() == text@.len(),
+            vstd::utf8::is_ascii_chars(text@),
+            forall|k: int| 0 <= k < text@.len() ==> #[trigger] bytes@[k] == text@[k] as u8,
+            codes@ == spec_codes(text@).take(at as int),
+        decreases bytes@.len() - at,
+    {
+        codes.push(u32::from(bytes[at]));
+        at += 1;
+    }
+    Some(codes)
+}
+
+// KL-5. For each place of a text of `count` characters, whether it is taken:
+// `spec_taken`. The stretches are gone over once here, not once for each
+// character.
+fn taken_places(count: usize, taken: &[Address]) -> (marks: Vec<bool>)
+    ensures
+        marks@.len() == count,
+        forall|at: int| 0 <= at < count ==> #[trigger] marks@[at] == spec_taken(taken@, at),
+{
+    let mut marks: Vec<bool> = Vec::new();
+    while marks.len() < count
+        invariant
+            marks@.len() <= count,
+            forall|at: int| 0 <= at < marks@.len() ==> !(#[trigger] marks@[at]),
+        decreases count - marks@.len(),
+    {
+        marks.push(false);
+    }
+    let mut j: usize = 0;
+    while j < taken.len()
+        invariant
+            j <= taken@.len(),
+            marks@.len() == count,
+            forall|at: int|
+                0 <= at < count ==> #[trigger] marks@[at] == spec_taken(taken@.take(j as int), at),
+        decreases taken@.len() - j,
+    {
+        let stretch = taken[j];
+        let ghost before = marks@;
+        let mut at = stretch.from;
+        while at < stretch.to && at < count
+            invariant
+                stretch.from <= at,
+                at <= stretch.to || at == stretch.from,
+                marks@.len() == count,
+                before.len() == count,
+                forall|i: int|
+                    0 <= i < count ==> #[trigger] marks@[i] == (before[i] || stretch.from <= i
+                        < at),
+            decreases count - at,
+        {
+            marks[at] = true;
+            at += 1;
+        }
+        proof {
+            assert(taken@.take(j + 1).drop_last() =~= taken@.take(j as int));
+        }
+        j += 1;
+    }
+    proof {
+        assert(taken@.take(taken@.len() as int) =~= taken@);
+    }
+    marks
+}
+
+// KL-6. `spec_start`.
+fn starts_at(text: &[u32], marks: &[bool], Ghost(taken): Ghost<Seq<Address>>, at: usize) -> (r:
+    bool)
+    requires
+        at < text.len(),
+        marks@.len() == text@.len(),
+        forall|k: int| 0 <= k < marks@.len() ==> #[trigger] marks@[k] == spec_taken(taken, k),
+    ensures
+        r == spec_start(text@, taken, at as int),
+{
+    if !scheme_at(text, at) || (at > 0 && letter_or_digit(text[at - 1])) {
+        return false;
+    }
+    let end = at + 8;
+    let mut k = at;
+    while k < end
+        invariant
+            at <= k <= end <= marks@.len(),
+            end == at + 8,
+            forall|k: int| 0 <= k < marks@.len() ==> #[trigger] marks@[k] == spec_taken(taken, k),
+            spec_clear(taken, k as int, end as int) == spec_clear(taken, at as int, end as int),
+        decreases end - k,
+    {
+        if marks[k] {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+// KL-6. `spec_to`, where the scheme stands at `at`.
+fn end_at(text: &[u32], marks: &[bool], Ghost(taken): Ghost<Seq<Address>>, at: usize) -> (to: usize)
+    requires
+        at + 8 <= text.len(),
+        marks@.len() == text@.len(),
+        forall|k: int| 0 <= k < marks@.len() ==> #[trigger] marks@[k] == spec_taken(taken, k),
+    ensures
+        to == spec_to(text@, taken, at as int),
+        at + 8 <= to <= text@.len(),
+{
+    let first = at + 8;
+    let mut end = first;
+    while end < text.len() && link_char(text[end]) && !marks[end]
+        invariant
+            first <= end <= text@.len(),
+            marks@.len() == text@.len(),
+            forall|k: int| 0 <= k < marks@.len() ==> #[trigger] marks@[k] == spec_taken(taken, k),
+            spec_run_end(text@, taken, end as int) == spec_run_end(text@, taken, first as int),
+        decreases text@.len() - end,
+    {
+        end += 1;
+    }
+    let mut to = end;
+    while to > first && matches!(text[to - 1], 0x2E | 0x3F)
+        invariant
+            first <= to <= end <= text@.len(),
+            spec_kept(text@, first as int, to as int) == spec_kept(text@, first as int, end as int),
+        decreases to,
+    {
+        to -= 1;
+    }
+    to
+}
+
+// KL-6. Whether the rule has an app link at `at`.
+spec fn spec_link_at(text: Seq<u32>, taken: Seq<Address>, at: int) -> bool {
+    spec_start(text, taken, at) && spec_app_link(text.subrange(at, spec_to(text, taken, at)))
+}
+
+// KL-1. `spec_kind_end` goes over characters of a kind up to the first other one.
+proof fn lemma_kind_end(text: Seq<u32>, at: int)
+    requires
+        0 <= at <= text.len(),
+    ensures
+        at <= spec_kind_end(text, at) <= text.len(),
+        forall|k: int| at <= k < spec_kind_end(text, at) ==> spec_kind_char(#[trigger] text[k]),
+    decreases text.len() - at,
+{
+    if at < text.len() && spec_kind_char(text[at]) {
+        lemma_kind_end(text, at + 1);
+    }
+}
+
+// KL-1. It is the first place with another character.
+proof fn lemma_kind_ends_at(text: Seq<u32>, at: int, to: int)
+    requires
+        0 <= at <= to < text.len(),
+        !spec_kind_char(text[to]),
+        forall|k: int| at <= k < to ==> spec_kind_char(#[trigger] text[k]),
+    ensures
+        spec_kind_end(text, at) == to,
+    decreases to - at,
+{
+    if at < to {
+        lemma_kind_ends_at(text, at + 1, to);
+    }
+}
+
+// KL-1, KL-6. `spec_run_end` goes over characters of a link outside `taken`, up to
+// the first place that has none.
+proof fn lemma_run_end(text: Seq<u32>, taken: Seq<Address>, at: int)
+    requires
+        0 <= at <= text.len(),
+    ensures
+        at <= spec_run_end(text, taken, at) <= text.len(),
+        forall|k: int|
+            at <= k < spec_run_end(text, taken, at) ==> spec_link_char(#[trigger] text[k])
+                && !spec_taken(taken, k),
+        spec_run_end(text, taken, at) < text.len() ==> !spec_link_char(
+            text[spec_run_end(text, taken, at)],
+        ) || spec_taken(taken, spec_run_end(text, taken, at)),
+    decreases text.len() - at,
+{
+    if at < text.len() && spec_link_char(text[at]) && !spec_taken(taken, at) {
+        lemma_run_end(text, taken, at + 1);
+    }
+}
+
+// KL-1, KL-6. It is the first such place.
+proof fn lemma_run_ends_at(text: Seq<u32>, taken: Seq<Address>, at: int, to: int)
+    requires
+        0 <= at <= to <= text.len(),
+        forall|k: int| at <= k < to ==> spec_link_char(#[trigger] text[k]) && !spec_taken(taken, k),
+        to < text.len() ==> !spec_link_char(text[to]) || spec_taken(taken, to),
+    ensures
+        spec_run_end(text, taken, at) == to,
+    decreases to - at,
+{
+    if at < to {
+        lemma_run_ends_at(text, taken, at + 1, to);
+    }
+}
+
+// KL-5. The two ways to say that a character is taken are one.
+proof fn lemma_free(taken: Seq<Address>, at: int)
+    ensures
+        spec_free(taken, at) <==> !spec_taken(taken, at),
+    decreases taken.len(),
+{
+    if taken.len() > 0 {
+        let before = taken.drop_last();
+        lemma_free(before, at);
+        if spec_free(before, at) && !(taken.last().from <= at < taken.last().to) {
+            assert forall|j: int| 0 <= j < taken.len() implies !((#[trigger] taken[j]).from <= at
+                < taken[j].to) by {
+                if j < before.len() {
+                    assert(before[j] == taken[j]);
+                }
+            }
+        }
+    }
+}
+
+// KL-6. `spec_clear` asks each character.
+proof fn lemma_clear(taken: Seq<Address>, from: int, to: int)
+    ensures
+        spec_clear(taken, from, to) <==> forall|k: int|
+            from <= k < to ==> !(#[trigger] spec_taken(taken, k)),
+    decreases to - from,
+{
+    if from < to {
+        lemma_clear(taken, from + 1, to);
+    }
+}
+
+// KL-6. `spec_kept` leaves out marks of the sentence alone, and all of them.
+proof fn lemma_kept(text: Seq<u32>, from: int, to: int)
+    requires
+        from <= to,
+    ensures
+        from <= spec_kept(text, from, to) <= to,
+        forall|k: int|
+            spec_kept(text, from, to) <= k < to ==> #[trigger] text[k] == 0x2E || text[k] == 0x3F,
+        from < spec_kept(text, from, to) ==> text[spec_kept(text, from, to) - 1] != 0x2E
+            && text[spec_kept(text, from, to) - 1] != 0x3F,
+    decreases to - from,
+{
+    if from < to && (text[to - 1] == 0x2E || text[to - 1] == 0x3F) {
+        lemma_kept(text, from, to - 1);
+    }
+}
+
+// KL-6. No other end does.
+proof fn lemma_kept_is(text: Seq<u32>, from: int, kept: int, to: int)
+    requires
+        from < kept <= to,
+        text[kept - 1] != 0x2E,
+        text[kept - 1] != 0x3F,
+        forall|k: int| kept <= k < to ==> #[trigger] text[k] == 0x2E || text[k] == 0x3F,
+    ensures
+        spec_kept(text, from, to) == kept,
+    decreases to - kept,
+{
+    if kept < to {
+        lemma_kept_is(text, from, kept, to - 1);
+    }
+}
+
+// KL-1. The rule and its second statement are one, for any part of a text.
+proof fn lemma_reads(text: Seq<u32>, from: int, to: int)
+    requires
+        0 <= from <= to <= text.len(),
+    ensures
+        spec_app_link(text.subrange(from, to)) <==> spec_reads_as_link(text, from, to),
+{
+    let cut = text.subrange(from, to);
+    let none = Seq::<Address>::empty();
+    if spec_app_link(cut) {
+        let slash = spec_kind_end(cut, 8);
+        lemma_kind_end(cut, 8);
+        lemma_run_end(cut, none, slash + 1);
+        assert forall|at: int| from + 8 <= at < from + slash implies spec_kind_holds(
+            #[trigger] text[at],
+        ) by {
+            assert(cut[at - from] == text[at]);
+        }
+        assert(spec_slash(text, from + slash));
+        assert forall|at: int| from + 8 <= at < to implies spec_holds(#[trigger] text[at]) by {
+            assert(cut[at - from] == text[at]);
+        }
+    }
+    if spec_reads_as_link(text, from, to) {
+        let slash = choose|slash: int|
+            from + 9 <= slash <= from + 40 && slash < to - 1 && #[trigger] spec_slash(text, slash)
+                && (forall|at: int|
+                from + 8 <= at < slash ==> spec_kind_holds(#[trigger] text[at]));
+        lemma_kind_ends_at(cut, 8, slash - from);
+        lemma_run_ends_at(cut, none, slash - from + 1, to - from);
+    }
+}
+
+// KL-1. The same for a whole text.
+proof fn lemma_reads_whole(text: Seq<char>)
+    ensures
+        spec_parse(text) is Some <==> spec_reads_as_link(spec_codes(text), 0, text.len() as int),
+        spec_parse(text) is Some <==> spec_app_link(spec_codes(text)),
+{
+    let codes = spec_codes(text);
+    assert(codes.subrange(0, codes.len() as int) =~= codes);
+    lemma_reads(codes, 0, codes.len() as int);
+}
+
+// KL-2. What `spec_names` asks of a key from `at` on, in the words of
+// `spec_key_text`.
+spec fn spec_key_text_from(key: Seq<char>, at: int, fresh: bool) -> bool {
+    &&& at == key.len() ==> !fresh
+    &&& at < key.len() && fresh ==> key[at] != '.'
+    &&& forall|k: int|
+        at <= k < key.len() ==> 'a' <= #[trigger] key[k] <= 'z' || '0' <= key[k] <= '9' || key[k]
+            == '_' || key[k] == '.'
+    &&& forall|k: int|
+        at <= k < key.len() && #[trigger] key[k] == '.' ==> k < key.len() - 1 && key[k + 1] != '.'
+}
+
+proof fn lemma_names(key: Seq<char>, at: int, fresh: bool)
+    requires
+        0 <= at <= key.len(),
+    ensures
+        spec_names(spec_codes(key), at, fresh) == spec_key_text_from(key, at, fresh),
+    decreases key.len() - at,
+{
+    if at < key.len() {
+        lemma_names(key, at + 1, key[at] == '.');
+    }
+}
+
+// KL-2. The two ways to say what a key is are one.
+proof fn lemma_key(key: Seq<char>)
+    ensures
+        spec_key(spec_codes(key)) <==> spec_key_text(key),
+{
+    lemma_names(key, 0, true);
+}
+
+// KL-6. What the rule has at a place reads as an app link that somebody typed.
+proof fn lemma_typed(text: Seq<u32>, taken: Seq<Address>, at: int)
+    requires
+        spec_link_at(text, taken, at),
+    ensures
+        spec_reads_as_typed(text, taken, at, spec_to(text, taken, at)),
+{
+    let end = spec_run_end(text, taken, at + 8);
+    let to = spec_to(text, taken, at);
+    lemma_run_end(text, taken, at + 8);
+    lemma_kept(text, at + 8, end);
+    lemma_reads(text, at, to);
+    lemma_clear(taken, at, at + 8);
+    assert forall|k: int| at <= k < end implies #[trigger] spec_free(taken, k) by {
+        lemma_free(taken, k);
+        if k >= at + 8 {
+            assert(spec_link_char(text[k]));
+        }
+    }
+    lemma_free(taken, end);
+    assert(spec_stops(text, taken, end));
+}
+
+// KL-7. And whatever reads as one starts where the rule has one, and ends there
+// too.
+proof fn lemma_typed_is_found(text: Seq<u32>, taken: Seq<Address>, at: int, to: int)
+    requires
+        spec_reads_as_typed(text, taken, at, to),
+    ensures
+        spec_link_at(text, taken, at),
+        spec_to(text, taken, at) == to,
+{
+    let stop = choose|stop: int|
+        to <= stop <= text.len() && #[trigger] spec_stops(text, taken, stop) && (forall|k: int|
+            to <= k < stop ==> (#[trigger] text[k] == 0x2E || text[k] == 0x3F) && spec_free(
+                taken,
+                k,
+            ));
+    assert forall|k: int| at <= k < stop implies !(#[trigger] spec_taken(taken, k)) by {
+        lemma_free(taken, k);
+        if k >= to {
+            assert(text[k] == 0x2E || text[k] == 0x3F);
+        }
+    }
+    lemma_clear(taken, at, at + 8);
+    lemma_free(taken, stop);
+    lemma_run_ends_at(text, taken, at + 8, stop);
+    lemma_kept_is(text, at + 8, to, stop);
+    lemma_reads(text, at, to);
+}
+
+// KL-5. An app link is longer than its scheme, and ends inside the text.
+proof fn lemma_longer(text: Seq<u32>, taken: Seq<Address>, at: int)
+    requires
+        spec_link_at(text, taken, at),
+    ensures
+        0 <= at,
+        at + 11 <= spec_to(text, taken, at) <= text.len(),
+{
+    lemma_typed(text, taken, at);
+}
+
+// KL-7. What the rule's list up to place `upto` keeps of its entry `k`: an app
+// link where the rule has one.
+proof fn lemma_entry(text: Seq<u32>, taken: Seq<Address>, upto: int, k: int)
+    requires
+        0 <= k < spec_links_before(text, taken, upto).len(),
+    ensures
+        0 <= spec_links_before(text, taken, upto)[k].0 < upto,
+        spec_link_at(text, taken, spec_links_before(text, taken, upto)[k].0),
+        spec_links_before(text, taken, upto)[k].1 == spec_to(
+            text,
+            taken,
+            spec_links_before(text, taken, upto)[k].0,
+        ),
+    decreases upto,
+{
+    if upto > 0 && k < spec_links_before(text, taken, upto - 1).len() {
+        lemma_entry(text, taken, upto - 1, k);
+    }
+}
+
+// KL-5. Two entries of the rule's list are apart.
+proof fn lemma_apart(text: Seq<u32>, taken: Seq<Address>, upto: int, j: int, k: int)
+    requires
+        0 <= j < k < spec_links_before(text, taken, upto).len(),
+    ensures
+        spec_links_before(text, taken, upto)[j].1 <= spec_links_before(text, taken, upto)[k].0,
+    decreases upto,
+{
+    if upto > 0 {
+        let before = spec_links_before(text, taken, upto - 1);
+        let last = before.len() - 1;
+        if k <= last {
+            lemma_apart(text, taken, upto - 1, j, k);
+        } else if j < last {
+            lemma_apart(text, taken, upto - 1, j, last);
+            lemma_entry(text, taken, upto - 1, last);
+        }
+    }
+}
+
+// KL-7. The entry of the rule's list that holds a place where the rule has an app
+// link.
+proof fn lemma_holds_start(text: Seq<u32>, taken: Seq<Address>, upto: int, at: int) -> (k: int)
+    requires
+        0 <= at < upto,
+        spec_link_at(text, taken, at),
+    ensures
+        0 <= k < spec_links_before(text, taken, upto).len(),
+        spec_links_before(text, taken, upto)[k].0 <= at < spec_links_before(text, taken, upto)[k].1,
+    decreases upto,
+{
+    if at < upto - 1 {
+        lemma_holds_start(text, taken, upto - 1, at)
+    } else {
+        let k = spec_links_before(text, taken, upto).len() - 1;
+        lemma_longer(text, taken, at);
+        if k >= 0 {
+            lemma_entry(text, taken, upto, k);
+        }
+        k
+    }
+}
+
+// KL-7. Inside its last app link the rule's list does not change.
+proof fn lemma_links_inside(text: Seq<u32>, taken: Seq<Address>, from: int, to: int)
+    requires
+        0 <= from <= to,
+        spec_links_before(text, taken, from).len() > 0,
+        to <= spec_links_before(text, taken, from).last().1,
+    ensures
+        spec_links_before(text, taken, to) == spec_links_before(text, taken, from),
+    decreases to - from,
+{
+    if from < to {
+        lemma_links_inside(text, taken, from, to - 1);
+    }
+}
+
+// KL-1. Every character of an app link is ASCII.
+proof fn lemma_a_link_is_ascii(text: Seq<char>)
+    requires
+        spec_parse(text) is Some,
+    ensures
+        vstd::utf8::is_ascii_chars(text),
+{
+    lemma_kl1_what_every_link_is(text);
+}
+
+// KL-2. The kind of a text that goes on with `settings/` after its scheme.
+proof fn lemma_the_settings_kind(text: Seq<char>)
+    requires
+        text.len() >= 17,
+        text.subrange(8, 17) == "settings/"@,
+    ensures
+        spec_kind_end(spec_codes(text), 8) == 16,
+        spec_codes(text).subrange(8, 16) == spec_settings_kind(),
+        spec_codes(text)[16] == 0x2F,
+{
+    let codes = spec_codes(text);
+    reveal_strlit("settings/");
+    assert(forall|k: int| 0 <= k < 9 ==> #[trigger] codes[8 + k] == "settings/"@[k] as u32);
+    assert(codes[8 + (8 as int)] == 0x2F);
+    assert(codes.subrange(8, 16) =~= spec_settings_kind()) by {
+        assert forall|k: int| 0 <= k < 8 implies #[trigger] codes.subrange(8, 16)[k]
+            == spec_settings_kind()[k] by {
+            assert(codes[8 + k] == "settings/"@[k] as u32);
+        }
+    }
+    lemma_kind_ends_at(codes, 8, 16);
+}
+
+// KL-2. A link opens a setting exactly when the second statement says so, and the
+// key is what follows `settings/`.
+proof fn lemma_what_opens_a_setting(text: Seq<char>)
+    ensures
+        (spec_parse(text) matches Some(AppLinkModel::Setting { key })) <==> spec_reads_as_link(
+            spec_codes(text),
+            0,
+            text.len() as int,
+        ) && text.len() > 17 && text.subrange(8, 17) == "settings/"@ && spec_key_text(
+            text.skip(17),
+        ),
+        spec_parse(text) matches Some(AppLinkModel::Setting { key }) ==> key == text.skip(17)
+            && text.skip(8) == "settings/"@ + key,
+{
+    let codes = spec_codes(text);
+    lemma_reads_whole(text);
+    if let Some(AppLinkModel::Setting { key }) = spec_parse(text) {
+        lemma_kl3_a_link_says_only_the_key(text, key);
+        reveal_strlit("settings/");
+        assert(text.subrange(8, 17) =~= "settings/"@);
+    }
+    if spec_app_link(codes) && text.len() > 17 && text.subrange(8, 17) == "settings/"@
+        && spec_key_text(text.skip(17)) {
+        lemma_the_settings_kind(text);
+        assert(codes.skip(17) =~= spec_codes(text.skip(17)));
+        lemma_key(text.skip(17));
+    }
+}
+
+// KL-2. Whether the kind, eight characters from the ninth on, is `settings`.
+fn is_settings(text: &[u32]) -> (r: bool)
+    requires
+        text.len() >= 16,
+    ensures
+        r <==> text@.subrange(8, 16) == spec_settings_kind(),
+{
+    let r = text[8] == 0x73 && text[9] == 0x65 && text[10] == 0x74 && text[11] == 0x74 && text[12]
+        == 0x69 && text[13] == 0x6E && text[14] == 0x67 && text[15] == 0x73;
+    proof {
+        if r {
+            assert(text@.subrange(8, 16) =~= spec_settings_kind());
+        }
+    }
+    r
+}
+
+// KL-6. The end of the app link that the rule has at `at`, and `at` where it has
+// none.
+fn link_at(text: &[u32], marks: &[bool], Ghost(taken): Ghost<Seq<Address>>, at: usize) -> (to:
+    usize)
+    requires
+        at < text.len(),
+        marks@.len() == text@.len(),
+        forall|k: int| 0 <= k < marks@.len() ==> #[trigger] marks@[k] == spec_taken(taken, k),
+    ensures
+        to > at <==> spec_link_at(text@, taken, at as int),
+        to > at ==> to == spec_to(text@, taken, at as int),
+        at <= to <= text@.len(),
+{
+    if !starts_at(text, marks, Ghost(taken), at) {
+        return at;
+    }
+    let to = end_at(text, marks, Ghost(taken), at);
+    match link_in(text, at, to) {
+        Some(_) => to,
+        None => at,
+    }
+}
+
+// KL-5 to KL-7. The clauses of `app_links` hold of the rule's list.
+proof fn lemma_clauses(text: Seq<u32>, taken: Seq<Address>, found: Seq<Address>)
+    requires
+        spec_places(found) == spec_links(text, taken),
+    ensures
+        forall|k: int|
+            0 <= k < found.len() ==> (#[trigger] found[k]).from + 11 <= found[k].to <= text.len(),
+        forall|j: int, k: int|
+            0 <= j < k < found.len() ==> (#[trigger] found[j]).to <= (#[trigger] found[k]).from,
+        forall|k: int, j: int|
+            0 <= k < found.len() && 0 <= j < taken.len() && (#[trigger] taken[j]).from < taken[j].to
+                ==> (#[trigger] found[k]).to <= taken[j].from || taken[j].to <= found[k].from,
+        forall|k: int|
+            0 <= k < found.len() ==> spec_reads_as_typed(
+                text,
+                taken,
+                (#[trigger] found[k]).from as int,
+                found[k].to as int,
+            ),
+        forall|k: int, cut: Seq<char>|
+            0 <= k < found.len() && #[trigger] spec_codes(cut) == text.subrange(
+                (#[trigger] found[k]).from as int,
+                found[k].to as int,
+            ) ==> spec_parse(cut) is Some,
+        forall|at: int, to: int| #[trigger]
+            spec_reads_as_typed(text, taken, at, to) ==> spec_in_a_link(found, at),
+{
+    let places = spec_places(found);
+    let n = text.len() as int;
+    assert forall|k: int| 0 <= k < found.len() implies spec_reads_as_typed(
+        text,
+        taken,
+        (#[trigger] found[k]).from as int,
+        found[k].to as int,
+    ) && spec_app_link(text.subrange(found[k].from as int, found[k].to as int)) by {
+        lemma_entry(text, taken, n, k);
+        lemma_typed(text, taken, places[k].0);
+    }
+    assert forall|j: int, k: int| 0 <= j < k < found.len() implies (#[trigger] found[j]).to <= (
+    #[trigger] found[k]).from by {
+        lemma_apart(text, taken, n, j, k);
+    }
+    assert forall|k: int, j: int|
+        0 <= k < found.len() && 0 <= j < taken.len() && (#[trigger] taken[j]).from
+            < taken[j].to implies (#[trigger] found[k]).to <= taken[j].from || taken[j].to
+        <= found[k].from by {
+        // The later of the two starts would be in both.
+        let at = if found[k].from <= taken[j].from {
+            taken[j].from as int
+        } else {
+            found[k].from as int
+        };
+        if at < found[k].to && at < taken[j].to {
+            assert(spec_free(taken, at));
+        }
+    }
+    assert forall|at: int, to: int| #[trigger]
+        spec_reads_as_typed(text, taken, at, to) implies spec_in_a_link(found, at) by {
+        lemma_typed_is_found(text, taken, at, to);
+        let k = lemma_holds_start(text, taken, n, at);
+    }
+}
+
+// What the texts of the lemmas in values are put together from, as codes: the
+// scheme, `KYUBI://`, `settings/`, `kyubi://settings/`, `appearance.theme` and
+// `https://example.org`.
+spec fn spec_scheme_codes() -> Seq<u32> {
+    seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+}
+
+spec fn spec_scheme_in_capitals() -> Seq<u32> {
+    seq![0x4Bu32, 0x59u32, 0x55u32, 0x42u32, 0x49u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+}
+
+spec fn spec_kind_codes() -> Seq<u32> {
+    seq![0x73u32, 0x65u32, 0x74u32, 0x74u32, 0x69u32, 0x6Eu32, 0x67u32, 0x73u32, 0x2Fu32]
+}
+
+spec fn spec_to_a_setting() -> Seq<u32> {
+    spec_scheme_codes() + spec_kind_codes()
+}
+
+spec fn spec_key_codes() -> Seq<u32> {
+    seq![0x61u32, 0x70u32, 0x70u32, 0x65u32, 0x61u32, 0x72u32, 0x61u32, 0x6Eu32] + seq![
+        0x63u32,
+        0x65u32,
+        0x2Eu32,
+        0x74u32,
+        0x68u32,
+        0x65u32,
+        0x6Du32,
+        0x65u32,
+    ]
+}
+
+spec fn spec_site() -> Seq<u32> {
+    seq![0x68u32, 0x74u32, 0x74u32, 0x70u32, 0x73u32, 0x3Au32, 0x2Fu32, 0x2Fu32] + seq![
+        0x65u32,
+        0x78u32,
+        0x61u32,
+        0x6Du32,
+        0x70u32,
+        0x6Cu32,
+        0x65u32,
+        0x2Eu32,
+        0x6Fu32,
+        0x72u32,
+        0x67u32,
+    ]
+}
+
+// KL-2, over codes, for the lemmas in values: whether an app link has the kind
+// `settings` and a key, and whether it lacks one of them.
+spec fn spec_says_setting(codes: Seq<u32>) -> bool {
+    &&& spec_app_link(codes)
+    &&& spec_kind_end(codes, 8) == 16
+    &&& codes.subrange(8, 16) =~= spec_settings_kind()
+    &&& spec_key(codes.skip(17))
+}
+
+spec fn spec_says_unknown(codes: Seq<u32>) -> bool {
+    let slash = spec_kind_end(codes, 8);
+    &&& spec_app_link(codes)
+    &&& !(codes.subrange(8, slash) =~= spec_settings_kind() && spec_key(codes.skip(slash + 1)))
+}
+
+// What the lemmas in values take from the codes of a text. They hide the rule, so
+// that it is unfolded here once, and not beside itself for each value.
+proof fn lemma_no_link(text: Seq<char>)
+    requires
+        !spec_app_link(spec_codes(text)),
+    ensures
+        spec_parse(text) is None,
+{
+}
+
+proof fn lemma_unknown(text: Seq<char>)
+    requires
+        spec_says_unknown(spec_codes(text)),
+    ensures
+        spec_is_unknown(text),
+{
+}
+
+proof fn lemma_opens(text: Seq<char>)
+    requires
+        spec_says_setting(spec_codes(text)),
+    ensures
+        spec_opens_setting(text, text.skip(17)),
+{
+}
+
 /// Reads an app link: says what a whole text opens, or nothing when it is none.
 /// Nothing is trimmed, decoded or folded before.
 ///
@@ -488,8 +1388,41 @@ pub fn parse(text: &str) -> (link: Option<AppLink>)
         link matches Some(AppLink::Setting { key }) ==> spec_key_text(key@) && text@.skip(8)
             == "settings/"@ + key@,
 {
-    let _ = text;
-    None
+    proof {
+        lemma_reads_whole(text@);
+        lemma_what_opens_a_setting(text@);
+        if spec_parse(text@) is Some {
+            lemma_a_link_is_ascii(text@);
+        }
+    }
+    let codes = ascii_codes(text, 1024)?;
+    let codes = codes.as_slice();
+    proof {
+        assert(codes@.subrange(0, codes@.len() as int) =~= spec_codes(text@));
+    }
+    let slash = link_in(codes, 0, codes.len())?;
+    if slash != 16 || !is_settings(codes) || !key_from(codes, 17) {
+        return Some(AppLink::Unknown);
+    }
+    let bytes = text.as_bytes();
+    let mut key = String::new();
+    let mut at: usize = 17;
+    proof {
+        vstd::utf8::is_ascii_chars_encode_utf8(text@);
+    }
+    while at < bytes.len()
+        invariant
+            17 <= at <= bytes@.len(),
+            bytes@.len() == text@.len(),
+            vstd::utf8::is_ascii_chars(text@),
+            forall|k: int| 0 <= k < text@.len() ==> #[trigger] bytes@[k] == text@[k] as u8,
+            key@ == text@.subrange(17, at as int),
+        decreases bytes@.len() - at,
+    {
+        key.push(bytes[at] as char);
+        at += 1;
+    }
+    Some(AppLink::Setting { key: SettingKey { text: key } })
 }
 
 /// Writes the app link of a setting, for the clipboard, or nothing when `key` is
@@ -508,8 +1441,24 @@ pub fn setting_link(key: &str) -> (link: Option<String>)
             AppLinkModel::Setting { key: key@ },
         ),
 {
-    let _ = key;
-    None
+    proof {
+        lemma_key(key@);
+        if spec_key_text(key@) {
+            lemma_kl4_every_key_has_its_link(key@);
+        }
+    }
+    let codes = ascii_codes(key, 128)?;
+    proof {
+        assert(codes@.skip(0) =~= codes@);
+    }
+    if key_from(codes.as_slice(), 0) {
+        let mut link = String::new();
+        link.push_str("kyubi://settings/");
+        link.push_str(key);
+        Some(link)
+    } else {
+        None
+    }
 }
 
 /// Finds the app links that somebody typed in a text, given as its characters'
@@ -566,8 +1515,38 @@ pub fn app_links(text: &[u32], taken: &[Address]) -> (found: Vec<Address>)
         forall|at: int, to: int| #[trigger]
             spec_reads_as_typed(text@, taken@, at, to) ==> spec_in_a_link(found@, at),
 {
-    let _ = (text, taken);
-    Vec::new()
+    let marks = taken_places(text.len(), taken);
+    let marks = marks.as_slice();
+    // One pass from the left. After an app link the scan goes on from its end. After
+    // a stretch that is none it goes on one place further: another scheme can begin
+    // only at the last characters of the stretch, which holds no `:`, so none is read
+    // more than a few times.
+    let mut found: Vec<Address> = Vec::new();
+    let mut at: usize = 0;
+    while at < text.len()
+        invariant
+            at <= text@.len(),
+            marks@.len() == text@.len(),
+            forall|k: int| 0 <= k < marks@.len() ==> #[trigger] marks@[k] == spec_taken(taken@, k),
+            spec_places(found@) == spec_links_before(text@, taken@, at as int),
+            found@.len() > 0 ==> found@.last().to <= at,
+        decreases text@.len() - at,
+    {
+        let to = link_at(text, marks, Ghost(taken@), at);
+        if to > at {
+            found.push(Address { from: at, to });
+            proof {
+                lemma_links_inside(text@, taken@, at + 1, to as int);
+            }
+            at = to;
+        } else {
+            at += 1;
+        }
+    }
+    proof {
+        lemma_clauses(text@, taken@, found@);
+    }
+    found
 }
 
 /// KL-2, in values: whether a text opens the setting `key`.
@@ -611,6 +1590,13 @@ pub proof fn lemma_kl1_what_every_link_is(text: Seq<char>)
     ensures
         spec_opens_kyubi(text),
 {
+    let codes = spec_codes(text);
+    lemma_reads_whole(text);
+    assert forall|k: int| 0 <= k < text.len() implies '%' <= #[trigger] text[k] <= '~' by {
+        if k >= 8 {
+            assert(spec_holds(codes[k]));
+        }
+    }
 }
 
 /// KL-1. The two writings of each list of characters are one for every code, and
@@ -670,6 +1656,27 @@ pub proof fn lemma_kl1_lengths_in_values(count: nat)
         spec_is_unknown("kyubi://settings/"@ + Seq::new(count, |k: int| 'a')) <==> 129 <= count
             <= 1007,
 {
+    let letters = Seq::new(count, |k: int| 'a');
+    let others = Seq::new(count, |k: int| 'x');
+    reveal_strlit("kyubi://");
+    reveal_strlit("/x");
+    reveal_strlit("kyubi://a/");
+    reveal_strlit("kyubi://settings/");
+    reveal_strlit("settings/");
+    let kind = spec_codes("kyubi://"@ + letters + "/x"@);
+    lemma_kind_ends_at(kind, 8, 8 + count as int);
+    lemma_run_ends_at(kind, Seq::empty(), 9 + count as int, 10 + count as int);
+    let rest = spec_codes("kyubi://a/"@ + others);
+    lemma_kind_ends_at(rest, 8, 9);
+    lemma_run_ends_at(rest, Seq::empty(), 10, 10 + count as int);
+    let text = "kyubi://settings/"@ + letters;
+    let codes = spec_codes(text);
+    assert(text.subrange(8, 17) =~= "settings/"@);
+    lemma_the_settings_kind(text);
+    lemma_run_ends_at(codes, Seq::empty(), 17, 17 + count as int);
+    assert(text.skip(17) =~= letters);
+    assert(codes.skip(17) =~= spec_codes(letters));
+    lemma_key(letters);
 }
 
 /// KL-3. What a link that opens a setting says is the setting's key and nothing
@@ -684,6 +1691,11 @@ pub proof fn lemma_kl3_a_link_says_only_the_key(text: Seq<char>, key: Seq<char>)
         text.len() == 17 + key.len(),
         text.skip(8) == "settings/"@ + key,
 {
+    let codes = spec_codes(text);
+    assert(codes.subrange(8, spec_kind_end(codes, 8)).len() == spec_settings_kind().len());
+    assert(codes.skip(17) =~= spec_codes(key));
+    lemma_key(key);
+    reveal_strlit("settings/");
 }
 
 /// KL-3, in literal terms: none of the characters that would let a key carry more
@@ -710,6 +1722,16 @@ pub proof fn lemma_kl4_every_key_has_its_link(key: Seq<char>)
     ensures
         spec_parse("kyubi://settings/"@ + key) == Some(AppLinkModel::Setting { key }),
 {
+    let text = "kyubi://settings/"@ + key;
+    let codes = spec_codes(text);
+    reveal_strlit("kyubi://settings/");
+    reveal_strlit("settings/");
+    assert(text.subrange(8, 17) =~= "settings/"@);
+    lemma_the_settings_kind(text);
+    lemma_key(key);
+    assert(text.skip(17) =~= key);
+    assert(codes.skip(17) =~= spec_codes(key));
+    lemma_run_ends_at(codes, Seq::empty(), 17, codes.len() as int);
 }
 
 /// KL-1, KL-2, in values: links that open a setting. D710's example; the scheme in
@@ -723,6 +1745,87 @@ pub proof fn lemma_kl2_settings_in_values()
         spec_opens_setting("kyubi://settings/_"@, "_"@),
         spec_opens_setting("kyubi://settings/0.a_1._.z9"@, "0.a_1._.z9"@),
 {
+    hide(spec_parse);
+    hide(spec_says_setting);
+    assert(spec_opens_setting("kyubi://settings/appearance.theme"@, "appearance.theme"@)) by {
+        reveal_strlit("kyubi://settings/appearance.theme");
+        assert(spec_codes("kyubi://settings/appearance.theme"@) =~= spec_to_a_setting()
+            + spec_key_codes());
+        reveal_strlit("appearance.theme");
+        assert(spec_says_setting(spec_to_a_setting() + spec_key_codes())) by (compute_only);
+        lemma_opens("kyubi://settings/appearance.theme"@);
+        assert("kyubi://settings/appearance.theme"@.skip(17) =~= "appearance.theme"@);
+    }
+    assert(spec_opens_setting("KYUBI://settings/appearance.theme"@, "appearance.theme"@)) by {
+        reveal_strlit("KYUBI://settings/appearance.theme");
+        assert(spec_codes("KYUBI://settings/appearance.theme"@) =~= spec_scheme_in_capitals()
+            + spec_kind_codes() + spec_key_codes());
+        reveal_strlit("appearance.theme");
+        assert(spec_says_setting(spec_scheme_in_capitals() + spec_kind_codes() + spec_key_codes()))
+            by (compute_only);
+        lemma_opens("KYUBI://settings/appearance.theme"@);
+        assert("KYUBI://settings/appearance.theme"@.skip(17) =~= "appearance.theme"@);
+    }
+    assert(spec_opens_setting("kYuBi://settings/a"@, "a"@)) by {
+        reveal_strlit("kYuBi://settings/a");
+        assert(spec_codes("kYuBi://settings/a"@) =~= seq![
+            0x6Bu32,
+            0x59u32,
+            0x75u32,
+            0x42u32,
+            0x69u32,
+            0x3Au32,
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        reveal_strlit("a");
+        assert(spec_says_setting(
+            seq![0x6Bu32, 0x59u32, 0x75u32, 0x42u32, 0x69u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+                + spec_kind_codes() + seq![0x61u32],
+        )) by (compute_only);
+        lemma_opens("kYuBi://settings/a"@);
+        assert("kYuBi://settings/a"@.skip(17) =~= "a"@);
+    }
+    assert(spec_opens_setting("kyubi://settings/_"@, "_"@)) by {
+        reveal_strlit("kyubi://settings/_");
+        assert(spec_codes("kyubi://settings/_"@) =~= spec_to_a_setting() + seq![0x5Fu32]);
+        reveal_strlit("_");
+        assert(spec_says_setting(spec_to_a_setting() + seq![0x5Fu32])) by (compute_only);
+        lemma_opens("kyubi://settings/_"@);
+        assert("kyubi://settings/_"@.skip(17) =~= "_"@);
+    }
+    assert(spec_opens_setting("kyubi://settings/0.a_1._.z9"@, "0.a_1._.z9"@)) by {
+        reveal_strlit("kyubi://settings/0.a_1._.z9");
+        assert(spec_codes("kyubi://settings/0.a_1._.z9"@) =~= spec_to_a_setting() + seq![
+            0x30u32,
+            0x2Eu32,
+            0x61u32,
+            0x5Fu32,
+            0x31u32,
+            0x2Eu32,
+            0x5Fu32,
+            0x2Eu32,
+            0x7Au32,
+            0x39u32,
+        ]);
+        reveal_strlit("0.a_1._.z9");
+        assert(spec_says_setting(
+            spec_to_a_setting() + seq![
+                0x30u32,
+                0x2Eu32,
+                0x61u32,
+                0x5Fu32,
+                0x31u32,
+                0x2Eu32,
+                0x5Fu32,
+                0x2Eu32,
+                0x7Au32,
+                0x39u32,
+            ],
+        )) by (compute_only);
+        lemma_opens("kyubi://settings/0.a_1._.z9"@);
+        assert("kyubi://settings/0.a_1._.z9"@.skip(17) =~= "0.a_1._.z9"@);
+    }
 }
 
 /// KL-2, in values: app links of a kind that this version does not know, one that
@@ -735,6 +1838,105 @@ pub proof fn lemma_kl2_other_kinds_in_values()
         spec_is_unknown("kyubi://settings-2/a"@),
         spec_is_unknown("kyubi://-/9"@),
 {
+    hide(spec_is_unknown);
+    hide(spec_says_unknown);
+    assert(spec_is_unknown("kyubi://panel/x"@)) by {
+        reveal_strlit("kyubi://panel/x");
+        assert(spec_codes("kyubi://panel/x"@) =~= spec_scheme_codes() + seq![
+            0x70u32,
+            0x61u32,
+            0x6Eu32,
+            0x65u32,
+            0x6Cu32,
+            0x2Fu32,
+            0x78u32,
+        ]);
+        assert(spec_says_unknown(
+            spec_scheme_codes() + seq![
+                0x70u32,
+                0x61u32,
+                0x6Eu32,
+                0x65u32,
+                0x6Cu32,
+                0x2Fu32,
+                0x78u32,
+            ],
+        )) by (compute_only);
+        lemma_unknown("kyubi://panel/x"@);
+    }
+    assert(spec_is_unknown("kyubi://setting/a"@)) by {
+        reveal_strlit("kyubi://setting/a");
+        assert(spec_codes("kyubi://setting/a"@) =~= spec_scheme_codes() + seq![
+            0x73u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x2Fu32,
+            0x61u32,
+        ]);
+        assert(spec_says_unknown(
+            spec_scheme_codes() + seq![
+                0x73u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x2Fu32,
+                0x61u32,
+            ],
+        )) by (compute_only);
+        lemma_unknown("kyubi://setting/a"@);
+    }
+    assert(spec_is_unknown("kyubi://settings-2/a"@)) by {
+        reveal_strlit("kyubi://settings-2/a");
+        assert(spec_codes("kyubi://settings-2/a"@) =~= spec_scheme_codes() + seq![
+            0x73u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+            0x2Du32,
+            0x32u32,
+            0x2Fu32,
+            0x61u32,
+        ]);
+        assert(spec_says_unknown(
+            spec_scheme_codes() + seq![
+                0x73u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+                0x2Du32,
+                0x32u32,
+                0x2Fu32,
+                0x61u32,
+            ],
+        )) by (compute_only);
+        lemma_unknown("kyubi://settings-2/a"@);
+    }
+    assert(spec_is_unknown("kyubi://-/9"@)) by {
+        reveal_strlit("kyubi://-/9");
+        assert(spec_codes("kyubi://-/9"@) =~= spec_scheme_codes() + seq![
+            0x2Du32,
+            0x2Fu32,
+            0x39u32,
+        ]);
+        assert(spec_says_unknown(spec_scheme_codes() + seq![0x2Du32, 0x2Fu32, 0x39u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://-/9"@);
+    }
 }
 
 /// KL-2, in values: under the kind `settings` a rest that is no key names nothing
@@ -758,6 +1960,170 @@ pub proof fn lemma_kl2_no_keys_in_values()
         spec_is_unknown("kyubi://settings/~a"@),
         spec_is_unknown("kyubi://settings//"@),
 {
+    hide(spec_is_unknown);
+    hide(spec_says_unknown);
+    assert(spec_is_unknown("kyubi://settings/Appearance.theme"@)) by {
+        reveal_strlit("kyubi://settings/Appearance.theme");
+        assert(spec_codes("kyubi://settings/Appearance.theme"@) =~= spec_to_a_setting() + seq![
+            0x41u32,
+            0x70u32,
+            0x70u32,
+            0x65u32,
+            0x61u32,
+            0x72u32,
+            0x61u32,
+            0x6Eu32,
+            0x63u32,
+            0x65u32,
+            0x2Eu32,
+            0x74u32,
+            0x68u32,
+            0x65u32,
+            0x6Du32,
+            0x65u32,
+        ]);
+        assert(spec_says_unknown(
+            spec_to_a_setting() + seq![
+                0x41u32,
+                0x70u32,
+                0x70u32,
+                0x65u32,
+                0x61u32,
+                0x72u32,
+                0x61u32,
+                0x6Eu32,
+                0x63u32,
+                0x65u32,
+                0x2Eu32,
+                0x74u32,
+                0x68u32,
+                0x65u32,
+                0x6Du32,
+                0x65u32,
+            ],
+        )) by (compute_only);
+        lemma_unknown("kyubi://settings/Appearance.theme"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/.a"@)) by {
+        reveal_strlit("kyubi://settings/.a");
+        assert(spec_codes("kyubi://settings/.a"@) =~= spec_to_a_setting() + seq![0x2Eu32, 0x61u32]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x2Eu32, 0x61u32])) by (compute_only);
+        lemma_unknown("kyubi://settings/.a"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a."@)) by {
+        reveal_strlit("kyubi://settings/a.");
+        assert(spec_codes("kyubi://settings/a."@) =~= spec_to_a_setting() + seq![0x61u32, 0x2Eu32]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x2Eu32])) by (compute_only);
+        lemma_unknown("kyubi://settings/a."@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a..b"@)) by {
+        reveal_strlit("kyubi://settings/a..b");
+        assert(spec_codes("kyubi://settings/a..b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Eu32,
+            0x2Eu32,
+            0x62u32,
+        ]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x2Eu32, 0x2Eu32, 0x62u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://settings/a..b"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/."@)) by {
+        reveal_strlit("kyubi://settings/.");
+        assert(spec_codes("kyubi://settings/."@) =~= spec_to_a_setting() + seq![0x2Eu32]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x2Eu32])) by (compute_only);
+        lemma_unknown("kyubi://settings/."@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a-b"@)) by {
+        reveal_strlit("kyubi://settings/a-b");
+        assert(spec_codes("kyubi://settings/a-b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Du32,
+            0x62u32,
+        ]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x2Du32, 0x62u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://settings/a-b"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a/b"@)) by {
+        reveal_strlit("kyubi://settings/a/b");
+        assert(spec_codes("kyubi://settings/a/b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Fu32,
+            0x62u32,
+        ]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x2Fu32, 0x62u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://settings/a/b"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a=1"@)) by {
+        reveal_strlit("kyubi://settings/a=1");
+        assert(spec_codes("kyubi://settings/a=1"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x3Du32,
+            0x31u32,
+        ]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x3Du32, 0x31u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://settings/a=1"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a?b"@)) by {
+        reveal_strlit("kyubi://settings/a?b");
+        assert(spec_codes("kyubi://settings/a?b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x3Fu32,
+            0x62u32,
+        ]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x3Fu32, 0x62u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://settings/a?b"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a%2e"@)) by {
+        reveal_strlit("kyubi://settings/a%2e");
+        assert(spec_codes("kyubi://settings/a%2e"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x25u32,
+            0x32u32,
+            0x65u32,
+        ]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x25u32, 0x32u32, 0x65u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://settings/a%2e"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a&b"@)) by {
+        reveal_strlit("kyubi://settings/a&b");
+        assert(spec_codes("kyubi://settings/a&b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x26u32,
+            0x62u32,
+        ]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x26u32, 0x62u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://settings/a&b"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/a+b"@)) by {
+        reveal_strlit("kyubi://settings/a+b");
+        assert(spec_codes("kyubi://settings/a+b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Bu32,
+            0x62u32,
+        ]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x61u32, 0x2Bu32, 0x62u32]))
+            by (compute_only);
+        lemma_unknown("kyubi://settings/a+b"@);
+    }
+    assert(spec_is_unknown("kyubi://settings/~a"@)) by {
+        reveal_strlit("kyubi://settings/~a");
+        assert(spec_codes("kyubi://settings/~a"@) =~= spec_to_a_setting() + seq![0x7Eu32, 0x61u32]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x7Eu32, 0x61u32])) by (compute_only);
+        lemma_unknown("kyubi://settings/~a"@);
+    }
+    assert(spec_is_unknown("kyubi://settings//"@)) by {
+        reveal_strlit("kyubi://settings//");
+        assert(spec_codes("kyubi://settings//"@) =~= spec_to_a_setting() + seq![0x2Fu32]);
+        assert(spec_says_unknown(spec_to_a_setting() + seq![0x2Fu32])) by (compute_only);
+        lemma_unknown("kyubi://settings//"@);
+    }
 }
 
 /// KL-1, in values: texts that are no app link, because something is missing (the
@@ -787,6 +2153,323 @@ pub proof fn lemma_kl1_no_links_in_values()
         spec_parse("kyubi://settings/a "@) is None,
         spec_parse("kyubi://settings/a\n"@) is None,
 {
+    hide(spec_parse);
+    hide(spec_app_link);
+    assert(spec_parse(""@) is None) by {
+        reveal_strlit("");
+        assert(spec_codes(""@) =~= Seq::<u32>::empty());
+        assert(!spec_app_link(Seq::<u32>::empty())) by (compute_only);
+        lemma_no_link(""@);
+    }
+    assert(spec_parse("kyubi://"@) is None) by {
+        reveal_strlit("kyubi://");
+        assert(spec_codes("kyubi://"@) =~= spec_scheme_codes());
+        assert(!spec_app_link(spec_scheme_codes())) by (compute_only);
+        lemma_no_link("kyubi://"@);
+    }
+    assert(spec_parse("kyubi://settings"@) is None) by {
+        reveal_strlit("kyubi://settings");
+        assert(spec_codes("kyubi://settings"@) =~= spec_scheme_codes() + seq![
+            0x73u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+        ]);
+        assert(!spec_app_link(
+            spec_scheme_codes() + seq![
+                0x73u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+            ],
+        )) by (compute_only);
+        lemma_no_link("kyubi://settings"@);
+    }
+    assert(spec_parse("kyubi://settings/"@) is None) by {
+        reveal_strlit("kyubi://settings/");
+        assert(spec_codes("kyubi://settings/"@) =~= spec_to_a_setting());
+        assert(!spec_app_link(spec_to_a_setting())) by (compute_only);
+        lemma_no_link("kyubi://settings/"@);
+    }
+    assert(spec_parse("kyubi:///a"@) is None) by {
+        reveal_strlit("kyubi:///a");
+        assert(spec_codes("kyubi:///a"@) =~= spec_scheme_codes() + seq![0x2Fu32, 0x61u32]);
+        assert(!spec_app_link(spec_scheme_codes() + seq![0x2Fu32, 0x61u32])) by (compute_only);
+        lemma_no_link("kyubi:///a"@);
+    }
+    assert(spec_parse("kyubi:settings/a"@) is None) by {
+        reveal_strlit("kyubi:settings/a");
+        assert(spec_codes("kyubi:settings/a"@) =~= seq![
+            0x6Bu32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x69u32,
+            0x3Au32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(!spec_app_link(
+            seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x3Au32] + spec_kind_codes() + seq![
+                0x61u32,
+            ],
+        )) by (compute_only);
+        lemma_no_link("kyubi:settings/a"@);
+    }
+    assert(spec_parse("kyubi:/settings/a"@) is None) by {
+        reveal_strlit("kyubi:/settings/a");
+        assert(spec_codes("kyubi:/settings/a"@) =~= seq![
+            0x6Bu32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x69u32,
+            0x3Au32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(!spec_app_link(
+            seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x3Au32, 0x2Fu32] + spec_kind_codes()
+                + seq![0x61u32],
+        )) by (compute_only);
+        lemma_no_link("kyubi:/settings/a"@);
+    }
+    assert(spec_parse("kyubi//settings/a"@) is None) by {
+        reveal_strlit("kyubi//settings/a");
+        assert(spec_codes("kyubi//settings/a"@) =~= seq![
+            0x6Bu32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x69u32,
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(!spec_app_link(
+            seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x2Fu32, 0x2Fu32] + spec_kind_codes()
+                + seq![0x61u32],
+        )) by (compute_only);
+        lemma_no_link("kyubi//settings/a"@);
+    }
+    assert(spec_parse("kyub://settings/a"@) is None) by {
+        reveal_strlit("kyub://settings/a");
+        assert(spec_codes("kyub://settings/a"@) =~= seq![
+            0x6Bu32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x3Au32,
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(!spec_app_link(
+            seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x3Au32, 0x2Fu32, 0x2Fu32] + spec_kind_codes()
+                + seq![0x61u32],
+        )) by (compute_only);
+        lemma_no_link("kyub://settings/a"@);
+    }
+    assert(spec_parse("kyubis://settings/a"@) is None) by {
+        reveal_strlit("kyubis://settings/a");
+        assert(spec_codes("kyubis://settings/a"@) =~= seq![
+            0x6Bu32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x69u32,
+            0x73u32,
+            0x3Au32,
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(!spec_app_link(
+            seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x73u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+                + spec_kind_codes() + seq![0x61u32],
+        )) by (compute_only);
+        lemma_no_link("kyubis://settings/a"@);
+    }
+    assert(spec_parse("https://settings/a"@) is None) by {
+        reveal_strlit("https://settings/a");
+        assert(spec_codes("https://settings/a"@) =~= seq![
+            0x68u32,
+            0x74u32,
+            0x74u32,
+            0x70u32,
+            0x73u32,
+            0x3Au32,
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(!spec_app_link(
+            seq![0x68u32, 0x74u32, 0x74u32, 0x70u32, 0x73u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+                + spec_kind_codes() + seq![0x61u32],
+        )) by (compute_only);
+        lemma_no_link("https://settings/a"@);
+    }
+    assert(spec_parse("kyubi://Settings/a"@) is None) by {
+        reveal_strlit("kyubi://Settings/a");
+        assert(spec_codes("kyubi://Settings/a"@) =~= spec_scheme_codes() + seq![
+            0x53u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+            0x2Fu32,
+            0x61u32,
+        ]);
+        assert(!spec_app_link(
+            spec_scheme_codes() + seq![
+                0x53u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+                0x2Fu32,
+                0x61u32,
+            ],
+        )) by (compute_only);
+        lemma_no_link("kyubi://Settings/a"@);
+    }
+    assert(spec_parse("kyubi://set_tings/a"@) is None) by {
+        reveal_strlit("kyubi://set_tings/a");
+        assert(spec_codes("kyubi://set_tings/a"@) =~= spec_scheme_codes() + seq![
+            0x73u32,
+            0x65u32,
+            0x74u32,
+            0x5Fu32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+            0x2Fu32,
+            0x61u32,
+        ]);
+        assert(!spec_app_link(
+            spec_scheme_codes() + seq![
+                0x73u32,
+                0x65u32,
+                0x74u32,
+                0x5Fu32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+                0x2Fu32,
+                0x61u32,
+            ],
+        )) by (compute_only);
+        lemma_no_link("kyubi://set_tings/a"@);
+    }
+    assert(spec_parse("kyubi://settings?a/b"@) is None) by {
+        reveal_strlit("kyubi://settings?a/b");
+        assert(spec_codes("kyubi://settings?a/b"@) =~= spec_scheme_codes() + seq![
+            0x73u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+            0x3Fu32,
+            0x61u32,
+            0x2Fu32,
+            0x62u32,
+        ]);
+        assert(!spec_app_link(
+            spec_scheme_codes() + seq![
+                0x73u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+                0x3Fu32,
+                0x61u32,
+                0x2Fu32,
+                0x62u32,
+            ],
+        )) by (compute_only);
+        lemma_no_link("kyubi://settings?a/b"@);
+    }
+    assert(spec_parse("kyubi://settings.a/b"@) is None) by {
+        reveal_strlit("kyubi://settings.a/b");
+        assert(spec_codes("kyubi://settings.a/b"@) =~= spec_scheme_codes() + seq![
+            0x73u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+            0x2Eu32,
+            0x61u32,
+            0x2Fu32,
+            0x62u32,
+        ]);
+        assert(!spec_app_link(
+            spec_scheme_codes() + seq![
+                0x73u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+                0x2Eu32,
+                0x61u32,
+                0x2Fu32,
+                0x62u32,
+            ],
+        )) by (compute_only);
+        lemma_no_link("kyubi://settings.a/b"@);
+    }
+    assert(spec_parse("xkyubi://settings/a"@) is None) by {
+        reveal_strlit("xkyubi://settings/a");
+        assert(spec_codes("xkyubi://settings/a"@) =~= seq![0x78u32] + spec_to_a_setting() + seq![
+            0x61u32,
+        ]);
+        assert(!spec_app_link(seq![0x78u32] + spec_to_a_setting() + seq![0x61u32]))
+            by (compute_only);
+        lemma_no_link("xkyubi://settings/a"@);
+    }
+    assert(spec_parse(" kyubi://settings/a"@) is None) by {
+        reveal_strlit(" kyubi://settings/a");
+        assert(spec_codes(" kyubi://settings/a"@) =~= seq![0x20u32] + spec_to_a_setting() + seq![
+            0x61u32,
+        ]);
+        assert(!spec_app_link(seq![0x20u32] + spec_to_a_setting() + seq![0x61u32]))
+            by (compute_only);
+        lemma_no_link(" kyubi://settings/a"@);
+    }
+    assert(spec_parse("kyubi://settings/a "@) is None) by {
+        reveal_strlit("kyubi://settings/a ");
+        assert(spec_codes("kyubi://settings/a "@) =~= spec_to_a_setting() + seq![0x61u32, 0x20u32]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x20u32])) by (compute_only);
+        lemma_no_link("kyubi://settings/a "@);
+    }
+    assert(spec_parse("kyubi://settings/a\n"@) is None) by {
+        reveal_strlit("kyubi://settings/a\n");
+        assert(spec_codes("kyubi://settings/a\n"@) =~= spec_to_a_setting() + seq![0x61u32, 0xAu32]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0xAu32])) by (compute_only);
+        lemma_no_link("kyubi://settings/a\n"@);
+    }
 }
 
 /// KL-1, in values: characters that no app link holds, in its rest: `#`, `:`, `@`,
@@ -809,6 +2492,170 @@ pub proof fn lemma_kl1_no_link_holds_these()
         spec_parse("\u{43a}yubi://settings/a"@) is None,
         spec_parse("\u{212a}yubi://settings/a"@) is None,
 {
+    hide(spec_parse);
+    hide(spec_app_link);
+    assert(spec_parse("kyubi://settings/a#b"@) is None) by {
+        reveal_strlit("kyubi://settings/a#b");
+        assert(spec_codes("kyubi://settings/a#b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x23u32,
+            0x62u32,
+        ]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x23u32, 0x62u32]))
+            by (compute_only);
+        lemma_no_link("kyubi://settings/a#b"@);
+    }
+    assert(spec_parse("kyubi://settings/a:b"@) is None) by {
+        reveal_strlit("kyubi://settings/a:b");
+        assert(spec_codes("kyubi://settings/a:b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x3Au32,
+            0x62u32,
+        ]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x3Au32, 0x62u32]))
+            by (compute_only);
+        lemma_no_link("kyubi://settings/a:b"@);
+    }
+    assert(spec_parse("kyubi://settings/@a:example.org"@) is None) by {
+        reveal_strlit("kyubi://settings/@a:example.org");
+        assert(spec_codes("kyubi://settings/@a:example.org"@) =~= spec_to_a_setting() + seq![
+            0x40u32,
+            0x61u32,
+            0x3Au32,
+            0x65u32,
+            0x78u32,
+            0x61u32,
+            0x6Du32,
+            0x70u32,
+            0x6Cu32,
+            0x65u32,
+            0x2Eu32,
+            0x6Fu32,
+            0x72u32,
+            0x67u32,
+        ]);
+        assert(!spec_app_link(
+            spec_to_a_setting() + seq![
+                0x40u32,
+                0x61u32,
+                0x3Au32,
+                0x65u32,
+                0x78u32,
+                0x61u32,
+                0x6Du32,
+                0x70u32,
+                0x6Cu32,
+                0x65u32,
+                0x2Eu32,
+                0x6Fu32,
+                0x72u32,
+                0x67u32,
+            ],
+        )) by (compute_only);
+        lemma_no_link("kyubi://settings/@a:example.org"@);
+    }
+    assert(spec_parse("kyubi://settings/!a"@) is None) by {
+        reveal_strlit("kyubi://settings/!a");
+        assert(spec_codes("kyubi://settings/!a"@) =~= spec_to_a_setting() + seq![0x21u32, 0x61u32]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x21u32, 0x61u32])) by (compute_only);
+        lemma_no_link("kyubi://settings/!a"@);
+    }
+    assert(spec_parse("kyubi://settings/a*"@) is None) by {
+        reveal_strlit("kyubi://settings/a*");
+        assert(spec_codes("kyubi://settings/a*"@) =~= spec_to_a_setting() + seq![0x61u32, 0x2Au32]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x2Au32])) by (compute_only);
+        lemma_no_link("kyubi://settings/a*"@);
+    }
+    assert(spec_parse("kyubi://settings/a,b"@) is None) by {
+        reveal_strlit("kyubi://settings/a,b");
+        assert(spec_codes("kyubi://settings/a,b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Cu32,
+            0x62u32,
+        ]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x2Cu32, 0x62u32]))
+            by (compute_only);
+        lemma_no_link("kyubi://settings/a,b"@);
+    }
+    assert(spec_parse("kyubi://settings/a)"@) is None) by {
+        reveal_strlit("kyubi://settings/a)");
+        assert(spec_codes("kyubi://settings/a)"@) =~= spec_to_a_setting() + seq![0x61u32, 0x29u32]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x29u32])) by (compute_only);
+        lemma_no_link("kyubi://settings/a)"@);
+    }
+    assert(spec_parse("kyubi://settings/a\""@) is None) by {
+        reveal_strlit("kyubi://settings/a\"");
+        assert(spec_codes("kyubi://settings/a\""@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x22u32,
+        ]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x22u32])) by (compute_only);
+        lemma_no_link("kyubi://settings/a\""@);
+    }
+    assert(spec_parse("kyubi://settings/a\\b"@) is None) by {
+        reveal_strlit("kyubi://settings/a\\b");
+        assert(spec_codes("kyubi://settings/a\\b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x5Cu32,
+            0x62u32,
+        ]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x5Cu32, 0x62u32]))
+            by (compute_only);
+        lemma_no_link("kyubi://settings/a\\b"@);
+    }
+    assert(spec_parse("kyubi://settings/\u{e4}"@) is None) by {
+        reveal_strlit("kyubi://settings/\u{e4}");
+        assert(spec_codes("kyubi://settings/\u{e4}"@) =~= spec_to_a_setting() + seq![0xE4u32]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0xE4u32])) by (compute_only);
+        lemma_no_link("kyubi://settings/\u{e4}"@);
+    }
+    assert(spec_parse("kyubi://settings/a\u{202e}b"@) is None) by {
+        reveal_strlit("kyubi://settings/a\u{202e}b");
+        assert(spec_codes("kyubi://settings/a\u{202e}b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x202Eu32,
+            0x62u32,
+        ]);
+        assert(!spec_app_link(spec_to_a_setting() + seq![0x61u32, 0x202Eu32, 0x62u32]))
+            by (compute_only);
+        lemma_no_link("kyubi://settings/a\u{202e}b"@);
+    }
+    assert(spec_parse("\u{43a}yubi://settings/a"@) is None) by {
+        reveal_strlit("\u{43a}yubi://settings/a");
+        assert(spec_codes("\u{43a}yubi://settings/a"@) =~= seq![
+            0x43Au32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x69u32,
+            0x3Au32,
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(!spec_app_link(
+            seq![0x43Au32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+                + spec_kind_codes() + seq![0x61u32],
+        )) by (compute_only);
+        lemma_no_link("\u{43a}yubi://settings/a"@);
+    }
+    assert(spec_parse("\u{212a}yubi://settings/a"@) is None) by {
+        reveal_strlit("\u{212a}yubi://settings/a");
+        assert(spec_codes("\u{212a}yubi://settings/a"@) =~= seq![
+            0x212Au32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x69u32,
+            0x3Au32,
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(!spec_app_link(
+            seq![0x212Au32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+                + spec_kind_codes() + seq![0x61u32],
+        )) by (compute_only);
+        lemma_no_link("\u{212a}yubi://settings/a"@);
+    }
 }
 
 /// KL-6, in values: the full stop, the question mark and the dots that end a
@@ -836,6 +2683,152 @@ pub proof fn lemma_kl6_links_in_values()
         spec_links_alone(spec_codes("kyubi://settings/a-~/"@)) == seq![(0int, 21int)],
         spec_links_alone(spec_codes("kyubi://panel/x"@)) == seq![(0int, 15int)],
 {
+    hide(spec_links_alone);
+    assert(spec_links_alone(spec_codes("see kyubi://settings/a.b."@)) == seq![(4int, 24int)]) by {
+        reveal_strlit("see kyubi://settings/a.b.");
+        assert(spec_codes("see kyubi://settings/a.b."@) =~= seq![0x73u32, 0x65u32, 0x65u32, 0x20u32]
+            + spec_to_a_setting() + seq![0x61u32, 0x2Eu32, 0x62u32, 0x2Eu32]);
+        assert(spec_links_alone(
+            seq![0x73u32, 0x65u32, 0x65u32, 0x20u32] + spec_to_a_setting() + seq![
+                0x61u32,
+                0x2Eu32,
+                0x62u32,
+                0x2Eu32,
+            ],
+        ) == seq![(4int, 24int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/a?"@)) == seq![(0int, 18int)]) by {
+        reveal_strlit("kyubi://settings/a?");
+        assert(spec_codes("kyubi://settings/a?"@) =~= spec_to_a_setting() + seq![0x61u32, 0x3Fu32]);
+        assert(spec_links_alone(spec_to_a_setting() + seq![0x61u32, 0x3Fu32]) == seq![
+            (0int, 18int),
+        ]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/a.?.."@)) == seq![(0int, 18int)]) by {
+        reveal_strlit("kyubi://settings/a.?..");
+        assert(spec_codes("kyubi://settings/a.?.."@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Eu32,
+            0x3Fu32,
+            0x2Eu32,
+            0x2Eu32,
+        ]);
+        assert(spec_links_alone(
+            spec_to_a_setting() + seq![0x61u32, 0x2Eu32, 0x3Fu32, 0x2Eu32, 0x2Eu32],
+        ) == seq![(0int, 18int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/a.?b."@)) == seq![(0int, 21int)]) by {
+        reveal_strlit("kyubi://settings/a.?b.");
+        assert(spec_codes("kyubi://settings/a.?b."@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Eu32,
+            0x3Fu32,
+            0x62u32,
+            0x2Eu32,
+        ]);
+        assert(spec_links_alone(
+            spec_to_a_setting() + seq![0x61u32, 0x2Eu32, 0x3Fu32, 0x62u32, 0x2Eu32],
+        ) == seq![(0int, 21int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("(KYUBI://settings/a)"@)) == seq![(1int, 19int)]) by {
+        reveal_strlit("(KYUBI://settings/a)");
+        assert(spec_codes("(KYUBI://settings/a)"@) =~= seq![0x28u32] + spec_scheme_in_capitals()
+            + spec_kind_codes() + seq![0x61u32, 0x29u32]);
+        assert(spec_links_alone(
+            seq![0x28u32] + spec_scheme_in_capitals() + spec_kind_codes() + seq![0x61u32, 0x29u32],
+        ) == seq![(1int, 19int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("\"kyubi://settings/a\""@)) == seq![(1int, 19int)]) by {
+        reveal_strlit("\"kyubi://settings/a\"");
+        assert(spec_codes("\"kyubi://settings/a\""@) =~= seq![0x22u32] + spec_to_a_setting() + seq![
+            0x61u32,
+            0x22u32,
+        ]);
+        assert(spec_links_alone(seq![0x22u32] + spec_to_a_setting() + seq![0x61u32, 0x22u32])
+            == seq![(1int, 19int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/a, kyubi://settings/b"@)) == seq![
+        (0int, 18int),
+        (20int, 38int),
+    ]) by {
+        reveal_strlit("kyubi://settings/a, kyubi://settings/b");
+        assert(spec_codes("kyubi://settings/a, kyubi://settings/b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Cu32,
+            0x20u32,
+        ] + spec_to_a_setting() + seq![0x62u32]);
+        assert(spec_links_alone(
+            spec_to_a_setting() + seq![0x61u32, 0x2Cu32, 0x20u32] + spec_to_a_setting() + seq![
+                0x62u32,
+            ],
+        ) == seq![(0int, 18int), (20int, 38int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/a: b"@)) == seq![(0int, 18int)]) by {
+        reveal_strlit("kyubi://settings/a: b");
+        assert(spec_codes("kyubi://settings/a: b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x3Au32,
+            0x20u32,
+            0x62u32,
+        ]);
+        assert(spec_links_alone(spec_to_a_setting() + seq![0x61u32, 0x3Au32, 0x20u32, 0x62u32])
+            == seq![(0int, 18int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("\u{8a2d}\u{5b9a}\u{306f}kyubi://settings/a\u{3002}"@))
+        == seq![(3int, 21int)]) by {
+        reveal_strlit("\u{8a2d}\u{5b9a}\u{306f}kyubi://settings/a\u{3002}");
+        assert(spec_codes("\u{8a2d}\u{5b9a}\u{306f}kyubi://settings/a\u{3002}"@) =~= seq![
+            0x8A2Du32,
+            0x5B9Au32,
+            0x306Fu32,
+        ] + spec_to_a_setting() + seq![0x61u32, 0x3002u32]);
+        assert(spec_links_alone(
+            seq![0x8A2Du32, 0x5B9Au32, 0x306Fu32] + spec_to_a_setting() + seq![0x61u32, 0x3002u32],
+        ) == seq![(3int, 21int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("_kyubi://settings/a_"@)) == seq![(1int, 20int)]) by {
+        reveal_strlit("_kyubi://settings/a_");
+        assert(spec_codes("_kyubi://settings/a_"@) =~= seq![0x5Fu32] + spec_to_a_setting() + seq![
+            0x61u32,
+            0x5Fu32,
+        ]);
+        assert(spec_links_alone(seq![0x5Fu32] + spec_to_a_setting() + seq![0x61u32, 0x5Fu32])
+            == seq![(1int, 20int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/a-~/"@)) == seq![(0int, 21int)]) by {
+        reveal_strlit("kyubi://settings/a-~/");
+        assert(spec_codes("kyubi://settings/a-~/"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Du32,
+            0x7Eu32,
+            0x2Fu32,
+        ]);
+        assert(spec_links_alone(spec_to_a_setting() + seq![0x61u32, 0x2Du32, 0x7Eu32, 0x2Fu32])
+            == seq![(0int, 21int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://panel/x"@)) == seq![(0int, 15int)]) by {
+        reveal_strlit("kyubi://panel/x");
+        assert(spec_codes("kyubi://panel/x"@) =~= spec_scheme_codes() + seq![
+            0x70u32,
+            0x61u32,
+            0x6Eu32,
+            0x65u32,
+            0x6Cu32,
+            0x2Fu32,
+            0x78u32,
+        ]);
+        assert(spec_links_alone(
+            spec_scheme_codes() + seq![
+                0x70u32,
+                0x61u32,
+                0x6Eu32,
+                0x65u32,
+                0x6Cu32,
+                0x2Fu32,
+                0x78u32,
+            ],
+        ) == seq![(0int, 15int)]) by (compute_only);
+    }
 }
 
 /// KL-6, in values: no link where a letter or a digit stands right before the scheme,
@@ -858,6 +2851,186 @@ pub proof fn lemma_kl6_no_links_in_values()
         spec_links_alone(spec_codes("kyubi:///a"@)).len() == 0,
         spec_links_alone(spec_codes(""@)).len() == 0,
 {
+    hide(spec_links_alone);
+    assert(spec_links_alone(spec_codes("xkyubi://settings/a"@)).len() == 0) by {
+        reveal_strlit("xkyubi://settings/a");
+        assert(spec_codes("xkyubi://settings/a"@) =~= seq![0x78u32] + spec_to_a_setting() + seq![
+            0x61u32,
+        ]);
+        assert(spec_links_alone(seq![0x78u32] + spec_to_a_setting() + seq![0x61u32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("9kyubi://settings/a"@)).len() == 0) by {
+        reveal_strlit("9kyubi://settings/a");
+        assert(spec_codes("9kyubi://settings/a"@) =~= seq![0x39u32] + spec_to_a_setting() + seq![
+            0x61u32,
+        ]);
+        assert(spec_links_alone(seq![0x39u32] + spec_to_a_setting() + seq![0x61u32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("Zkyubi://settings/a"@)).len() == 0) by {
+        reveal_strlit("Zkyubi://settings/a");
+        assert(spec_codes("Zkyubi://settings/a"@) =~= seq![0x5Au32] + spec_to_a_setting() + seq![
+            0x61u32,
+        ]);
+        assert(spec_links_alone(seq![0x5Au32] + spec_to_a_setting() + seq![0x61u32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://"@)).len() == 0) by {
+        reveal_strlit("kyubi://");
+        assert(spec_codes("kyubi://"@) =~= spec_scheme_codes());
+        assert(spec_links_alone(spec_scheme_codes()).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings"@)).len() == 0) by {
+        reveal_strlit("kyubi://settings");
+        assert(spec_codes("kyubi://settings"@) =~= spec_scheme_codes() + seq![
+            0x73u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+        ]);
+        assert(spec_links_alone(
+            spec_scheme_codes() + seq![
+                0x73u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings, a"@)).len() == 0) by {
+        reveal_strlit("kyubi://settings, a");
+        assert(spec_codes("kyubi://settings, a"@) =~= spec_scheme_codes() + seq![
+            0x73u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+            0x2Cu32,
+            0x20u32,
+            0x61u32,
+        ]);
+        assert(spec_links_alone(
+            spec_scheme_codes() + seq![
+                0x73u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+                0x2Cu32,
+                0x20u32,
+                0x61u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/"@)).len() == 0) by {
+        reveal_strlit("kyubi://settings/");
+        assert(spec_codes("kyubi://settings/"@) =~= spec_to_a_setting());
+        assert(spec_links_alone(spec_to_a_setting()).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/."@)).len() == 0) by {
+        reveal_strlit("kyubi://settings/.");
+        assert(spec_codes("kyubi://settings/."@) =~= spec_to_a_setting() + seq![0x2Eu32]);
+        assert(spec_links_alone(spec_to_a_setting() + seq![0x2Eu32]).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/?.."@)).len() == 0) by {
+        reveal_strlit("kyubi://settings/?..");
+        assert(spec_codes("kyubi://settings/?.."@) =~= spec_to_a_setting() + seq![
+            0x3Fu32,
+            0x2Eu32,
+            0x2Eu32,
+        ]);
+        assert(spec_links_alone(spec_to_a_setting() + seq![0x3Fu32, 0x2Eu32, 0x2Eu32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://Settings/a"@)).len() == 0) by {
+        reveal_strlit("kyubi://Settings/a");
+        assert(spec_codes("kyubi://Settings/a"@) =~= spec_scheme_codes() + seq![
+            0x53u32,
+            0x65u32,
+            0x74u32,
+            0x74u32,
+            0x69u32,
+            0x6Eu32,
+            0x67u32,
+            0x73u32,
+            0x2Fu32,
+            0x61u32,
+        ]);
+        assert(spec_links_alone(
+            spec_scheme_codes() + seq![
+                0x53u32,
+                0x65u32,
+                0x74u32,
+                0x74u32,
+                0x69u32,
+                0x6Eu32,
+                0x67u32,
+                0x73u32,
+                0x2Fu32,
+                0x61u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi:settings/a"@)).len() == 0) by {
+        reveal_strlit("kyubi:settings/a");
+        assert(spec_codes("kyubi:settings/a"@) =~= seq![
+            0x6Bu32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x69u32,
+            0x3Au32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(spec_links_alone(
+            seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x3Au32] + spec_kind_codes() + seq![
+                0x61u32,
+            ],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi ://settings/a"@)).len() == 0) by {
+        reveal_strlit("kyubi ://settings/a");
+        assert(spec_codes("kyubi ://settings/a"@) =~= seq![
+            0x6Bu32,
+            0x79u32,
+            0x75u32,
+            0x62u32,
+            0x69u32,
+            0x20u32,
+            0x3Au32,
+            0x2Fu32,
+            0x2Fu32,
+        ] + spec_kind_codes() + seq![0x61u32]);
+        assert(spec_links_alone(
+            seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x20u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
+                + spec_kind_codes() + seq![0x61u32],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi:///a"@)).len() == 0) by {
+        reveal_strlit("kyubi:///a");
+        assert(spec_codes("kyubi:///a"@) =~= spec_scheme_codes() + seq![0x2Fu32, 0x61u32]);
+        assert(spec_links_alone(spec_scheme_codes() + seq![0x2Fu32, 0x61u32]).len() == 0)
+            by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes(""@)).len() == 0) by {
+        reveal_strlit("");
+        assert(spec_codes(""@) =~= Seq::<u32>::empty());
+        assert(spec_links_alone(Seq::<u32>::empty()).len() == 0) by (compute_only);
+    }
 }
 
 /// KL-5, in values: links beside web addresses, inside them and across them.
@@ -906,6 +3079,135 @@ pub proof fn lemma_kl5_beside_addresses_in_values()
             ],
         ) == seq![(0int, 18int)],
 {
+    hide(spec_links);
+    hide(spec_links_alone);
+    assert(spec_links(
+        spec_codes("https://example.org/kyubi://settings/a"@),
+        seq![Address { from: 0, to: 38 }],
+    ).len() == 0) by {
+        reveal_strlit("https://example.org/kyubi://settings/a");
+        assert(spec_codes("https://example.org/kyubi://settings/a"@) =~= spec_site() + seq![0x2Fu32]
+            + spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links(
+            spec_site() + seq![0x2Fu32] + spec_to_a_setting() + seq![0x61u32],
+            seq![Address { from: 0, to: 38 }],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("https://example.org/kyubi://settings/a"@)) == seq![
+        (20int, 38int),
+    ]) by {
+        reveal_strlit("https://example.org/kyubi://settings/a");
+        assert(spec_codes("https://example.org/kyubi://settings/a"@) =~= spec_site() + seq![0x2Fu32]
+            + spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links_alone(spec_site() + seq![0x2Fu32] + spec_to_a_setting() + seq![0x61u32])
+            == seq![(20int, 38int)]) by (compute_only);
+    }
+    assert(spec_links(
+        spec_codes("kyubi://settings/a/https://example.org"@),
+        seq![Address { from: 19, to: 38 }],
+    ) == seq![(0int, 19int)]) by {
+        reveal_strlit("kyubi://settings/a/https://example.org");
+        assert(spec_codes("kyubi://settings/a/https://example.org"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Fu32,
+        ] + spec_site());
+        assert(spec_links(
+            spec_to_a_setting() + seq![0x61u32, 0x2Fu32] + spec_site(),
+            seq![Address { from: 19, to: 38 }],
+        ) == seq![(0int, 19int)]) by (compute_only);
+    }
+    assert(spec_links(
+        spec_codes("kyubi://settings/a.https://example.org"@),
+        seq![Address { from: 19, to: 38 }],
+    ) == seq![(0int, 18int)]) by {
+        reveal_strlit("kyubi://settings/a.https://example.org");
+        assert(spec_codes("kyubi://settings/a.https://example.org"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x2Eu32,
+        ] + spec_site());
+        assert(spec_links(
+            spec_to_a_setting() + seq![0x61u32, 0x2Eu32] + spec_site(),
+            seq![Address { from: 19, to: 38 }],
+        ) == seq![(0int, 18int)]) by (compute_only);
+    }
+    assert(spec_links(spec_codes("kyubi://settings/a"@), seq![Address { from: 3, to: 4 }]).len()
+        == 0) by {
+        reveal_strlit("kyubi://settings/a");
+        assert(spec_codes("kyubi://settings/a"@) =~= spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links(
+            spec_to_a_setting() + seq![0x61u32],
+            seq![Address { from: 3, to: 4 }],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links(spec_codes("kyubi://settings/a"@), seq![Address { from: 7, to: 8 }]).len()
+        == 0) by {
+        reveal_strlit("kyubi://settings/a");
+        assert(spec_codes("kyubi://settings/a"@) =~= spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links(
+            spec_to_a_setting() + seq![0x61u32],
+            seq![Address { from: 7, to: 8 }],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links(spec_codes("kyubi://settings/a"@), seq![Address { from: 8, to: 18 }]).len()
+        == 0) by {
+        reveal_strlit("kyubi://settings/a");
+        assert(spec_codes("kyubi://settings/a"@) =~= spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links(
+            spec_to_a_setting() + seq![0x61u32],
+            seq![Address { from: 8, to: 18 }],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links(spec_codes("kyubi://settings/abc"@), seq![Address { from: 18, to: 19 }])
+        == seq![(0int, 18int)]) by {
+        reveal_strlit("kyubi://settings/abc");
+        assert(spec_codes("kyubi://settings/abc"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0x62u32,
+            0x63u32,
+        ]);
+        assert(spec_links(
+            spec_to_a_setting() + seq![0x61u32, 0x62u32, 0x63u32],
+            seq![Address { from: 18, to: 19 }],
+        ) == seq![(0int, 18int)]) by (compute_only);
+    }
+    assert(spec_links(spec_codes(",kyubi://settings/a"@), seq![Address { from: 0, to: 1 }]) == seq![
+        (1int, 19int),
+    ]) by {
+        reveal_strlit(",kyubi://settings/a");
+        assert(spec_codes(",kyubi://settings/a"@) =~= seq![0x2Cu32] + spec_to_a_setting() + seq![
+            0x61u32,
+        ]);
+        assert(spec_links(
+            seq![0x2Cu32] + spec_to_a_setting() + seq![0x61u32],
+            seq![Address { from: 0, to: 1 }],
+        ) == seq![(1int, 19int)]) by (compute_only);
+    }
+    assert(spec_links(spec_codes("xkyubi://settings/a"@), seq![Address { from: 0, to: 1 }]).len()
+        == 0) by {
+        reveal_strlit("xkyubi://settings/a");
+        assert(spec_codes("xkyubi://settings/a"@) =~= seq![0x78u32] + spec_to_a_setting() + seq![
+            0x61u32,
+        ]);
+        assert(spec_links(
+            seq![0x78u32] + spec_to_a_setting() + seq![0x61u32],
+            seq![Address { from: 0, to: 1 }],
+        ).len() == 0) by (compute_only);
+    }
+    assert(spec_links(
+        spec_codes("kyubi://settings/a"@),
+        seq![Address { from: 5, to: 5 }, Address { from: 9, to: 2 }, Address { from: 18, to: 40 }],
+    ) == seq![(0int, 18int)]) by {
+        reveal_strlit("kyubi://settings/a");
+        assert(spec_codes("kyubi://settings/a"@) =~= spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links(
+            spec_to_a_setting() + seq![0x61u32],
+            seq![
+                Address { from: 5, to: 5 },
+                Address { from: 9, to: 2 },
+                Address { from: 18, to: 40 },
+            ],
+        ) == seq![(0int, 18int)]) by (compute_only);
+    }
 }
 
 /// KL-7, in values: the scheme that stands inside a link is none of its own, and the
@@ -921,6 +3223,46 @@ pub proof fn lemma_kl7_the_scan_in_values()
             (19int, 37int),
         ],
 {
+    hide(spec_links_alone);
+    assert(spec_links_alone(spec_codes("kyubi://settings/kyubi://settings/a"@)) == seq![
+        (0int, 22int),
+    ]) by {
+        reveal_strlit("kyubi://settings/kyubi://settings/a");
+        assert(spec_codes("kyubi://settings/kyubi://settings/a"@) =~= spec_to_a_setting()
+            + spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links_alone(spec_to_a_setting() + spec_to_a_setting() + seq![0x61u32]) == seq![
+            (0int, 22int),
+        ]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://kyubi://settings/a"@)) == seq![(8int, 26int)]) by {
+        reveal_strlit("kyubi://kyubi://settings/a");
+        assert(spec_codes("kyubi://kyubi://settings/a"@) =~= spec_scheme_codes()
+            + spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links_alone(spec_scheme_codes() + spec_to_a_setting() + seq![0x61u32]) == seq![
+            (8int, 26int),
+        ]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi:///kyubi://settings/a"@)) == seq![(9int, 27int)]) by {
+        reveal_strlit("kyubi:///kyubi://settings/a");
+        assert(spec_codes("kyubi:///kyubi://settings/a"@) =~= spec_scheme_codes() + seq![0x2Fu32]
+            + spec_to_a_setting() + seq![0x61u32]);
+        assert(spec_links_alone(
+            spec_scheme_codes() + seq![0x2Fu32] + spec_to_a_setting() + seq![0x61u32],
+        ) == seq![(9int, 27int)]) by (compute_only);
+    }
+    assert(spec_links_alone(spec_codes("kyubi://settings/a\nkyubi://settings/b"@)) == seq![
+        (0int, 18int),
+        (19int, 37int),
+    ]) by {
+        reveal_strlit("kyubi://settings/a\nkyubi://settings/b");
+        assert(spec_codes("kyubi://settings/a\nkyubi://settings/b"@) =~= spec_to_a_setting() + seq![
+            0x61u32,
+            0xAu32,
+        ] + spec_to_a_setting() + seq![0x62u32]);
+        assert(spec_links_alone(
+            spec_to_a_setting() + seq![0x61u32, 0xAu32] + spec_to_a_setting() + seq![0x62u32],
+        ) == seq![(0int, 18int), (19int, 37int)]) by (compute_only);
+    }
 }
 
 // The guard of a settings editor that a link opened (KL-9 to KL-12, D710). The
@@ -1045,8 +3387,7 @@ impl LinkGuard {
             // KL-10, a second time.
             guard.since == now && !guard.warned,
     {
-        let _ = now;
-        LinkGuard { since: 0, warned: false }
+        LinkGuard { since: now, warned: false }
     }
 }
 
@@ -1076,8 +3417,99 @@ pub fn guarded(guard: Option<LinkGuard>, input: LinkInput, now: u64) -> (answer:
             None
         },
 {
-    let _ = (input, now);
-    GuardAnswer { acts: false, guard }
+    let Some(held) = guard else {
+        return GuardAnswer { acts: true, guard: None };
+    };
+    // A clock that goes back has let no time pass.
+    let over = now >= held.since && now - held.since >= 1000;
+    match input {
+        LinkInput::Choose => GuardAnswer {
+            acts: true,
+            guard: if over {
+                None
+            } else {
+                guard
+            },
+        },
+        LinkInput::Click if over => GuardAnswer { acts: true, guard: None },
+        LinkInput::Key if over && held.warned => GuardAnswer { acts: true, guard: None },
+        LinkInput::Click => GuardAnswer {
+            acts: false,
+            guard: Some(LinkGuard { since: now, warned: held.warned }),
+        },
+        LinkInput::Key => GuardAnswer {
+            acts: false,
+            guard: Some(LinkGuard { since: now, warned: true }),
+        },
+    }
+}
+
+/// The guard after `k + 1` inputs is the one after `k` and the input at place `k`.
+proof fn lemma_guard_step(guard: Option<LinkGuard>, inputs: Seq<(LinkInput, u64)>, k: int)
+    requires
+        0 <= k < inputs.len(),
+    ensures
+        spec_guard_after(guard, inputs.take(k + 1)) == spec_guarded(
+            spec_guard_after(guard, inputs.take(k)),
+            inputs[k].0,
+            inputs[k].1,
+        ).guard,
+{
+    assert(inputs.take(k + 1).drop_last() =~= inputs.take(k));
+}
+
+/// The guard after `k` keys that follow each other in less than a second: the last
+/// one's time, and warned.
+proof fn lemma_guard_of_a_held_key(held: LinkGuard, presses: Seq<(LinkInput, u64)>, k: int)
+    requires
+        0 < k <= presses.len(),
+        forall|j: int| 0 <= j < presses.len() ==> (#[trigger] presses[j]).0 is Key,
+        forall|i: int, j: int|
+            0 <= i && j == i + 1 && j < presses.len() ==> (#[trigger] presses[j]).1 < (
+            #[trigger] presses[i]).1 + 1000,
+        held.warned ==> presses[0].1 < held.since + 1000,
+    ensures
+        spec_guard_after(Some(held), presses.take(k)) == Some(
+            LinkGuard { since: presses[k - 1].1, warned: true },
+        ),
+    decreases k,
+{
+    lemma_guard_step(Some(held), presses, k - 1);
+    if k > 1 {
+        lemma_guard_of_a_held_key(held, presses, k - 1);
+    }
+}
+
+/// Before the first key, a guard that stands remembers none.
+proof fn lemma_guard_before_a_key(opened: u64, inputs: Seq<(LinkInput, u64)>, k: int)
+    requires
+        0 <= k <= inputs.len(),
+        forall|j: int| 0 <= j < k ==> !((#[trigger] inputs[j]).0 is Key),
+    ensures
+        spec_guard_after(Some(spec_opened(opened)), inputs.take(k)) matches Some(guard)
+            ==> !guard.warned,
+    decreases k,
+{
+    if k > 0 {
+        lemma_guard_before_a_key(opened, inputs, k - 1);
+        lemma_guard_step(Some(spec_opened(opened)), inputs, k - 1);
+    }
+}
+
+/// Within the second the guard stands, and its time is no earlier than it was.
+proof fn lemma_guard_within_the_second(held: LinkGuard, inputs: Seq<(LinkInput, u64)>, k: int)
+    requires
+        0 <= k <= inputs.len(),
+        forall|j: int| 0 <= j < k ==> held.since <= (#[trigger] inputs[j]).1 < held.since + 1000,
+    ensures
+        spec_guard_after(Some(held), inputs.take(k)) matches Some(guard) && held.since
+            <= guard.since,
+    decreases k,
+{
+    if k > 0 {
+        lemma_guard_within_the_second(held, inputs, k - 1);
+        lemma_guard_step(Some(held), inputs, k - 1);
+    }
 }
 
 /// KL-11. A key that is held never acts: of presses that follow each other in less
@@ -1099,6 +3531,9 @@ pub proof fn lemma_kl11_a_held_key_never_acts(
     ensures
         !spec_acts_in(Some(held), presses, k),
 {
+    if k > 0 {
+        lemma_guard_of_a_held_key(held, presses, k);
+    }
 }
 
 /// KL-11. The first key after an opening never acts, whatever the time, unless a
@@ -1112,6 +3547,7 @@ pub proof fn lemma_kl11_the_first_key_never_acts(opened: u64, inputs: Seq<(LinkI
     ensures
         !spec_acts_in(Some(spec_opened(opened)), inputs, k),
 {
+    lemma_guard_before_a_key(opened, inputs, k);
 }
 
 /// KL-11. Nothing but a choice acts within a second of `held.since`, which is the
@@ -1132,6 +3568,7 @@ pub proof fn lemma_kl11_only_a_choice_acts_within_the_second(
     ensures
         !spec_acts_in(Some(held), inputs, k),
 {
+    lemma_guard_within_the_second(held, inputs, k);
 }
 
 /// KL-11. The guard is no lock: of two keys, or two clicks, the second a second or
@@ -1149,6 +3586,8 @@ pub proof fn lemma_kl11_a_second_press_acts(
         spec_acts_in(guard, seq![(input, first), (input, second)], 1),
         spec_guard_after(guard, seq![(input, first), (input, second)]) is None,
 {
+    let inputs = seq![(input, first), (input, second)];
+    assert(inputs.take(2) =~= inputs);
 }
 
 /// KL-9, KL-10, in values: a setting that a link opened at 5,000. `enter` after five
