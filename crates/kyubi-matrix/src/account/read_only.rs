@@ -376,7 +376,7 @@ impl ReadOnly {
             return act_check(act, PrivacyRead::Absent);
         };
         let values = lookups.ask_account(account, &[READ_ONLY.to_owned()]).await;
-        act_check(act, read(values))
+        act_check(act, read(values.as_deref()))
     }
 
     /// Notes on each of `rooms` whether a message is refused there now, and
@@ -419,7 +419,7 @@ impl ReadOnly {
         };
         let inputs = room_settings::read_inputs_for(&self.client, &room, LookupFor::Room).await;
         let values = lookups.ask(account, &inputs, &[KEEP_OUT.to_owned()]).await;
-        lets_in(read(values))
+        lets_in(read(values.as_deref()))
     }
 
     /// Refuses `act` where it has no room, as the core answers.
@@ -524,17 +524,23 @@ pub(super) async fn in_room(
     };
     let inputs = room_settings::read_inputs_for(client, room, target).await;
     let keys = [READ_ONLY.to_owned()];
-    let as_room = act_check(act, read(lookups.ask(account, &inputs, &keys).await));
+    let as_room = act_check(
+        act,
+        read(lookups.ask(account, &inputs, &keys).await.as_deref()),
+    );
     if !room.is_space() || !matches!(as_room, ActAnswer::Allowed) {
         return as_room;
     }
-    act_check(act, read(lookups.ask_space(account, &inputs, &keys).await))
+    act_check(
+        act,
+        read(lookups.ask_space(account, &inputs, &keys).await.as_deref()),
+    )
 }
 
 /// What a lookup of the one setting gave: its value, or a read that failed
 /// when nothing answers or the value is no boolean.
-fn read(values: Option<Vec<Option<serde_json::Value>>>) -> PrivacyRead {
-    read_at(values.as_deref(), 0)
+fn read(values: Option<&[Option<serde_json::Value>]>) -> PrivacyRead {
+    read_at(values, 0)
 }
 
 /// The same of the setting at `at` in a lookup of several.

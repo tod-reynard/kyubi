@@ -7395,3 +7395,17 @@ Backfilled on 2026-12-19 (issue 2).
   ledger.
 - **Follow-up**: they are counted by the ticked targets.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on a value that is only read, style
+
+- **Check**: `check`'s `clippy` job, on a push of the working branch.
+- **Change under test**: rooms kept out of messages to several rooms
+  (D237).
+- **What failed**: `clippy::needless_pass_by_value` on `read` in
+  `kyubi-matrix`'s `account/read_only.rs`.
+- **Cause**: the function came to hand its argument on by reference when
+  a lookup of two settings was added. Clippy had not run locally: the
+  tests had, on the author's word that the push would lint it.
+- **Bug**: none.
+- **Follow-up**: it takes a slice.
+- **Model**: `claude-opus-5-6`, in Claude Code.
