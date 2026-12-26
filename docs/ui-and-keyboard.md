@@ -2624,7 +2624,9 @@ list (RL-20). Nothing is requested from the server to browse. The core's
 rule lists a room unless the account has left it or is banned from it,
 so an invited room is listed ([Q137](open-questions.md#for-the-user)),
 and since 2026-12-22 an invitation to a space too, as a room on the
-Rooms tab (RL-24). Such a row says "Invited" or "Asked to join"
+Rooms tab (RL-24), or on the tab of direct messages when `m.direct`
+names it, until the account joins it. Such a row says "Invited" or
+"Asked to join"
 ([Invitations and leaving](#invitations-and-leaving)).
 Every entry carries the browsed account's marker and opens through that
 account alone. When a space browser leaves the space whose tab the
@@ -4169,7 +4171,7 @@ each move the core takes there (`takes`):
 | either question | `escape` | `verification::CancelQuestion` |
 | `ResetPassword > Input` | `enter`, `escape` | `verification::SubmitResetPassword`, which sends the password and empties the field; `verification::CancelReset` |
 | `reset_approval` | `enter`, `o`, `c` | `verification::ResetApproved`: the user says they approved the reset on the server's page; `OpenApproval` and `CopyApproval`: open that page, or copy its address |
-| `reset` | `escape` | `verification::CancelReset`, while the server has not taken the new identity |
+| `reset` | `escape` | `verification::CancelReset`, once, while the server has not taken the new identity |
 | `reset_stopped` | `enter` | `verification::RetryReset`: the step that failed again |
 
 The panel shows the approval page's whole address, and opens it by the
