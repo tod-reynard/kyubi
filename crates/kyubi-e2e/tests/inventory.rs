@@ -43,13 +43,17 @@ enum Class {
     /// client, under an `OwnReadPermit` (KS-45, D114).
     OwnRead,
     /// An account's call of `Room::decrypt_event` in its own client, for a
-    /// replied-to message it fetched (D690).
+    /// replied-to message it fetched (D690), or for the type of an event
+    /// that its search for messages to delete read (D467).
     QuotedRead,
     /// A test's look at whether an invented account got a message's key.
     DevRead,
     /// The one upload of an attachment, under its `AttachmentPermit`
     /// (verification.md section 17, AT-7).
     AttachmentUpload,
+    /// The one upload of a picture the account is shown with, which asks
+    /// the core for its `AttachmentPermit` itself (D469).
+    OwnPictureUpload,
     /// A dev-only probe of the transport that uploads bytes it made itself.
     DevUpload,
     /// The one hand-over of a link to the operating system's browser, on
@@ -111,6 +115,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::QuotedRead,
     ),
     (
+        "crates/kyubi-matrix/src/key_pool.rs",
+        "read_type",
+        Class::QuotedRead,
+    ),
+    (
         "crates/kyubi-matrix/tests/device_block.rs",
         "reads",
         Class::DevRead,
@@ -119,6 +128,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/account/attachments.rs",
         "upload",
         Class::AttachmentUpload,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/attachments.rs",
+        "upload_own",
+        Class::OwnPictureUpload,
     ),
     (
         "crates/kyubi-e2e/src/bin/kyubi-leak-probe.rs",
@@ -902,6 +916,14 @@ fn no_upload_path_lacks_the_attachment_permit() {
         .filter(|(_, _, class)| *class == Class::AttachmentUpload)
         .collect();
     assert_eq!(uploads.len(), 1, "one shipping upload site");
+    let own = upload
+        .split("async fn upload_own(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("the upload of an own picture");
+    let asked = own.find("attachment_permit(").expect("it asks the core");
+    let sent = own.find(".upload(").expect("it uploads");
+    assert!(asked < sent, "the permit comes before the upload");
     let mut stray = Vec::new();
     for (path, text) in &files {
         if path == "crates/kyubi-e2e/tests/inventory.rs" {

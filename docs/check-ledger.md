@@ -8365,6 +8365,23 @@ Backfilled on 2026-12-19 (issue 2).
   moderation pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, two `inventory` tests on `/delete` and an own picture, slip
+
+- **Check**: `inventory::inventory_rows_name_code_that_exists` and
+  `inventory::every_lint_exception_is_a_sanctioned_site` of `kyubi-e2e`,
+  in the `check` run of the branch.
+- **Change under test**: `/delete` and `/myroomavatar` (D467, D469).
+- **What failed**: row 70 of the egress inventory named a function of
+  the core without its crate, and the list of sanctioned sites lacked
+  `read_type` and `upload_own`.
+- **Cause**: the tests of `kyubi-e2e` were not run beside those of the
+  changed crates, although the change added two lint exceptions.
+- **Bug**: none in kyubi.
+- **Follow-up**: both sites are on the list, and
+  `no_upload_path_lacks_the_attachment_permit` also holds `upload_own`
+  to asking for its permit before it uploads.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `person::a_known_device_is_blocked_at_once`, wrong test
 
 - **Check**: the `it` tests of `kyubi-matrix` in a cloud container, with

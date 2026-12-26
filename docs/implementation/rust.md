@@ -684,8 +684,10 @@ Each sanctioned function carries
   `Client::upload_encrypted_file`, and the account's and a room's
   `upload_avatar`) only in `kyubi_matrix::account::attachments::upload`,
   which takes the core's `AttachmentPermit` by value with the send-as
-  permit and the processed item
-  ([verification.md §17](../verification.md#17-attachment-decisions),
+  permit and the processed item, and, for the picture the account is
+  shown with in one room, in `upload_own` beside it, which asks the core
+  for that permit itself ([D469](../architecture.md#decision-records);
+  [verification.md §17](../verification.md#17-attachment-decisions),
   AT-7). It takes the processed bytes; an `AttachmentSource`, which may
   name a path and which no lint can see, is caught by `kyubi-e2e`'s
   inventory test (`no_upload_path_lacks_the_attachment_permit`). Two
