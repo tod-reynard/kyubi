@@ -34,9 +34,10 @@ use gpui_base::input::InputState;
 use kyubi_core::membership::{LeaveNotice, Offers, offers};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::membership::{
-    ChangeMembership, InCommon, Invitation, MembershipAsk, MembershipChange, MembershipError,
+    ChangeMembership, Invitation, MembershipAsk, MembershipChange, MembershipError,
     membership_reply,
 };
+use kyubi_matrix::account::person::PersonIn;
 use kyubi_matrix::account::rows::{Membership, RoomKey};
 use kyubi_matrix::account::spaces::space_reply;
 use kyubi_matrix::reason::Reason;
@@ -44,6 +45,7 @@ use kyubi_matrix::reason::Reason;
 use super::create_join::Arriving;
 use super::membership_view::marked;
 use super::people::label_of;
+use super::person::Whom;
 use super::reason_field::{chars, reason_field, typed};
 use super::sender_facts::known_in_short;
 use super::staged::InPlace as _;
@@ -312,13 +314,23 @@ pub struct InvitationSnap {
     pub verified: Option<&'static str>,
     /// Whether the invitation says that the room is encrypted.
     pub encrypted: bool,
-    /// How many rooms the account shares with them, as far as this device
-    /// knows, and the keys of those listed.
-    pub rooms: (usize, Vec<u64>),
+    /// The rooms the profile's accounts share with them, as far as they
+    /// know; none before the invited account said who they are.
+    pub rooms: CommonSnap,
     /// The same for spaces.
-    pub spaces: (usize, Vec<u64>),
+    pub spaces: CommonSnap,
     /// `accept`, `decline` or `withdraw` while that is out.
     pub sending: Option<&'static str>,
+}
+
+/// How many rooms, or spaces, a page says are shared, and which it lists.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CommonSnap {
+    /// How many there are.
+    pub all: usize,
+    /// Those listed: the window's number for each, and the positions of the
+    /// accounts in it, from 1.
+    pub listed: Vec<(u64, Vec<usize>)>,
 }
 
 /// The view model of a leave question.
@@ -334,11 +346,6 @@ pub struct LeavingSnap {
     pub warnings: Vec<&'static str>,
     /// How many characters the reason has.
     pub reason_chars: usize,
-}
-
-/// How many there are, and which are listed.
-fn keys(common: &InCommon) -> (usize, Vec<u64>) {
-    (common.all, common.listed.iter().map(|r| r.room.0).collect())
 }
 
 /// What a sent ask's outcome says in the window bar.
@@ -548,6 +555,20 @@ impl Workspace {
             known: known_in_short(read),
             reason: read.listed_reason.as_ref().map(marked),
         })
+    }
+
+    /// Whoever sent the invitation to `at`, once it was read, as a person
+    /// view shows them.
+    pub(super) fn sender_of(&self, at: AccountRoom) -> Option<Whom> {
+        let read = self.membership.invitation(at)?;
+        let user = read.inviter.user;
+        Some((at.0, PersonIn { room: at.1, user }))
+    }
+
+    /// Whoever sent an invitation that a panel shows the page of.
+    pub(super) fn invitation_senders(&self) -> HashSet<Whom> {
+        let pages = self.membership.scrolls.keys();
+        pages.filter_map(|(_, at)| self.sender_of(*at)).collect()
     }
 
     /// Reads the shown invitations of `account` again after its rooms
@@ -1029,6 +1050,7 @@ impl Workspace {
         }
         let offered = self.offers_for(account, room);
         let read = self.membership.invitation((account, room));
+        let common = self.common_with_sender((account, room));
         Some(InvitationSnap {
             kind: match (offered.accept, offered.withdraw) {
                 (true, _) => "invited",
@@ -1042,8 +1064,8 @@ impl Workspace {
                 .map_or(0, |reason| reason.text.chars().count()),
             verified: read.map(|i| i.verified.name()),
             encrypted: read.is_some_and(|i| i.encrypted),
-            rooms: read.map_or_default(|i| keys(&i.rooms)),
-            spaces: read.map_or_default(|i| keys(&i.spaces)),
+            rooms: common.as_ref().map_or_default(|c| c.rooms.snap()),
+            spaces: common.as_ref().map_or_default(|c| c.spaces.snap()),
             sending: self
                 .membership
                 .sent((account, room))

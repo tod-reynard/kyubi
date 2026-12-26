@@ -857,6 +857,7 @@ impl AccountModel {
             | AccountEvent::TextPreview { .. }
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::OlderPhotos(_)
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.

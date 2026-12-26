@@ -112,6 +112,7 @@ account.room_mark_failed warn reason:string
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string
+account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
 account.image_packs debug packs:number
 account.image_packs_asked debug rooms:number,ok:boolean

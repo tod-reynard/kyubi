@@ -5953,7 +5953,7 @@ impl fmt::Debug for crate::timeline_list::EventOpen {
     }
 }
 
-// What a file gives away (MX-1 to MX-11): kinds, settings, a size and counts.
+// What a file gives away (MX-1 to MX-15): kinds, settings, a size and counts.
 // No value a file holds comes to the core, so none can be written here. The
 // files a queue holds are left out of what it writes.
 debug_variants!(crate::exposure::TraceKind {
@@ -5974,6 +5974,11 @@ debug_variants!(crate::exposure::CheckOwn {
     Fetch
 });
 debug_variants!(crate::exposure::Look { No, Here, Fetch });
+debug_variants!(crate::exposure::End {
+    Arrived,
+    TooLarge,
+    Failed
+});
 debug_variants!(crate::exposure::TagGroup {
     Image,
     Exif,
@@ -5997,6 +6002,30 @@ debug_variants!(crate::exposure::TrackTag {
 impl fmt::Debug for crate::exposure::Checks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Checks").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::exposure::Tried {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::No => f.write_str("No"),
+            Self::Running => f.write_str("Running"),
+            Self::Done => f.write_str("Done"),
+            Self::Failed { check } => f.debug_struct("Failed").field("check", check).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::exposure::Asker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Drawn { newest } => f.debug_struct("Drawn").field("newest", newest).finish(),
+            Self::Older { check, runs } => f
+                .debug_struct("Older")
+                .field("check", check)
+                .field("runs", runs)
+                .finish(),
+        }
     }
 }
 
@@ -8704,7 +8733,7 @@ impl fmt::Debug for crate::text_file::RowModel {
     }
 }
 
-// The privacy audit (PD-1 to PD-16). What stands for an address, a name or a
+// The privacy audit (PD-1 to PD-19). What stands for an address, a name or a
 // server, and the time a device was seen, are not printed, and neither is the
 // number an account or a device has beyond this start of the app (D22, D30).
 debug_variants!(crate::privacy_audit::Severity { High, Medium, Info });
@@ -8747,6 +8776,7 @@ debug_variants!(crate::privacy_audit::Kind {
     Bound,
     PlainChats,
     Pictures,
+    HomeNetwork,
     Relaxed
 });
 
@@ -8768,6 +8798,7 @@ impl fmt::Debug for crate::privacy_audit::AccountFacts {
             .field("places", &self.places)
             .field("others", &self.others)
             .field("pool", &self.pool)
+            .field("sighting", &self.sighting)
             .finish_non_exhaustive()
     }
 }
@@ -8896,6 +8927,11 @@ impl fmt::Debug for crate::privacy_audit::Finding {
                 .field("account", account)
                 .field("places", places)
                 .field("others", others)
+                .finish(),
+            Self::HomeNetwork { account, marked } => f
+                .debug_struct("HomeNetwork")
+                .field("account", account)
+                .field("marked", marked)
                 .finish(),
             Self::Relaxed {
                 setting,
@@ -10048,6 +10084,48 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
         f.debug_struct("RoomSidebar")
             .field("list", &self.list)
             .field("keys", &self.keys)
+            .finish()
+    }
+}
+
+// What an address says (AF-1 to AF-11). An address and a network's number are
+// not printed (D22, D980), only what kind each is.
+debug_variants!(crate::address_facts::NetworkKind {
+    Home,
+    Vpn,
+    Hosting,
+    Other,
+    NotPublic,
+    Unknown
+});
+
+debug_variants!(crate::address_facts::Sighting { Home, Unexpected });
+
+debug_variants!(crate::address_facts::Marking {
+    Marked,
+    Already,
+    Full
+});
+
+debug_model!(
+    crate::address_facts::RangeModel => "RangeModel",
+    crate::address_facts::Table => "Table",
+    crate::address_facts::Place => "Place",
+);
+
+impl fmt::Debug for crate::address_facts::Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::V4(_) => "V4(..)",
+            Self::V6(_) => "V6(..)",
+        })
+    }
+}
+
+impl fmt::Debug for crate::address_facts::HomeNetworks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HomeNetworks")
+            .field("count", &self.numbers().len())
             .finish()
     }
 }

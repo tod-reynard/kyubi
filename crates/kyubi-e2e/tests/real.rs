@@ -395,6 +395,7 @@ impl Kyubi {
                 | AccountEvent::Preview { .. }
                 | AccountEvent::TextPreview { .. }
                 | AccountEvent::FileFacts { .. }
+                | AccountEvent::OlderPhotos(_)
                 | AccountEvent::ImagePacks { .. }
                 | AccountEvent::Mutes(_)
                 | AccountEvent::PutOut(_)

@@ -793,6 +793,7 @@ impl Held {
                 event: Some(id),
                 own: keys.is_own(sender),
                 echo: false,
+                time: event.time,
             },
             Arc::clone(&event.json),
             edited.then(|| Arc::clone(&text.json)),

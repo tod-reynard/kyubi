@@ -10,10 +10,10 @@ use super::places::{lemma_collect, lemma_exactly_the_places, lemma_places};
 use super::{
     Facts, FindingModel, ListedModel, SettingFacts, Severity, Shared, spec_audit, spec_bound_at,
     spec_collect, spec_common_at, spec_device_at, spec_exactly, spec_foreign, spec_foreign_holders,
-    spec_holders, spec_in_room, spec_is_found, spec_key_pool, spec_looser_at, spec_looser_rooms,
-    spec_looser_rooms_of, spec_number, spec_pictures_at, spec_places, spec_plain_chats_at,
-    spec_relaxed_at, spec_rooms_elsewhere_at, spec_same, spec_shared_room, spec_shared_rooms,
-    spec_sharer, spec_so_many, spec_time_zone_at, spec_value,
+    spec_holders, spec_home_network_at, spec_in_room, spec_is_found, spec_key_pool, spec_looser_at,
+    spec_looser_rooms, spec_looser_rooms_of, spec_number, spec_pictures_at, spec_places,
+    spec_plain_chats_at, spec_relaxed_at, spec_rooms_elsewhere_at, spec_same, spec_shared_room,
+    spec_shared_rooms, spec_sharer, spec_so_many, spec_time_zone_at, spec_value,
 };
 use vstd::prelude::*;
 
@@ -52,6 +52,7 @@ spec fn spec_given_by_some(facts: Facts, line: ListedModel) -> bool {
     ||| device(Severity::Info)
     ||| spec_given(|a: int| spec_time_zone_at(facts, a), Severity::High, n, line)
     ||| spec_given(|a: int| spec_pictures_at(facts, true, a), Severity::High, n, line)
+    ||| spec_given(|a: int| spec_home_network_at(facts, a), Severity::High, n, line)
     ||| spec_given(|a: int| spec_pictures_at(facts, false, a), Severity::Medium, n, line)
     ||| spec_given(|a: int| spec_bound_at(facts, a), Severity::Info, n, line)
     ||| spec_given(|a: int| spec_plain_chats_at(facts, a), Severity::Medium, n, line)
@@ -117,6 +118,7 @@ proof fn lemma_audit_holds_what_is_given(facts: Facts, line: ListedModel)
     hide(spec_device_at);
     hide(spec_relaxed_at);
     hide(spec_pictures_at);
+    hide(spec_home_network_at);
     hide(spec_bound_at);
     hide(spec_time_zone_at);
     hide(spec_plain_chats_at);
@@ -141,6 +143,7 @@ proof fn lemma_audit_holds_what_is_given(facts: Facts, line: ListedModel)
     lemma_collected_is_given(|x: int| spec_device_at(facts, Info, x), Info, d, line);
     lemma_collected_is_given(|a: int| spec_time_zone_at(facts, a), High, n, line);
     lemma_collected_is_given(|a: int| spec_pictures_at(facts, true, a), High, n, line);
+    lemma_collected_is_given(|a: int| spec_home_network_at(facts, a), High, n, line);
     lemma_collected_is_given(|a: int| spec_pictures_at(facts, false, a), Medium, n, line);
     lemma_collected_is_given(|a: int| spec_bound_at(facts, a), Info, n, line);
     lemma_collected_is_given(|a: int| spec_plain_chats_at(facts, a), Medium, n, line);
@@ -493,6 +496,10 @@ pub(super) proof fn lemma_audit_holds_what_is_found(facts: Facts, line: ListedMo
             let others = |a: int| spec_pictures_at(facts, false, a);
             assert(placed(account) == spec_pictures_at(facts, true, account));
             assert(others(account) == spec_pictures_at(facts, false, account));
+        },
+        FindingModel::HomeNetwork { account, .. } => {
+            let at = |a: int| spec_home_network_at(facts, a);
+            assert(at(account) == spec_home_network_at(facts, account));
         },
         FindingModel::Relaxed { setting, .. } => {
             if 0 <= setting < facts.settings@.len() {

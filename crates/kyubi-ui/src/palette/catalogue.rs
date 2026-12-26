@@ -413,8 +413,20 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         PRIVACY,
         IN_PRIVACY,
+        "privacy::ToggleAddress",
+        "Show or hide the selected account's IP address",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
         "privacy::ToggleAddresses",
-        "Show or hide the addresses",
+        "Show or hide the addresses of every account",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::MarkHomeNetwork",
+        "Mark the selected account's network as my home network, or take the mark off",
     ),
     one(
         PRIVACY,
@@ -670,6 +682,20 @@ pub(crate) const ROWS: &[Row] = &[
         "media::ShowExposed",
         "Go to your newest file that gives something away",
         "metadata exif location own privacy",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::CheckOlderPhotos",
+        "Download and check your older photos for what they give away",
+        "metadata exif location own privacy pictures scan",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::StopCheckingPhotos",
+        "Stop checking your older photos",
+        "metadata exif cancel download pictures scan",
     ),
     one(
         MESSAGE,

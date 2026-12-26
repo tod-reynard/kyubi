@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 76;
+pub const PROTOCOL_VERSION: u32 = 77;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1671,14 +1671,24 @@ pub struct AddAccountSnapshot {
     pub left: Option<String>,
 }
 
-/// The rooms, or the spaces, the account shares with the sender of an
-/// invitation, as far as the device knows.
+/// The rooms, or the spaces, the profile's accounts share with the sender of
+/// an invitation, as far as the device knows.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InCommonSnapshot {
     /// How many there are.
     pub all: usize,
-    /// `room:<k>`: those the page lists, in its order.
-    pub listed: Vec<String>,
+    /// Those the page lists, in its order.
+    pub listed: Vec<CommonRoomSnapshot>,
+}
+
+/// One of them, by its number in the window.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CommonRoomSnapshot {
+    /// `shared:<k>`, as a person view gives it.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `acct:<n>`: the accounts in it.
+    pub accounts: Vec<String>,
 }
 
 /// What a panel says of a room the account was removed from or banned from,
@@ -1718,9 +1728,9 @@ pub struct InvitationSnapshot {
     pub verified: Option<String>,
     /// Whether the invitation says that the room is encrypted.
     pub encrypted: bool,
-    /// The rooms the account shares with them.
+    /// The rooms the profile's accounts share with them.
     pub rooms: InCommonSnapshot,
-    /// The spaces the account shares with them.
+    /// The spaces the profile's accounts share with them.
     pub spaces: InCommonSnapshot,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,
