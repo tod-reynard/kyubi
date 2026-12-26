@@ -5337,7 +5337,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and a11y tests pin `en`.
 
 - [ ] Themes ([plan](docs/plans/runtime-theming.md),
-      [D880 to D889, D1000 to D1002](docs/architecture.md#decision-records)).
+      [D880 to D889, D1000 to D1003](docs/architecture.md#decision-records)).
       *Problem:* Kyubi has one look, its four colour schemes are
       constants, and corners, spacing and fonts are too.
       *Intended outcome:* theme directories with colours, shape, fonts,

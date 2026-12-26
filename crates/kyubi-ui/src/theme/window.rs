@@ -144,7 +144,10 @@ impl Tokens {
     /// `ground`, the background or the surface, as a part of the window is
     /// painted that something shows through.
     pub(crate) fn through(&self, ground: Hsla) -> Hsla {
-        ground.opacity(f32::from(self.cover_of(ground)) / 100.)
+        Hsla {
+            a: f32::from(self.cover_of(ground)) / 100.,
+            ..ground
+        }
     }
 
     /// How much of `ground` covers what shows through it.

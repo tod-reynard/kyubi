@@ -13808,3 +13808,27 @@ their computer, and it was never chosen to be read on Kyubi's surfaces.
 
 Reason: `gpui` 0.3.0 draws neither noise nor tiles, and a tile that is
 always the same costs a few quads a frame.
+
+### D1003. A high-contrast scheme that a theme leaves out is made from its ordinary one (accepted; the shares are proposed)
+
+- **Which value counts** stays as in D881: the user's own, then the
+  high-contrast schemes of the theme and of what it extends. A value
+  that none of them has comes from the ordinary scheme of the same
+  brightness, made stronger, where one of those themes sets that. Only
+  then comes Kyubi's own high-contrast scheme.
+- **Made stronger** means: every ground is mixed two thirds of the way
+  to white in a light scheme and to black in a dark one (**proposed**).
+  Text and names are then moved by the fewest steps to 7:1 on every
+  ground, the lines of controls to 4.5:1. What is filled with a colour
+  has 7:1 on every ground, and its text 7:1 on it. A theme's hues stay
+  where they were.
+- **It always works**, whatever colours the theme has, which the core
+  proves (component 172). So no theme can leave someone who needs
+  contrast without it, and a theme's author has to write two schemes
+  instead of four.
+- What nothing is read on or by, such as a line between rows, is taken
+  from the others.
+
+Reason: until now a theme without such a scheme lost all of its look
+where the system asks for contrast. WCAG 2.2's 7:1 (SC 1.4.6) is what
+Kyubi's own high-contrast schemes hold (D400).
