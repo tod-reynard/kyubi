@@ -15,10 +15,13 @@ use std::time::Duration;
 use kyubi_core::encrypted_state::Shown;
 use kyubi_matrix::account::actor::{Command, Options};
 use kyubi_matrix::account::encrypted_state::StateMarks;
+use kyubi_matrix::account::moderation::{Failure, ModerationCommand, stopper};
+use kyubi_matrix::account::room_admin::{EditAnswer, RoomChange, RoomEdit};
 use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoCommand};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::RoomId;
-use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use matrix_sdk_base::crypto::olm::ExportedRoomKey;
 use matrix_sdk_base::crypto::types::EventEncryptionAlgorithm;
 use matrix_sdk_base::crypto::vodozemac::Curve25519PublicKey;
@@ -26,6 +29,7 @@ use matrix_sdk_base::crypto::vodozemac::megolm::{
     GroupSession, InboundGroupSession, SessionConfig,
 };
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 
 use crate::actor_timelines::{Account, ROOM, create};
 
@@ -565,6 +569,16 @@ async fn what_an_encrypted_event_may_not_say_does_not_count() {
             ),
         ],
     );
+    // Those that come with the sync itself pass through the SDK first (D1095).
+    let rules = (
+        "m.room.join_rules",
+        Some(""),
+        json!({ "join_rule": "public" }),
+    );
+    let synced = [
+        session.seal("$rules:hs.test", 20, "m.room.join_rules:", rules),
+        name(&mut session, "$last:hs.test", 21, "Garden"),
+    ];
     let mut account = start("sealed-forged", &server, &[&session]).await;
     account
         .until(|account| marks(account).is_some_and(|marks| marks.avatar == Shown::Sealed))
@@ -577,6 +591,10 @@ async fn what_an_encrypted_event_may_not_say_does_not_count() {
         (marks.name, marks.topic),
         (Shown::PlainMarked, Shown::Nothing)
     );
+    server.tell(&synced);
+    account
+        .until(|account| listed(account) == Some("Garden"))
+        .await;
     let room = account.client.joined_rooms().remove(0);
     for (kind, key) in [
         ("m.room.power_levels", ""),
@@ -585,6 +603,7 @@ async fn what_an_encrypted_event_may_not_say_does_not_count() {
         let held = room.get_state_event(kind.into(), key).await;
         assert!(held.expect("the store is read").is_none(), "{kind}");
     }
+    assert_eq!(room.join_rule(), None);
     account.stop().await;
 }
 
@@ -609,5 +628,55 @@ async fn a_room_without_it_is_never_asked_about() {
     assert_eq!(asked(&account).await.0, 0);
     assert_eq!(marks(&account), None);
     assert_eq!(listed(&account), Some("Loud"));
+    account.stop().await;
+}
+
+/// Once a room's state is encrypted it stays so (ES-3): where the room no
+/// longer says it is, a new name isn't sent in the clear, and isn't sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_is_not_sent_in_the_clear_where_the_flag_is_gone() {
+    let mut session = Session::new();
+    let server = Server::new(
+        first(true),
+        vec![name(&mut session, "$name:hs.test", 10, "Garden")],
+    );
+    let mut account = start("sealed-downgrade", &server, &[&session]).await;
+    let own = account.client.user_id().expect("logged in").to_string();
+    account
+        .until(|account| listed(account) == Some("Garden"))
+        .await;
+    let plain = json!({ "algorithm": "m.megolm.v1.aes-sha2" });
+    server.tell(&[
+        state("m.room.encryption", "", "$plain2:hs.test", 20, &plain),
+        name(&mut session, "$name2:hs.test", 21, "Orchard"),
+    ]);
+    account
+        .until(|account| listed(account) == Some("Orchard"))
+        .await;
+    let levels = json!({ "users": { own: 100 } });
+    Mock::given(path_regex(r"/state/m\.room\.power_levels/$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(levels))
+        .mount(account.server.server())
+        .await;
+
+    let (answers, mut heard) = mpsc::unbounded_channel();
+    let (_stopper, stop) = stopper();
+    let change = RoomChange {
+        room: account.room,
+        edit: RoomEdit::Name("Beans".into()),
+        agreed: None,
+    };
+    account.command(Command::Moderation(ModerationCommand::Edit {
+        changes: vec![change],
+        dry: false,
+        stop,
+        answers,
+    }));
+    let (_, answer) = heard.recv().await.expect("an answer");
+    assert_eq!(answer, EditAnswer::Failed(Failure::NotEncrypted));
+    let requests = account.server.server().received_requests().await;
+    let sent = requests.unwrap_or_default().into_iter();
+    let sent = sent.filter(|r| r.method.as_str() == "PUT" && r.url.path().contains("/state/"));
+    assert_eq!(sent.count(), 0);
     account.stop().await;
 }

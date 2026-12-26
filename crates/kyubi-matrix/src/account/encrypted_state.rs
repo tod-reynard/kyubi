@@ -39,7 +39,8 @@ use kyubi_core::encrypted_state::{
 use kyubi_core::timing::delay_in;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::deserialized_responses::{
-    RawAnySyncOrStrippedState, TimelineEvent, VerificationLevel, VerificationState,
+    RawAnySyncOrStrippedState, TimelineEvent, TimelineEventKind, UnableToDecryptReason,
+    VerificationLevel, VerificationState,
 };
 use matrix_sdk::ruma::api::client::sync::sync_events::msc4186;
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
@@ -66,7 +67,7 @@ use crate::storage::keys::random_seed;
 use crate::storage::sealed::{Purpose, open, seal};
 
 /// The type an encrypted state event has.
-const ENCRYPTED: &str = "m.room.encrypted";
+pub(super) const ENCRYPTED: &str = "m.room.encrypted";
 /// The event that says whether a room's state is encrypted.
 const ENCRYPTION: &str = "m.room.encryption";
 /// Its fields that say so: the proposal's own name, and the unstable one that
@@ -284,7 +285,8 @@ impl Reader {
             ask_at: None,
         };
         for room in reader.parts.client.joined_rooms() {
-            if room.encryption_state().is_encrypted() {
+            let known = reader.kept.rooms.contains_key(room.room_id());
+            if known || room.encryption_state().is_encrypted() {
                 reader.look(&room).await;
             }
         }
@@ -639,7 +641,7 @@ struct Answer {
 /// Whether Kyubi reads a state of type `kind` from an encrypted event: not
 /// those that it sends in the clear itself, which a homeserver acts on or
 /// knows anyway (D1092). The plain value is the one that is in force there.
-fn is_sealed(kind: &str) -> bool {
+pub(super) fn is_sealed(kind: &str) -> bool {
     matches!(sending(kind, Some(true), true), Sending::Sealed)
 }
 
@@ -810,6 +812,37 @@ fn nothing(
     Some(Raw::new(&event).ok()?.cast_unchecked())
 }
 
+/// What an encrypted state event that was fetched by itself says now.
+pub(super) enum Inside {
+    /// This content.
+    Content(Map<String, Value>),
+    /// Something that this account can't read.
+    Locked,
+    /// Nothing that counts: the plain value does.
+    Nothing,
+}
+
+/// Reads an encrypted state event that was fetched by itself, as the reader
+/// does.
+pub(super) async fn inside(room: &Room, raw: &Raw<AnySyncStateEvent>) -> Inside {
+    let head = Head::of(raw);
+    let named = head
+        .as_ref()
+        .and_then(|head| head.state_key.split_once(':'));
+    let (Some(head), Some(named)) = (&head, named) else {
+        return Inside::Locked;
+    };
+    let opened = open_event(room, raw, head, named).await;
+    match (opened.sealed, opened.inner.as_ref().and_then(Head::of)) {
+        (Sealed::Open, Some(inner)) => match inner.content {
+            Value::Object(content) => Inside::Content(content),
+            _ => Inside::Nothing,
+        },
+        (Sealed::Locked, _) => Inside::Locked,
+        _ => Inside::Nothing,
+    }
+}
+
 /// Decrypts an encrypted state event, whose packed key names `named`.
 async fn open_event(
     room: &Room,
@@ -842,6 +875,13 @@ async fn open_event(
     let Some(event) = read_own_state(room, event).await else {
         return without(Sealed::Locked);
     };
+    // With the feature that sending needs, the SDK compares what is inside
+    // with the packed key too.
+    if let TimelineEventKind::UnableToDecrypt { utd_info, .. } = &event.kind
+        && utd_info.reason == UnableToDecryptReason::StateKeyVerificationFailed
+    {
+        return refused(Reading::OtherState);
+    }
     let Some(info) = event.encryption_info() else {
         return without(Sealed::Locked);
     };

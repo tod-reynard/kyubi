@@ -11,7 +11,7 @@
 //! against a rule written here and against matrix-sdk's own
 //! `Room::pin_event`. Every identifier is synthetic.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::AccountEvent;
@@ -25,7 +25,7 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedEventId, owned_event_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
-use matrix_sdk::test_utils::wiremock::{Mock, MockGuard, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::{Mock, MockGuard, Request, ResponseTemplate};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder};
 use serde_json::json;
@@ -101,6 +101,8 @@ async fn account_of(
         joined = joined.add_timeline_event(message.clone());
     }
     let sdk_room: Room = server.sync_room(&client, joined).await;
+    // The room isn't encrypted, as a real homeserver says when it is asked.
+    server.mock_room_state_encryption().plain().mount().await;
     let timeline = Arc::new(
         TimelineBuilder::new(&sdk_room)
             .build()
@@ -650,4 +652,100 @@ async fn the_pinned_list_arrives_as_rows_and_unpins() {
         .command(PinCommand::CloseList { room }, |_| None)
         .await;
     a.pins.stop();
+}
+
+/// In a room whose state is encrypted the list leaves encrypted (D1092), and
+/// the next change is made to the encrypted list, not to an older plain one.
+/// A list that this account can't read is left alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pinned_list_leaves_encrypted_where_the_rooms_state_is() {
+    const SECOND: &str = "$second:hs.test";
+    let messages = [message(), message_of(SECOND, "again", 1)];
+    let mut a = account_of(None, &messages).await;
+    let encryption: Raw<AnySyncStateEvent> = serde_json::from_value(json!({
+        "type": "m.room.encryption",
+        "event_id": "$encryption:hs.test",
+        "sender": "@other:hs.test",
+        "state_key": "",
+        "origin_server_ts": 1_699_999_999_000_u64,
+        "content": {
+            "algorithm": "m.megolm.v1.aes-sha2",
+            "io.element.msc4362.encrypt_state_events": true,
+        },
+    }))
+    .expect("raw state");
+    let room = JoinedRoomBuilder::new(a.sdk_room.room_id()).add_state_event(encryption);
+    let client = a.sdk_room.client();
+    a.server.sync_room(&client, room).await;
+    a.server.mock_crypto_endpoints_preset().await;
+    a.server.mock_get_members().ok(Vec::new()).mount().await;
+    a.serve_list(Some(&["$old:hs.test"])).await;
+
+    // The homeserver keeps the encrypted list, and says so.
+    let kept: Arc<Mutex<Option<serde_json::Value>>> = Arc::default();
+    let own = client.user_id().expect("logged in").to_owned();
+    let has = Arc::clone(&kept);
+    Mock::given(path_regex(
+        r"/state/m\.room\.encrypted/m\.room\.pinned_events(:|%3A)$",
+    ))
+    .respond_with(move |request: &Request| {
+        let mut kept = has.lock().expect("no test panicked");
+        if request.method.as_str() == "PUT" {
+            *kept = serde_json::from_slice(&request.body).ok();
+            return ResponseTemplate::new(200).set_body_json(json!({ "event_id": "$sent" }));
+        }
+        assert_eq!(request.url.query(), Some("format=event"));
+        match &*kept {
+            Some(content) => ResponseTemplate::new(200).set_body_json(json!({
+                "type": "m.room.encrypted",
+                "event_id": "$sent",
+                "sender": own,
+                "state_key": "m.room.pinned_events:",
+                "origin_server_ts": 1_700_000_000_000_u64,
+                "content": content,
+            })),
+            None => ResponseTemplate::new(404)
+                .set_body_json(json!({ "errcode": "M_NOT_FOUND", "error": "none" })),
+        }
+    })
+    .mount(a.server.server())
+    .await;
+
+    let (first, second) = (a.message_row().await, a.row_of("again").await);
+    assert!(matches!(
+        a.change(true, first).await,
+        Ok(PinChange::Changed)
+    ));
+    let sent = kept.lock().expect("no test panicked").clone();
+    let sent = sent.expect("an encrypted list").to_string();
+    assert!(
+        sent.contains("ciphertext") && !sent.contains("hello"),
+        "{sent}"
+    );
+    // It holds the first one now, and not the second.
+    assert!(matches!(
+        a.change(true, first).await,
+        Ok(PinChange::Unchanged)
+    ));
+    assert!(matches!(
+        a.change(true, second).await,
+        Ok(PinChange::Changed)
+    ));
+    assert!(matches!(
+        a.change(false, first).await,
+        Ok(PinChange::Changed)
+    ));
+    assert!(matches!(
+        a.change(false, first).await,
+        Ok(PinChange::Unchanged)
+    ));
+
+    if let Some(content) = &mut *kept.lock().expect("no test panicked") {
+        content["session_id"] = json!("another");
+    }
+    assert!(matches!(
+        a.change(true, first).await,
+        Err(PinError::Unreadable)
+    ));
+    assert_eq!(a.sent_lists().await, [] as [serde_json::Value; 0]);
 }

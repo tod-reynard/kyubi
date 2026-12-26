@@ -5,6 +5,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Upstream's code but for one line, which upstream's own checks are for (D1095).
+exclude = ["crates/matrix-sdk-base"]
 # Only shipping crates. The dev-only crates (kyubi-automation,
 # kyubi-automation-proto, kyubi-ctl, kyubi-e2e-peer, kyubi-e2e) are built
 # with --workspace or -p, never by a bare `cargo build`.
@@ -91,7 +93,8 @@ jiff = "1.0.2"
 unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
-matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "qrcode", "sso-login"] }
+# `experimental-encrypted-state-events` is for sending alone (D1095).
+matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "experimental-encrypted-state-events", "qrcode", "sso-login"] }
 # matrix-sdk-base writes its store traits with it, and the message index
 # (D890) stands in for one of them.
 async-trait = "0.1.92"
@@ -248,6 +251,8 @@ x11rb = "0.13.2"
 # SQLite with page encryption in place of plain SQLite (D630).
 [patch.crates-io]
 libsqlite3-sys = { path = "crates/libsqlite3-sys" }
+# Reads no encrypted room state by itself; Kyubi does (D1095).
+matrix-sdk-base = { path = "crates/matrix-sdk-base" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends

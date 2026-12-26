@@ -233,7 +233,7 @@ impl LongSettings {
 /// What the store says of a room's encryption, for the core.
 fn encryption(room: &Room) -> Encryption {
     match room.encryption_state() {
-        EncryptionState::Encrypted => Encryption::Encrypted,
+        EncryptionState::Encrypted | EncryptionState::StateEncrypted => Encryption::Encrypted,
         EncryptionState::NotEncrypted => Encryption::Clear,
         EncryptionState::Unknown => Encryption::Unknown,
     }

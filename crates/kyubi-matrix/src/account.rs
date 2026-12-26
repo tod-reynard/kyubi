@@ -92,6 +92,7 @@ pub mod services;
 mod space_children;
 pub mod space_edits;
 pub mod spaces;
+mod state_writes;
 pub mod texts;
 pub mod threads;
 pub mod tor_service;

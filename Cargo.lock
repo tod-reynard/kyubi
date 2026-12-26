@@ -5822,8 +5822,6 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-base"
 version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa5d62245c268260e959f9d3024e635f084c98955d52273772cf2260be317850"
 dependencies = [
  "as_variant",
  "assert_matches",

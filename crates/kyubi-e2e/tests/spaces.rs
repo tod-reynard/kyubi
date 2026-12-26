@@ -29,7 +29,6 @@ use matrix_sdk::ruma::api::client::room::create_room::v3::{
     CreationContent, Request as CreateRoom, RoomPreset,
 };
 use matrix_sdk::ruma::events::StateEventType;
-use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::room::RoomType;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{Int, OwnedRoomId};
@@ -104,10 +103,7 @@ async fn kyubi_pages_a_space_joins_a_child_and_browses_as_another_account() {
         .server_name()
         .to_owned();
     owner
-        .client()
-        .get_room(&team.room_id)
-        .expect("peer-a is in team")
-        .send_state_event_for_key(&annex, SpaceChildEventContent::new(vec![server]))
+        .add_to_space(&team.room_id, &annex, server)
         .await
         .expect("peer-a adds the annex to team");
 

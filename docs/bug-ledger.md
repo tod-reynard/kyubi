@@ -11558,3 +11558,22 @@ found is answered under I or V, which would have come before it.
   `a_restart_knows_the_encrypted_name_and_the_plain_one_before_it`,
   which fails when nothing is kept.
 - **Fixed by**: this entry's commit: they are in the sealed record.
+
+### B1237. 2026-12-26, a fixed flaw in a crate we keep a copy of would go unreported
+
+- **Found by**: an agent, trying `cargo deny check advisories` on a
+  folder with an old version of a crate that has two known flaws, before
+  a third copy went in (D1095).
+- **Where**: `just deny`, for `crates/libsqlite3-sys` and
+  `crates/wiremock`.
+- **What goes wrong**: cargo-deny looks up only crates that come from
+  crates.io, so nobody would have been told of a flaw in the two copies.
+  None was known on this day.
+- **Since**: D630 and D337, which brought the copies in.
+- **Would have caught it first**: a canary for `just deny`, as
+  `just lint-canary` is one for clippy: a crate with a known flaw, held
+  in each of the ways our manifests hold one.
+- **Regression test**: `scripts/deny-copies.py matrix-sdk-base@0.14.0`
+  names both flaws; no test runs it.
+- **Fixed by**: this entry's commit: `just deny` asks for the published
+  version of every copy.

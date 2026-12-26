@@ -31,7 +31,8 @@ use kyubi_core::wrong_account;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::deserialized_responses::RawSyncOrStrippedState;
 use matrix_sdk::ruma::api::client::membership::{ban_user, kick_user, unban_user};
-use matrix_sdk::ruma::api::client::state::{get_state_event_for_key, send_state_event};
+use matrix_sdk::ruma::api::client::state::get_state_event_for_key;
+use matrix_sdk::ruma::api::client::state::get_state_event_for_key::v3::StateEventFormat;
 use matrix_sdk::ruma::api::error::{ErrorKind, RetryAfter};
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::{
@@ -41,16 +42,19 @@ use matrix_sdk::ruma::events::{AnyStateEventContent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::{Client, EncryptionState, ROOM_VERSION_RULES_FALLBACK, Room, RoomState};
+use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
+use super::encrypted_state::{self, Inside};
 use super::members::{self, Member};
 use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
+use super::state_writes::{encrypts_state, not_sent, send_state};
 use crate::log_events;
 use crate::reason::Reason;
 use crate::room::invite_without_history;
@@ -141,6 +145,10 @@ pub enum Failure {
     /// The homeserver refused for another reason.
     #[error("the homeserver could not do it")]
     Refused,
+    /// The room's name, topic and other state are encrypted, and this could
+    /// not be, so nothing was sent (D1092).
+    #[error("it could not be encrypted, so it was not sent")]
+    NotEncrypted,
     /// No usable answer came back: the homeserver may have done it.
     #[error("no answer came back, and the homeserver may have done it")]
     Unclear,
@@ -172,6 +180,7 @@ impl Failure {
             Self::NotAllowed => "not_allowed",
             Self::TooManyTries => "too_many_tries",
             Self::Refused => "refused",
+            Self::NotEncrypted => "not_encrypted",
             Self::Unclear => "unclear",
             Self::HistoryUnshared => "history_unshared",
             Self::ReasonNotSent => "reason_not_sent",
@@ -762,12 +771,66 @@ pub(super) async fn state(
     key: &str,
     stop: &mut Stop,
 ) -> Result<Option<Map<String, Value>>, Failure> {
-    let request = get_state_event_for_key::v3::Request::new(
+    let content = fetched(
+        client,
+        room,
+        event_type,
+        key,
+        StateEventFormat::Content,
+        stop,
+    )
+    .await?;
+    content
+        .map(|content| serde_json::from_str(content.get()).map_err(|_unread| Failure::Unreadable))
+        .transpose()
+}
+
+/// As [`state`], but in a room whose state is encrypted what the encrypted
+/// event says, where one counts (D1092).
+///
+/// # Errors
+///
+/// [`Failure::Unreadable`] also where this account can't decrypt it.
+pub(super) async fn newest(
+    keys: &Keys,
+    room: &Room,
+    event_type: StateEventType,
+    key: &str,
+    stop: &mut Stop,
+) -> Result<Option<Map<String, Value>>, Failure> {
+    let client = room.client();
+    let kind = event_type.to_string();
+    if encrypted_state::is_sealed(&kind) && encrypts_state(keys, room).await == Some(true) {
+        let packed = format!("{kind}:{key}");
+        let sealed = StateEventType::from(encrypted_state::ENCRYPTED);
+        let format = StateEventFormat::Event;
+        if let Some(event) = fetched(&client, room, sealed, &packed, format, stop).await? {
+            match encrypted_state::inside(room, &Raw::from_json(event)).await {
+                Inside::Content(content) => return Ok(Some(content)),
+                Inside::Locked => return Err(Failure::Unreadable),
+                Inside::Nothing => {}
+            }
+        }
+    }
+    state(&client, room, event_type, key, stop).await
+}
+
+/// One state event as the homeserver holds it now, or its content alone.
+async fn fetched(
+    client: &Client,
+    room: &Room,
+    event_type: StateEventType,
+    key: &str,
+    format: StateEventFormat,
+    stop: &mut Stop,
+) -> Result<Option<Box<RawValue>>, Failure> {
+    let mut request = get_state_event_for_key::v3::Request::new(
         room.room_id().to_owned(),
         event_type,
         key.to_owned(),
     );
-    let answer = patiently(stop, || {
+    request.format = format;
+    patiently(stop, || {
         let request = client.send(request.clone()).with_request_config(once());
         async move {
             match request.await {
@@ -785,15 +848,13 @@ pub(super) async fn state(
     .map_err(|failure| match failure {
         Failure::Stopped => Failure::Stopped,
         _ => Failure::Unreadable,
-    })?;
-    answer
-        .map(|content| serde_json::from_str(content.get()).map_err(|_unread| Failure::Unreadable))
-        .transpose()
+    })
 }
 
-/// Writes one state event with an empty state key, in one try.
+/// Writes one state event with an empty state key, in one try, encrypted
+/// where the room's state is (D1092).
 pub(super) async fn write_state(
-    client: &Client,
+    keys: &Keys,
     room: &Room,
     event_type: StateEventType,
     content: &Map<String, Value>,
@@ -802,16 +863,18 @@ pub(super) async fn write_state(
     let raw: Raw<AnyStateEventContent> = Raw::new(content)
         .map_err(|_unwritten| Failure::Refused)?
         .cast_unchecked();
-    let request = send_state_event::v3::Request::new_raw(
-        room.room_id().to_owned(),
-        event_type,
-        String::new(),
-        raw,
-    );
-    let request = client.send(request).with_request_config(once());
-    tries
-        .send(async move { request.await.map(|_event| ()).map_err(Into::into) })
-        .await
+    let mut unsealed = false;
+    let sent = tries
+        .send(async {
+            let sent = send_state(keys, room, (&event_type, ""), raw, Some(once())).await;
+            unsealed = sent.as_ref().is_err_and(not_sent);
+            sent
+        })
+        .await;
+    if unsealed {
+        return Err(Failure::NotEncrypted);
+    }
+    sent
 }
 
 /// The client's room of `key`.
@@ -1140,7 +1203,7 @@ impl Run<'_> {
             }
         }
         let written = write_state(
-            self.client,
+            self.keys,
             &room,
             StateEventType::RoomPowerLevels,
             &standing.content,

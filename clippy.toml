@@ -64,6 +64,11 @@ disallowed-methods = [
   { path = "matrix_sdk::Client::knock", reason = "only kyubi_matrix::account::knocking, under a KnockPermit (D740)" },
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   { path = "matrix_sdk_ui::spaces::leave::LeaveSpaceHandle::leave", reason = "calls Room::leave on each room; use kyubi_matrix::account::membership::leave_listed (D281)" },
+  # A room's state is sent in one place, which asks the core for its form (D1092).
+  # Sanctioned site: kyubi_matrix::account::state_writes. enable_encryption's own event always leaves in the clear.
+  { path = "matrix_sdk::Room::send_state_event", reason = "encrypts by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::send_state_event_for_key", reason = "encrypts by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::send_state_event_raw", reason = "encrypts by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
   # Pooled decryption only under the core's KeyPoolPermit (D46).
   { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690) or encrypted state (D1090)" },
 

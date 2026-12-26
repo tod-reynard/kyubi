@@ -420,6 +420,7 @@ pub(super) fn answer_text(answer: Answer) -> String {
             Failure::NotAllowed => "The homeserver does not allow it",
             Failure::TooManyTries => "The homeserver wants a longer pause",
             Failure::Refused => "The homeserver could not do it",
+            Failure::NotEncrypted => "Not sent: it could not be encrypted",
             Failure::Unclear => "No answer; it may be done",
             Failure::HistoryUnshared => {
                 "The invitation with the earlier messages did not go through"

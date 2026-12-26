@@ -285,6 +285,13 @@ check = [
   { crate = "matrix-sdk", after = "0.20.1", file = "src/authentication/oauth/mod.rs", has = "pub (?:async )?fn login_with_device_code" },
 ]
 
+[sdk-encrypted-state]
+for = "matrix-sdk encrypting room state without reading it by itself too"
+holds_up = "kyubi patches in a matrix-sdk-base of its own (D1095)"
+then = "read `experimental-encrypted-state-events` in the release; if the reading is apart from the sending, remove crates/matrix-sdk-base and its patch, or else unpack the release there and set `after` to it"
+report = "not sent"
+check = [{ crate = "matrix-sdk-base", after = "0.20.1" }]
+
 [sdk-event-focused-lookup]
 for = "matrix-sdk telling whether a key is held from a later index only, or finding events of an event-focused view"
 holds_up = "such a view does not ask the backup for that key (KS-42, KS-45)"

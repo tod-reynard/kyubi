@@ -35,6 +35,8 @@ const ROOM: &str = "!room:a.example";
 const ADA: &str = "@ada:a.example";
 const BEN: &str = "@ben:b.example";
 const CLEO: &str = "@cleo:c.example";
+/// The user of a mock server's client.
+const OWN: &str = "@example:localhost";
 const NEW: &str = "@new:d.example";
 
 /// The content of each state event, by room, type and key.
@@ -84,7 +86,13 @@ impl Respond for Held {
             return match part(1) {
                 "state" => {
                     let key = (part(0).into(), part(2).into(), part(3).into());
+                    let whole = request.url.query() == Some("format=event");
                     match self.state.lock().expect("lock").get(&key) {
+                        Some(content) if whole => ok(json!({
+                            "type": part(2), "state_key": part(3), "content": content,
+                            "sender": OWN, "event_id": "$sent", "origin_server_ts": 1,
+                            "room_id": part(0),
+                        })),
                         Some(content) => ok(content.clone()),
                         None => ResponseTemplate::new(404)
                             .set_body_json(json!({"errcode": "M_NOT_FOUND", "error": "none"})),
@@ -179,7 +187,7 @@ impl Held {
 }
 
 struct Fixture {
-    _server: MatrixMockServer,
+    server: MatrixMockServer,
     client: Client,
     keys: Keys,
     /// What says whether the room is read-only for the account (D350).
@@ -232,7 +240,7 @@ async fn fixture_with(more: impl FnOnce(&Held)) -> Fixture {
     server.sync_room(&client, builder).await;
     let keys = Keys::default();
     Fixture {
-        _server: server,
+        server,
         gate: ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None),
         client,
         keys,
@@ -839,4 +847,70 @@ async fn a_setting_is_compared_with_the_homeservers() {
         f.edit(RoomEdit::Encrypt, None).await,
         EditAnswer::Refused(EditRefusal::Unchanged)
     );
+}
+
+/// Turns the room's encryption on, with its state too, and has the
+/// homeserver ask `level` for encrypted state.
+fn sealed(held: &Held, level: u64) {
+    held.set(
+        "m.room.encryption",
+        "",
+        json!({
+            "algorithm": "m.megolm.v1.aes-sha2",
+            "io.element.msc4362.encrypt_state_events": true,
+        }),
+    );
+    held.set("m.room.name", "", json!({ "name": "The old den" }));
+    let mut levels = held.get("m.room.power_levels");
+    levels["events"]["m.room.encrypted"] = json!(level);
+    held.set("m.room.power_levels", "", levels);
+}
+
+/// In a room whose state is encrypted a name and a topic leave encrypted,
+/// under the type and key they are, and what a homeserver acts on leaves as
+/// it is (ES-5, D1092). The next change starts from the encrypted value.
+#[tokio::test]
+async fn a_name_leaves_encrypted_where_the_rooms_state_is() {
+    let f = fixture_with(|held| sealed(held, 50)).await;
+    f.server.mock_crypto_endpoints_preset().await;
+    for edit in [
+        RoomEdit::Name("The den".into()),
+        RoomEdit::Topic("Foxes".into()),
+        RoomEdit::Name("The burrow".into()),
+    ] {
+        assert_eq!(f.edit(edit, None).await, EditAnswer::Done);
+        let sent = f.held.sent();
+        assert_eq!(sent.len(), 1);
+        for (kind, body) in sent {
+            assert_eq!(kind, "m.room.encrypted");
+            assert_eq!(body["algorithm"], "m.megolm.v1.aes-sha2");
+            let body = body.to_string();
+            assert!(!body.contains("den") && !body.contains("Foxes"), "{body}");
+        }
+    }
+    let state = f.held.state.lock().expect("lock").clone();
+    let sealed = state
+        .keys()
+        .filter(|(_, kind, _)| kind == "m.room.encrypted");
+    let sealed: Vec<_> = sealed.map(|(_, _, key)| key.as_str()).collect();
+    assert_eq!(sealed, ["m.room.name:", "m.room.topic:"]);
+    assert_eq!(f.held.get("m.room.name"), json!({ "name": "The old den" }));
+
+    let edit = f.edit(deny("bad.example"), None).await;
+    assert_eq!(edit, EditAnswer::Done);
+    let sent = f.held.sent();
+    assert_eq!(
+        sent.first().map(|(kind, _)| &**kind),
+        Some("m.room.server_acl")
+    );
+}
+
+/// There the homeserver asks for the level of encrypted events, whatever
+/// the room asks for a name.
+#[tokio::test]
+async fn an_encrypted_name_needs_the_level_of_encrypted_events() {
+    let f = fixture_with(|held| sealed(held, 60)).await;
+    let edit = f.edit(RoomEdit::Name("The den".into()), None).await;
+    assert_eq!(edit, EditAnswer::Refused(EditRefusal::Level(60)));
+    assert_eq!(f.held.sent(), []);
 }

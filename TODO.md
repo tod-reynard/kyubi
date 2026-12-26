@@ -3354,6 +3354,14 @@ What M6 built is under Done. What is left of the rules in
       from the design, the property-test table has a row that says so,
       and the test fails on the frozen stubs.
 
+- [ ] **matrix-sdk-base from crates.io again** (D1095). Kyubi builds
+      with a copy, `crates/matrix-sdk-base`, because the feature that
+      encrypts room state also reads it, which Kyubi does itself. Each
+      new version of matrix-sdk needs a new copy. Done when a release
+      separates the two (upstream wait `sdk-encrypted-state`), and the
+      copy, its patch and its lines in `REUSE.toml`, `.rumdl.toml` and
+      the inventory test are gone.
+
 - [ ] **The property test of the log button's badge** (LU-1 to LU-5,
       [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),
       in `kyubi-ui`, by neither Verus role (D77), from D814 without

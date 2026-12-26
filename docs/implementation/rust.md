@@ -672,6 +672,11 @@ Each sanctioned function carries
   2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with the second
   use in its reason since D114, the third since D690 and the fourth
   since D1090.
+- **Sending a room's state** (D1092): the SDK's three
+  `Room::send_state_event` methods only in
+  `kyubi_matrix::account::state_writes`, which asks the core whether the
+  event leaves encrypted. The endpoint for the clear form is named there
+  alone too, which `kyubi-e2e`'s inventory test checks.
 - **Requests to join**: `Client::knock` only in
   `kyubi-matrix/src/account/knocking.rs`, under the core's
   `KnockPermit`, which names the room and the reason

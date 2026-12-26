@@ -3460,7 +3460,8 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = space_edits::edit(&actor.client, &space, &child, edit).await;
+                let result =
+                    space_edits::edit(&actor.client, &actor.keys, &space, &child, edit).await;
                 let _answered = done.send(result);
             }
             Command::Polls(command) => {

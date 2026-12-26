@@ -269,11 +269,13 @@ lint-canary:
     echo "lint canary: clippy rejected all 8 disallowed paths, as it must"
 
 # cargo-deny on both workspaces: advisories, bans, licences, sources. Errors
-# only: the duplicate-version warnings are reviewed with `just deny-dups`.
+# only: the duplicate-version warnings are reviewed with `just deny-dups`. The
+# crates we keep copies of are looked up apart, since cargo-deny passes them by.
 [doc("Check dependencies for advisories, bans, licences and sources")]
 deny:
     cargo deny --log-level error check
     cargo deny --log-level error --manifest-path tor/Cargo.toml check
+    uv run --no-project python scripts/deny-copies.py
 
 # List the duplicate crate versions cargo-deny warns about, in both workspaces.
 [doc("List the crates present in more than one version")]

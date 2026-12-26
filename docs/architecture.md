@@ -135,6 +135,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
+| `matrix-sdk-base` | lib, vendored, no member of the workspace | The published crate, Apache-2.0, with its own reading of encrypted room state switched off (D1095) | as published |
 | `wiremock` | lib, vendored, tests only | The mock HTTP server under matrix-sdk's `MatrixMockServer`, MIT or Apache-2.0, changed so that its drop cannot hang a test (D337) | tokio, hyper |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
@@ -14975,9 +14976,17 @@ and chose to build all of it, off by default. Plan:
 
 ### D1092. In a room with encrypted state nothing leaves in the clear that need not (accepted; the choices listed as proposed are proposed)
 
-- **One place sends state.** Every part of Kyubi that writes a room's
-  state asks the core (ES-5) for the form. What would have to be
-  encrypted and can't be isn't sent, and the user is told.
+- **One place sends state** (`kyubi_matrix::account::state_writes`), and
+  `clippy.toml` keeps matrix-sdk's own ways to send it out of all else.
+  It asks the core (ES-5) for the form. What would have to be encrypted
+  and can't be isn't sent, and the user is told.
+- **What it takes to change** a name there is the higher of two levels:
+  the one the room asks for a name, and the one for `m.room.encrypted`,
+  which is what the homeserver checks.
+- **A change starts from the newest value**, as in other rooms (D471),
+  read from the homeserver and decrypted. A pinned list that this
+  account can't read is left alone; a new name or topic can still be
+  given, since that needs nothing of the old one.
 - **What stays readable**: MSC4362's eight types; the two by which a
   space lists its rooms, as in matrix-rust-sdk; and four more that would
   be useless encrypted or hide nothing (**proposed**): the list of
@@ -15022,3 +15031,32 @@ and chose to build all of it, off by default. Plan:
   too.
 - **A repeat that changes nothing** has no line in the timeline
   (**proposed**).
+
+### D1095. matrix-sdk encrypts state for Kyubi, and a copy of matrix-sdk-base keeps it from reading any (accepted)
+
+2026-12-26. matrix-sdk can encrypt a state event only with its Cargo
+feature `experimental-encrypted-state-events`, and with it matrix-sdk
+also reads the ones that come with a sync by itself. Kyubi reads them
+(D1090), by its own rules, so two readers would write the same values.
+
+- **The patch.** `[patch.crates-io]` puts `crates/matrix-sdk-base`, a
+  copy of 0.20.1, in its place. One arm of a `match` is never taken
+  there: an encrypted state event is stored as it came, as it is without
+  the feature. What the copy is and how it moves to a new version is in
+  its [KYUBI.md](../crates/matrix-sdk-base/KYUBI.md).
+- **Not a member of the workspace**, so that the published manifest
+  stays, and the copy differs from upstream in one line of code.
+- **One place asks for it** (`state_writes`). Which form an event leaves
+  in is the core's (ES-5). matrix-sdk encrypts where its own record of
+  the room says so, and sends in the clear where not. So Kyubi asks it
+  only where the core and that record both say encrypted, and what the
+  core has leave in the clear goes past it. Between that look and
+  matrix-sdk's own there is no wait, but no lock either.
+- **Known flaws.** cargo-deny doesn't look up a crate that comes from a
+  folder, so `scripts/deny-copies.py`, a part of `just deny`, asks for
+  the published version of each copy we keep (B1237).
+- **Not built:** encrypting such an event in Kyubi itself. It takes the
+  room's key and who gets it, which matrix-sdk doesn't hand out.
+- **Leaving it.** When the feature no longer brings the reading with it,
+  or is gone: then Kyubi reads on and stops sending.
+  `sdk-encrypted-state` in [upstream.toml](upstream.toml) watches.

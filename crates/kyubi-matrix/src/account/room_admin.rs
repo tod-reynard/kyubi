@@ -52,13 +52,14 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
-use super::encrypted_state::{StateMarks, room_topic, set_name};
+use super::encrypted_state::{self, StateMarks, room_topic, set_name};
 use super::moderation::{
-    Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, once, patiently,
-    room_of, state, stopper, write_state,
+    Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, newest, once,
+    patiently, room_of, state, stopper, write_state,
 };
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey};
+use super::state_writes::encrypts_state;
 use crate::log_events;
 
 /// One of a room's permissions: a power level that something needs, or that
@@ -188,10 +189,19 @@ impl Levels {
         }
     }
 
-    /// What an edit of this kind needs.
+    /// What an edit of this kind needs, in a room whose state is encrypted
+    /// where `sealed` says so: there the homeserver asks for the level of the
+    /// encrypted event, and the room for that of what is inside.
     #[must_use]
-    pub fn needed(&self, kind: EditKind) -> i64 {
-        self.of(&LevelName::Event(kind.event_type().to_string()))
+    pub fn needed(&self, kind: EditKind, sealed: bool) -> i64 {
+        let kind = kind.event_type().to_string();
+        let own = self.of(&LevelName::Event(kind.clone()));
+        if sealed && encrypted_state::is_sealed(&kind) {
+            let outer = self.events.get(encrypted_state::ENCRYPTED);
+            own.max(outer.copied().unwrap_or(self.state_default))
+        } else {
+            own
+        }
     }
 
     fn set(&mut self, name: &LevelName, level: Option<i64>) {
@@ -485,7 +495,7 @@ impl RoomAdmin {
         // The core asks the same of whoever makes an edit, whatever the edit
         // is: to be in the room, and to have the level its event takes. A
         // name is never refused for being the same.
-        let needed = self.levels.needed(kind);
+        let needed = self.levels.needed(kind, self.sealed.is_some());
         match edit_step(room.0, Edit::Name, self.own, needed, self.now, None) {
             EditStep::Refuse(refusal) => Some(refusal),
             EditStep::Ask(_) | EditStep::Do(_) => None,
@@ -1122,7 +1132,7 @@ fn judge_levels(
     match levels_step(
         room.0,
         standing.own(),
-        before.needed(EditKind::Levels),
+        before.needed(EditKind::Levels, false),
         standing.own_listed(),
         default,
         &edits,
@@ -1191,7 +1201,7 @@ fn judge_servers(
     let step = acl_step(
         room.0,
         standing.own(),
-        Levels::from(&standing.levels).needed(EditKind::Servers),
+        Levels::from(&standing.levels).needed(EditKind::Servers, false),
         acl.as_ref(),
         &edit.core(),
         own,
@@ -1304,6 +1314,7 @@ impl Change<'_> {
     /// Judges a setting and makes the change (inventory row 56).
     async fn setting(&self, edit: &RoomEdit, core: Edit, tries: &mut Tries) -> Made {
         let mut now = now(self.room, false);
+        let sealed = encrypts_state(self.keys, self.room).await == Some(true);
         // The content there is, to write the change on top of.
         let mut content = None;
         if let Edit::Listed(_) = core {
@@ -1312,9 +1323,14 @@ impl Change<'_> {
                 .map_err(EditAnswer::Failed)?;
         } else if self.standing.own().joined {
             let kind = edit.kind().event_type();
-            content = state(self.client, self.room, kind, "", &mut tries.stop)
-                .await
-                .map_err(EditAnswer::Failed)?;
+            let held = newest(self.keys, self.room, kind, "", &mut tries.stop).await;
+            content = match (held, core) {
+                (Ok(held), _) => held,
+                // Nothing in an old name or topic has to be known to give a
+                // new one, which is the way out where its key is lost.
+                (Err(Failure::Unreadable), Edit::Name | Edit::Topic) if sealed => None,
+                (Err(failure), _) => return Err(EditAnswer::Failed(failure)),
+            };
             match core {
                 Edit::Join(_) => now.join = held_joins(content.as_ref()),
                 Edit::History(_) => now.history = held_history(content.as_ref()),
@@ -1330,7 +1346,7 @@ impl Change<'_> {
             self.key.0,
             core,
             self.standing.own(),
-            Levels::from(&self.standing.levels).needed(edit.kind()),
+            Levels::from(&self.standing.levels).needed(edit.kind(), sealed),
             now,
             agreed,
         );
@@ -1393,7 +1409,7 @@ impl Change<'_> {
         if self.dry {
             return Ok(Sent::Got(EditAnswer::Ready));
         }
-        made(write_state(self.client, self.room, kind.event_type(), content, tries).await)
+        made(write_state(self.keys, self.room, kind.event_type(), content, tries).await)
     }
 
     async fn make(&self, edit: &RoomEdit, tries: &mut Tries) -> Made {
