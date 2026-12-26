@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use kyubi_core::broadcast_spaces::{Listing, SpaceSays, WithSpaces, read_with_spaces};
 use kyubi_core::send::PrivacyRead;
 use matrix_sdk::ruma::{OwnedRoomId, RoomId};
+use serde_json::Value;
 
 use super::broadcast::KEEP_OUT;
 use super::room_settings::{ManyInputs, RoomSettingsLookups, RoomsOwn, SpaceInputs, SpaceSetting};
@@ -117,14 +118,16 @@ pub(super) const fn unsure(read: PrivacyRead) -> PrivacyRead {
     }
 }
 
-/// What a space itself says, if it says anything. A value of its own that is
-/// none of the setting's reads as the safe one, as in a room's own table.
+/// What a space itself says, if it says anything. What could not be read
+/// counts as on, the safe value. So does a value under a condition, for all
+/// the rooms of the space: which of them it means is known only for those
+/// that name the space as their parent.
 fn said(setting: &SpaceSetting) -> Option<bool> {
-    match (&setting.own, &setting.applies) {
-        (Some(own), _) => Some(own.as_bool().unwrap_or(true)),
-        (None, Some(_)) => Some(true),
-        (None, None) => None,
+    let on = |value: Option<&Value>| value.and_then(Value::as_bool).unwrap_or(true);
+    if setting.beside.iter().any(|value| on(value.as_ref())) {
+        return Some(true);
     }
+    setting.own.as_ref().map(|own| on(Some(own)))
 }
 
 /// Whether the room itself, or a policy, sets the value, so that no space is
@@ -151,7 +154,7 @@ mod tests {
     use matrix_sdk::ruma::serde::Raw;
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk_test::JoinedRoomBuilder;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::super::broadcast::{KeptOut, rooms};
     use super::super::read_only::{READ_ONLY, ReadOnly};
@@ -171,6 +174,9 @@ mod tests {
     const NAMED: &str = "!named:hs.test";
     /// Listed by [`TEAM`], with a value of its own, which is off.
     const FREE: &str = "!free:hs.test";
+    /// Listed by [`TEAM`] without a server to join through, as it happens
+    /// where the server's name is an address.
+    const BARE: &str = "!bare:hs.test";
     /// Listed by [`TEAM`], and kept out by its ordinary value.
     const SHUT: &str = "!shut:hs.test";
     /// In no space.
@@ -198,8 +204,12 @@ mod tests {
                 .map(|child| state("m.space.child", child, &via))
                 .collect()
         };
+        let mut team = lists(&[PLAN, SUB, FREE, SHUT]);
+        let bare = json!({ "via": [] });
+        team.push(state("m.space.child", BARE, &bare));
         let all = [
-            (TEAM, true, lists(&[PLAN, SUB, FREE, SHUT])),
+            (TEAM, true, team),
+            (BARE, false, Vec::new()),
             (SUB, true, lists(&[DEEP])),
             (NAMED, false, vec![state("m.space.parent", TEAM, &via)]),
             (PLAN, false, Vec::new()),
@@ -222,11 +232,10 @@ mod tests {
         client
     }
 
-    /// What the settings say: of each space with a value of its own, that
-    /// value and the one that applies.
+    /// What the settings say of each space that sets anything.
     #[derive(Clone, Default)]
     struct Says {
-        spaces: Vec<(&'static str, Option<Value>, Value)>,
+        spaces: Vec<(&'static str, SpaceSetting)>,
         /// Whether a question about all spaces, or about many rooms, is left
         /// without an answer.
         no_spaces: bool,
@@ -235,9 +244,28 @@ mod tests {
 
     impl Says {
         fn of(spaces: &[(&'static str, bool)]) -> Self {
-            let own = |(space, on): &(_, bool)| (*space, Some(json!(on)), json!(on));
+            let own = |(space, on): &(_, bool)| {
+                let setting = SpaceSetting {
+                    own: Some(json!(on)),
+                    applies: Some(json!(on)),
+                    beside: Vec::new(),
+                };
+                (*space, setting)
+            };
             Self {
                 spaces: spaces.iter().map(own).collect(),
+                ..Self::default()
+            }
+        }
+
+        /// [`TEAM`]'s table holds this beside a plain value.
+        fn beside(value: Option<Value>) -> Self {
+            let setting = SpaceSetting {
+                beside: vec![value],
+                ..SpaceSetting::default()
+            };
+            Self {
+                spaces: vec![(TEAM, setting)],
                 ..Self::default()
             }
         }
@@ -252,13 +280,8 @@ mod tests {
                     RoomRequest::Spaces(asked) if !says.no_spaces => {
                         assert_eq!(asked.key, KEEP_OUT);
                         let found = |space: &str| {
-                            let own = says.spaces.iter().find(|(id, ..)| *id == space);
-                            own.map_or_else(SpaceSetting::default, |(_, own, applies)| {
-                                SpaceSetting {
-                                    own: own.clone(),
-                                    applies: Some(applies.clone()),
-                                }
-                            })
+                            let own = says.spaces.iter().find(|(id, _)| *id == space);
+                            own.map(|(_, own)| own.clone()).unwrap_or_default()
                         };
                         let found = asked.spaces.iter().map(|(id, _)| found(id.as_str()));
                         let _gone = asked.reply.send(found.collect());
@@ -335,17 +358,27 @@ mod tests {
         let off = Says::of(&[(TEAM, false)]);
         assert_eq!(kept_out(&client, off).await, none);
 
-        let all = set(&[(DEEP, true), (NAMED, true), (PLAN, true), (SHUT, false)]);
+        let all = set(&[
+            (BARE, true),
+            (DEEP, true),
+            (NAMED, true),
+            (PLAN, true),
+            (SHUT, false),
+        ]);
         let on = Says::of(&[(TEAM, true)]);
         assert_eq!(kept_out(&client, on).await, all);
-        let no_boolean = Says {
-            spaces: vec![(TEAM, None, json!(true))],
-            ..Says::default()
-        };
-        assert_eq!(kept_out(&client, no_boolean).await, all);
+        // What was lost, and a value under a condition, keep out as well.
+        for (beside, expected) in [
+            (None, &all),
+            (Some(json!(true)), &all),
+            (Some(json!(false)), &none),
+        ] {
+            let says = Says::beside(beside);
+            assert_eq!(&kept_out(&client, says).await, expected);
+        }
 
         let nearer_off = Says::of(&[(TEAM, true), (SUB, false)]);
-        let but_deep = set(&[(NAMED, true), (PLAN, true), (SHUT, false)]);
+        let but_deep = set(&[(BARE, true), (NAMED, true), (PLAN, true), (SHUT, false)]);
         assert_eq!(kept_out(&client, nearer_off).await, but_deep);
         let nearer_on = Says::of(&[(SUB, true)]);
         let deep = set(&[(DEEP, true), (SHUT, false)]);
@@ -367,7 +400,7 @@ mod tests {
             no_rooms: true,
             ..Says::of(&[(TEAM, true)])
         };
-        let expected: Vec<_> = [APART, DEEP, FREE, NAMED, PLAN, SHUT]
+        let expected: Vec<_> = [APART, BARE, DEEP, FREE, NAMED, PLAN, SHUT]
             .map(|room| {
                 let why = if room == SHUT {
                     KeptOut::Set
@@ -379,5 +412,36 @@ mod tests {
             .into();
         assert_eq!(kept_out(&client, no_spaces).await, expected);
         assert_eq!(kept_out(&client, no_rooms).await, expected);
+    }
+
+    /// One list of rooms that the store could not give may have named any of
+    /// them (D237): only a room with a value of its own is let in.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_list_that_was_lost_lets_no_other_room_in() {
+        let server = MatrixMockServer::new().await;
+        let client = joined(&server).await;
+        let spaces = super::super::room_settings::read_space_inputs(&client).await;
+        let lookups = route(Says::of(&[(SUB, true)]));
+        let keeping = Keeping::ask(&lookups, "", &spaces).await;
+        let keeping = keeping.expect("answered").expect("one keeps out");
+        let mut inputs = ManyInputs::read(&client).await;
+        for (lost, apart) in [
+            (false, PrivacyRead::Value(false)),
+            (true, PrivacyRead::Failed),
+        ] {
+            if lost {
+                inputs.lose_lists();
+            }
+            let read = |_: &RoomId| PrivacyRead::Value(false);
+            let found = keeping.count(&lookups, "", &inputs, read).await;
+            let of = |room: &str| {
+                let mut found = found.iter();
+                found
+                    .find(|(id, _)| *id == room)
+                    .map(|(_, found)| found.read)
+            };
+            assert!(of(APART) == Some(apart), "{lost}");
+            assert!(of(FREE) == Some(PrivacyRead::Value(false)), "{lost}");
+        }
     }
 }

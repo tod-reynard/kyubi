@@ -395,6 +395,8 @@ impl ReadOnly {
         let space_inputs = room_settings::read_space_inputs(&self.client).await;
         let spaces = room_settings::Spaces::from(&space_inputs);
         let keys = [READ_ONLY.to_owned(), KEEP_OUT.to_owned()];
+        let mut own = Vec::new();
+        let mut ordinary = HashMap::new();
         for listed in rooms.iter_mut().filter(|r| !r.space) {
             let Some(room) = self.known(listed.room) else {
                 continue;
@@ -406,6 +408,8 @@ impl ReadOnly {
             let [reads, out] = [0, 1].map(|at| read_at(values.as_deref(), at));
             listed.read_only = act_check(Act::Message, reads) != ActAnswer::Allowed;
             listed.keep_out = out;
+            ordinary.insert(room.room_id().to_owned(), out);
+            own.push(inputs.into_own());
         }
         let keeping = match Keeping::ask(lookups, account, &space_inputs).await {
             Ok(None) => return,
@@ -414,21 +418,18 @@ impl ReadOnly {
         };
         let with_spaces = match keeping {
             Some(keeping) => {
-                let inputs = ManyInputs::read(&self.client).await;
-                let mut read = HashMap::new();
-                for listed in rooms.iter() {
-                    if let Some(id) = self.keys.room_id(listed.room) {
-                        read.insert(id, listed.keep_out);
-                    }
-                }
-                let read = |room: &RoomId| read.get(room).copied().unwrap_or(PrivacyRead::Failed);
+                let inputs = ManyInputs::of(own, spaces);
+                let read = |room: &RoomId| {
+                    let read = ordinary.get(room).copied();
+                    read.unwrap_or(PrivacyRead::Failed)
+                };
                 keeping.count(lookups, account, &inputs, read).await
             }
             None => HashMap::new(),
         };
         for listed in rooms.iter_mut().filter(|r| !r.space) {
             let id = self.keys.room_id(listed.room);
-            // One the account joined meanwhile is not in the answer.
+            // One the client did not know is not in the answer.
             let found = id.and_then(|id| with_spaces.get(&id));
             listed.keep_out = found.map_or_else(|| unsure(listed.keep_out), |found| found.read);
             listed.out_by_space = found.is_some_and(|found| found.by_space);

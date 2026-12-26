@@ -115,7 +115,12 @@ fn in_spaces(settings: &Settings, lookup: &SpacesLookup) -> Vec<SpaceSetting> {
     settings
         .in_spaces(&lookup.account, &spaces, &lookup.graph, &lookup.key)
         .into_iter()
-        .map(|(own, applies)| SpaceSetting { own, applies })
+        .zip(&spaces)
+        .map(|((own, applies), (space, _))| SpaceSetting {
+            own,
+            applies,
+            beside: settings.beside_in_space(&lookup.account, space, &lookup.key),
+        })
         .collect()
 }
 
@@ -333,6 +338,48 @@ mod tests {
             [(None, None), (Some(json!("name")), Some(json!("name"))),]
         );
         let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a space's table holds beside a plain value is told too: a value
+    /// under a condition, and a part that could not be read.
+    #[test]
+    fn a_space_tells_what_else_its_table_holds() {
+        const KEEP_OUT: &str = "broadcast.keep_out";
+        let one = |table: &str| format!(r#"{{ "spaces": {{ "!one:example.org": {table} }} }}"#);
+        for (text, own, beside) in [
+            (one("{}"), None, vec![]),
+            (one(r#"{ "broadcast.keep_out": true }"#), Some(true), vec![]),
+            (one(r#"{ "broadcast.keep_out": "yes" }"#), None, vec![None]),
+            (one("7"), None, vec![None]),
+            (r#"{ "spaces": 7 }"#.to_owned(), None, vec![None]),
+            (
+                one(r#"{ "[encrypted]": { "broadcast.keep_out": true } }"#),
+                None,
+                vec![Some(json!(true))],
+            ),
+            (
+                one(r#"{ "[encrypted]": { "broadcast.keep_out": 7 } }"#),
+                None,
+                vec![None],
+            ),
+        ] {
+            let (mut settings, dir) = store("serve-beside");
+            give(&mut settings, RoomsRead::Text(text.clone().into()));
+            let (reply, _answer) = oneshot::channel();
+            let lookup = SpacesLookup {
+                account: ACCT.to_owned(),
+                spaces: vec![("!one:example.org".try_into().expect("a room ID"), facts())],
+                graph: SpaceGraph { rooms: Vec::new() },
+                key: KEEP_OUT.to_owned(),
+                reply,
+            };
+            let found = in_spaces(&settings, &lookup).remove(0);
+            assert_eq!(found.beside, beside, "{text}");
+            if beside.is_empty() {
+                assert_eq!(found.own, own.map(|own| json!(own)), "{text}");
+            }
+            let _removed = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// A change is made to the text the store holds and applies to its room

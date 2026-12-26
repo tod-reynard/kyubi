@@ -6581,7 +6581,11 @@ a message cannot be begun is one that none can ever reach.
   way up through that space, and not through another one the room is in.
   So what a space's admins list can only keep more rooms out. An account
   speaks for the rooms it is in: one that only another account of the
-  profile has joined follows that account's settings.
+  profile has joined follows that account's settings. A value in a block
+  of the space's table, such as `[encrypted]`, counts for every room of
+  the space where it keeps rooms out, since which rooms it means is
+  known only for those that name the space as their parent. A space's
+  own `settings_parent` is not followed here.
 - **What it covers.** Everything that sends one thing to several rooms:
   a message (D132), a file (D232) and a forwarded message (D235). What
   goes to that room alone is not touched: writing there, attaching a

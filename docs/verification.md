@@ -25815,12 +25815,13 @@ written in the same milestone. The core assumes, and does not prove:
   or space without a number yet gets one: an entry left out lets a room
   in.
 - `listings` has an entry for each child that a space the account has
-  joined lists: each `m.space.child` event with a `via` that was not
-  redacted. matrix-sdk-ui 0.20.1 asks the server for all of these events
-  of every room it syncs (`src/room_list_service/mod.rs`), and
-  `Room::get_state_events_static` of matrix-sdk 0.20.1 reads them from
-  the store and can fail (both read on 2026-12-26). Nothing promises an
-  order, and the core needs none.
+  joined lists: each `m.space.child` event that was not redacted, also
+  one without a `via`, which the room tree shows (matrix-sdk-ui 0.20.1,
+  `src/spaces/mod.rs`). matrix-sdk-ui 0.20.1 asks the server for all of
+  these events of every room it syncs (`src/room_list_service/mod.rs`),
+  and `Room::get_state_events_static` of matrix-sdk 0.20.1 reads them
+  from the store and can fail (both read on 2026-12-26). Nothing
+  promises an order, and the core needs none.
 - `listings` also has an entry for each joined space that a room or
   space of the account names in an `m.space.parent` event, whether or
   not the space lists it and whoever sent the event: the room tree may
@@ -25828,10 +25829,10 @@ written in the same milestone. The core assumes, and does not prove:
   is on because of the parent it names keeps its rooms out too.
 - `says` has an entry for each of these spaces that has a value of its
   own, or one a policy gives it, and none for a space whose value comes
-  from a space above it, the account or anything wider. A space whose
-  own value is not a value of the setting has one that keeps out, as
-  such a value in the room's own table reads as `true`, the setting's
-  safe value.
+  from a space above it, the account or anything wider. A space with a
+  part of its table that could not be read, where a value may have
+  stood, has one that keeps out, and so has one with a value under a
+  condition that does (`Settings::beside_in_space`).
 - When what the spaces say cannot be read, or when one of them keeps its
   rooms out and what a joined space lists cannot be read, the shell
   gives `Failed` in place of `Value(false)` as `read` for every room of

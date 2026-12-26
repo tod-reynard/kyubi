@@ -95,7 +95,11 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
                             _ => None,
                         });
                     let applies = own.clone();
-                    let value = SpaceSetting { own, applies };
+                    let value = SpaceSetting {
+                        own,
+                        applies,
+                        beside: Vec::new(),
+                    };
                     let _gone = lookup.reply.send(vec![value; lookup.spaces.len()]);
                 }
                 RoomRequest::Report(request) => {
