@@ -159,9 +159,14 @@ pub(crate) fn draws_behind() -> bool {
     build_number().is_some_and(|build| build >= 22621)
 }
 
+/// More pixels than a window is high.
+const TALL: i32 = 20_000;
+
 /// Sets what the window manager draws behind a window, and extends the
 /// window's frame under all of it: Windows draws a backdrop only where the
-/// frame is, and GPUI 0.3.0 doesn't extend it (B915).
+/// frame is, and GPUI 0.3.0 doesn't extend it (B915). It is extended from
+/// below, since a frame that reaches in from above, or from every side at
+/// once, has Windows' own buttons on it (B916).
 #[expect(unsafe_code, reason = "Win32 window backdrop (D35, D1001)")]
 pub(crate) fn draw_behind(window: isize, what: crate::Backdrop, dark: bool) -> io::Result<()> {
     use windows::Win32::Foundation::HWND;
@@ -176,16 +181,14 @@ pub(crate) fn draw_behind(window: isize, what: crate::Backdrop, dark: bool) -> i
         return Ok(());
     }
     let window = HWND(std::ptr::without_provenance_mut(window.cast_unsigned()));
-    let (kind, margin) = match what {
+    let (kind, height) = match what {
         crate::Backdrop::Nothing => (DWMSBT_NONE, 0),
-        crate::Backdrop::Wallpaper => (DWMSBT_MAINWINDOW, -1),
-        crate::Backdrop::Blur => (DWMSBT_TRANSIENTWINDOW, -1),
+        crate::Backdrop::Wallpaper => (DWMSBT_MAINWINDOW, TALL),
+        crate::Backdrop::Blur => (DWMSBT_TRANSIENTWINDOW, TALL),
     };
     let margins = MARGINS {
-        cxLeftWidth: margin,
-        cxRightWidth: margin,
-        cyTopHeight: margin,
-        cyBottomHeight: margin,
+        cyBottomHeight: height,
+        ..Default::default()
     };
     let set = |name: DWMWINDOWATTRIBUTE, value: i32| {
         // SAFETY: both attributes used here are four bytes wide, read during
