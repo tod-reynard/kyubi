@@ -64479,3 +64479,96 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   induction over the places, and the loop and three of the lemmas of
   TB-1 follow from it. Look for a room's earlier entries only where an
   entry counts something, as the function's comment asks.
+
+### 2026-12-23, The taskbar's icon, verified
+
+- **Component and properties**:
+  [152. The taskbar's icon](verification.md#152-the-taskbars-icon), TB-1
+  to TB-7, in `kyubi-core::taskbar`, against the spec frozen in
+  `08750e27`. Proved: all seven, that is the whole contracts of
+  `profile_total`, `taskbar_total`, `badge`, `overlay` and
+  `attention_step`, whose bodies were stubs, and the seven lemmas that
+  failed with their empty bodies. `Attention::unasked`,
+  `lemma_tb4_the_badge_in_values` and, in `levels`,
+  `lemma_nl6_what_notifies` verified before and are unchanged. Not
+  proved: none. The entry of the specification is
+  ["The taskbar's icon, not verified"](#2026-12-23-the-taskbars-icon-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the badge (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `taskbar.rs` has 811 lines without blank and comment lines,
+  402 more than the frozen spec: the five bodies, two private exec
+  functions (`counted`, `most_before`), two private specification
+  functions (`spec_gain`, `as_told`), twelve private lemmas and the
+  bodies of the seven.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  proof was found with the release's `verus` binary on a crate root of
+  `taskbar.rs` and what it takes from `levels`, 2 to 3 s a run, against
+  2 min for the module in the crate.
+  - The module there, after the trim: 45 verified, 0 errors, no resource
+    limit of its own. Before the trim it took 0.8 s in the solver, with
+    2.6 million rlimit units.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,177 verified, 0 errors, in 8 min 54 s.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`,
+    `cargo build -p kyubi-core` and its `cargo doc` passed.
+    `scripts/verus-api-check.py`: 0 findings in 730 files.
+  - Not run: `just`, and verusfmt, which are not installed there, so the
+    layout is by hand and may change once.
+
+  Two runs failed, by cause; the five exec bodies verified in the first.
+  - Missing hints: that an entry pushed behind the others changes no
+    answer of `spec_first_of_room` (now `lemma_first_of_room_pushed`),
+    on which the step of the induction and `lemma_push` failed.
+  - `seq![a, b]` is the view of an array in this `vstd`, and only a list
+    of one entry is a `push`: two lemmas in values needed the two set
+    equal by `=~=`. It took the second run to see it.
+
+  A scripted trim then took out 14 of the hints, one at a time, without
+  which the module still verified.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The property test of the taskbar's icon" stays open.
+
+- **Human help**: none. The skeleton of the induction is the specifier's
+  note in the entry above.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable, and no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 152 lists under *Not proved*, and
+  the cost of `profile_total`, which its contract cannot state.
+
+- **Notes**: `lemma_push` is the one fact about `profile_total`: a list
+  with one entry more counts what that entry has beyond its room's most
+  before it. It rests on `lemma_rooms_pushed`, an induction over the
+  places, in which the gain comes in at the first place of the entry's
+  room. The loop, `lemma_one_room` (TB-1, one room counts once) and
+  `lemma_without` (what counts nothing adds nothing) use it an entry at
+  a time.

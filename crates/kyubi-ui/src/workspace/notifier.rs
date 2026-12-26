@@ -39,9 +39,10 @@
 //! serves the actors' room-scope lookups, so an event that arrives after
 //! the end is read with the toggle ended. Each window's status line says
 //! when a timed one has ended. Its times are milliseconds on GPUI's
-//! executor clock, which never runs backwards and which tests move. The
-//! window title shows the core's `badge_total` over the window's
-//! accounts.
+//! executor clock, which never runs backwards and which tests move. The core's `badge_total`
+//! over the workspace's accounts is what the profile switcher and the rail
+//! show; the window's title and the taskbar have the total of
+//! `crate::taskbar`.
 //!
 //! What it posts goes out through `crate::notify::post`, which an
 //! automation session withholds from the operating system and counts.
@@ -171,6 +172,9 @@ impl Notifier {
         self.opens
             .insert(number, (opens, RoomKey(notification.opens.room)));
         self.latest = Some(number);
+        // The icon flashes for each message once, whichever account is told
+        // of it first (D831).
+        crate::taskbar::notified(!merges, cx);
         let tag = notify::tag(window, profile, number);
         if merges && !notify::REPLACES {
             // The first account's notification of this event stays the only
@@ -348,15 +352,6 @@ pub(super) fn account_counts(rooms: impl Iterator<Item = u64>, muted: bool) -> A
     kyubi_core::notify::account_counts(&rooms, muted)
 }
 
-/// The window title for a badge total.
-fn title(total: u64) -> String {
-    if total == 0 {
-        "Kyubi".to_owned()
-    } else {
-        format!("({total}) Kyubi")
-    }
-}
-
 impl Workspace {
     /// Asks the core about an event account `account`'s push rules flagged,
     /// and posts what it answers.
@@ -489,15 +484,6 @@ impl Workspace {
         badge_total(&counts)
     }
 
-    /// Shows the badge total in the window title, when it changed.
-    pub(super) fn update_title(&mut self, window: &mut Window) {
-        let title = title(self.badge());
-        if self.title.as_deref() != Some(title.as_str()) {
-            window.set_window_title(&title);
-            self.title = Some(title);
-        }
-    }
-
     /// After a settings write: where `notifications.enabled` now reads off
     /// for the profile of an account here and did not before, kyubi's toast
     /// history is cleared (D62). The history is the whole application's, so
@@ -543,20 +529,18 @@ mod tests {
     use kyubi_matrix::account::rows::RoomKey;
 
     use super::super::quiet::NO_HOURS;
-    use super::{Notifier, account_counts, title};
+    use super::{Notifier, account_counts};
 
-    /// The title shows the core's total over unmuted accounts, and an
-    /// account's rooms add up without wrapping (NT-5).
+    /// The profile's total is over unmuted accounts, and an account's rooms
+    /// add up without wrapping (NT-5).
     #[test]
-    fn the_title_shows_the_unmuted_highlights() {
+    fn a_profile_shows_the_unmuted_highlights() {
         let one = account_counts([2, 0, 3].into_iter(), false);
         let muted = account_counts([7].into_iter(), true);
         let full = account_counts([u64::MAX, 1].into_iter(), false);
         assert_eq!(one.highlights, 5);
         assert_eq!(full.highlights, u64::MAX);
         assert_eq!(kyubi_core::notify::badge_total(&[one, muted]), 5);
-        assert_eq!(title(0), "Kyubi");
-        assert_eq!(title(5), "(5) Kyubi");
     }
 
     const SENDER_NAME: &str = "a sender's name";

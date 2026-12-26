@@ -129,6 +129,15 @@ impl IdsInner {
         self.next += 1;
         self.next
     }
+
+    fn room(&mut self, room: &RoomId) -> u64 {
+        if let Some(id) = self.rooms.get(room) {
+            return *id;
+        }
+        let id = self.fresh();
+        self.rooms.insert(room.to_owned(), id);
+        id
+    }
 }
 
 impl std::fmt::Debug for ProfileIds {
@@ -158,13 +167,7 @@ impl ProfileIds {
     #[must_use]
     pub fn event(&self, room: &RoomId, event: &EventId) -> SharedEvent {
         let mut inner = self.inner();
-        let room = if let Some(id) = inner.rooms.get(room) {
-            *id
-        } else {
-            let id = inner.fresh();
-            inner.rooms.insert(room.to_owned(), id);
-            id
-        };
+        let room = inner.room(room);
         let id = if let Some(id) = inner.events.get(event) {
             *id
         } else {
@@ -173,6 +176,13 @@ impl ProfileIds {
             id
         };
         SharedEvent { room, id }
+    }
+
+    /// The profile's number for a room, the one [`Self::event`] gives its
+    /// events.
+    #[must_use]
+    pub fn room(&self, room: &RoomId) -> u64 {
+        self.inner().room(room)
     }
 
     /// The event the profile's name `event` stands for, if one of the

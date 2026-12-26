@@ -1724,6 +1724,22 @@ posts nothing and clears nothing
 ([D64](architecture.md#decision-records), proposed): its notifications
 are decided and counted in the snapshot only.
 
+**The taskbar's icon.** The badge hands the desktop one number, and the
+flash one wish for attention
+([D830 to D832](architecture.md#decision-records), built 2026-12-23). On
+Windows and macOS they go to the taskbar and the Dock by system calls.
+On Linux they are a signal on the session bus
+(`com.canonical.Unity.LauncherEntry`), which every program of the user
+can hear: it names `kyubi.desktop`, the number and whether the icon asks
+for attention. From the number and its changes such a program learns how
+many messages wait and when one arrives, but not for which account,
+profile or room; it could read as much from the notifications on the
+same bus. It is a local socket and nothing is fetched.
+`notifications.badge` and `notifications.flash` at `off` end it: the bus
+is not joined before there is something to show. Turning the badge off
+later sends a last signal without a number. An automation session sends
+nothing.
+
 The notification path against the
 [third-party egress review](#third-party-egress-review) (2026-12-05, row
 25). No socket is opened by kyubi and nothing is fetched, so items 1 to

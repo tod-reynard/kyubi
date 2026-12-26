@@ -6994,3 +6994,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the room of the last run has its encryption known, as
   one that came through the room list has.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `check.yml` on the taskbar's badge, slip
+
+- **Check**: the `lint` and `clippy` jobs of `check.yml` (runs
+  51395424304 and 51398832831), and `kyubi-settings`'s tests in a cloud
+  container.
+- **Change under test**: the taskbar icon's badge and flash (D830 to
+  D832) and the proof of component 152.
+- **What failed**: `verusfmt`'s layout of `taskbar.rs`; a paragraph of
+  `verification.md` that was not wrapped again; three links in
+  `taskbar.rs`'s documentation to private items (`cargo doc`, in the
+  container); a view test that still read `Workspace::title`, which the
+  stage has now; two closures that clippy calls redundant; and
+  `registry::documented_scopes_and_merge_kinds`, whose list of the
+  settings of application scope lacked the three new ones.
+- **Cause**: `verusfmt` is not in the container, and the branch was
+  pushed before the local test build had ended.
+- **Bug**: none.
+- **Follow-up**: fixed in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.

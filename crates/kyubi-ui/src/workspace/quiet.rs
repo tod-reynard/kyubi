@@ -31,17 +31,20 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString, Task, Window};
+use kyubi_core::account_state::sync_phase;
+use kyubi_core::gate::SyncPhase;
 use kyubi_core::notify::{AccountCounts, NotifySettings, SharedEvent};
 use kyubi_core::quiet::{
     Length, LocalTime, MessageFacts, Mute, Outcome, QuietFacts, QuietHours, RoomCount, Weekday,
     counted_highlights, keep_outcome, mute_for, mute_holds, next_end, room_outlook, why_message,
 };
+use kyubi_core::taskbar::{RoomUnread, profile_total};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::levels::LEVEL;
 use kyubi_matrix::account::quiet::{
     MessageNotifies, Mutes, QuietCommand, RoomNotifies, Shown, wall_clock,
 };
-use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::rows::{Membership, RoomKey, RowKey};
 use tokio::sync::oneshot::{self, error::RecvError};
 
 use self::dialog::{Choice, Dialog, Run};
@@ -404,7 +407,7 @@ impl Workspace {
         })
     }
 
-    /// Account `account`'s part of the window title's total: the mentions its
+    /// Account `account`'s part of the profile's total: the mentions its
     /// rooms show (D501) without the muted ones (QT-7), and whether the account
     /// is muted for a while.
     pub(super) fn quiet_counts(&self, account: usize) -> AccountCounts {
@@ -427,6 +430,43 @@ impl Workspace {
             counted_highlights(&rooms, looked).into_iter(),
             self.account_mute_holds(account),
         )
+    }
+
+    /// How many unread messages that notify the profile has (D830): the
+    /// core's, over every room each account has joined, told apart by the
+    /// profile's number for them. An account that is signed out, paused or has
+    /// stopped counts nothing: what is read elsewhere would never take its
+    /// messages off.
+    pub(crate) fn unread_total(&self) -> u64 {
+        let mut rooms = Vec::new();
+        // A room without such a number counts by itself, under one that the
+        // profile, which numbers upwards, does not reach.
+        let mut alone = u64::MAX;
+        for (account, model) in self.accounts.iter().enumerate() {
+            let phase = sync_phase(model.state);
+            if matches!(phase, SyncPhase::TokenRejected | SyncPhase::Stopped) {
+                continue;
+            }
+            let muted = self.account_mute_holds(account);
+            for entry in &model.rooms {
+                let unread = entry.messages > 0 || entry.highlights > 0;
+                if !unread || entry.space || entry.membership != Membership::Joined {
+                    continue;
+                }
+                let room = model.handle.shared_room(entry.room).unwrap_or_else(|| {
+                    alone -= 1;
+                    alone
+                });
+                rooms.push(RoomUnread {
+                    room,
+                    level: labels::level_of(model, entry.room),
+                    messages: entry.messages,
+                    mentions: entry.highlights,
+                    muted: muted || self.room_is_muted(account, entry.room),
+                });
+            }
+        }
+        profile_total(&rooms)
     }
 
     /// What may be quiet about room `room` of account `account` now, under
