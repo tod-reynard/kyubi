@@ -47,7 +47,6 @@ use super::message_edit::actions as edits;
 use super::messages_at::MessagesAt;
 use super::navigator::tab_key;
 use super::pointed::pointed;
-use super::quick_reactions::{self, Quick};
 use super::quiet::actions as quiet_actions;
 use super::status_bar::actions::Part;
 use super::threads::wants_reading;
@@ -61,6 +60,7 @@ use crate::assets::MONO;
 use crate::features::{self, PaletteOffer};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::views::ViewKind;
+use crate::workspace::quick_reactions::{self, Quick};
 
 /// The context menu's actions (D25).
 pub mod actions {
@@ -383,11 +383,13 @@ pub(super) struct ContextMenu {
     workspace: WeakEntity<Workspace>,
     subject: Subject,
     label: &'static str,
-    items: Vec<Item>,
     /// The quick reactions above the entries of a message's menu, and where
     /// they are sent (D515).
     quick: Option<(MessagesAt, Vec<QuickCell>)>,
-    selected: MenuPlace,
+    /// The selected one of them. Then `selected` is the first entry.
+    quick_at: Option<usize>,
+    items: Vec<Item>,
+    selected: usize,
     at: Point<Pixels>,
     tokens: Tokens,
     focus: FocusHandle,
@@ -431,11 +433,13 @@ impl Workspace {
         let (label, items) = self.menu_items(&subject, window, cx);
         let quick = self.menu_reactions(&subject, &items, cx);
         let entries = items.iter().filter(|item| item.action.is_some()).count();
-        if entries == 0 {
+        let start = menu_start(quick.as_ref().map_or(0, |(_, q)| q.len()), entries);
+        let first = items.iter().position(|item| item.action.is_some());
+        let Some(selected) = first else {
             self.status = Some("Refused: there is nothing to do with that".into());
             cx.notify();
             return;
-        }
+        };
         let at = open.at.map_or_else(
             || self.menu_place(&subject, window, cx),
             |at| point(px(at.x), px(at.y)),
@@ -458,9 +462,13 @@ impl Workspace {
                 workspace,
                 subject,
                 label,
-                selected: menu_start(quick.as_ref().map_or(0, |(_, q)| q.len()), entries),
-                items,
                 quick,
+                quick_at: match start {
+                    MenuPlace::Quick(ix) => Some(ix),
+                    MenuPlace::Entry(_) => None,
+                },
+                items,
+                selected,
                 at,
                 tokens,
                 back: window.focused(cx),
@@ -1719,16 +1727,41 @@ impl ContextMenu {
         all.filter(|(_, item)| item.action.is_some())
     }
 
+    /// The selected place, as the core counts them.
+    fn place(&self) -> MenuPlace {
+        let before = self.entries().take_while(|(ix, _)| *ix < self.selected);
+        self.quick_at
+            .map_or_else(|| MenuPlace::Entry(before.count()), MenuPlace::Quick)
+    }
+
     /// Moves the selection where the core says (QR-8).
     fn step(&mut self, step: GridStep, cx: &mut Context<'_, Self>) {
         let (quick, entries) = (self.cells().len(), self.entries().count());
-        self.selected = menu_step(self.selected, step, quick, entries);
+        let (quick_at, nth) = match menu_step(self.place(), step, quick, entries) {
+            MenuPlace::Quick(ix) => (Some(ix), 0),
+            MenuPlace::Entry(nth) => (None, nth),
+        };
+        self.quick_at = quick_at;
+        let to = self.entries().nth(nth).map_or(0, |(ix, _)| ix);
+
+        self.selected = to;
         cx.notify();
     }
 
-    fn select(&mut self, place: MenuPlace, cx: &mut Context<'_, Self>) {
-        if self.selected != place {
-            self.selected = place;
+    /// Selects the entry at `ix` among all.
+    fn select(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
+        if self.selected != ix || self.quick_at.is_some() {
+            (self.selected, self.quick_at) = (ix, None);
+            cx.notify();
+        }
+    }
+
+    /// Selects the quick reaction at `ix`.
+    fn select_quick(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
+        if self.quick_at != Some(ix) {
+            self.quick_at = Some(ix);
+            let first = self.entries().next().map_or(0, |(first, _)| first);
+            self.selected = first;
             cx.notify();
         }
     }
@@ -1741,12 +1774,12 @@ impl ContextMenu {
     }
 
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let run: Option<(Box<dyn Action>, bool)> = match self.selected {
-            MenuPlace::Entry(nth) => {
-                let item = self.entries().nth(nth).map(|(_, item)| item);
+        let run: Option<(Box<dyn Action>, bool)> = match self.quick_at {
+            None => {
+                let item = self.items.get(self.selected);
                 item.and_then(|item| Some((item.action.as_ref()?.boxed_clone(), item.on_chosen)))
             }
-            MenuPlace::Quick(ix) => {
+            Some(ix) => {
                 let cell = self.cells().get(ix);
                 cell.map(|cell| (Box::new(cell.quick.action()) as _, true))
             }
@@ -1764,10 +1797,7 @@ impl ContextMenu {
     /// The entries' IDs, and the selected one's place.
     #[cfg(test)]
     pub(super) fn shown(&self) -> (Vec<&'static str>, usize) {
-        let selected = match self.selected {
-            MenuPlace::Entry(nth) => self.entries().nth(nth).map_or(usize::MAX, |(ix, _)| ix),
-            MenuPlace::Quick(_) => usize::MAX,
-        };
+        let selected = self.quick_at.map_or(self.selected, |_| usize::MAX);
         (self.items.iter().map(|i| i.id).collect(), selected)
     }
 
@@ -1776,14 +1806,8 @@ impl ContextMenu {
     #[cfg(test)]
     pub(super) fn quick_shown(&self) -> (Vec<(String, bool)>, Option<usize>) {
         let cells = self.cells().iter();
-        let selected = match self.selected {
-            MenuPlace::Quick(ix) => Some(ix),
-            MenuPlace::Entry(_) => None,
-        };
-        (
-            cells.map(|c| (c.quick.key.clone(), c.own)).collect(),
-            selected,
-        )
+        let cells = cells.map(|c| (c.quick.key.clone(), c.own));
+        (cells.collect(), self.quick_at)
     }
 
     /// The line of quick reactions, and the one that parts it from the
@@ -1795,8 +1819,7 @@ impl ContextMenu {
         let ws = workspace.read(cx);
         let count = cells.len();
         let drawn = cells.iter().enumerate().map(|(ix, cell)| {
-            let place = MenuPlace::Quick(ix);
-            let selected = self.selected == place;
+            let selected = self.quick_at == Some(ix);
             let menu = cx.entity().downgrade();
             let button = ws.quick_button(
                 &format!("menu-{}", cell.id),
@@ -1815,19 +1838,19 @@ impl ContextMenu {
                 .pressable(
                     format!("kyubi.menu.{}", cell.id),
                     cx.listener(move |this, _, window, cx| {
-                        this.selected = place;
+                        this.select_quick(ix, cx);
                         this.confirm(window, cx);
                     }),
                 )
                 .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
                     let _gone = menu.update(cx, |this, cx| {
-                        this.selected = place;
+                        this.select_quick(ix, cx);
                         this.confirm(window, cx);
                     });
                 })
                 // Not where the menu opened under a resting pointer: `enter`
                 // sends no reaction nobody pointed at.
-                .on_mouse_move(cx.listener(move |this, _, _, cx| this.select(place, cx)))
+                .on_mouse_move(cx.listener(move |this, _, _, cx| this.select_quick(ix, cx)))
                 .min_w(scaled(28.))
                 .h(scaled(28.))
                 .px(scaled(3.))
@@ -1881,8 +1904,7 @@ impl ContextMenu {
                 .child(item.label.clone())
                 .into_any_element();
         };
-        let place = MenuPlace::Entry(self.entries().take_while(|(at, _)| *at < ix).count());
-        let selected = self.selected == place;
+        let selected = self.quick_at.is_none() && ix == self.selected;
         // The binding in force where the focus was, as the palette has it.
         let keys = self
             .back
@@ -1903,21 +1925,21 @@ impl ContextMenu {
             .pressable(
                 format!("kyubi.menu.item.{}", item.id),
                 cx.listener(move |this, _, window, cx| {
-                    this.selected = place;
+                    this.select(ix, cx);
                     this.confirm(window, cx);
                 }),
             )
             // As the palette's entries have it, and for the same reason.
             .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
                 let _gone = menu.update(cx, |this, cx| {
-                    this.selected = place;
+                    this.select(ix, cx);
                     this.confirm(window, cx);
                 });
             })
             // The pointer and the keys move one selection.
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                 if *over {
-                    this.select(place, cx);
+                    this.select(ix, cx);
                 }
             }))
             .cursor_pointer()
@@ -1953,9 +1975,6 @@ impl ContextMenu {
 impl Render for ContextMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let t = &self.tokens;
-        let quick = self.render_quick(cx);
-        // The quick reactions stand in one line, however many they are.
-        let widest = quick.is_none().then(|| scaled(WIDTH.1));
         let mut rows = Vec::with_capacity(self.items.len());
         for (ix, item) in self.items.iter().enumerate() {
             if item.starts_group {
@@ -1963,6 +1982,16 @@ impl Render for ContextMenu {
                 rows.push(line.bg(t.divider).into_any_element());
             }
             rows.push(self.render_item(ix, item, window, cx));
+        }
+        // The quick reactions stand in one line, however many they are, and in
+        // one element with the first entry: what brings that one into sight
+        // brings them too.
+        let quick = self.render_quick(cx);
+        let widest = quick.is_none().then(|| scaled(WIDTH.1));
+        if let (Some(quick), Some(first)) = (quick, rows.first_mut()) {
+            let both = div().flex_none().flex().flex_col().child(quick);
+            let entry = std::mem::replace(first, gpui::Empty.into_any_element());
+            *first = both.child(entry).into_any_element();
         }
         let height = window.viewport_size().height - px(2. * MARGIN);
         let menu = div()
@@ -2005,7 +2034,6 @@ impl Render for ContextMenu {
             }))
             .on_action(cx.listener(|this, _: &actions::Confirm, w, cx| this.confirm(w, cx)))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
-            .children(quick)
             .children(rows)
             // Its entries act on the selected text.
             .keep_text_selection("keep-text");

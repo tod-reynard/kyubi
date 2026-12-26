@@ -264,7 +264,7 @@ fn reacted_row(key: u64) -> TimelineRow {
 }
 
 /// A press on a reaction takes it back or joins it, and the message pointed
-/// at has the button that adds one, whether or not it is selected.
+/// at has the button that picks one to add, whether or not it is selected.
 #[gpui::test]
 fn the_mouse_reacts_in_a_thread(cx: &mut TestAppContext) {
     let picture = file_row(3, "fox.png", FileKind::Image);
@@ -278,7 +278,8 @@ fn the_mouse_reacts_in_a_thread(cx: &mut TestAppContext) {
     assert_eq!(t.parts(1), ["react"], "it answers the thread already");
     assert_eq!(t.selected(), Some(2), "pointing selects nothing");
     t.press(1, "react");
-    assert!(t.drawn("emoji-picker".to_owned()));
+    assert_eq!(t.sent(), [], "the button sends nothing by itself");
+    assert_eq!(t.parts(1), ["react"], "it stays while the picker is open");
     t.keys("s q u i d enter");
     assert_eq!(t.sent(), plain(1, "\u{1f991}"));
     assert_eq!(t.selected(), Some(1));

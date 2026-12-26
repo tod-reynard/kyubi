@@ -4521,14 +4521,14 @@ names the subject by its per-process key and `at` a place in the window.
   ends at the pointer, or on the selected thing when a key opened the
   menu. The menu stands right of that place, else left, under or over
   it, where it fits with its tip.
-- **A message's menu starts with the
-  [quick reactions](#quick-reactions)** in one line, where the message
-  takes any.
 - **An entry is a named action** with its key beside it, which a key or
   the palette also reaches. The menu decides nothing: what the action
   may do is decided where it always is. A feature module's entry
   (threads, pins, reporting, spaces) is listed only where the palette
   would list its action.
+- **A message's menu starts with the
+  [quick reactions](#quick-reactions)** in one line, where the message
+  takes any.
 - **Its subject is chosen again** before an entry runs, by its key,
   since a sync may move or remove a row while the menu is open. When it
   is gone, the status line says "Refused" and nothing is done to what
