@@ -22,6 +22,7 @@ use matrix_sdk::ruma::events::room::message::MessageType;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::{Client, Room};
 
+use super::long_messages::Goes;
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::markdown::Named;
 
@@ -134,6 +135,8 @@ pub struct DraftText {
     pub sent_as: SentAs,
     /// How its text is read.
     pub read_as: ReadAs,
+    /// Whether it goes as a message or as a file.
+    pub goes: Goes,
 }
 
 impl std::fmt::Debug for DraftText {
@@ -144,7 +147,68 @@ impl std::fmt::Debug for DraftText {
             .field("mentions", &self.mentions.len())
             .field("sent_as", &self.sent_as)
             .field("read_as", &self.read_as)
+            .field("goes", &self.goes)
             .finish()
+    }
+}
+
+impl DraftText {
+    /// Whether it notifies a whole room (`@room`), where the sender may.
+    /// The word typed out is text, and notifies nobody.
+    pub fn calls_room(&self) -> bool {
+        self.mentions.iter().any(|m| m.to == MentionTo::Everyone)
+    }
+
+    /// How many people it mentions, each once.
+    pub fn people(&self) -> usize {
+        let mut people: Vec<&MentionTo> = Vec::new();
+        for DraftMention { to, .. } in &self.mentions {
+            let person = match to {
+                MentionTo::User(_) => true,
+                MentionTo::Link(href) => linked_user(href).is_some(),
+                _ => false,
+            };
+            if person && !people.contains(&to) {
+                people.push(to);
+            }
+        }
+        people.len()
+    }
+
+    /// Whether it names a person or a room by a key, which only the account
+    /// it was written for can read.
+    pub fn has_keys(&self) -> bool {
+        self.mentions
+            .iter()
+            .any(|m| matches!(m.to, MentionTo::User(_) | MentionTo::Room(_)))
+    }
+
+    /// The same text, with what belongs to one account as its name, which
+    /// mentions nobody: a key, and a custom emoji of the account's packs.
+    #[must_use]
+    pub fn for_any_account(mut self) -> Self {
+        for DraftMention { to, .. } in &mut self.mentions {
+            if matches!(
+                to,
+                MentionTo::User(_) | MentionTo::Room(_) | MentionTo::Emoji(_)
+            ) {
+                *to = MentionTo::Nobody;
+            }
+        }
+        self
+    }
+
+    /// The same text, with every person, room and custom emoji as its name.
+    /// Only `@room` still notifies.
+    #[must_use]
+    pub fn names_only(self) -> Self {
+        let mut text = self.for_any_account();
+        for DraftMention { to, .. } in &mut text.mentions {
+            if matches!(to, MentionTo::Link(_)) {
+                *to = MentionTo::Nobody;
+            }
+        }
+        text
     }
 }
 
@@ -186,10 +250,7 @@ pub(crate) async fn resolve(client: &Client, keys: &Keys, draft: &DraftText) -> 
                 resolved.mentions.user_ids.insert(user);
                 href
             }),
-            MentionTo::Room(key) => match keys.room_id(*key).and_then(|id| client.get_room(&id)) {
-                Some(room) => room_link(&room).await,
-                None => None,
-            },
+            MentionTo::Room(key) => joined_link(client, keys, *key).await,
             MentionTo::Everyone => {
                 resolved.mentions.room = true;
                 None
@@ -211,6 +272,30 @@ pub(crate) async fn resolve(client: &Client, keys: &Keys, draft: &DraftText) -> 
         resolved.mentions.user_ids.remove(own);
     }
     resolved
+}
+
+/// `draft` as any account can send it: whom it mentions by this account's
+/// keys as links, since another account's keys name other people (D236). A
+/// person or a room without a link stays as a name, and so does a custom
+/// emoji (D512).
+pub(crate) async fn carried(client: &Client, keys: &Keys, mut draft: DraftText) -> DraftText {
+    for mention in &mut draft.mentions {
+        let href = match &mention.to {
+            MentionTo::User(key) => keys.user_id(*key).and_then(|user| user_link(&user)),
+            MentionTo::Room(key) => joined_link(client, keys, *key).await,
+            _ => None,
+        };
+        if let Some(href) = href {
+            mention.to = MentionTo::Link(href);
+        }
+    }
+    draft.for_any_account()
+}
+
+/// The link to the room `key` names, if the account has it.
+async fn joined_link(client: &Client, keys: &Keys, key: RoomKey) -> Option<String> {
+    let room = client.get_room(&keys.room_id(key)?)?;
+    room_link(&room).await
 }
 
 /// The `matrix.to` link to a person, or `None` where the core's parser does
@@ -285,7 +370,52 @@ mod tests {
     use matrix_sdk::ruma::events::Mentions;
     use matrix_sdk::ruma::{owned_user_id, user_id};
 
-    use super::{linked_user, of_edit, user_link};
+    use super::{DraftMention, DraftText, MentionTo, linked_user, of_edit, user_link};
+    use crate::account::rows::{RoomKey, UserKey};
+
+    /// What each kind of mention is to another account, and without its
+    /// links: a key never leaves its account, and `@room` stays.
+    #[test]
+    fn a_key_is_only_its_accounts() {
+        let person = MentionTo::Link("https://matrix.to/#/@carol:example.org".to_owned());
+        let room = MentionTo::Link("https://matrix.to/#/#room:example.org".to_owned());
+        let nobody = MentionTo::Nobody;
+        // The mention, whether it has a key, how many people it mentions,
+        // what another account gets, and what is left without links.
+        let cases = [
+            (MentionTo::User(UserKey(1)), true, 1, &nobody, &nobody),
+            (MentionTo::Room(RoomKey(1)), true, 0, &nobody, &nobody),
+            (
+                MentionTo::Emoji("mxc://example.org/wave".to_owned()),
+                false,
+                0,
+                &nobody,
+                &nobody,
+            ),
+            (person.clone(), false, 1, &person, &nobody),
+            (room.clone(), false, 0, &room, &nobody),
+            (
+                MentionTo::Everyone,
+                false,
+                0,
+                &MentionTo::Everyone,
+                &MentionTo::Everyone,
+            ),
+            (nobody.clone(), false, 0, &nobody, &nobody),
+        ];
+        for (to, keyed, people, carried, named) in cases {
+            let everyone = to == MentionTo::Everyone;
+            let draft = DraftText {
+                mentions: vec![DraftMention { range: 0..4, to }],
+                ..DraftText::from("name")
+            };
+            assert_eq!(draft.has_keys(), keyed, "{draft:?}");
+            assert_eq!(draft.people(), people, "{draft:?}");
+            assert_eq!(draft.calls_room(), everyone, "{draft:?}");
+            assert_eq!(draft.clone().for_any_account().mentions[0].to, *carried);
+            assert_eq!(draft.names_only().mentions[0].to, *named);
+        }
+    }
 
     #[test]
     fn a_person_is_linked_as_a_plain_client_links_them() {

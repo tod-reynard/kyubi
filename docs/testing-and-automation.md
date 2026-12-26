@@ -698,6 +698,11 @@ constant before its outline is trusted.
   that is a path into that crate's `log_events` module. A string
   literal, a `format!` or a missing `name:` fails, and so does a field
   set at the call site that the declaration does not list.
+  *Built 2026-12-23* for levels and fields too
+  ([D770](architecture.md#decision-records)), over the source's text
+  rather than with `syn`: `every_event_call_site_is_as_declared` in
+  `crates/kyubi-matrix/tests/log_events.rs`. A declared event that
+  nothing emits fails as well.
 - **Declared fields match emitted fields.** The integration tests run
   with a capturing layer (`tracing::subscriber::with_default` on a
   current-thread runtime, as the rust skill's
@@ -945,6 +950,7 @@ the crates that hold harnesses.
 | `kyubi-media` | the JPEG part walk (EX-5) | `a_jpeg_of_{4,8}_bytes_lists_every_byte_but_fill`: the head first, then parts in order, not empty, in bounds, only fill bytes between, the last ending the file | files of 4 and 8 bytes |
 | `kyubi-media` | the GIF block walk (EX-5) | `a_gif_of_{14,17}_bytes_lists_every_byte`: as for JPEG, with no gap at all; no more images than parts | files of 14 and 17 bytes |
 | `kyubi-media` | the chunks of a WebP animation frame (EX-5), `frame_chunk_spans` | `a_frame_of_{12,24,40}_bytes_reads_as_whole_chunks`: chunks follow the 16-byte header without a gap, each at least 8 bytes and of even length, the last ending the data | frames of 12, 24 and 40 bytes |
+| `kyubi-media` | `webp_claims_fit`: the walk that finds a WebP profile or EXIF block longer than its file (EX-5, B688) | `a_webp_of_{20,32}_bytes_holds_what_it_claims`: no panic; such a block is found as the first chunk, and as the second after an empty one | files of 20 and 32 bytes |
 | `kyubi-media` | `exif_block`: the search for a picture's EXIF block and the walk that bounds it (EX-5, B580) | `a_box_of_20_bytes_is_cut_whole`: no panic; a box's header, of 8 or 16 bytes, its body and what follows it are all the bytes there are; `an_entry_points_without_a_panic`: no panic for any type, count and offset | 20 bytes; an entry in a block of 16 bytes |
 | `kyubi-media` | the avatar's `fit` (pixel sizes) | `fitting_never_panics`; `fitting_shrinks_up_to_{64,255}`: never enlarges a side or leaves one at zero, the shorter side at most `side`, the longer at most eight times that | every `u32` for the first; sides and sizes up to 64 and 255 for the others |
 | `kyubi-net` | the helper's bootstrap `percent` (EX-5) | `every_fraction_is_a_percentage`: at most 100; 0 for NaN and nothing done, 100 for done | every `f32` |
@@ -1930,13 +1936,13 @@ stack alone, for live automation sessions.
   device, and the navigator must browse the pinned tab, the only one
   left, listing `planning`. After the navigator's report, at the end of
   the run, `peer-a` invites `kyubi-a` to `hall` and sends there;
-  `space r e` on that row in account 1's timeline must open the
-  timeline's report dialog for the event and the homeserver take the
+  `reporting::ReportEvent` on that row in account 1's timeline must open
+  the timeline's report dialog for the event and the homeserver take the
   report; `timeline::OpenMembers` must list `hall`'s members with the
-  account once and a moderator at level 50, and `space r u` on another
-  member must open the members view's report dialog for that member,
-  which the homeserver takes too. Each report's outcome is the first
-  `account.report_*` record after it in the log outline. Since
+  account once and a moderator at level 50, and `reporting::ReportUser`
+  on another member must open the members view's report dialog for that
+  member, which the homeserver takes too. Each report's outcome is the
+  first `account.report_*` record after it in the log outline. Since
   2026-12-13 (M6 task 8A) the accessibility contract also runs with each
   view open that has selectable elements, each with one selected (the
   thread panel, the thread list, the space browser and its leave
@@ -3915,26 +3921,28 @@ frozen spec aside.
    of its branch that still waits keeps that one's place in the line.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
-   request that waits and merges, the oldest first, six features at most
-   ([D220](architecture.md#decision-records)). The branch is the lock:
-   while a run without this feature holds it, the script waits, then
-   starts again at 1 from the new master. Meanwhile it already merges
-   what would follow that run, since a dozen requests take minutes to
-   merge. When a run holds this feature, whoever started it, the script
-   waits for that run. A lock left behind is taken over by moving the
-   branch to the new landing's commit: at once when the lock's commit is
-   on master already or CI failed on it, and otherwise when its CI runs
-   have been over for 30 minutes, since its threads then died. A run
-   that passed is not thrown away: if its last request still stands and
-   nobody has pushed it to master for five minutes, a script that waits
-   does so, and then takes its own turn. The script that takes it over
-   also ends the CI run of the commit it replaced, with GitHub's
-   force-cancel: the push cancels that run, but the new one starts only
-   when it is over, and a job that ignored the cancellation, or `gate`
-   waiting for a runner, kept it open for 5 to 10 minutes (runs
-   51166855107 and 51162763926, 2026-12-22). A landing whose script was
-   cut off goes on when the same command is run again, as long as HEAD
-   and the message are the same.
+   request that waits and merges, the oldest first, twelve at most
+   ([D335](architecture.md#decision-records)). A repair of a test, check
+   or proof on master that fails the runs of others goes before the
+   rest, if its message ends with a trailer `Unblocks-Landings:` and
+   what it repairs (D336). The branch is the lock: while a run without
+   this feature holds it, the script waits, then starts again at 1 from
+   the new master. Meanwhile it already merges what would follow that
+   run, since a dozen requests take minutes to merge. When a run holds
+   this feature, whoever started it, the script waits for that run. A
+   lock left behind is taken over by moving the branch to the new
+   landing's commit: at once when the lock's commit is on master already
+   or CI failed on it, and otherwise when its CI runs have been over for
+   30 minutes, since its threads then died. A run that passed is not
+   thrown away: if its last request still stands and nobody has pushed
+   it to master for five minutes, a script that waits does so, and then
+   takes its own turn. The script that takes it over also ends the CI
+   run of the commit it replaced, with GitHub's force-cancel: the push
+   cancels that run, but the new one starts only when it is over, and a
+   job that ignored the cancellation, or `gate` waiting for a runner,
+   kept it open for 5 to 10 minutes (runs 51166855107 and 51162763926,
+   2026-12-22). A landing whose script was cut off goes on when the same
+   command is run again, as long as HEAD and the message are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends the run, with the command that
    prints the failed job's log. If the feature was alone in it, the

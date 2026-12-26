@@ -32,7 +32,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kyubi_core::send::PrivacyRead;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
@@ -401,7 +403,11 @@ impl SealedRooms {
         let rooms = tokio::task::spawn_blocking(move || storage::rooms::read(&data, acct, &key))
             .await
             .unwrap_or(RoomsRead::Unread);
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_READ, outcome = rooms.name());
+        log_events::ended!(
+            rooms != RoomsRead::Unread, debug | warn,
+            name: log_events::ACCOUNT_ROOMS_READ,
+            outcome = rooms.name()
+        );
         self.unopened
             .store(rooms == RoomsRead::Unread, Ordering::Relaxed);
         rooms
@@ -448,7 +454,11 @@ impl SealedRooms {
             tokio::task::spawn_blocking(move || storage::rooms::write(&data, acct, &key, &sealed))
                 .await;
         let ok = matches!(written, Ok(Ok(())));
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_WRITTEN, ok);
+        log_events::ended!(
+            ok, debug | warn,
+            name: log_events::ACCOUNT_ROOMS_WRITTEN,
+            ok
+        );
         if !ok {
             return Err(RoomSettingsError::NotSaved);
         }
@@ -565,6 +575,7 @@ impl RoomSettingsLookups {
         keys: &[String],
     ) -> Option<Vec<Option<Value>>> {
         const NO_ROOM: Facts = Facts {
+            os: SYSTEM,
             direct: false,
             encrypted: false,
             join_rule: JoinRule::Other,
@@ -944,9 +955,14 @@ pub(crate) async fn read_space_inputs(client: &Client) -> SpaceInputs {
     inputs
 }
 
+/// The system in the facts this file gathers, which are a room's. The settings
+/// store that answers a lookup puts in the one it answers for (D530).
+const SYSTEM: System = System::Linux;
+
 /// A room's condition facts, for a lookup for itself or for a thread of it.
 async fn facts(room: &Room, target: LookupFor) -> Facts {
     Facts {
+        os: SYSTEM,
         // An unreadable store reads as "not direct": a condition that does
         // not hold applies nothing.
         direct: room.is_direct().await.unwrap_or(false),

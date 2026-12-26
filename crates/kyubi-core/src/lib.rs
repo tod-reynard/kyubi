@@ -42,7 +42,8 @@
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
 //! ([`log_order`]), and which rows a click or a key chooses
-//! ([`log_select`]). For
+//! ([`log_select`]). For the log's button: how many warnings and errors
+//! nobody has seen ([`log_badge`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
@@ -103,6 +104,10 @@
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
+//! For the index a search looks messages up in: what it holds of an event
+//! however often and in whatever order the event is seen, which edits may
+//! change a message, and which rooms are read again after a crash
+//! ([`message_index`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -133,11 +138,15 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
-//! long until a time without input does ([`lock`]); and what a log file is by
-//! its first bytes, which of its frames is read next, and what a run does with
-//! its own ([`log_file`]). For the reactions to a message: which keys are shown
-//! as one, who is counted for it, and what a press on one does ([`reactions`]).
+//! ([`command_search`]). For asking to join a room: whether a window offers to
+//! join, to ask or neither, what a request sends, what became of it, which
+//! requests of others are listed, how often they are read and when the desktop
+//! is told of them, and what is drawn of the reason somebody gives
+//! ([`knocking`]). For what lies on the disk: what locks kyubi, and how long
+//! until a time without input does ([`lock`]); and what a log file is by its
+//! first bytes, which of its frames is read next, and what a run does with its
+//! own ([`log_file`]). For the reactions to a message: which keys are shown as
+//! one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -155,9 +164,17 @@
 //! until when a verification that was asked for again is owed
 //! ([`identity_change`]).
 //!
+//! For a long message: whether it goes as a message or as a file or is asked
+//! about first, what of the answer is remembered and where, and the file's
+//! kind and caption ([`long_message`]).
+//!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
+//!
+//! For the address that a homeserver saw: whether a line on the internet can
+//! have it, what a table says of it, which word its network gets, and which
+//! networks the user marked as their home network ([`address_facts`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -194,6 +211,8 @@ pub mod account_state;
 pub mod action_answer;
 
 pub mod add_account;
+
+pub mod address_facts;
 
 pub mod announce;
 
@@ -259,11 +278,15 @@ pub mod key_verification;
 
 pub mod keys;
 
+pub mod knocking;
+
 pub mod lock;
 
 pub mod log_file;
 
 pub mod levels;
+
+pub mod log_badge;
 
 pub mod log_filter;
 
@@ -273,9 +296,13 @@ pub mod log_select;
 
 pub mod logs;
 
+pub mod long_message;
+
 pub mod members;
 
 pub mod message_search;
+
+pub mod message_index;
 
 pub mod message_edit;
 

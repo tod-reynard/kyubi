@@ -243,6 +243,7 @@ impl Workspace {
             div().size_full().min_h_0(),
             body,
         )
+        .past_inset()
         .into_any_element()
     }
 

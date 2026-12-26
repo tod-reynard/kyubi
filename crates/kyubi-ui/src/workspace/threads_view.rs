@@ -181,14 +181,15 @@ impl Workspace {
             list(
                 state,
                 cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
-                    this.render_thread_row(
+                    let row = this.render_thread_row(
                         panel,
                         (account, room, thread),
                         ix,
                         &modules,
                         (&positions, &runs),
                         cx,
-                    )
+                    );
+                    this.threads.drawn_row(p, ix, row)
                 }),
             )
             // The feed's column gives the list the height left over.
@@ -211,6 +212,11 @@ impl Workspace {
                     .flex_none()
                     .px(scaled(14.))
                     .child(self.ask_send(p, &id, text, model))
+            })
+            .or_else(|| {
+                let id = format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm");
+                let long = self.render_long_ask(p, &id)?;
+                Some(div().flex_none().px(scaled(14.)).child(long))
             });
         let composer = self
             .threads
@@ -261,7 +267,9 @@ impl Workspace {
                     .chain(self.render_paste_ask(THREAD_VIEW, panel))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
-            .children(if self.reads_only(panel) {
+            .children(if self.is_out_of(panel) {
+                self.render_put_out(THREAD_VIEW, panel)
+            } else if self.reads_only(panel) {
                 Some(self.render_read_only(THREAD_VIEW, p, account))
             } else {
                 composer

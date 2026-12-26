@@ -181,6 +181,7 @@ startup yet
 | `matrix_sdk::Client` | account actor | Owns the `OlmMachine`, event cache and send queue. |
 | State and crypto stores | `<data>/accounts/<acct-id>/sdk/` | `matrix-sdk-state.sqlite3`, `matrix-sdk-crypto.sqlite3`. Two accounts never share a directory ([research/matrix-sdk.md §2](research/matrix-sdk.md)). |
 | Event-cache and media stores | `<cache>/accounts/<acct-id>/` | Placed there through the `cache_path` argument of `sqlite_store_with_config_and_cache_path`, which opens these two stores under the cache path with the same config and key *[source]* ([builder/mod.rs L333, L832–849](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/builder/mod.rs#L333)). |
+| Message index | `<cache>/accounts/<acct-id>/messages.sqlite3` | kyubi's own, for the search, encrypted page by page under the same key as the stores ([D890, D891][dr]). Filled from the account's own event cache alone. |
 | Store key | OS keyring, `acct-id`; `<data>/keys.enc` where no keyring exists | A random 32-byte key passed through `SqliteStoreConfig::key` ([D14][dr]). |
 | Serialized session | OS keyring, `acct-id`; `<data>/accounts/<acct-id>/session.enc` when it does not fit the keyring | `Client::session()` serialized. Rewritten on every token refresh. Whether a session fits Windows Credential Manager's 2,560-byte limit is [Q37](open-questions.md#settled-by-a-test-or-prototype). |
 | `reqwest::Client` | built by `kyubi-net::make_http_client(EgressPermit)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
@@ -906,7 +907,9 @@ order the core returns.
 - Invites carry the invited account's marker in bold, because accepting
   an invite as the wrong account is hard to undo. Since 2026-12-22 the
   invitation's page names the account that way beside its buttons
-  ([D280](architecture.md#decision-records)).
+  ([D280](architecture.md#decision-records)), and since 2026-12-23 so
+  does its row in the inbox, where several accounts are live
+  ([D437](architecture.md#decision-records)).
 
 ### A room joined by two local accounts
 
@@ -1112,9 +1115,15 @@ cut short. The account then asks for the others
 (`GET /rooms/{roomId}/messages`, by the event cache) and reports them as
 if the sync had brought them, before the newest (NT-27 to NT-29). It
 asks about one room at a time, and only in rooms the session heard of
-before and that are not known to be muted. *Built (2026-12-05):* nothing
-that an account's first sync of a session delivers is reported, so the
-backlog of that sync does not notify (NT-10 of
+before and that are not known to be muted.
+*Built (2026-12-23, [D434][dr]):* once a session, after its first sync,
+each account looks for the messages that waited since before it, in the
+rooms that may hold one, back to where the user stopped reading. What it
+finds goes to the inbox alone and notifies nobody. What the account
+sends itself, from any device, counts as having read up to there
+([D433][dr]). *Built (2026-12-05):* nothing that an account's first sync
+of a session delivers is reported, so the backlog of that sync does not
+notify (NT-10 of
 [verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is

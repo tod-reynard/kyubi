@@ -336,7 +336,8 @@ impl Workspace {
                 .flex_col()
                 .size_full()
                 .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
-                .child(self.render_invitation(p, account, room))
+                .child(self.render_not_joined(p, account, room))
+                .children(self.render_knock(p, "timeline"))
                 .into_any_element();
         }
         // What draws the rows the core timeline does not: a module's
@@ -462,6 +463,7 @@ impl Workspace {
                         .children(self.render_leaving(p, "timeline"))
                         .children(self.render_rooms_question(p, "timeline"))
                         .children(self.render_acting(p, "timeline", cx))
+                        .children(self.render_knock(p, "timeline"))
                         .children(self.render_failed_invites(p, account, room))
                         .children(self.render_report(p, &room_name))
                         .children(self.render_invite(p, &room_name))
@@ -475,7 +477,9 @@ impl Workspace {
             )
             .child(self.render_typing(p, account, room))
             .children(self.render_emoji_picker(p, false))
-            .children(if self.reads_only(panel) {
+            .children(if self.is_out_of(panel) {
+                self.render_put_out("timeline", panel)
+            } else if self.reads_only(panel) {
                 Some(self.render_read_only("timeline", p, account))
             } else {
                 self.composers.get(&p).map(|state| {
@@ -569,12 +573,14 @@ impl Workspace {
             .child("Drop a file to attach it")
     }
 
-    /// The room as the account's lists hold it.
+    /// The room as the account's lists hold it, or as it was when the
+    /// account was put out of it (D438).
     pub(super) fn timeline_entry(model: &AccountModel, room: RoomKey) -> Option<&RoomEntry> {
         model
             .rooms
             .iter()
             .chain(model.tab_rooms.iter())
+            .chain(model.out.iter().map(|out| &out.room))
             .find(|e| e.room == room)
     }
 
@@ -604,7 +610,7 @@ impl Workspace {
             // One line: a topic's own line breaks would grow the header.
             topic.split_whitespace().collect::<Vec<_>>().join(" ")
         });
-        let face = entry.map_or_default(|e| e.face);
+        let face = model.room_face(room).unwrap_or_default();
         let tooltip = match entry {
             Some(entry) => format!(
                 "{room_name} \u{b7} {} \u{b7} as {}",
@@ -755,6 +761,16 @@ impl Workspace {
                 Box::new(super::room_info::actions::Open),
             ),
         );
+        if joined
+            && let Some(waiting) = self.requests_button(
+                p,
+                format!("kyubi.panel.timeline.{p}.requests"),
+                account,
+                room,
+            )
+        {
+            buttons.push(Rank::Often, waiting);
+        }
         if joined {
             buttons.push(
                 Rank::Often,
@@ -1168,9 +1184,11 @@ impl Workspace {
                 ),
             );
         }
-        // It names the account the send goes out as.
-        if ui.send_confirm.is_some() {
-            let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        if let Some(long) = self.render_long_ask(p, &id) {
+            asked.push(long);
+        } else if ui.send_confirm.is_some() {
+            // It names the account the send goes out as.
             let text = Text::new(|reader| send_as::confirm_text(model.name(reader)));
             asked.push(self.ask_send(p, &id, text, model));
         }

@@ -1657,6 +1657,12 @@ document in brackets at the end of an entry is the one that raised it.
   bindings in every preset, as built. A module that wants chords for
   `standard` can add them.
 
+  *Answered by the user, 2026-12-25*
+  ([D564](architecture.md#decision-records)), which replaces that: the
+  modules' `space` sequences belong to the Vim keys alone, and the
+  actions that need a key without them get one. The modules' other bare
+  keys stay in both presets.
+
 - **Q203. Do the `ctrl-w` window commands stay in the `standard`
   preset?** D50 gives `standard` no `space`-led sequences, because a
   leader chord would bring back multi-stroke sequences in a preset meant
@@ -5112,7 +5118,7 @@ document in brackets at the end of an entry is the one that raised it.
   recommendation was plain text in the first version. *Answered by the
   user, 2026-12-21 ([D132](architecture.md#decision-records)):* mentions
   stay mentions, and `@room` too, in every target; push rules notify
-  only members.
+  only members. Built on 2026-12-23 (D236).
 
 - **Q408. How far apart do a broadcast's accounts send?** (Raised
   2026-12-21, [plans/multi-room-send.md](plans/multi-room-send.md); D11,
@@ -5502,7 +5508,12 @@ document in brackets at the end of an entry is the one that raised it.
   Keeping them would mean one more sealed value in each account's store,
   holding message text or the event's place. Recommended: leave it in
   memory, and look for the mentions of an unread room in the event cache
-  instead, which already holds them. [ui-and-keyboard.md]
+  instead, which already holds them. [ui-and-keyboard.md] *Answered
+  2026-12-23 by [D433 and D434](architecture.md#decision-records), for
+  the owner's wish that the inbox lists the messages and not just the
+  rooms:* nothing is kept, and after a start the messages that wait are
+  looked up in the event cache, and where it does not reach back to the
+  account's receipt, on the homeserver.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): in memory only, as
@@ -5702,6 +5713,10 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): (a), as built.
 
+  *Overtaken, 2026-12-25* ([D615](architecture.md#decision-records)): a
+  thread makes a split only beside the centre's one tab group, where it
+  always fits, so the question no longer arises.
+
 - **Q632. Which tab is active after a merge?** (Raised 2026-12-22 by the
   [one-time audit](audits/2026-12-16-core-specs/L1.md), L1-12.)
   `merge(group, into)` moves all of `group`'s tabs after `into`'s active
@@ -5835,6 +5850,25 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-25, open to change:* (b)
   ([D873](architecture.md#decision-records)). (a) would make the way
   that protects the user the one that first drops the protection.
+
+- **Q960. Remembering a choice about long messages where something wins
+  over the room.** (Raised 2026-12-23 by the specification of component
+  135.) A choice remembered from the question of
+  [D670](architecture.md#decision-records) is written where the value
+  that holds now comes from, and at the narrowest into the room's plain
+  value. In the [layer order](configuration.md#layer-order) three things
+  still win over that: a condition block of the room's own table, the
+  session, and a policy file. Written there, the choice would change
+  nothing and the next long message would ask again. And where the
+  setting could not be read, nobody knows which scope decides. Built so,
+  as D670 proposes, and changed if answered otherwise: (a) the question
+  has no *Remember my choice* in these cases; the core's `keep_in` says
+  so (`Decides::Stronger`). Or: (b) it is offered, and written into the
+  room all the same. Recommended: (a), since a promise that does nothing
+  is worse than none. [verification.md §135]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), as built.
 
 - **Q880. When has an `on-demand` account been left?** (Raised
   2026-12-23 with component 146.) D595 pauses it so many minutes after
@@ -6617,7 +6651,14 @@ document in brackets at the end of an entry is the one that raised it.
   is untried. [gpui skill] *Not settled by M1 (2026-11-30):* M1 binds
   its keymap once, after `gpui_component::init`, and never rebuilds it,
   so the restore was not exercised. It is settled with the keymap
-  loader.
+  loader. *Answered by a test, 2026-12-23
+  ([D531](architecture.md#decision-records)):* the proposal works.
+  `kyubi-ui` copies every binding of the keymap once the component
+  library, the preset and the modules have bound theirs, and each read
+  of the user's file clears the keymap, binds the copy and then the
+  file's entries. The test
+  `keymap::user::tests::a_read_starts_from_the_built_in_bindings` counts
+  the same bindings before and after.
 
 - **Q71. Restoring an account offline.** `ClientBuilder::build()` with
   sliding-sync discovery needs the network. How does an account restore

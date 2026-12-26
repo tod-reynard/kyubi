@@ -44,6 +44,9 @@ pub enum Purpose {
     Mutes,
     /// The verifications that are owed (D873), another such custom value.
     OwedVerifications,
+    /// The rooms the account was put out of (D438), another such custom
+    /// value.
+    PutOut,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
     /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
@@ -62,6 +65,7 @@ impl Purpose {
             Self::Drafts => b"kyubi drafts v1",
             Self::Mutes => b"kyubi mutes v1",
             Self::OwedVerifications => b"kyubi owed verifications v1",
+            Self::PutOut => b"kyubi put out v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
             Self::AccountSettings(acct) => {
                 return format!("kyubi settings.enc v1 {acct}").into_bytes().into();

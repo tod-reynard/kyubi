@@ -62,17 +62,19 @@ use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::alias::get_alias;
 use matrix_sdk::ruma::api::client::membership::join_room_by_id_or_alias;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::{
     EventId, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
     OwnedUserId, RoomId, UserId,
 };
 use matrix_sdk::{Room, RoomState};
-use matrix_sdk_ui::timeline::Timeline;
+use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
 use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
+use super::threads::ThreadKey;
 use crate::log_events;
 use crate::reason::Reason;
 
@@ -124,6 +126,67 @@ pub enum LinkCommand {
         /// Answered with the permalink, or why there is none.
         done: oneshot::Sender<PermalinkOutcome>,
     },
+}
+
+/// Go to an event the profile's interner has named where it stands
+/// ([D435](../../../docs/architecture.md#decision-records)): in its room's
+/// open live timeline, or in the open timeline of its thread. Older rows are
+/// loaded until the timeline holds it, for [`REACH_PAGES`] pages at most,
+/// and only while somebody waits for the answer.
+#[derive(Debug)]
+pub struct Reach {
+    /// The room, as this account's key.
+    pub room: RoomKey,
+    /// The thread whose timeline to look in; `None` for the room's own.
+    pub thread: Option<ThreadKey>,
+    /// The event.
+    pub event: SharedEvent,
+    /// Answered with where it is, or nothing where the account does not know
+    /// the event as one of that room.
+    pub done: oneshot::Sender<Option<LinkedEvent>>,
+}
+
+/// How many pages of older rows a [`Reach`] loads.
+pub const REACH_PAGES: usize = 10;
+
+/// The item that shows `event`, if the UI has it:
+/// matrix-sdk-ui 0.20.1 holds more items of a live timeline than it hands to
+/// those who subscribed, and `Timeline::items` has them all. Those come one
+/// page after another, as older ones from the homeserver do.
+async fn shown(timeline: &Timeline, event: &EventId) -> Option<Arc<TimelineItem>> {
+    let (items, _changes) = timeline.subscribe().await;
+    let item = items.iter().find(|item| {
+        item.as_event()
+            .and_then(|held| held.event_id())
+            .is_some_and(|held| held == event)
+    })?;
+    Some(Arc::clone(item))
+}
+
+/// The item that shows `event`, once the UI has it.
+pub(super) async fn reach<T>(
+    timeline: &Timeline,
+    event: &EventId,
+    page: u16,
+    done: &oneshot::Sender<T>,
+) -> Option<Arc<TimelineItem>> {
+    let mut pages = 0;
+    loop {
+        if let Some(item) = shown(timeline, event).await {
+            return Some(item);
+        }
+        if pages == REACH_PAGES || done.is_closed() {
+            return None;
+        }
+        pages += 1;
+        // At the start there is nothing older: what this page brought is
+        // looked at once more, and then no other is asked for.
+        match timeline.paginate_backwards(page).await {
+            Ok(true) => pages = REACH_PAGES,
+            Ok(false) => {}
+            Err(_) => return None,
+        }
+    }
 }
 
 /// Why a row has no permalink. The messages name no identifier.
@@ -212,6 +275,10 @@ pub enum LinkError {
     /// The homeserver did not let the account join the room.
     #[error("the room could not be joined")]
     JoinFailed,
+    /// The homeserver does not allow the account to join the room. It may be
+    /// one that takes requests to join (D740).
+    #[error("the room does not let this account join")]
+    JoinForbidden,
     /// The account is invited to the room, and a join that takes up an
     /// invitation cannot carry a reason (D463). Nothing was sent.
     #[error("you are invited to this room, and an invitation is accepted without a reason")]
@@ -236,6 +303,7 @@ impl LinkError {
             Self::NotMatrix => "not_matrix",
             Self::Identifier => "identifier",
             Self::JoinFailed => "join_failed",
+            Self::JoinForbidden => "join_forbidden",
             Self::ReasonForInvitation => "reason_for_invitation",
             Self::ReasonForJoined => "reason_for_joined",
             Self::ChatFailed => "chat_failed",
@@ -332,7 +400,7 @@ pub(super) async fn command(
             let answer = permalink(client, keys, live(room), room, row).await;
             match &answer {
                 Ok(_) => {
-                    tracing::info!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
+                    tracing::debug!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
                 }
                 Err(e) => tracing::info!(
                     name: log_events::ACCOUNT_PERMALINK_REFUSED,
@@ -352,13 +420,13 @@ pub(super) async fn command(
     let answer = carry_out(client, keys, links, read_only, &live, link).await;
     match &answer {
         Ok(LinkTarget::Room { .. }) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
         }
         Ok(LinkTarget::AskJoin) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
         }
         Ok(LinkTarget::AskChat) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
         }
         Err(e) => {
             tracing::info!(name: log_events::ACCOUNT_LINK_REFUSED, reason = e.reason(), "link refused");
@@ -419,7 +487,11 @@ async fn carry_out(
         LinkOpens::Join => {
             read_only.check_account(Act::Join).await?;
             let joined = join(client, &uri, link.reason).await;
-            tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = joined.is_ok());
+            log_events::ended!(
+                joined.is_ok(), info | warn,
+                name: log_events::ACCOUNT_LINK_JOINED,
+                ok = joined.is_ok()
+            );
             let room = keys.room(&joined?);
             // A room joined just now has no live timeline yet: its event
             // opens in the event panel.
@@ -430,7 +502,11 @@ async fn carry_out(
             // A chat about to be made has no room to read the setting for.
             read_only.check_account(Act::NewRoom).await?;
             let started = start_chat(client, &uri).await;
-            tracing::info!(name: log_events::ACCOUNT_LINK_CHAT_STARTED, ok = started.is_ok());
+            log_events::ended!(
+                started.is_ok(), info | warn,
+                name: log_events::ACCOUNT_LINK_CHAT_STARTED,
+                ok = started.is_ok()
+            );
             Ok(LinkTarget::Room {
                 room: keys.room(started?.room_id()),
                 event: None,
@@ -498,7 +574,11 @@ async fn resolve(client: &Client, alias: OwnedRoomAliasId) -> Option<Room> {
         .send(get_alias::v3::Request::new(alias))
         .with_request_config(config)
         .await;
-    tracing::info!(name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED, ok = answer.is_ok());
+    log_events::ended!(
+        answer.is_ok(), debug | warn,
+        name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED,
+        ok = answer.is_ok()
+    );
     client.get_room(&answer.ok()?.room_id)
 }
 
@@ -527,20 +607,10 @@ pub(super) async fn locate(
     room: RoomKey,
     event: OwnedEventId,
 ) -> LinkedEvent {
-    if let Some((timeline, generation)) = live(room) {
-        let row = timeline
-            .items()
-            .await
-            .iter()
-            .find(|i| {
-                i.as_event()
-                    .and_then(|e| e.event_id())
-                    .is_some_and(|e| *e == *event)
-            })
-            .map(|i| keys.row(room, generation, i));
-        if let Some(row) = row {
-            return LinkedEvent::Row(row);
-        }
+    if let Some((timeline, generation)) = live(room)
+        && let Some(item) = shown(&timeline, &event).await
+    {
+        return LinkedEvent::Row(keys.row(room, generation, &item));
     }
     LinkedEvent::NotLoaded(links.number(room, event))
 }
@@ -561,20 +631,10 @@ async fn replied_to(
     Some(reply.event_id)
 }
 
-/// Joins the room the link names, over its routing servers (inventory row
-/// 29), on the account's own client. With a `reason` this module sends the
-/// request itself, since the SDK's join has no place for one (D463).
-///
-/// # Errors
-///
-/// [`LinkError::Identifier`] where ruma refuses the link's identifier,
-/// [`LinkError::ReasonForInvitation`], [`LinkError::ReasonForJoined`], or
-/// [`LinkError::JoinFailed`].
-pub async fn join(
-    client: &Client,
+/// The room the link names, by its ID or alias, and the servers it gives.
+pub(super) fn address(
     uri: &MatrixUri,
-    reason: Option<&Reason>,
-) -> Result<OwnedRoomId, LinkError> {
+) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), LinkError> {
     let id =
         OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
     let via = uri
@@ -587,6 +647,24 @@ pub async fn join(
                 .ok_or(LinkError::Identifier)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    Ok((id, via))
+}
+
+/// Joins the room the link names, over its routing servers (inventory row
+/// 29), on the account's own client. With a `reason` this module sends the
+/// request itself, since the SDK's join has no place for one (D463).
+///
+/// # Errors
+///
+/// [`LinkError::Identifier`] where ruma refuses the link's identifier,
+/// [`LinkError::ReasonForInvitation`], [`LinkError::ReasonForJoined`],
+/// [`LinkError::JoinForbidden`], or [`LinkError::JoinFailed`].
+pub async fn join(
+    client: &Client,
+    uri: &MatrixUri,
+    reason: Option<&Reason>,
+) -> Result<OwnedRoomId, LinkError> {
+    let (id, via) = address(uri)?;
     if let Some(reason) = reason {
         return join_with_reason(client, id, via, reason).await;
     }
@@ -594,7 +672,15 @@ pub async fn join(
         .join_room_by_id_or_alias(&id, &via)
         .await
         .map(|room| room.room_id().to_owned())
-        .map_err(|_failed| LinkError::JoinFailed)
+        .map_err(|error| refused(error.client_api_error_kind()))
+}
+
+/// What a join that the homeserver answered with `kind` failed for.
+const fn refused(kind: Option<&ErrorKind>) -> LinkError {
+    match kind {
+        Some(ErrorKind::Forbidden) => LinkError::JoinForbidden,
+        _ => LinkError::JoinFailed,
+    }
 }
 
 /// How long a room that was joined with a reason may take to come with the
@@ -635,7 +721,7 @@ async fn join_with_reason(
     let joined = client
         .send(request)
         .await
-        .map_err(|_failed| LinkError::JoinFailed)?
+        .map_err(|error| refused(error.client_api_error_kind()))?
         .room_id;
     let came = async {
         let room = client.await_room_remote_echo(&joined).await;

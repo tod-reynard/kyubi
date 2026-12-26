@@ -41,6 +41,7 @@ use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::history_visibility::{
     HistoryVisibility, RoomHistoryVisibilityEventContent,
 };
+use matrix_sdk::ruma::events::room::join_rules::RoomJoinRulesEventContent;
 use matrix_sdk::ruma::events::room::message::{
     MessageType, OriginalSyncRoomMessageEvent, Relation, RoomMessageEventContent,
 };
@@ -48,7 +49,7 @@ use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
-use matrix_sdk::ruma::room::RoomType;
+use matrix_sdk::ruma::room::{JoinRule, RoomType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
     EventId, Int, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId,
@@ -692,6 +693,46 @@ impl Peer {
             .join_room_by_id(room)
             .await
             .map_err(PeerError::at("join"))?;
+        Ok(())
+    }
+
+    /// Creates a room named `name` whose join rule lets people ask to join.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn create_knock_room(&self, name: &str) -> Result<OwnedRoomId, PeerError> {
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PrivateChat);
+        request.initial_state = vec![
+            InitialStateEvent::with_empty_state_key(RoomJoinRulesEventContent::new(
+                JoinRule::Knock,
+            ))
+            .to_raw_any(),
+        ];
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
+    /// Asks to join a room, with a reason.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer asks as another client would"
+    )]
+    pub async fn knock(&self, room: &RoomId, reason: &str) -> Result<(), PeerError> {
+        self.client
+            .knock(room.to_owned().into(), Some(reason.to_owned()), Vec::new())
+            .await
+            .map_err(PeerError::at("knock"))?;
         Ok(())
     }
 

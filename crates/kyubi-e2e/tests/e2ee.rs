@@ -244,6 +244,7 @@ impl Account {
             facts_timer: None,
             own_users: None,
             linked: None,
+            index: None,
             restart_bounds: None,
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,
@@ -311,9 +312,12 @@ impl Account {
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
+            | AccountEvent::Unread(_)
+            | AccountEvent::Looks(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
             | AccountEvent::Levels(_)
+            | AccountEvent::AccountMuted(_)
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
@@ -321,6 +325,7 @@ impl Account {
             | AccountEvent::Preview { .. }
             | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::OlderPhotos(_)
             | AccountEvent::ImagePacks { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
@@ -328,11 +333,15 @@ impl Account {
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
             | AccountEvent::Moderation(_)
+            | AccountEvent::Requests(_)
+            | AccountEvent::Answered(_)
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
+            | AccountEvent::PutOut(_)
+            | AccountEvent::PutOutNotifies(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
             | AccountEvent::OwnIdentity { .. }

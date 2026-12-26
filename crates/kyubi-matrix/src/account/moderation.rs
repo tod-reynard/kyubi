@@ -213,6 +213,12 @@ impl Answer {
             Self::Failed(failure) => failure.name(),
         }
     }
+
+    /// Whether it was tried and failed: a question, a refusal known before
+    /// anything was sent and the user's own stop are none of that.
+    const fn broke(&self) -> bool {
+        matches!(self, Self::Failed(failure) if !matches!(failure, Failure::Stopped))
+    }
 }
 
 impl std::fmt::Debug for Answer {
@@ -437,7 +443,7 @@ impl Rights {
         self.judge(room.0, u64::MAX, act, person)
     }
 
-    fn judge(&self, room: u64, user: u64, act: Act, person: Person) -> Option<Refusal> {
+    pub(super) fn judge(&self, room: u64, user: u64, act: Act, person: Person) -> Option<Refusal> {
         let asked = Asked {
             agreed: None,
             many: false,
@@ -561,7 +567,7 @@ impl Standing {
         }
     }
 
-    fn person(&self, user: &UserId, membership: Option<Membership>) -> Person {
+    pub(super) fn person(&self, user: &UserId, membership: Option<Membership>) -> Person {
         Person {
             own: *user == *self.own,
             membership,
@@ -1191,10 +1197,11 @@ pub async fn run_batch(
     };
     let say = |at: usize, answer: Answer| {
         if !dry {
-            tracing::info!(
+            log_events::ended!(
+                !answer.broke(), info | warn,
                 name: log_events::ACCOUNT_PERSON_MODERATED,
                 act = act_name(batch.act),
-                outcome = answer.name(),
+                outcome = answer.name()
             );
         }
         let _gone = answers.send((at, answer));
