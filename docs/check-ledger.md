@@ -7949,6 +7949,46 @@ Backfilled on 2026-12-19 (issue 2).
   every contract stay as they were.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `names_and_fields_have_the_required_form` found a type that is none
+
+- **Check**: `kyubi-matrix`'s tests of its declared log events, in a
+  cloud container.
+- **Change under test**: `/myroomnick` and `/myroomavatar` (D469), which
+  log `account.own_member_changed`.
+- **What failed**: "accounts has a JSON type": the field was declared as
+  `bool`.
+- **Cause**: the declaration names JSON types, where it is `boolean`.
+- **Bug**: none that landed.
+- **Follow-up**: declared as `boolean`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, rustdoc of `upload_own`, slip
+
+- **Check**: `cargo doc` with warnings denied, in a cloud container.
+- **Change under test**: `/myroomavatar` (D469).
+- **What failed**: the public text of `attachments` linked a function
+  that only the crate sees.
+- **Cause**: a link where a name was enough.
+- **Bug**: none.
+- **Follow-up**: it is named without a link.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, view tests of the older commands after D466, wrong checks
+
+- **Check**: `kyubi-ui`'s view tests of the slash commands.
+- **Change under test**: `--yes` answers for patterns and spaces too,
+  and `/lenny` and its like are off by default.
+- **What failed**: nothing by surprise in the program: the tests' fake
+  account still asked for a pattern in spite of `--yes`, `/ta` matched
+  the new `/myroomavatar`, and `/pr` matched an alias `/profile` that
+  `/whois` had for an hour.
+- **Cause**: the tests held the rule from before, and prefixes that were
+  unique by chance.
+- **Bug**: none. The alias went, since a profile is a set of accounts in
+  Kyubi.
+- **Follow-up**: the tests follow the rule and type longer prefixes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `outage::a_recovered_account_starts_its_delays_over` on Linux, wrong check
 
 - **Check**: the end-to-end test
@@ -8307,6 +8347,39 @@ Backfilled on 2026-12-19 (issue 2).
   `tests/mock_server.rs`, and the one guard at the start of a new poll.
   The other files stay with `TODO.md`, "Mock servers dropped in a fresh
   poll".
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, two tests of moderation after `--yes` answers for patterns, conflict of two features
+
+- **Check**: `moderation_props::only_what_the_design_names_asks_first`
+  and
+  `moderation_props::an_agreement_covers_what_was_shown_and_nothing_more`,
+  in the cloud container, on this change laid on the features before it.
+- **Change under test**: `/delete`, and `--yes` for patterns (D466).
+- **What failed**: both expected a question for a pattern in spite of
+  `--yes`, which D470 had asked for until D466.
+- **Cause**: the tests were written from D470 while D466 was not on
+  `master` yet, and git saw no conflict.
+- **Bug**: none.
+- **Follow-up**: `waits` in the tests says D466's rule; all 42 tests of
+  moderation pass.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, two `inventory` tests on `/delete` and an own picture, slip
+
+- **Check**: `inventory::inventory_rows_name_code_that_exists` and
+  `inventory::every_lint_exception_is_a_sanctioned_site` of `kyubi-e2e`,
+  in the `check` run of the branch.
+- **Change under test**: `/delete` and `/myroomavatar` (D467, D469).
+- **What failed**: row 70 of the egress inventory named a function of
+  the core without its crate, and the list of sanctioned sites lacked
+  `read_type` and `upload_own`.
+- **Cause**: the tests of `kyubi-e2e` were not run beside those of the
+  changed crates, although the change added two lint exceptions.
+- **Bug**: none in kyubi.
+- **Follow-up**: both sites are on the list, and
+  `no_upload_path_lacks_the_attachment_permit` also holds `upload_own`
+  to asking for its permit before it uploads.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, `person::a_known_device_is_blocked_at_once`, wrong test

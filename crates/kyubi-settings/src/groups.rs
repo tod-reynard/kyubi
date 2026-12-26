@@ -1043,6 +1043,11 @@ pub struct Composer {
     /// The key that sends the message you are writing.
     #[setting(keywords = ["enter", "send"])]
     pub send_key: SendKey,
+    /// # Silly commands
+    /// Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a
+    /// face made of characters behind your message.
+    #[setting(max_scope = "account", keywords = ["fun", "face", "emoticon", "shrug", "lenny", "tableflip", "unflip", "kaomoji", "slash command"])]
+    pub silly_commands: bool,
 }
 
 impl Default for Composer {
@@ -1054,6 +1059,7 @@ impl Default for Composer {
             paste_check: PasteCheck::default(),
             read_only: false,
             send_key: SendKey::default(),
+            silly_commands: false,
         }
     }
 }

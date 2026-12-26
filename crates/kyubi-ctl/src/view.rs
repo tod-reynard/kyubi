@@ -167,6 +167,26 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
         }
         window = window.child(node);
     }
+    if let Some(question) = &snapshot.deleting {
+        let mut node = Node::new("alertdialog", "delete messages")
+            .attr("panel", question.panel.to_string())
+            .attr("state", question.stage.clone())
+            .attr("messages", question.messages.to_string())
+            .attr("edits", question.edits.to_string())
+            .attr("going", question.going.to_string())
+            .attr("reason", format!("{} chars", question.reason_chars));
+        for person in &question.people {
+            node = node.child(
+                Node::new("listitem", person.user.clone())
+                    .attr("room", person.room.clone())
+                    .attr("messages", person.listed.to_string())
+                    .attr("refused", person.refused.to_string())
+                    .attr("done", person.done.to_string())
+                    .attr("failed", person.failed.to_string()),
+            );
+        }
+        window = window.child(node);
+    }
     window.child(accounts)
 }
 

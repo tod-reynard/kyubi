@@ -325,10 +325,19 @@ impl Workspace {
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
-                return;
+            let chosen = match chosen.await {
+                Ok(Ok(paths)) => paths,
+                Ok(Err(_no_dialog)) => {
+                    let _said = this.update(cx, |this, cx| {
+                        let why = "Not attached: the system's file dialog did not open";
+                        this.status = Some(StatusLine::failed(why));
+                        cx.notify();
+                    });
+                    return;
+                }
+                Err(_) => return,
             };
-            let Some(path) = paths.into_iter().next() else {
+            let Some(path) = chosen.and_then(|paths| paths.into_iter().next()) else {
                 return;
             };
             let _opened = this.in_place(cx, |_, window, cx| {

@@ -142,6 +142,9 @@ account.knocked info|warn outcome:string
 account.requests_read debug|warn ok:boolean,total:number,listed:number
 account.request_answered info outcome:string
 account.person_moderated info|warn act:string,outcome:string
+account.messages_searched info rooms:number,read:number,found:number,missed:number
+account.messages_deleted info|warn asked:number,done:number,failed:number
+account.own_member_changed info|warn what:string,accounts:boolean,outcome:string
 account.room_edited info|warn edit:string,outcome:string
 account.room_admin_read debug|warn outcome:string
 account.permalink_written debug 
