@@ -301,6 +301,7 @@ mod thread_reactions;
 mod thread_rows;
 mod threads;
 mod threads_view;
+pub(crate) mod tick;
 mod timeline_list;
 mod timeline_view;
 mod trust_mark;
@@ -3346,6 +3347,9 @@ impl Workspace {
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
                     "Navigation Members chat_asking"
+                }
+                PanelKind::Members(..) if self.members_ticked(panel.raw()) => {
+                    "Navigation Members ticked"
                 }
                 PanelKind::Members(..) => "Navigation Members",
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",

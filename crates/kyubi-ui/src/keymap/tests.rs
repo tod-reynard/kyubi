@@ -215,7 +215,8 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         let led: Vec<&str> = rows
             .iter()
             .map(|d| d.keystrokes)
-            .filter(|k| k.starts_with("ctrl-w") || k.starts_with("space"))
+            // `space` alone ticks a row (D1010) and waits for nothing.
+            .filter(|k| k.starts_with("ctrl-w") || k.starts_with("space "))
             .collect();
         assert_eq!(led, Vec::<&str>::new(), "{os:?}");
         let gone = [

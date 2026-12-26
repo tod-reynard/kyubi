@@ -141,6 +141,7 @@ What a change to the interface is asked, before it is done:
 | Dividers and docks' edges drag | built (D161) |
 | A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
 | The empty window says what to click | built for the start panel (D205) |
+| Several things are ticked by clicking their boxes, and a bar says what can be done with them | built 2026-12-26 for the members (D1010); messages and the navigator's rooms are open |
 | A filter is emptied by a button in its field, and by one where nothing matches | built 2026-12-23: the rooms, the members, the log, the settings and a new tab; the message search has the one in its field |
 | Verification opens in the one place too, and a click elsewhere does not end it | built 2026-12-23 (D811) |
 | One place has what is of no room: search everywhere, zoom, do not disturb, layouts, quit | built 2026-12-23: the menu of the mark in the window bar (D810) |
@@ -3631,24 +3632,19 @@ member's profile, which `u` opens, and not in the list
 *Built (2026-12-22, [D470, D473](architecture.md#decision-records)):*
 acting on members. The lists that have somebody stand over the members
 as tabs with their counts (`members::Show`), *Asking to join* among
-them, which holds the requests to join. `x` (`members::Mark`), or
-`secondary` and a click, marks the selected member and goes to the next;
-a click with `shift` marks everyone from the selected member to there
-(`members::MarkTo`), and the member's menu has *Mark* too; `secondary-a`
-marks everyone listed under the filter; `u` (`members::ClearMarks`)
-takes the marks off. A right click on somebody without a mark also takes
-them off, so that the menu is about whom it was opened on. The acts take
-the marked members, or without marks the selected one: `a`
-(`members::LetIn`: lets in who asked, invites who left), `shift-x`
-(`Remove`), `shift-b` (`Ban`), `shift-u` (`Unban`) and `shift-r`
-(`SetRole`). They are in the member's menu and, while somebody is
-marked, on the bar under the list. A menu offers an act where the power
-levels let the account do it to this member. Since 2026-12-23
-*Change role* says the role and the power level somebody has now, and
-where the account may not change it, a line of the menu says it (D443).
-The members of a space are opened from its tab's menu
-(`timeline::OpenSpaceMembers`), and those of a selected room by
-`space o m` in the navigator.
+them, which holds the requests to join. Several members are ticked as in
+every list ([Selecting several](#selecting-several), since 2026-12-26);
+`u` takes the ticks off, besides `escape`. The acts take the ticked
+members, or without ticks the selected one: `a` (`members::LetIn`: lets
+in who asked, invites who left), `shift-x` (`Remove`), `shift-b`
+(`Ban`), `shift-u` (`Unban`) and `shift-r` (`SetRole`). They are in the
+member's menu and, while somebody is ticked, on the bar under the list.
+A menu offers an act where the power levels let the account do it to
+this member. Since 2026-12-23 *Change role* says the role and the power
+level somebody has now, and where the account may not change it, a line
+of the menu says it (D443). The members of a space are opened from its
+tab's menu (`timeline::OpenSpaceMembers`), and those of a selected room
+by `space o m` in the navigator.
 
 The question before an act is one for the window, drawn at the foot of
 the panel it was asked from, over the composer in a timeline
@@ -3666,7 +3662,7 @@ on with invitations that failed over the room's earlier messages without
 sharing them. `enter` alone agrees to nothing. While requests go out it
 counts them. Afterwards it closes if all were done and otherwise stays
 with why not, and "Try again" for those that failed. The snapshot's
-`acting` names nobody, and a member's `marked` says who is marked
+`acting` names nobody, and a member's `marked` says who is ticked
 (automation protocol 50).
 
 #### Manage view
@@ -4526,7 +4522,9 @@ mouse must reach by itself, is in
 | Drag a room from the navigator | `shift-enter` for a tab, `v` or `s` for a new group |
 | Click Kyubi's mark in the window bar (D810) | the key of each entry, which the menu shows, or the palette |
 | Press the X in a filter field, or *Clear the filter* where nothing matches | `escape` in the field |
-| *Mark all* under the members once one is marked | `secondary-a` in the member list |
+| Click the box at a row's left, or `secondary` and a click on the row (D1010) | `x` in the list |
+| `shift` and a click, on the row or its box | `shift-j`/`k` or `shift` and an arrow, a row at a time |
+| The box of the bar under a list with ticks, and the button that takes them off | `secondary-a`, `escape` |
 | Press the X of a tab, or of a lone room's header | `secondary-w` in the `kyubi` preset; `ctrl-w q` |
 | Middle-click a tab, a dock's too | the same in the centre; in a dock, *Close* in the panel's menu |
 | Double-click a tab, or press the pin in a lone preview's header | `shift-p` |
@@ -4591,7 +4589,7 @@ names the subject by its per-process key and `at` a place in the window.
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the log button, the accounts; keep messages; hide the bar |
-| A member | show profile, show it to the right; open direct chat, verify |
+| A member | show profile, show it to the right; open direct chat, verify; select or unselect; let in, change role, remove, ban, lift the ban, where the account may. On a ticked member the acts are about everyone ticked |
 | The composer of a room or a thread | insert an emoji, attach a file and create a poll (in a room), send to several rooms |
 | The log, by a right click on a record or its "More" button (built 2026-12-23) | on a record: copy, copy redacted, show or hide its fields; by the button: follow the newest record or stop; both: select all; show errors only, warnings and errors, info, debug or every level; only the account used last; change what is logged, log as this run started |
 | A row of the account manager | what its account has on the rail |
@@ -4652,6 +4650,40 @@ names the subject by its per-process key and `at` a place in the window.
 - **How long a list is** is known only once each row was drawn. Until
   then a message is taken to be 44 pixels tall, so the bar spans the
   whole list, and its thumb settles as rows are drawn.
+
+### Selecting several
+
+**Decided** ([D1010](architecture.md#decision-records)), built on
+2026-12-26 for the members view and its sidebar (`kyubi-ui`
+`workspace/tick.rs`). The messages of a room and the rooms of the
+navigator are to work the same way. The core decides what every step
+ticks
+([verification.md §174](verification.md#174-ticks)).
+
+Ticking a row is apart from selecting it: `j`, `k` and a plain click
+move the selection and leave the ticks alone.
+
+| With the mouse | With the keys | What it does |
+|---|---|---|
+| click the box in the margin at the row's left, or `secondary` and a click on the row | `x`; `space` without Vim keys; `secondary-shift-x` in `standard` (`members::Mark`) | tick the row, or take the tick off |
+| `shift` and a click, on the row or its box | `shift-j` and `shift-k`, `shift` and an arrow (`members::MarkNext`, `MarkPrev`) | tick everything from the selected row to there; again, from the same start |
+| the box on the bar | `secondary-a` (`members::MarkAll`) | tick every row shown, or none |
+| the X on the bar | `escape` (`members::ClearMarks`) | take every tick off; the next `escape` does what it always does |
+| *Select* in the row's menu | the same | tick the row beside those that are |
+
+- **The box** shows on the row under the pointer, and on every row while
+  anything is ticked. Its whole margin takes the click, and no row moves
+  when it comes.
+- **The bar** stands at the foot of the list while anything is ticked:
+  "3 selected, 1 hidden", where a filter hides one, and the acts as
+  buttons. An act takes the hidden ones too, and its question lists
+  them.
+- **The menu** of a ticked row is about all of them. A right click on
+  another row is about that row alone and leaves the ticks. `.` and
+  `shift-f10` take what a key would take.
+- **For a screen reader** the box is a check box named after its row
+  ("Select Ana", ID `<row>.tick`), a ticked row's label says so, and the
+  bar's box is ticked, mixed or empty (`<list>.ticked.all`).
 
 ### Selecting text
 

@@ -1370,12 +1370,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::acting_actions as moderate;
         use crate::workspace::members_actions as members;
         const MEMBERS: &str = "Members && !Input && !chat_asking";
+        const TICKED: &str = "Members && ticked && !Input && !chat_asking";
         const ASKING: &str = "Acting && !Input";
         const FIELD: &str = "ActingField > Input";
         rows.extend([
             bare("x", members::Mark, MEMBERS),
+            yields("space", members::Mark, MEMBERS),
+            standard("secondary-shift-x", members::Mark, MEMBERS),
+            bare("shift-j", members::MarkNext, MEMBERS),
+            all("shift-down", members::MarkNext, MEMBERS),
+            bare("shift-k", members::MarkPrev, MEMBERS),
+            all("shift-up", members::MarkPrev, MEMBERS),
             all("secondary-a", members::MarkAll, MEMBERS),
             bare("u", members::ClearMarks, MEMBERS),
+            // Before the sidebar gives the keys back to the messages.
+            all("escape", members::ClearMarks, TICKED),
             bare("a", members::LetIn, MEMBERS),
             bare("shift-x", members::Remove, MEMBERS),
             bare("shift-b", members::Ban, MEMBERS),

@@ -7504,3 +7504,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a preset may not bind `ctrl-space`
+
+- **Check**: `kyubi-ui`'s `conflict_tests`, which know the chords an
+  operating system keeps, and `the_kyubi_preset_has_the_chords_of_d119`.
+- **Change under test**: the keys that tick a row (D1010).
+- **What failed**: the record gave `ctrl-space` to every preset, as file
+  managers do. Windows and macOS switch input methods with it.
+- **Cause**: the record was written without looking at the table of
+  reserved chords.
+- **Bug**: none; it never landed.
+- **Follow-up**: the `standard` preset has `secondary-shift-x`, the
+  others `x` and `space`. The second test took any binding of `space`
+  for one of its sequences and now reads only those.
+- **Model**: Claude Opus 5.6 in Claude Code.

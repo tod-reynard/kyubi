@@ -1,0 +1,294 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Boxes to tick, drawn one way everywhere (D1010;
+//! [ui-and-keyboard.md, Selecting several](../../../../docs/ui-and-keyboard.md#selecting-several)):
+//! the box itself ([`tick_box`]), the one in the margin of a list's row
+//! ([`Workspace::row_tick`]), and the bar at the foot of a list that says
+//! how many are ticked and what can be done to them
+//! ([`Workspace::tick_bar`]).
+//!
+//! Which rows are ticked is the core's (`kyubi_core::ticks`). A list keeps
+//! its [`kyubi_core::ticks::Ticks`] and hands this module what to draw and
+//! the actions a click dispatches.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled, Toggled, div,
+};
+use kyubi_core::broadcast::Checks;
+use kyubi_core::ticks::{AllBox, Counts};
+
+use super::Workspace;
+use super::badges::Badged as _;
+use super::key_tip::Words;
+use crate::a11y::{self, Pressable as _};
+use crate::assets::{Icon, icon};
+use crate::theme::{Tokens, scaled};
+
+/// How wide the margin of a row is that its box stands in, in design
+/// pixels.
+pub(super) const TICK_MARGIN: f32 = 24.;
+
+/// How a box that stands for one thing is drawn.
+pub(crate) const fn whole(on: bool) -> Checks {
+    if on { Checks::All } else { Checks::None }
+}
+
+/// The square of a box to tick: empty, or filled with a check mark, or with
+/// a line where only some of what it stands for is ticked. `muted` is one
+/// that cannot be changed.
+pub(crate) fn tick_box(t: &Tokens, checks: Checks, muted: bool) -> Div {
+    let ticked = checks != Checks::None;
+    let fill = if muted { t.text_disabled } else { t.accent };
+    div()
+        .flex_none()
+        .size(scaled(15.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(scaled(3.))
+        .border_1()
+        .border_color(match (ticked, muted) {
+            (true, _) => fill,
+            (false, true) => t.divider,
+            (false, false) => t.border,
+        })
+        .bg(if ticked { fill } else { t.background })
+        .when(checks == Checks::All, |d| {
+            d.child(icon(Icon::Check, 11.).text_color(t.on_accent))
+        })
+        .when(checks == Checks::Some, |d| {
+            d.child(div().w(scaled(7.)).h(scaled(2.)).bg(t.on_accent))
+        })
+}
+
+/// The box in the margin of a list's row, and what a click on it does.
+pub(super) struct RowTick {
+    /// Its accessibility ID, the row's with its part.
+    pub id: String,
+    /// The name of the row's group, whose hover shows the box.
+    pub group: SharedString,
+    /// What the row is called.
+    pub label: SharedString,
+    /// Whether it is ticked.
+    pub on: bool,
+    /// Whether anything in the list is, so that every row shows its box.
+    pub any: bool,
+    /// What a click does.
+    pub tick: Box<dyn Action>,
+    /// What a click with `shift` does.
+    pub draw: Box<dyn Action>,
+}
+
+/// The bar under a list with something ticked.
+pub(super) struct TickBar<'a> {
+    pub panel: u64,
+    /// What the accessibility IDs of its parts start with.
+    pub id: String,
+    pub counts: Counts,
+    /// The box and the button in words of the list: "all members shown".
+    pub all: &'static str,
+    /// The acts, as buttons.
+    pub acts: Vec<AnyElement>,
+    /// Whether the acts stand under the count, in a narrow list.
+    pub narrow: bool,
+    pub tick_all: &'a dyn Action,
+    pub clear: &'a dyn Action,
+}
+
+impl Workspace {
+    /// The box of a list's row. It fills the margin at the row's left, the
+    /// whole height of it, and is seen while the row is pointed at or
+    /// anything is ticked. The row is `relative`, a group by the name given,
+    /// and leaves [`TICK_MARGIN`] free.
+    ///
+    /// It is no hint target of its own, which would put a second label on
+    /// every row: the keys that tick do the same.
+    pub(super) fn row_tick(&self, tick: RowTick) -> AnyElement {
+        let RowTick {
+            id,
+            group,
+            label,
+            on,
+            any,
+            tick,
+            draw,
+        } = tick;
+        let mark = tick_box(&self.tokens, whole(on), false);
+        let selector = id.clone();
+        let press = tick.boxed_clone();
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::CheckBox)
+            .aria_label(format!("Select {label}"))
+            .aria_toggled(on.into())
+            .accessibility_id(id)
+            .debug_selector(move || selector.clone())
+            .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                window.dispatch_action(press.boxed_clone(), cx);
+            })
+            .on_click(move |event, window, cx| {
+                // The click is the box's, and not the row's too.
+                cx.stop_propagation();
+                let act = if event.modifiers().shift {
+                    &draw
+                } else {
+                    &tick
+                };
+                window.dispatch_action(act.boxed_clone(), cx);
+            })
+            .cursor_pointer()
+            .absolute()
+            .left_0()
+            .top_0()
+            .h_full()
+            .w(scaled(TICK_MARGIN))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(if any {
+                mark
+            } else {
+                mark.invisible().group_hover(group, Styled::visible)
+            })
+            .into_any_element()
+    }
+
+    /// The bar at the foot of a list; none while nothing is ticked.
+    pub(super) fn tick_bar(&self, bar: TickBar<'_>) -> Option<AnyElement> {
+        let TickBar {
+            panel: p,
+            id,
+            counts,
+            all,
+            acts,
+            narrow,
+            tick_all,
+            clear,
+        } = bar;
+        if counts.ticked == 0 {
+            return None;
+        }
+        let t = &self.tokens;
+        let text = count_text(counts);
+        let (checks, toggled, label) = match counts.all {
+            AllBox::Full => (Checks::All, Toggled::True, format!("Unselect {all}")),
+            AllBox::Partial => (Checks::Some, Toggled::Mixed, format!("Select {all}")),
+            AllBox::Empty => (Checks::None, Toggled::False, format!("Select {all}")),
+        };
+        let all_id = format!("{id}.all");
+        let head = div()
+            .flex_none()
+            .when(narrow, Styled::w_full)
+            .flex()
+            .flex_row()
+            .items_center()
+            .child(
+                div()
+                    .id(SharedString::from(all_id.clone()))
+                    .role(Role::CheckBox)
+                    .aria_label(label.clone())
+                    .aria_toggled(toggled)
+                    .debug_selector(|| all_id.clone())
+                    .pressable(
+                        all_id.clone(),
+                        a11y::click_handler(Some(p), tick_all.boxed_clone()),
+                    )
+                    .key_tipped(self.badge_tip(Words::say(label), Some(p), tick_all.boxed_clone()))
+                    .cursor_pointer()
+                    .flex_none()
+                    .size(scaled(28.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(tick_box(t, checks, false)),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("{id}.count")))
+                    .role(Role::Status)
+                    .aria_label(text.clone())
+                    .accessibility_id(format!("{id}.count"))
+                    .when(narrow, Styled::flex_1)
+                    .min_w_0()
+                    .truncate()
+                    .text_size(scaled(12.5))
+                    .child(text.clone()),
+            );
+        let close = self.icon_button(
+            format!("{id}.clear"),
+            Icon::Close,
+            "Clear the selection",
+            false,
+            Some(p),
+            clear.boxed_clone(),
+        );
+        let acts = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(scaled(5.))
+            .children(acts);
+        Some(
+            div()
+                .id(SharedString::from(id.clone()))
+                .role(Role::Group)
+                .aria_label(text)
+                .accessibility_id(id)
+                .flex_none()
+                .w_full()
+                .px(scaled(6.))
+                .py(scaled(5.))
+                .flex()
+                .gap(scaled(6.))
+                .border_t_1()
+                .border_color(t.divider)
+                .map(|d| {
+                    if narrow {
+                        d.flex_col()
+                            .child(head.child(close))
+                            .child(div().w_full().flex().px(scaled(5.)).child(acts))
+                    } else {
+                        d.flex_row()
+                            .items_center()
+                            .child(head)
+                            .child(acts)
+                            .child(close)
+                    }
+                })
+                .into_any_element(),
+        )
+    }
+}
+
+/// How many are ticked, and how many of them a filter hides.
+fn count_text(counts: Counts) -> String {
+    if counts.hidden == 0 {
+        format!("{} selected", counts.ticked)
+    } else {
+        format!("{} selected, {} hidden", counts.ticked, counts.hidden)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_core::ticks::{AllBox, Counts};
+
+    use super::count_text;
+
+    #[test]
+    fn the_bar_says_how_many_are_hidden() {
+        let counts = |ticked, hidden| Counts {
+            ticked,
+            hidden,
+            all: AllBox::Partial,
+        };
+        assert_eq!(count_text(counts(3, 0)), "3 selected");
+        assert_eq!(count_text(counts(3, 1)), "3 selected, 1 hidden");
+    }
+}

@@ -35,6 +35,7 @@ use crate::assets::{Icon, MONO, icon};
 use crate::live_region;
 use crate::scroll::{Scrolled, list_scroll_bar_telling, scrolled};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::workspace::tick::{tick_box, whole};
 
 /// How tall an entry not drawn yet is taken to be, for the scroll bar.
 const ROW_ABOUT: f32 = 110.;
@@ -938,19 +939,8 @@ impl Drawing {
             )
             .cursor_pointer()
             .flex_none()
-            .mt(scaled(1.))
-            .size(scaled(17.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(4.))
-            .border_1()
-            .map(|d| match (on, locked) {
-                (true, false) => d.border_color(t.link).bg(t.link),
-                (true, true) => d.border_color(t.text_disabled).bg(t.text_disabled),
-                (false, _) => d.border_color(t.border).bg(t.background),
-            })
-            .children(on.then(|| icon(Icon::Check, 12.).text_color(t.background)))
+            .mt(scaled(2.))
+            .child(tick_box(t, whole(on), locked))
             .into_any_element()
     }
 

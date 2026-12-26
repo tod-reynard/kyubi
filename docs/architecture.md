@@ -10559,7 +10559,7 @@ the correction included.
   listed, and see and send nothing new. The question says so and offers
   nothing more; removing them is an act of its own.
 
-### D473. Moderation in the members view, and requests to join (accepted; the choices listed as proposed are proposed)
+### D473. Moderation in the members view, and requests to join (accepted; the choices listed as proposed are proposed; how members are marked superseded by D1010 on 2026-12-26)
 
 - The members view and its sidebar get the acts on what is selected:
   `members::Remove` (`shift-x`), `Ban` (`shift-b`), `Unban` (`shift-u`),
@@ -14227,7 +14227,9 @@ messages of a room and the rooms of the navigator tick in one way, which
   and a click takes in every row from the selected one to the one
   clicked, both included.
 - **With the keys** `x` ticks the selected row or takes the tick off;
-  `space` does too without Vim's keys, and `ctrl-space` in every preset.
+  `space` does too without Vim's keys, and `secondary-shift-x` in the
+  `standard` preset, which binds no bare letters (`ctrl-space` is what
+  file managers use, but Windows and macOS take it for input methods).
   `shift-j` and `shift-k`, or `shift` and an arrow, take in the selected
   row and the next one, and go there. `secondary-a` ticks every row
   shown, and takes those ticks off once all of them have one. `escape`

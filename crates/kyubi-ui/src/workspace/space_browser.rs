@@ -73,6 +73,7 @@ use super::space_edit::{EditKind, EditUi};
 use super::space_rows::{BrowserRow, dotted, members_text, standing};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tick::{tick_box, whole};
 use super::timeline_view::click_all;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
@@ -2130,7 +2131,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .child(self.tick_mark(on))
+            .child(tick_box(t, whole(on), false))
             .child(HOME_SPACE)
             .child(key_cap(t, "x"))
             .into_any_element()
@@ -2329,7 +2330,7 @@ impl Workspace {
                         .items_center()
                         .gap(scaled(8.))
                         .when(selected, |d| d.bg(t.selection))
-                        .child(self.tick_mark(*chosen))
+                        .child(tick_box(&t, whole(*chosen), false))
                         .child(crate::emoji::text(format!("{}{note}", r.name)))
                         .into_any_element()
                 })

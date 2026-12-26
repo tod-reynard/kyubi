@@ -59,16 +59,19 @@
 //! Its state is the timeline panel's, under the same `PanelId`, so
 //! [`Workspace::members_of`] is all that tells the two apart.
 //!
-//! What can be done to the members (D473) acts on the marked ones, or on
-//! the selected one while none is marked: `members::Remove`, `Ban`,
+//! What can be done to the members (D473) acts on the ticked ones, or on
+//! the selected one while none is ticked: `members::Remove`, `Ban`,
 //! `Unban`, `SetRole` and `LetIn` hand them to `acting.rs`, which asks
-//! first. `members::Mark` marks the selected member, `MarkAll` everybody
-//! the list shows. Marks belong to the list shown: they go when another
-//! membership is shown, and a member who leaves the list loses theirs.
-//! Which acts the menu and the bar offer is the core's answer for these
-//! members (`Rights::refuses`).
+//! first. Members are ticked as in every list (D1010, `tick.rs`): by the
+//! box at a row's left, `Mark`, `MarkNext` and `MarkAll`. What each does,
+//! and whom an act takes, is the core's (`kyubi_core::ticks`); this view
+//! says where the rows are, and tells the ticks whenever they change
+//! ([`Workspace::show_order`]). Ticks belong to the list shown: they go
+//! when another membership is shown, and a member who leaves the list
+//! loses theirs. Which acts the menu and the bar offer is the core's
+//! answer for these members (`Rights::refuses`).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -88,6 +91,7 @@ use kyubi_core::layout::{
 use kyubi_core::members::{MemberSeen, member_order};
 use kyubi_core::moderation::Act;
 use kyubi_core::navigator::Step;
+use kyubi_core::ticks::{Counts, MenuBy, Step as TickStep, Takes, Ticks};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::members::{
     ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role as MemberRole,
@@ -104,6 +108,7 @@ use super::questions::Answer;
 use super::room_sidebar::MEMBERS_WIDTH;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tick::{RowTick, TICK_MARGIN, TickBar};
 use super::{CLEAR_FILTER, PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
@@ -130,26 +135,30 @@ pub mod actions {
             SelectPrev,
             /// Read the room's members again.
             Refresh,
-            /// Mark the selected member, or take the mark off: an act on the
-            /// members takes the marked ones.
+            /// Tick the selected member, or take the tick off: an act on the
+            /// members takes the ticked ones.
             Mark,
-            /// Mark every member the list shows, or take every mark off once
-            /// all are marked.
+            /// Tick the selected member and the next one, and go there.
+            MarkNext,
+            /// Tick the selected member and the previous one, and go there.
+            MarkPrev,
+            /// Tick every member the list shows, or take their ticks off
+            /// once all have one.
             MarkAll,
-            /// Take every mark off.
+            /// Take every tick off.
             ClearMarks,
-            /// Remove the marked members from the room, or the selected
+            /// Remove the ticked members from the room, or the selected
             /// one. Turns down who asked to join, and takes an invitation
             /// back.
             Remove,
-            /// Ban the marked members from the room, or the selected one.
+            /// Ban the ticked members from the room, or the selected one.
             Ban,
-            /// Lift the ban of the marked members, or of the selected one.
+            /// Lift the ban of the ticked members, or of the selected one.
             Unban,
-            /// Change the role of the marked members, or of the selected
+            /// Change the role of the ticked members, or of the selected
             /// one.
             SetRole,
-            /// Let the marked people who asked to join in, or the selected
+            /// Let the ticked people who asked to join in, or the selected
             /// one; anyone else who is not in the room is invited.
             LetIn,
             /// Show the next membership: joined, invited, asking to join,
@@ -215,8 +224,9 @@ pub mod actions {
         pub member: u64,
     }
 
-    /// Mark a member of the focused members view by their interned key, or
-    /// take the mark off: what a click with `ctrl` (`cmd` on macOS) does.
+    /// Tick a member of the focused members view by their interned key, or
+    /// take the tick off: what a click on their box does, and one on their
+    /// row with `ctrl` (`cmd` on macOS).
     #[derive(
         Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
     )]
@@ -226,7 +236,7 @@ pub mod actions {
         pub member: u64,
     }
 
-    /// Mark everyone from the selected member of the focused members view to
+    /// Tick everyone from the selected member of the focused members view to
     /// the one of this interned key: what a click with `shift` does.
     #[derive(
         Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
@@ -267,19 +277,29 @@ pub mod actions {
 /// Listens to the acts on members on the workspace's root.
 pub(super) fn on_acts<E: gpui::InteractiveElement>(root: E, cx: &mut Context<'_, Workspace>) -> E {
     root.on_action(cx.listener(|this, _: &actions::Mark, _, cx| {
-        this.mark_member(None, cx);
+        this.tick_members(cx, |_, at| at.map(TickStep::Tick));
     }))
     .on_action(cx.listener(|this, a: &actions::MarkMember, _, cx| {
-        this.mark_member(Some(a.member), cx);
+        this.tick_members(cx, |rows, _| place(rows, a.member).map(TickStep::Tick));
     }))
     .on_action(cx.listener(|this, a: &actions::MarkTo, _, cx| {
-        this.mark_members_to(a.member, cx);
+        this.tick_members(cx, |rows, _| place(rows, a.member).map(TickStep::Draw));
+    }))
+    .on_action(cx.listener(|this, _: &actions::MarkNext, _, cx| {
+        this.tick_members(cx, |rows, at| {
+            move_in(at, rows.len(), Step::Next).map(TickStep::Draw)
+        });
+    }))
+    .on_action(cx.listener(|this, _: &actions::MarkPrev, _, cx| {
+        this.tick_members(cx, |rows, at| {
+            move_in(at, rows.len(), Step::Prev).map(TickStep::Draw)
+        });
     }))
     .on_action(cx.listener(|this, _: &actions::MarkAll, _, cx| {
-        this.mark_all_members(true, cx);
+        this.tick_members(cx, |_, _| Some(TickStep::All));
     }))
     .on_action(cx.listener(|this, _: &actions::ClearMarks, _, cx| {
-        this.mark_all_members(false, cx);
+        this.tick_members(cx, |_, _| Some(TickStep::Clear));
     }))
     .on_action(cx.listener(|this, a: &actions::Show, _, cx| {
         this.show_membership(a.list, cx);
@@ -308,6 +328,11 @@ pub(super) fn on_acts<E: gpui::InteractiveElement>(root: E, cx: &mut Context<'_,
     .on_action(cx.listener(|this, _: &actions::OpenSpaceMembers, w, cx| {
         this.open_space_members(w, cx);
     }))
+}
+
+/// The place of the member of this key among `rows`.
+fn place(rows: &[u64], key: u64) -> Option<usize> {
+    rows.iter().position(|row| *row == key)
 }
 
 /// An act on the members of a list, as the menu and the bar offer it.
@@ -418,12 +443,11 @@ struct PanelState {
     membership: Membership,
     /// The selected member, by key.
     selected: Option<UserKey>,
-    /// The marked members of the membership shown, by key.
-    marked: BTreeSet<u64>,
-    /// Whether every marked member went off the list, by somebody else's
-    /// doing. An act then takes nobody, rather than the selected member
-    /// whom the user did not mean, until something is chosen anew.
-    lost: bool,
+    /// The ticked members of the membership shown, by key.
+    ticks: Ticks,
+    /// What the bar under the list says and offers, worked out once for
+    /// each change; none while nobody is ticked.
+    bar: Option<Bar>,
     /// The members `shown` holds places of, and whose they are. It is the
     /// list last put in order, which a newer one replaces only with its
     /// own order: a place never names a member of another list.
@@ -446,6 +470,12 @@ struct PanelState {
     /// the account answers, the panel neither asks again nor starts
     /// another, so one answer creates one room.
     starting: bool,
+}
+
+/// What the bar under a list with ticked members says and offers.
+struct Bar {
+    counts: Counts,
+    acts: Vec<(MemberAct, &'static str)>,
 }
 
 /// One line of a members list.
@@ -491,8 +521,8 @@ impl Default for PanelState {
         Self {
             membership: Membership::Joined,
             selected: None,
-            marked: BTreeSet::new(),
-            lost: false,
+            ticks: Ticks::new(),
+            bar: None,
             of: None,
             drawn: Membership::Joined,
             ordering: None,
@@ -506,6 +536,12 @@ impl Default for PanelState {
 }
 
 impl PanelState {
+    /// Takes every tick off, since the list shows other people now.
+    fn forget_ticks(&mut self) {
+        self.ticks.step(&[], None, TickStep::Clear);
+        self.bar = None;
+    }
+
     /// Scrolls to the member at place `at` of `shown`.
     fn scroll_to(&self, at: usize) {
         if let Some(line) = self.lines.iter().position(|l| *l == Line::Member(at)) {
@@ -538,6 +574,10 @@ pub(super) struct MembersUi {
     panels: HashMap<u64, PanelState>,
     /// Each members panel's filter field, by `PanelId`.
     pub(super) filters: HashMap<u64, Filter>,
+    /// The member an act takes alone, whoever is ticked, by panel and key:
+    /// set only while a menu opened with the pointer on somebody without a
+    /// tick is filled or runs its entry ([`Workspace::about_alone`]).
+    alone: Option<(u64, u64)>,
     /// Identity reads in flight, for the idle signal.
     pending: usize,
 }
@@ -987,19 +1027,27 @@ impl Workspace {
         order: Ordered,
     ) {
         let state = self.members.panels.entry(panel).or_default();
+        // Who stood where the open range starts.
+        let start = state.ticks.range_start().and_then(|at| {
+            let (_, members) = state.of.as_ref()?;
+            Some(members.get(*state.shown.get(at)?)?.user)
+        });
         state.ordering = None;
         state.drawn = state.membership;
         state.shown = order.shown;
         state.lines = order.lines;
-        if !state.marked.is_empty() {
-            let here: HashSet<u64> = of
+        let still: Vec<u64> = of
+            .iter()
+            .filter(|m| m.membership == state.membership)
+            .map(|m| m.user.0)
+            .collect();
+        let start = start.and_then(|user| {
+            state
+                .shown
                 .iter()
-                .filter(|m| m.membership == state.membership)
-                .map(|m| m.user.0)
-                .collect();
-            state.marked.retain(|key| here.contains(key));
-            state.lost |= state.marked.is_empty();
-        }
+                .position(|i| of.get(*i).is_some_and(|m| m.user == user))
+        });
+        state.ticks.relist(&still, start);
         if let Some(key) = state.selected
             && !state
                 .shown
@@ -1009,6 +1057,7 @@ impl Workspace {
             state.selected = None;
         }
         state.of = Some((key, of));
+        self.count_ticked(panel);
     }
 
     /// Makes a filter field for every members panel that has none, and
@@ -1111,59 +1160,136 @@ impl Workspace {
             .map_or_default(|s| s.shown.iter().filter_map(|i| members.get(*i)).collect())
     }
 
+    /// The keys of the members panel `panel` lists, in its order, and the
+    /// place of the selected one.
+    fn member_places(&self, panel: u64) -> Option<(Vec<u64>, Option<usize>)> {
+        let (account, room) = self.members_of_raw(panel)?;
+        let rows: Vec<u64> = self
+            .listed_members(panel, account, room)
+            .iter()
+            .map(|m| m.user.0)
+            .collect();
+        let at = self
+            .members_selected(panel)
+            .and_then(|key| place(&rows, key.0));
+        Some((rows, at))
+    }
+
+    /// Does to the focused members list what `step` makes of its rows and
+    /// the place of its selection, by the core's rule for ticks (TK-1 to
+    /// TK-6).
+    fn tick_members(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        step: impl FnOnce(&[u64], Option<usize>) -> Option<TickStep>,
+    ) {
+        let panel = self.layout.focused_panel().raw();
+        let Some((rows, at)) = self.member_places(panel) else {
+            self.status = Some("Refused: the focused panel shows no members".into());
+            cx.notify();
+            return;
+        };
+        let Some(step) = step(&rows, at) else {
+            self.status = Some("Refused: no member selected".into());
+            cx.notify();
+            return;
+        };
+        let state = self.members.panels.entry(panel).or_default();
+        let next = state.ticks.step(&rows, at, step);
+        state.selected = next.and_then(|at| rows.get(at)).copied().map(UserKey);
+        if let Some(next) = next
+            && !matches!(step, TickStep::All | TickStep::Clear)
+        {
+            state.scroll_to(next);
+        }
+        self.status = None;
+        self.count_ticked(panel);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Works out what the bar of panel `panel`'s list says and offers.
+    fn count_ticked(&mut self, panel: u64) {
+        let bar = self
+            .members
+            .panels
+            .get(&panel)
+            .filter(|state| state.ticks.any())
+            .and_then(|state| {
+                let (rows, _) = self.member_places(panel)?;
+                Some(Bar {
+                    counts: state.ticks.counts(&rows),
+                    acts: self.member_acts(panel),
+                })
+            });
+        if let Some(state) = self.members.panels.get_mut(&panel) {
+            state.bar = bar;
+        }
+    }
+
     /// `members::SelectNext` and `SelectPrev`: moves the focused members
     /// view's selection where the core says (NV-1 to NV-5), over the members
     /// it lists.
     pub(super) fn step_member(&mut self, step: Step, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let Some((account, room)) = self.members_of(panel) else {
-            return;
-        };
-        let keys: Vec<UserKey> = self
-            .listed_members(panel.raw(), account, room)
-            .iter()
-            .map(|m| m.user)
-            .collect();
-        let state = self.members.panels.entry(panel.raw()).or_default();
-        let at = state
-            .selected
-            .and_then(|key| keys.iter().position(|k| *k == key));
-        let to = move_in(at, keys.len(), step);
-        state.selected = to.and_then(|i| keys.get(i).copied());
-        state.lost = false;
-        if let Some(i) = to {
-            state.scroll_to(i);
+        let panel = self.layout.focused_panel().raw();
+        // An empty list has nowhere to go, which is nothing to refuse.
+        let anybody = self
+            .member_places(panel)
+            .is_some_and(|(rows, _)| !rows.is_empty());
+        if anybody {
+            self.tick_members(cx, |rows, at| {
+                move_in(at, rows.len(), step).map(TickStep::Move)
+            });
         }
-        self.data_revision += 1;
-        cx.notify();
     }
 
     /// `members::Select`: selects the member whose interned key is
     /// `member`, where the focused members view lists them, as `j` and `k`
     /// move the selection.
     pub(super) fn select_member(&mut self, member: u64, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let Some((account, room)) = self.members_of(panel) else {
-            self.status = Some("Refused: the focused panel shows no members".into());
-            cx.notify();
-            return;
-        };
-        let at = self
-            .listed_members(panel.raw(), account, room)
-            .iter()
-            .position(|m| m.user.0 == member);
-        let Some(at) = at else {
+        let panel = self.layout.focused_panel().raw();
+        let listed = self
+            .member_places(panel)
+            .is_none_or(|(rows, _)| rows.contains(&member));
+        if !listed {
             self.status = Some("Refused: the members view lists no such member".into());
             cx.notify();
             return;
+        }
+        self.tick_members(cx, |rows, _| place(rows, member).map(TickStep::Move));
+    }
+
+    /// Whether a menu that `by` opened on `member` of panel `panel` is about
+    /// them alone, whoever is ticked (TK-7). Then [`Self::about_alone`] fills
+    /// it and runs its entry.
+    pub(super) fn menu_is_alone(&self, panel: u64, member: u64, by: MenuBy) -> bool {
+        let Some((rows, _)) = self.member_places(panel) else {
+            return false;
         };
-        let state = self.members.panels.entry(panel.raw()).or_default();
-        state.selected = Some(UserKey(member));
-        state.lost = false;
-        state.scroll_to(at);
-        self.status = None;
-        self.data_revision += 1;
-        cx.notify();
+        self.members
+            .panels
+            .get(&panel)
+            .zip(place(&rows, member))
+            .is_some_and(|(state, at)| state.ticks.menu(&rows, at, by) == Takes::Selected)
+    }
+
+    /// Runs `run` with every act of the panel about the member alone, where
+    /// `alone` names one.
+    pub(super) fn about_alone<T>(
+        &mut self,
+        alone: Option<(u64, u64)>,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.members.alone = alone;
+        let done = run(self);
+        self.members.alone = None;
+        done
+    }
+
+    /// Has every act of the panel take the member alone until it is called
+    /// again with none: for an entry of a menu, whose action is dispatched.
+    pub(super) const fn act_alone(&mut self, alone: Option<(u64, u64)>) {
+        self.members.alone = alone;
     }
 
     /// `members::NextMembership` and `PrevMembership`: shows the next or
@@ -1175,8 +1301,7 @@ impl Workspace {
         }
         let state = self.members.panels.entry(panel.raw()).or_default();
         state.membership = next_membership(state.membership, forward);
-        state.marked.clear();
-        state.lost = false;
+        state.forget_ticks();
         self.order_members(panel.raw(), cx);
         self.data_revision += 1;
         cx.notify();
@@ -1200,135 +1325,55 @@ impl Workspace {
         };
         if state.membership != membership {
             state.membership = membership;
-            state.marked.clear();
-            state.lost = false;
+            state.forget_ticks();
         }
         self.order_members(panel.raw(), cx);
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// `members::Mark` and `MarkMember`: marks `member`, or the selected
-    /// one, or takes the mark off.
-    pub(super) fn mark_member(&mut self, member: Option<u64>, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let Some((account, room)) = self.members_of(panel) else {
-            return;
-        };
-        let member = member.or_else(|| self.members_selected(panel.raw()).map(|key| key.0));
-        let listed = member.filter(|key| {
-            self.listed_members(panel.raw(), account, room)
-                .iter()
-                .any(|m| m.user.0 == *key)
-        });
-        let Some(key) = listed else {
-            self.status = Some("Refused: no member selected".into());
-            cx.notify();
-            return;
-        };
-        let state = self.members.panels.entry(panel.raw()).or_default();
-        if !state.marked.remove(&key) {
-            state.marked.insert(key);
-        }
-        state.lost = false;
-        self.status = None;
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// `members::MarkTo`: marks everyone the list shows between the selected
-    /// member, or its first, and `member`, both included. The selection
-    /// stays, so that the next one starts there too.
-    pub(super) fn mark_members_to(&mut self, member: u64, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let Some((account, room)) = self.members_of(panel) else {
-            return;
-        };
-        let keys: Vec<u64> = self
-            .listed_members(panel.raw(), account, room)
-            .iter()
-            .map(|m| m.user.0)
-            .collect();
-        let place = |key: u64| keys.iter().position(|k| *k == key);
-        let Some(to) = place(member) else {
-            return;
-        };
-        let from = self
-            .members_selected(panel.raw())
-            .and_then(|key| place(key.0))
-            .unwrap_or_default();
-        let between = keys
-            .iter()
-            .skip(from.min(to))
-            .take(from.abs_diff(to).saturating_add(1));
-        let state = self.members.panels.entry(panel.raw()).or_default();
-        state.marked.extend(between);
-        state.lost = false;
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// `members::MarkAll`: marks everybody the list shows, or nobody once
-    /// they all are. `members::ClearMarks`: marks nobody.
-    pub(super) fn mark_all_members(&mut self, all: bool, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let Some((account, room)) = self.members_of(panel) else {
-            return;
-        };
-        let shown: BTreeSet<u64> = self
-            .listed_members(panel.raw(), account, room)
-            .iter()
-            .map(|m| m.user.0)
-            .collect();
-        let state = self.members.panels.entry(panel.raw()).or_default();
-        if !all || shown.is_subset(&state.marked) {
-            state.marked.clear();
-        } else {
-            state.marked.extend(shown);
-        }
-        state.lost = false;
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// Takes every mark off panel `panel` unless `member` is marked: a menu
-    /// opened on someone who is not marked is about them alone.
-    pub(super) fn keep_marks_with(&mut self, panel: u64, member: u64) {
-        if let Some(state) = self.members.panels.get_mut(&panel)
-            && !state.marked.contains(&member)
-        {
-            state.marked.clear();
-            state.lost = false;
-        }
-    }
-
-    /// Whom an act in panel `panel` takes: the marked members, or the
-    /// selected one while none is marked; nobody once the marked ones are
-    /// all gone from the list.
+    /// Whom an act in panel `panel` takes (TK-11, TK-12): the ticked
+    /// members in the order of the list, then those a filter hides; the
+    /// selected one while none is ticked; nobody once the ticked ones are
+    /// all gone from the list. In a menu about one member, them alone.
     fn acted_on(&self, panel: u64, account: usize, room: RoomKey) -> Vec<&Member> {
+        let members = self.member_list(account, room);
+        if let Some((at, member)) = self.members.alone
+            && at == panel
+        {
+            return members.iter().filter(|m| m.user.0 == member).collect();
+        }
         let Some(state) = self.members.panels.get(&panel) else {
             return Vec::new();
         };
-        let mut people: Vec<&Member> = self
-            .member_list(account, room)
+        let Some((rows, at)) = self.member_places(panel) else {
+            return Vec::new();
+        };
+        let here = || members.iter().filter(|m| m.membership == state.membership);
+        let all: Vec<u64> = here().map(|m| m.user.0).collect();
+        let of: HashMap<u64, &Member> = here().map(|m| (m.user.0, m)).collect();
+        state
+            .ticks
+            .taken(&rows, at, &all)
             .iter()
-            .filter(|m| {
-                if state.marked.is_empty() {
-                    !state.lost && state.selected == Some(m.user)
-                } else {
-                    state.marked.contains(&m.user.0)
-                }
-            })
-            .collect();
-        // As the list has them; whom a filter hides comes last.
-        let places: HashMap<u64, usize> = self
-            .listed_members(panel, account, room)
-            .iter()
-            .enumerate()
-            .map(|(at, m)| (m.user.0, at))
-            .collect();
-        people.sort_by_key(|m| places.get(&m.user.0).copied().unwrap_or(usize::MAX));
-        people
+            .filter_map(|key| of.get(key).copied())
+            .collect()
+    }
+
+    /// Whether `member` is ticked in panel `panel`'s list.
+    pub(super) fn member_is_ticked(&self, panel: u64, member: u64) -> bool {
+        self.members
+            .panels
+            .get(&panel)
+            .is_some_and(|state| state.ticks.is_ticked(member))
+    }
+
+    /// Whether anybody is ticked in panel `panel`'s list.
+    pub(super) fn members_ticked(&self, panel: u64) -> bool {
+        self.members
+            .panels
+            .get(&panel)
+            .is_some_and(|state| state.ticks.any())
     }
 
     /// Whether an act of panel `panel` would be about somebody.
@@ -1409,7 +1454,7 @@ impl Workspace {
     }
 
     /// `members::Remove`, `Ban`, `Unban`, `SetRole` and `LetIn`: hands the
-    /// marked members, or the selected one, to the question (`acting.rs`).
+    /// ticked members, or the selected one, to the question (`acting.rs`).
     pub(super) fn act_on_members(
         &mut self,
         act: MemberAct,
@@ -1437,11 +1482,10 @@ impl Workspace {
             })
             .collect();
         if targets.is_empty() {
-            let state = self.members.panels.get_mut(&panel.raw());
-            // Told once; the next act is about who is selected.
-            let lost = state.is_some_and(|state| std::mem::take(&mut state.lost));
+            let state = self.members.panels.get(&panel.raw());
+            let lost = state.is_some_and(|state| state.ticks.is_lost());
             self.status = Some(StatusLine::refused(if lost {
-                "Refused: whoever was marked is not in this list any more"
+                "Refused: whoever was selected is not in this list any more"
             } else {
                 "Refused: no member selected"
             }));
@@ -1816,8 +1860,7 @@ impl Workspace {
         let t = &self.tokens;
         let key = member.user.0;
         let selected = state.selected == Some(member.user);
-        let marked = state.marked.contains(&key);
-        let marking = !state.marked.is_empty();
+        let ticked = state.ticks.is_ticked(key);
         let name = member_name(member);
         let power = member_power(member);
         let holds_keys = !self.members_shown(panel) || self.active_sidebar(panel).is_some();
@@ -1827,6 +1870,7 @@ impl Workspace {
             |name| format!("{name} \u{b7} {}", member.user_id),
         );
         let named = name.is_some();
+        let group = SharedString::from(format!("members-{panel}-{key}-row"));
         let names = div()
             .flex_1()
             .min_w_0()
@@ -1862,7 +1906,7 @@ impl Workspace {
                 for more in power
                     .iter()
                     .map(String::as_str)
-                    .chain(marked.then_some("marked"))
+                    .chain(ticked.then_some("ticked"))
                 {
                     said.push_str(", ");
                     said.push_str(more);
@@ -1900,9 +1944,12 @@ impl Workspace {
             .menu_of(Subject::Member { panel, member: key })
             .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
             .cursor_pointer()
+            .group(group.clone())
+            .relative()
             .h(scaled(MEMBER_LINE))
-            .mx(scaled(6.))
-            .px(scaled(6.))
+            .mr(scaled(6.))
+            .pl(scaled(TICK_MARGIN))
+            .pr(scaled(6.))
             .flex()
             .flex_row()
             .items_center()
@@ -1915,22 +1962,15 @@ impl Workspace {
                     d.hover(|d| d.bg(t.hover))
                 }
             })
-            .when(marking, |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .size(scaled(12.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(scaled(3.))
-                        .border_1()
-                        .border_color(if marked { t.accent } else { t.border })
-                        .when(marked, |d| {
-                            d.child(div().size(scaled(6.)).rounded(scaled(1.)).bg(t.accent))
-                        }),
-                )
-            })
+            .child(self.row_tick(RowTick {
+                id: format!("{}.member.{key}.tick", self.members_id(panel)),
+                group,
+                label: label.to_owned().into(),
+                on: ticked,
+                any: state.bar.is_some(),
+                tick: Box::new(actions::MarkMember { member: key }),
+                draw: Box::new(actions::MarkTo { member: key }),
+            }))
             .child(
                 self.person_avatar(
                     account,
@@ -1972,6 +2012,8 @@ impl Workspace {
         };
         let context = if self.member_chat_asking(p) {
             "Navigation Members MembersSidebar chat_asking"
+        } else if self.members_ticked(p) {
+            "Navigation Members MembersSidebar ticked"
         } else {
             "Navigation Members MembersSidebar"
         };
@@ -2232,8 +2274,8 @@ impl Workspace {
                     .children(state.map(|s| scroll_bar(&s.scroll))),
             )
             // Under the list, so that no row moves from under the pointer as
-            // the first mark brings it up.
-            .children(self.render_marked_bar(p, &id, account, room))
+            // the first tick brings it up.
+            .children(self.render_ticked_bar(p, &id))
             .children(self.render_member_chat(p))
             .into_any_element()
     }
@@ -2308,80 +2350,33 @@ impl Workspace {
         )
     }
 
-    /// How many members are marked, and what can be done to them. Its labels
+    /// How many members are ticked, and what can be done to them. Its labels
     /// leave out where, since a sidebar is narrow and the question says it.
-    fn render_marked_bar(
-        &self,
-        p: u64,
-        id: &str,
-        account: usize,
-        room: RoomKey,
-    ) -> Option<AnyElement> {
-        let state = self.members.panels.get(&p)?;
-        let count = state.marked.len();
-        if count == 0 {
-            return None;
-        }
-        // With everybody marked, `MarkAll` would take the marks off.
-        let every = self
-            .listed_members(p, account, room)
+    fn render_ticked_bar(&self, p: u64, id: &str) -> Option<AnyElement> {
+        let bar = self.members.panels.get(&p)?.bar.as_ref()?;
+        let acts = bar
+            .acts
             .iter()
-            .all(|m| state.marked.contains(&m.user.0));
-        let t = &self.tokens;
-        let text = format!("{count} marked");
-        let acts = self.member_acts(p).into_iter().map(|(act, label)| {
-            self.text_button(
-                p,
-                format!("{id}.marked.{}", act.id()),
-                label.split(" from ").next().unwrap_or(label),
-                false,
-                act.action(),
-            )
-        });
-        Some(
-            div()
-                .id(SharedString::from(format!("members-{p}-marked")))
-                .role(Role::Group)
-                .aria_label(text.clone())
-                .accessibility_id(format!("{id}.marked"))
-                .flex_none()
-                .mx(scaled(8.))
-                .my(scaled(6.))
-                .p(scaled(6.))
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap(scaled(5.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.divider)
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(scaled(12.))
-                        .whitespace_nowrap()
-                        .child(text),
-                )
-                .children(acts)
-                .children((!every).then(|| {
-                    self.text_button(
-                        p,
-                        format!("{id}.marked.all"),
-                        "Mark all",
-                        false,
-                        Box::new(actions::MarkAll),
-                    )
-                }))
-                .child(self.text_button(
+            .map(|(act, label)| {
+                self.text_button(
                     p,
-                    format!("{id}.marked.clear"),
-                    "Clear",
+                    format!("{id}.ticked.{}", act.id()),
+                    label.split(" from ").next().unwrap_or(label),
                     false,
-                    Box::new(actions::ClearMarks),
-                ))
-                .into_any_element(),
-        )
+                    act.action(),
+                )
+            })
+            .collect();
+        self.tick_bar(TickBar {
+            panel: p,
+            id: format!("{id}.ticked"),
+            counts: bar.counts,
+            all: "everybody shown",
+            acts,
+            narrow: true,
+            tick_all: &actions::MarkAll,
+            clear: &actions::ClearMarks,
+        })
     }
 
     /// The view model of a timeline's member sidebar, while it is shown.
@@ -2412,7 +2407,7 @@ impl Workspace {
                     Power::Level(level) => Some(level),
                 },
                 role: m.role.name(),
-                marked: state.is_some_and(|s| s.marked.contains(&m.user.0)),
+                marked: state.is_some_and(|s| s.ticks.is_ticked(m.user.0)),
             })
             .collect();
         Some(ModelSnap::Members {

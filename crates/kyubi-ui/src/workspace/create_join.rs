@@ -44,6 +44,7 @@ use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::staged::InPlace as _;
+use super::tick::{tick_box, whole};
 use super::{Workspace, id_draw, move_in};
 use crate::a11y::{self, Pressable as _};
 use crate::scroll::scrolled;
@@ -799,7 +800,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(8.))
             .text_size(scaled(12.5))
-            .child(self.tick_mark(encrypted))
+            .child(tick_box(&self.tokens, whole(encrypted), false))
             .child(label)
             .into_any_element()
     }

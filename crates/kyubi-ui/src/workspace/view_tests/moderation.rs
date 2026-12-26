@@ -41,7 +41,7 @@ use crate::workspace::ActingSnap;
 
 /// What the fake account heard.
 #[derive(Default)]
-struct Heard {
+pub(super) struct Heard {
     /// Rooms followed and no longer followed.
     followed: Vec<String>,
     /// The acts the user agreed to.
@@ -194,7 +194,9 @@ fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
 }
 
 /// A workspace with room 1's timeline open through the fake account.
-fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, Arc<Mutex<Heard>>, &mut VisualTestContext) {
+pub(super) fn open(
+    cx: &mut TestAppContext,
+) -> (Entity<Workspace>, Arc<Mutex<Heard>>, &mut VisualTestContext) {
     let heard = Arc::<Mutex<Heard>>::default();
     let handle: Arc<dyn AccountHandle> = Arc::new(Moderating {
         acct: AcctId::new_random(),
@@ -212,13 +214,13 @@ fn hear<T>(heard: &Mutex<Heard>, f: impl FnOnce(&Heard) -> T) -> T {
     f(&heard.lock().expect("no thread panicked with it"))
 }
 
-fn press(cx: &mut VisualTestContext, keys: &str) {
+pub(super) fn press(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
 }
 
 /// Person `user`, with power level `level`.
-fn person(user: u64, level: i64) -> Member {
+pub(super) fn person(user: u64, level: i64) -> Member {
     Member {
         user: UserKey(user),
         display_name: Some(format!("Person {user}")),
@@ -257,7 +259,10 @@ fn open_members(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn question(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<ActingSnap> {
+pub(super) fn question(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<ActingSnap> {
     cx.update(|_, cx| workspace.read(cx).snapshot(cx).acting)
 }
 
@@ -270,7 +275,7 @@ fn answers(question: &ActingSnap) -> Vec<(u64, Option<&'static str>)> {
         .collect()
 }
 
-/// `x` marks members and `shift-b` bans all of them in one question, which
+/// `x` ticks members and `shift-b` bans all of them in one question, which
 /// says who cannot be banned. Nothing is sent until the user agrees; then
 /// only those are who can be, with the reason typed, and whoever it did not
 /// work for stays listed to try again.
@@ -278,7 +283,6 @@ fn answers(question: &ActingSnap) -> Vec<(u64, Option<&'static str>)> {
 fn several_people_are_banned_in_one_question(cx: &mut TestAppContext) {
     let (workspace, heard, cx) = open(cx);
     open_members(&workspace, cx);
-    // The selection starts on the first line and goes on with each mark.
     cx.dispatch_action(members::MarkAll);
     cx.run_until_parked();
     let marked = |cx: &mut VisualTestContext| {
@@ -296,14 +300,16 @@ fn several_people_are_banned_in_one_question(cx: &mut TestAppContext) {
     };
     assert_eq!(marked(cx), [2, 3, 4, 5]);
     cx.dispatch_action(members::ClearMarks);
-    // A click with `shift` marks from the selection to there, either way.
+    // A click with `shift` ticks from the selection to there, either way, and
+    // the next one draws the same range anew.
     cx.dispatch_action(members::Select { member: 4 });
     cx.dispatch_action(members::MarkTo { member: 5 });
     cx.run_until_parked();
     assert_eq!(marked(cx), [4, 5]);
     cx.dispatch_action(members::MarkTo { member: 2 });
     cx.run_until_parked();
-    assert_eq!(marked(cx), [2, 3, 4, 5]);
+    assert_eq!(marked(cx), [2, 3, 4]);
+    cx.dispatch_action(members::MarkMember { member: 5 });
     press(cx, "shift-b");
     let asked = question(&workspace, cx).expect("the user is asked first");
     assert_eq!((asked.act, asked.stage, asked.going), ("ban", "asked", 3));
@@ -439,22 +445,24 @@ fn people(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, users: &[u6
     cx.run_until_parked();
 }
 
-/// Marks whose people all left the list are not swapped for the selected
-/// member: the next act is refused once, and says why.
+/// Ticks whose people all left the list are not swapped for the selected
+/// member: an act is refused, however often, until the user chooses again.
 #[gpui::test]
 fn marks_that_went_act_on_nobody(cx: &mut TestAppContext) {
     let (workspace, _heard, cx) = open(cx);
     open_members(&workspace, cx);
     cx.dispatch_action(members::MarkMember { member: 3 });
     cx.dispatch_action(members::MarkMember { member: 4 });
-    // The selection goes on to a fifth, whom nobody marked.
+    // The selection goes on to a fifth, whom nobody ticked.
     press(cx, "j j j j");
     people(&workspace, cx, &[2, 4, 5]);
     people(&workspace, cx, &[2, 5]);
     press(cx, "shift-b");
     assert!(question(&workspace, cx).is_none(), "nobody chose anyone");
     press(cx, "shift-b");
-    let asked = question(&workspace, cx).expect("the selected member, now that it was said");
+    assert!(question(&workspace, cx).is_none(), "nor by asking twice");
+    press(cx, "k j shift-b");
+    let asked = question(&workspace, cx).expect("whom the user has chosen since");
     assert_eq!(asked.listed.len(), 1);
     press(cx, "n");
     // One that is left is still whom the act is about.
@@ -463,7 +471,7 @@ fn marks_that_went_act_on_nobody(cx: &mut TestAppContext) {
     cx.run_until_parked();
     people(&workspace, cx, &[5]);
     press(cx, "shift-b");
-    let asked = question(&workspace, cx).expect("one of the marked is there");
+    let asked = question(&workspace, cx).expect("one of the ticked is there");
     assert_eq!(answers(&asked).first().map(|(user, _)| *user), Some(5));
 }
 

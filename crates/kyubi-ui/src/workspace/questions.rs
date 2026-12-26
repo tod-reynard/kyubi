@@ -13,10 +13,10 @@ use std::collections::HashMap;
 
 use super::Workspace;
 use super::navigator_view::id_wrap;
+use super::tick::{tick_box, whole};
 use super::timeline_view::click_all;
 use crate::a11y::{Pressable as _, shortcut};
 use crate::accounts::{self, AccountModel, Text};
-use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -431,26 +431,10 @@ impl Workspace {
             .items_center()
             .gap(scaled(8.))
             .text_size(scaled(12.5))
-            .child(self.tick_mark(on))
+            .child(tick_box(&self.tokens, whole(on), false))
             .child(div().min_w_0().child(label))
             .children(keys.map(|keys| self.key_cap(&keys)))
             .into_any_element()
-    }
-
-    /// The square of a box that is ticked or not, as the settings draw it.
-    pub(super) fn tick_mark(&self, on: bool) -> Div {
-        let t = &self.tokens;
-        div()
-            .flex_none()
-            .size(scaled(15.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(4.))
-            .border_1()
-            .border_color(if on { t.link } else { t.border })
-            .bg(if on { t.link } else { t.background })
-            .children(on.then(|| icon(Icon::Check, 11.).text_color(t.background)))
     }
 
     /// Text of a question that explains, smaller and fainter.

@@ -406,7 +406,7 @@ mod tests {
     /// itself.
     #[test]
     fn every_click_handler_is_a_hint_target() {
-        const LISTED: [(&str, usize, &str); 5] = [
+        const LISTED: [(&str, usize, &str); 6] = [
             ("a11y.rs", 1, "Pressable itself"),
             (
                 "workspace/timeline_view.rs",
@@ -415,6 +415,12 @@ mod tests {
                  and a sender's avatar and name, which open the profile as `u` does",
             ),
             ("workspace/chrome.rs", 1, "the lone view's grip, likewise"),
+            (
+                "workspace/tick.rs",
+                1,
+                "the box of a list's row, which the keys tick too: a second label on every row \
+                 would hide the first",
+            ),
             (
                 "workspace/dividers.rs",
                 1,

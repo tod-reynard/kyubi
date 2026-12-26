@@ -31,6 +31,7 @@ use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
+use kyubi_core::ticks::MenuBy;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{FileKind, Membership, QuoteShown, RoomKey, RowContent, RowKey};
 use kyubi_matrix::account::threads::ThreadKey;
@@ -366,6 +367,9 @@ impl<E: InteractiveElement> HasMenu for E {}
 pub(super) struct ContextMenu {
     workspace: WeakEntity<Workspace>,
     subject: Subject,
+    /// The panel and the row's key where the menu is about its row alone,
+    /// whatever else is ticked.
+    alone: Option<(u64, u64)>,
     label: &'static str,
     items: Vec<Item>,
     selected: usize,
@@ -402,14 +406,22 @@ impl Workspace {
                 | Subject::Thread { .. }
                 | Subject::Inbox { .. }
         );
+        // One opened with the pointer is about the row under it, unless that
+        // is ticked (D1010). A key's takes what the key of an act would.
+        let by = if open.on.is_some() {
+            MenuBy::Pointer
+        } else {
+            MenuBy::Key
+        };
         if selects && !self.choose(&subject, window, cx) {
             return;
         }
+        let alone = self.menu_alone(&subject, by);
         if let Some((account, room)) = self.room_acted_on() {
             // For the next menu; this one offers by the last answer.
             self.read_rights(account, room, cx);
         }
-        let (label, items) = self.menu_items(&subject, window, cx);
+        let (label, items) = self.about_alone(alone, |this| this.menu_items(&subject, window, cx));
         let first = items.iter().position(|item| item.action.is_some());
         let Some(selected) = first else {
             self.status = Some("Refused: there is nothing to do with that".into());
@@ -437,6 +449,7 @@ impl Workspace {
             ContextMenu {
                 workspace,
                 subject,
+                alone,
                 label,
                 items,
                 selected,
@@ -461,6 +474,17 @@ impl Workspace {
         let dialog = dialog.and_then(|d| d.read(cx).back());
         if let Some(back) = menu.or(dialog) {
             window.focus(&back, cx);
+        }
+    }
+
+    /// What a menu that `by` opened on `subject` is about alone, whatever is
+    /// ticked: the panel and the row's key.
+    fn menu_alone(&self, subject: &Subject, by: MenuBy) -> Option<(u64, u64)> {
+        match subject {
+            Subject::Member { panel, member } => self
+                .menu_is_alone(*panel, *member, by)
+                .then_some((*panel, *member)),
+            _ => None,
         }
     }
 
@@ -586,7 +610,6 @@ impl Workspace {
                 self.activate_sidebar(*panel, true);
                 self.activate_panel(*panel, window, cx);
                 if self.status.is_none() {
-                    self.keep_marks_with(*panel, *member);
                     self.select_member(*member, cx);
                 }
             }
@@ -708,7 +731,7 @@ impl Workspace {
                 self.panel_items(&mut items, *panel, cx);
                 "Panel"
             }
-            Subject::Member { panel, .. } => {
+            Subject::Member { panel, member } => {
                 use super::members::actions as members;
                 use super::person::actions as person;
                 use super::verification::actions as verification;
@@ -724,7 +747,12 @@ impl Workspace {
                 items.line();
                 let acts = self.member_acts(*panel);
                 if !acts.is_empty() {
-                    items.on_chosen("mark", "Mark", members::Mark);
+                    let label = if self.member_is_ticked(*panel, *member) {
+                        "Unselect"
+                    } else {
+                        "Select"
+                    };
+                    items.on_chosen("mark", label, members::Mark);
                 }
                 let role = self.chosen_role(*panel).map(|role| role.exact);
                 // Whoever may not change it is told it all the same.
@@ -1642,6 +1670,7 @@ impl Workspace {
         &mut self,
         subject: &Subject,
         (action, on_chosen): (Box<dyn Action>, bool),
+        alone: Option<(u64, u64)>,
         back: Option<FocusHandle>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -1660,8 +1689,12 @@ impl Workspace {
             cx.notify();
             return;
         };
+        let workspace = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
+            // A closed window has nothing to act on.
+            let _gone = workspace.update(cx, |w, _| w.act_alone(alone));
             from.dispatch_action(action.as_ref(), window, cx);
+            let _gone = workspace.update(cx, |w, _| w.act_alone(None));
         });
     }
 }
@@ -1697,10 +1730,10 @@ impl ContextMenu {
             return;
         };
         let run = (action.boxed_clone(), item.on_chosen);
-        let (subject, back) = (self.subject.clone(), self.back.clone());
+        let (subject, back, alone) = (self.subject.clone(), self.back.clone(), self.alone);
         let _gone = self.workspace.update(cx, |w, cx| {
             w.close_menu(back.as_ref(), window, cx);
-            w.run_from_menu(&subject, run, back, window, cx);
+            w.run_from_menu(&subject, run, alone, back, window, cx);
         });
     }
 

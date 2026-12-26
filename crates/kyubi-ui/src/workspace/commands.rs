@@ -367,6 +367,8 @@ impl Workspace {
             self.acts_on_anybody(panel.raw()),
             &[
                 "members::Mark",
+                "members::MarkNext",
+                "members::MarkPrev",
                 "members::LetIn",
                 "members::SetRole",
                 "members::Remove",

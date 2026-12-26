@@ -19,6 +19,7 @@ use kyubi_matrix::account::moderation::Answer;
 use super::acting::{Acting, Stage, Target, actions, answer_text, counted, role_words};
 use super::navigator_view::id_text;
 use super::questions::Answer as Button;
+use super::tick::{tick_box, whole};
 use super::{Workspace, id_draw, reason_field};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::MONO;
@@ -493,19 +494,7 @@ impl Workspace {
         panel: Option<u64>,
         action: Box<dyn gpui::Action>,
     ) -> AnyElement {
-        let t = &self.tokens;
-        let mark = div()
-            .flex_none()
-            .size(scaled(14.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
-            .border_color(if on { t.accent } else { t.border })
-            .when(on, |d| {
-                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
-            });
+        let mark = tick_box(&self.tokens, whole(on), false);
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::CheckBox)

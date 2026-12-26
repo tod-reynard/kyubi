@@ -74,6 +74,7 @@ use super::saved_layouts::PanelAt;
 use super::send_as::PendingSend;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tick::{tick_box, whole};
 use super::timeline_view::click_all;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
@@ -1123,25 +1124,13 @@ impl Workspace {
         action: Box<dyn Action>,
         caption: &FocusHandle,
     ) -> AnyElement {
-        let t = &self.tokens;
         let named = action.boxed_clone();
         let tip = self.badge_tip_in(
             Words::OnButton(label.into()),
             vec![caption.clone()],
             move |_| vec![named.boxed_clone()],
         );
-        let mark = div()
-            .flex_none()
-            .size(scaled(14.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
-            .border_color(if on { t.accent } else { t.border })
-            .when(on, |d| {
-                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
-            });
+        let mark = tick_box(&self.tokens, whole(on), false);
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::CheckBox)

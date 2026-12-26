@@ -136,7 +136,7 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
     ),
     (
         "members::MarkMember",
-        "a click with `ctrl` held",
+        "a click on the row's box, or with `ctrl` held",
         &["members::Mark"],
     ),
     (

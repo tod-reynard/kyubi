@@ -27,6 +27,7 @@ use super::broadcast_tree::{Kind, Node, index};
 use super::forward::{Tick, actions as forward};
 use super::identity::Element;
 use super::key_tip::Words;
+use super::tick::{tick_box, whole};
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Text;
 use crate::assets::{Icon, MONO, icon};
@@ -336,7 +337,7 @@ impl Workspace {
                     }
                 })
                 .child(self.fold_mark(row, folds, folded))
-                .child(self.tick_box(mark.checks, muted))
+                .child(tick_box(t, mark.checks, muted))
                 .children(self.row_face(flow, at))
                 .child(
                     div()
@@ -406,34 +407,6 @@ impl Workspace {
             )
             .child(icon(arrow, 12.).text_color(t.text_muted))
             .into_any_element()
-    }
-
-    /// The box that shows whether a row is ticked.
-    fn tick_box(&self, checks: Checks, muted: bool) -> gpui::Div {
-        let t = &self.tokens;
-        let ticked = checks != Checks::None;
-        div()
-            .flex_none()
-            .size(scaled(15.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
-            .border_color(if muted {
-                t.divider
-            } else if ticked {
-                t.accent
-            } else {
-                t.border
-            })
-            .when(ticked, |d| d.bg(t.accent))
-            .when(checks == Checks::All, |d| {
-                d.child(icon(Icon::Check, 11.).text_color(t.on_accent))
-            })
-            .when(checks == Checks::Some, |d| {
-                d.child(div().w(scaled(7.)).h(scaled(2.)).bg(t.on_accent))
-            })
     }
 
     /// The avatar of an account's or a room's row.
@@ -553,11 +526,6 @@ impl Workspace {
         tick: &Tick,
         press: impl Fn(&mut Window, &mut App) + 'static,
     ) -> AnyElement {
-        let checks = if tick.ticked {
-            Checks::All
-        } else {
-            Checks::None
-        };
         // One that is ticked can be unticked, whatever became of its room.
         let open = tick.ticked || tick.barred.is_none();
         div()
@@ -581,7 +549,7 @@ impl Workspace {
                 cx.stop_propagation();
                 press(window, cx);
             })
-            .child(self.tick_box(checks, !open))
+            .child(tick_box(&self.tokens, whole(tick.ticked), !open))
             .into_any_element()
     }
 
