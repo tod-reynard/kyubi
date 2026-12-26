@@ -7383,3 +7383,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test gives the draw itself. With a draw of 0 it
   fails as CI did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on the line of a room's latest message, code defect
+
+- **Check**: `cargo clippy --workspace --all-targets` with warnings
+  denied, in a cloud container, before the landing.
+- **Change under test**: the message begins where its sender's cut name
+  ends (B395).
+- **What failed**: `field_reassign_with_default` in `sender_line.rs`.
+- **Cause**: a `Style` made by default and then given its size, as the
+  examples of GPUI's own elements do it.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
