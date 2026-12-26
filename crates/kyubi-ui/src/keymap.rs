@@ -2082,9 +2082,9 @@ fn reading_rows(os: OperatingSystem) -> Vec<Row> {
 fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
     // It is `ctrl-w` but on macOS, which leads Vim's keys for windows.
     let close = if matches!(os, OperatingSystem::Mac) {
-        chord
-    } else {
         kyubi
+    } else {
+        yields
     };
     let mut rows = vec![
         // In text too, over the input's own meaning of the chord, if it

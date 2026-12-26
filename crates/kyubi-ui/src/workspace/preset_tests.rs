@@ -17,7 +17,7 @@ use kyubi_core::layout::{Dest, OpenKind, PanelId, Region};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker};
@@ -108,7 +108,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
 /// account, `Account 1`, that has joined room 1.
 pub(super) fn workspace_with(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
