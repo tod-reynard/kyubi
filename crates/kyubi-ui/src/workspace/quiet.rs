@@ -33,6 +33,7 @@ use std::time::Duration;
 use gpui::{App, AppContext as _, Context, Entity, SharedString, Task, Window};
 use kyubi_core::account_state::sync_phase;
 use kyubi_core::gate::SyncPhase;
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::notify::{AccountCounts, NotifySettings, SharedEvent};
 use kyubi_core::quiet::{
     Length, LocalTime, MessageFacts, Mute, Outcome, QuietFacts, QuietHours, RoomCount, Weekday,
@@ -155,6 +156,33 @@ pub mod actions {
     pub struct SetLevel {
         /// The level.
         pub level: LevelArg,
+        /// Set it for the space whose tab the navigator shows instead.
+        #[serde(default)]
+        pub space: bool,
+    }
+
+    /// What a message to everyone in a room can count as (D506).
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum CountsArg {
+        /// Nothing of its own: what its space, the account or the default
+        /// says.
+        Default,
+        /// A mention, as one that names you.
+        Mention,
+        /// An ordinary message, which the level decides about.
+        Message,
+    }
+
+    /// Set what a message to everyone (`@room`) counts as in the room of the
+    /// focused panel, or the room or space selected in the navigator. One
+    /// that also names you or holds a keyword is a mention either way.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct SetRoomMentions {
+        /// What it counts as; none for the other of the two than now.
+        #[serde(default)]
+        pub counts: Option<CountsArg>,
         /// Set it for the space whose tab the navigator shows instead.
         #[serde(default)]
         pub space: bool,
@@ -461,7 +489,7 @@ impl Workspace {
                     room,
                     level: labels::level_of(model, entry.room),
                     messages: entry.messages,
-                    mentions: entry.highlights,
+                    mentions: model.mentions_in(entry),
                     muted: muted || self.room_is_muted(account, entry.room),
                 });
             }
@@ -572,6 +600,16 @@ impl Workspace {
             room.is_some(),
             room.is_some_and(|subject| self.is_muted(subject)),
         )
+    }
+
+    /// Whether `@room` counts as a mention in the room the palette's entries
+    /// are about.
+    pub(super) fn everyone_counts(&self) -> bool {
+        self.quiet_room()
+            .and_then(|found| Some((found.account, found.room?)))
+            .is_none_or(|(account, room)| {
+                self.room_mentions(account, room) == RoomMentions::Mention
+            })
     }
 
     /// `notifications::Mute`.
@@ -789,6 +827,11 @@ impl Workspace {
                     self.write_level(subject.account, room, level, cx);
                 }
             }
+            Run::RoomMentions => {
+                if let Some(room) = subject.room {
+                    self.write_room_mentions(subject.account, room, None, cx);
+                }
+            }
             Run::Levels => {
                 if let Some(room) = subject.room {
                     self.ask_level_of(subject.account, room, window, cx);
@@ -922,7 +965,7 @@ impl Workspace {
             rule: facts.rule,
         });
         let lasts = |mute| until(mute, cx);
-        let (text, fix) = words::message(why, facts.level, &lasts);
+        let (text, fix) = words::message(why, facts.level, facts.everyone, &lasts);
         let title = "Did this message notify?".to_owned();
         self.open_answer(asked, title, text, fix, window, cx);
     }
@@ -1006,7 +1049,12 @@ impl Workspace {
             Run::Unmute => mute_holds(self.mute_of(subject), now),
             Run::UnmuteAccount => mute_holds(self.mute_of(account), now),
             Run::EndDoNotDisturb => notifier::do_not_disturb(cx),
-            Run::Mute(_) | Run::Level(_) | Run::Levels | Run::OpenSetting(_) | Run::Close => true,
+            Run::Mute(_)
+            | Run::Level(_)
+            | Run::RoomMentions
+            | Run::Levels
+            | Run::OpenSetting(_)
+            | Run::Close => true,
         };
         let mut choices = Vec::new();
         if let Some(fix) = fix.filter(stands) {

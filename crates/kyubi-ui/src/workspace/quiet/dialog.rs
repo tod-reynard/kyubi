@@ -35,6 +35,9 @@ pub(super) enum Run {
     UnmuteAccount,
     /// Set the subject's level.
     Level(LevelArg),
+    /// Have `@room` count as the other of a mention and an ordinary message
+    /// in the subject. The dialog stays open.
+    RoomMentions,
     /// Ask for the subject's level.
     Levels,
     /// Turn "do not disturb" off.
@@ -54,6 +57,8 @@ pub(super) struct Choice {
     says: Option<SharedString>,
     /// Whether it is what is set now.
     current: bool,
+    /// For a checkbox, whether it is ticked.
+    ticked: Option<bool>,
     run: Run,
 }
 
@@ -64,6 +69,7 @@ impl Choice {
             label: label.into(),
             says: None,
             current: false,
+            ticked: None,
             run,
         }
     }
@@ -79,6 +85,28 @@ impl Choice {
         self.current = current;
         self
     }
+
+    /// As a checkbox, which is ticked or not.
+    pub(super) const fn ticked(mut self, ticked: bool) -> Self {
+        self.ticked = Some(ticked);
+        self
+    }
+}
+
+/// The box of a checkbox.
+fn tick_box(ticked: bool, t: &Tokens) -> gpui::Div {
+    div()
+        .size(scaled(14.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(scaled(3.))
+        .border_1()
+        .border_color(if ticked { t.accent } else { t.border })
+        .when(ticked, |d| {
+            d.bg(t.accent)
+                .child(icon(Icon::Check, 11.).text_color(t.on_accent))
+        })
 }
 
 /// The open dialog.
@@ -152,8 +180,27 @@ impl Dialog {
             text: self.text.join("\n"),
             choices: self.choices.iter().map(|choice| choice.id).collect(),
             current: self.choices.iter().find(|c| c.current).map(|c| c.id),
+            ticked: self
+                .choices
+                .iter()
+                .filter(|c| c.ticked == Some(true))
+                .map(|c| c.id)
+                .collect(),
             selected: self.selected,
         }
+    }
+
+    /// Whether it is about `subject`.
+    pub(super) fn is_about(&self, subject: Subject) -> bool {
+        self.subject == subject
+    }
+
+    /// Ticks the checkbox that does `run`, or takes its tick away.
+    pub(super) fn tick(&mut self, run: Run, ticked: bool, cx: &mut Context<'_, Self>) {
+        for choice in self.choices.iter_mut().filter(|c| c.run == run) {
+            choice.ticked = Some(ticked);
+        }
+        cx.notify();
     }
 
     fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
@@ -175,7 +222,15 @@ impl Dialog {
             .get(self.selected)
             .map_or(Run::Close, |choice| choice.run);
         let subject = self.subject;
-        self.close(window, cx);
+        // A checkbox changes under the pointer: more may be set here. It is
+        // ticked once the account has kept the change.
+        let stays = self
+            .choices
+            .get(self.selected)
+            .is_some_and(|choice| choice.ticked.is_some());
+        if !stays {
+            self.close(window, cx);
+        }
         let _gone = self
             .workspace
             .update(cx, |w, cx| w.run_choice(subject, run, window, cx));
@@ -187,13 +242,22 @@ impl Dialog {
         let dialog = cx.entity().downgrade();
         // Where one is set now, each has the column of its mark.
         let mark = self.choices.iter().any(|c| c.current).then(|| {
-            div().flex_none().w(scaled(14.)).when(choice.current, |d| {
-                d.child(icon(Icon::Check, 13.).text_color(t.text))
-            })
+            let column = div().flex_none().w(scaled(14.));
+            match choice.ticked {
+                Some(ticked) => column.child(tick_box(ticked, t)),
+                None => column.when(choice.current, |d| {
+                    d.child(icon(Icon::Check, 13.).text_color(t.text))
+                }),
+            }
         });
         div()
             .id(SharedString::from(format!("quiet-choice-{}", choice.id)))
-            .role(Role::Button)
+            .role(if choice.ticked.is_some() {
+                Role::CheckBox
+            } else {
+                Role::Button
+            })
+            .when_some(choice.ticked, |d, ticked| d.aria_toggled(ticked.into()))
             .aria_label(if choice.current {
                 format!("{}, set now", choice.label).into()
             } else {
@@ -231,6 +295,8 @@ impl Dialog {
                 }
             }))
             .cursor_pointer()
+            // What is no level stands apart from the levels.
+            .when(choice.ticked.is_some(), |d| d.mt(scaled(5.)).mb(scaled(5.)))
             .px(scaled(9.))
             .py(scaled(5.))
             .rounded(RADIUS_CONTROL)

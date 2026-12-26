@@ -68,6 +68,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
         pinned: false,
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
+        everyone: false,
         edited: false,
         reply: None,
         reactions: Vec::new(),

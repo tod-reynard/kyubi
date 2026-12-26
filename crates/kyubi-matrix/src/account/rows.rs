@@ -51,6 +51,7 @@ use super::avatars::{AvatarKey, Face, seed};
 use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::edits::{Replaces, Unsent};
+use super::everyone;
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
@@ -90,6 +91,10 @@ pub struct RoomEntry {
     /// from its read receipts (the SDK's `num_unread_mentions`), which,
     /// unlike the server's count, covers encrypted rooms.
     pub highlights: u64,
+    /// How many of `highlights` are messages to everyone in the room that
+    /// name neither the user nor a keyword (D506). What they count as is the
+    /// setting's to say, so they are in both numbers.
+    pub everyone: u64,
     /// The room's unread messages, counted the same way
     /// (`num_unread_messages`).
     pub messages: u64,
@@ -826,6 +831,9 @@ pub struct TimelineRow {
     /// Whether the account's push rules highlight the event: a mention of
     /// the user, the room or one of their words.
     pub mention: bool,
+    /// Whether that is for a mention of the room (`@room`) alone, which may
+    /// count as no mention (D506).
+    pub everyone: bool,
     /// Whether the message was edited.
     pub edited: bool,
     /// The message it replies to, if it is a reply.
@@ -1433,16 +1441,22 @@ const NAMED_AT_ONCE: usize = 16;
 /// (D452), and nothing is asked of the homeserver.
 pub(super) async fn entries(
     keys: &Keys,
+    threaded: bool,
     diffs: Vec<VectorDiff<RoomListItem>>,
 ) -> Vec<VectorDiff<RoomEntry>> {
     let mut items = Vec::new();
     for diff in &diffs {
         diff.clone().map(|item| items.push(item));
     }
-    let mut named: VecDeque<Option<Latest>> = stream::iter(items)
+    let mut read: VecDeque<(Option<Latest>, u64)> = stream::iter(items)
         .map(|item| {
             let keys = keys.clone();
-            async move { latest(&keys, &item).await }
+            async move {
+                let receipts = item.read_receipts();
+                let part = everyone::Part::Room { threaded };
+                let everyone = everyone::count(&item, part, &receipts).await;
+                (latest(&keys, &item).await, everyone)
+            }
         })
         .buffered(NAMED_AT_ONCE)
         .collect()
@@ -1450,14 +1464,20 @@ pub(super) async fn entries(
     // The same changes are gone through in the same order as above.
     diffs
         .into_iter()
-        .map(|diff| diff.map(|item| entry(keys, &item, named.pop_front().flatten())))
+        .map(|diff| {
+            diff.map(|item| {
+                let (latest, everyone) = read.pop_front().unwrap_or_default();
+                entry(keys, &item, latest, everyone)
+            })
+        })
         .collect()
 }
 
-/// Converts a room-list item, with its `latest` message. A direct room with
+/// Converts a room-list item, with its `latest` message and how many of its
+/// mentions are to `everyone`. A direct room with
 /// one other person and no avatar of its own has theirs, as its name is
 /// theirs.
-fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry {
+fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>, everyone: u64) -> RoomEntry {
     let avatar = item
         .avatar_url()
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
@@ -1472,6 +1492,7 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry 
             .map_or_else(String::new, |name| name.to_string()),
         direct,
         highlights: item.num_unread_mentions(),
+        everyone,
         messages: item.num_unread_messages(),
         notifications: item.num_unread_notifications(),
         membership,
@@ -1490,7 +1511,7 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry 
 /// The entry of a room the account is out of, which the room list has no
 /// more, as the client's store has the room (D438).
 pub(super) fn out_entry(keys: &Keys, room: Room) -> RoomEntry {
-    entry(keys, &RoomListItem::from(room), None)
+    entry(keys, &RoomListItem::from(room), None, 0)
 }
 
 /// A room-list item's [`RoomActivity`], with the room's key.
@@ -1929,6 +1950,7 @@ pub fn row(
             time: None,
             face: Face::default(),
             mention: false,
+            everyone: false,
             edited: false,
             reply: None,
             reactions: Vec::new(),
@@ -2026,6 +2048,7 @@ pub fn row(
         time: Some(u64::from(event.timestamp().0)),
         face,
         mention: event.is_highlighted(),
+        everyone: false,
         edited: edited(event.content()),
         reply: reply(keys, room, event.content()).map(Arc::new),
         reactions: reactions(keys, event),

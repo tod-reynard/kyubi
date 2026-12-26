@@ -2107,6 +2107,17 @@ pub enum DirectLevel {
     Same,
 }
 
+/// What a message that addresses everyone in a room counts as (D506).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RoomMentions {
+    /// A mention of you.
+    #[default]
+    Mention,
+    /// A message like any other.
+    Message,
+}
+
 /// What Kyubi's icon in the taskbar or the dock shows of the unread messages
 /// that notify (D830).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2169,6 +2180,13 @@ pub struct Notifications {
     /// whose level is `mute` they are silent.
     #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
     pub direct_level: DirectLevel,
+    /// # What `@room` counts as
+    /// What a message with `@room`, which addresses everyone in the room,
+    /// counts as: a `mention`, or a `message` like any other, which notifies
+    /// only where all messages do. A message that mentions you as well, or
+    /// has one of your keywords, counts as a mention either way.
+    #[setting(max_scope = "room", keywords = ["@room", "everyone", "here", "mentions", "level", "badge"])]
+    pub room_mentions: RoomMentions,
     /// # Notification content
     /// What a notification shows: `generic` ("New message" and the
     /// account), `sender` (the sender's name as well) or `full` (the message
@@ -2254,6 +2272,7 @@ impl Default for Notifications {
             enabled: true,
             level: NotifyLevel::Mentions,
             direct_level: DirectLevel::All,
+            room_mentions: RoomMentions::Mention,
             content: NotifyContent::Generic,
             show_encrypted_text: true,
             show_room: false,

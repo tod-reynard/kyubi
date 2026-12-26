@@ -270,6 +270,8 @@ pub struct Offer {
     /// Whether the focused panel or the navigator's selection is of a room,
     /// which can be muted (D340).
     pub mutable: bool,
+    /// Whether `@room` counts as a mention in that room.
+    pub everyone_counts: bool,
     /// Whether the navigator shows a space's tab.
     pub on_space: bool,
     /// Whether that room is muted for a while.
@@ -322,6 +324,7 @@ impl Offer {
             room: true,
             message: true,
             mutable: true,
+            everyone_counts: true,
             on_space: true,
             muted: true,
             muted_accounts: Vec::new(),

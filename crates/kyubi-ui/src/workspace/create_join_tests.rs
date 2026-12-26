@@ -135,6 +135,7 @@ fn entry(key: u64, space: bool) -> RoomEntry {
         name: format!("made {key}"),
         direct: false,
         highlights: 0,
+        everyone: 0,
         space,
         encrypted: true,
         topic: None,

@@ -307,6 +307,7 @@ impl Account {
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
             | AccountEvent::Levels(_)
+            | AccountEvent::RoomMentions(_)
             | AccountEvent::AccountMuted(_)
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)

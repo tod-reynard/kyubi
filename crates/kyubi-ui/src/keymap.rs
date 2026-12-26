@@ -1827,6 +1827,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space q w", quiet::Why::default(), WS),
             vim("space q r", quiet::Why { room: true }, WS),
             vim("space q n", quiet::Levels::default(), WS),
+            vim("space q e", quiet::SetRoomMentions::default(), WS),
             all("down", quiet::SelectNext, DIALOG),
             all("up", quiet::SelectPrev, DIALOG),
             all("tab", quiet::SelectNext, DIALOG),

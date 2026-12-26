@@ -10901,16 +10901,20 @@ helped, which silences what is meant for the user too.
   those to everyone alone, and takes them off where `@room` is an
   ordinary message. The two are told apart when they are counted, not by
   the setting, so a change of it shows at once.
-- **The two are told apart in words**, whatever the setting
-  (**proposed**): a notification and a row of the inbox say `@room`
-  where a message is to everyone in the room and nothing else in it is a
-  mention or a keyword, and "Did this notify?" says so as well.
+- **The two are told apart in words** (**proposed**), where a message is
+  to everyone in the room and nothing else in it is a mention or a
+  keyword. A row of the inbox says "To everyone" whatever the setting. A
+  notification says who wrote "to everyone" while that is a mention, and
+  names nobody where the user hides the sender. "Did this notify?" says
+  it too, with a way to the setting.
 - **Where it is set** (D25, D200). The dialog of D500 has a checkbox
-  under its levels, "@room counts as a mention", for a room, a space or
-  the account. `notifications::ToggleRoomMentions` changes it for the
-  room in front, without the dialog. The menu of a message that used
-  `@room` offers it too, which is where one notices (**proposed**). The
-  settings editor has it for each scope.
+  under its levels, "@room counts as a mention", for a room or a space.
+  A press changes it and leaves the dialog open. It is ticked back to
+  what the room follows by keeping no value of its own. The menu of a
+  message that used `@room` offers the change too, which is where one
+  notices (**proposed**), and `notifications::SetRoomMentions`
+  (`space q e`) makes it for the room in front. The settings editor has
+  it for each scope, and so for an account and for all of them.
 
 Which answer of the push rules counts, and how many mentions a room has
 by that, are `kyubi-core`'s (`kyubi_core::levels::everyone`, component

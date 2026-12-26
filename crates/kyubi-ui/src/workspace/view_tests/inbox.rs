@@ -265,6 +265,7 @@ fn message(room: u64, id: u64, body: &str) -> NotifyFacts {
         push_notify: true,
         loud: false,
         push_highlight: false,
+        everyone: false,
         thread: None,
         sender_name: "Carol".to_owned(),
         sender_named: true,
@@ -966,6 +967,60 @@ fn a_room_s_level_says_what_waits(cx: &mut TestAppContext) {
         }
         assert_eq!(shown, listed);
     }
+}
+
+/// D506: a message to everyone says so, and is listed as a mention or as an
+/// ordinary message as its room's setting says, also when that changes. One
+/// that names the user is a mention either way.
+#[gpui::test]
+fn a_message_to_everyone_is_told_apart(cx: &mut TestAppContext) {
+    let (handles, _marks) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 3, 2)]);
+    let mut to_all = message(1, 11, "to all");
+    (to_all.loud, to_all.push_highlight, to_all.everyone) = (true, true, true);
+    let mut to_user = message(1, 12, "to the user");
+    (to_user.loud, to_user.push_highlight) = (true, true);
+    arrive(&workspace, cx, 0, to_all);
+    arrive(&workspace, cx, 0, to_user);
+    let said = |cx: &mut VisualTestContext| -> Vec<(String, bool, bool)> {
+        let rows = inbox(&workspace, cx).rows.into_iter();
+        rows.filter(|row| row.kind == "message")
+            .map(|row| (row.text.unwrap_or_default(), row.mention, row.everyone))
+            .collect()
+    };
+    let label = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |ws, _| {
+            let line = ws.inbox.lines.iter().copied();
+            let labels = line.filter_map(|line| Some(ws.inbox_message_row(1, line)?.0));
+            labels.collect::<Vec<_>>().join("\n")
+        })
+    };
+    let to_user = ("to the user".to_owned(), true, false);
+    let to_all = |mention| ("to all".to_owned(), mention, true);
+    let level_is = |cx: &mut VisualTestContext, level| {
+        let from = LevelFrom::Room;
+        let levels = vec![(RoomKey(1), RoomLevel { level, from })];
+        tell(&workspace, cx, 0, AccountEvent::Levels(levels));
+    };
+    level_is(cx, Level::Mentions);
+    assert_eq!(said(cx), [to_user.clone(), to_all(true)]);
+    let text = label(cx);
+    assert_eq!(text.matches("mentions you").count(), 1, "{text}");
+    assert_eq!(text.matches("to everyone").count(), 1, "{text}");
+
+    tell(
+        &workspace,
+        cx,
+        0,
+        AccountEvent::RoomMentions(vec![RoomKey(1)]),
+    );
+    assert_eq!(said(cx), [to_user.clone()], "no level lets it through");
+    level_is(cx, Level::All);
+    assert_eq!(said(cx), [to_user.clone(), to_all(false)]);
+    tell(&workspace, cx, 0, AccountEvent::RoomMentions(Vec::new()));
+    assert_eq!(said(cx), [to_user, to_all(true)]);
 }
 
 /// A row that left since it was drawn is not acted on through the one that

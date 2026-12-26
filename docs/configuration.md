@@ -1244,6 +1244,7 @@ security-ordered, with the safe end first.
 | `notifications.flash` | **`brief`**, `until-opened`, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
+| `notifications.room_mentions` | **`mention`**, `message` | room | replace | [D506](architecture.md#decision-records): what a message to everyone in the room (`@room`) counts as: a mention, or an ordinary message that the level decides about. One that names the user too, or holds a keyword, is a mention either way; sealed for a room or a space |
 | `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
 | `timeline.show_membership_events` | **`true`**, `false` | room | replace | |

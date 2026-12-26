@@ -803,6 +803,28 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "notifications.room_mentions": {
+      "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+      "type": "string",
+      "enum": [
+        "mention",
+        "message"
+      ],
+      "enumDescriptions": [
+        "A mention of you.",
+        "A message like any other."
+      ],
+      "markdownEnumDescriptions": [
+        "A mention of you.",
+        "A message like any other."
+      ],
+      "title": "What `@room` counts as",
+      "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+      "default": "mention",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.show_account": {
       "type": "boolean",
       "title": "Name the account",
@@ -2257,6 +2279,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "room_mentions": {
+          "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "type": "string",
+          "enum": [
+            "mention",
+            "message"
+          ],
+          "enumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "markdownEnumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "title": "What `@room` counts as",
+          "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "default": "mention",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "show_account": {
           "type": "boolean",
           "title": "Name the account",
@@ -3617,6 +3661,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "notifications.room_mentions": {
+          "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "type": "string",
+          "enum": [
+            "mention",
+            "message"
+          ],
+          "enumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "markdownEnumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "title": "What `@room` counts as",
+          "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "default": "mention",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.show_encrypted_text": {
           "type": "boolean",
           "title": "Show the text of encrypted messages",
@@ -4632,6 +4698,28 @@ expression: s
               "description": "Days that are quiet from midnight to midnight, such as a weekend.",
               "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
               "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "room_mentions": {
+              "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "type": "string",
+              "enum": [
+                "mention",
+                "message"
+              ],
+              "enumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "markdownEnumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "title": "What `@room` counts as",
+              "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "default": "mention",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -5858,6 +5946,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "notifications.room_mentions": {
+          "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "type": "string",
+          "enum": [
+            "mention",
+            "message"
+          ],
+          "enumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "markdownEnumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "title": "What `@room` counts as",
+          "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "default": "mention",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.show_encrypted_text": {
           "type": "boolean",
           "title": "Show the text of encrypted messages",
@@ -6872,6 +6982,28 @@ expression: s
               "description": "Days that are quiet from midnight to midnight, such as a weekend.",
               "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
               "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "room_mentions": {
+              "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "type": "string",
+              "enum": [
+                "mention",
+                "message"
+              ],
+              "enumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "markdownEnumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "title": "What `@room` counts as",
+              "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "default": "mention",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -8099,6 +8231,28 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "notifications.room_mentions": {
+              "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "type": "string",
+              "enum": [
+                "mention",
+                "message"
+              ],
+              "enumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "markdownEnumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "title": "What `@room` counts as",
+              "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "default": "mention",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "notifications.show_encrypted_text": {
               "type": "boolean",
               "title": "Show the text of encrypted messages",
@@ -9113,6 +9267,28 @@ expression: s
                   "description": "Days that are quiet from midnight to midnight, such as a weekend.",
                   "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
                   "default": [],
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "room_mentions": {
+                  "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+                  "type": "string",
+                  "enum": [
+                    "mention",
+                    "message"
+                  ],
+                  "enumDescriptions": [
+                    "A mention of you.",
+                    "A message like any other."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "A mention of you.",
+                    "A message like any other."
+                  ],
+                  "title": "What `@room` counts as",
+                  "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+                  "default": "mention",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -10364,6 +10540,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "notifications.room_mentions": {
+          "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "type": "string",
+          "enum": [
+            "mention",
+            "message"
+          ],
+          "enumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "markdownEnumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "title": "What `@room` counts as",
+          "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "default": "mention",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.show_encrypted_text": {
           "type": "boolean",
           "title": "Show the text of encrypted messages",
@@ -11409,6 +11607,28 @@ expression: s
               "description": "Days that are quiet from midnight to midnight, such as a weekend.",
               "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
               "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "room_mentions": {
+              "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "type": "string",
+              "enum": [
+                "mention",
+                "message"
+              ],
+              "enumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "markdownEnumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "title": "What `@room` counts as",
+              "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "default": "mention",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -12636,6 +12856,28 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "notifications.room_mentions": {
+              "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "type": "string",
+              "enum": [
+                "mention",
+                "message"
+              ],
+              "enumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "markdownEnumDescriptions": [
+                "A mention of you.",
+                "A message like any other."
+              ],
+              "title": "What `@room` counts as",
+              "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+              "default": "mention",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "notifications.show_encrypted_text": {
               "type": "boolean",
               "title": "Show the text of encrypted messages",
@@ -13650,6 +13892,28 @@ expression: s
                   "description": "Days that are quiet from midnight to midnight, such as a weekend.",
                   "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
                   "default": [],
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "room_mentions": {
+                  "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+                  "type": "string",
+                  "enum": [
+                    "mention",
+                    "message"
+                  ],
+                  "enumDescriptions": [
+                    "A mention of you.",
+                    "A message like any other."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "A mention of you.",
+                    "A message like any other."
+                  ],
+                  "title": "What `@room` counts as",
+                  "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+                  "default": "mention",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"

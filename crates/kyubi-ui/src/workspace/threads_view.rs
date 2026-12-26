@@ -22,6 +22,7 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::PanelId;
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules::{self, Subscription, ThreadFilter};
 use kyubi_matrix::account::rows::{Person, RoomKey};
@@ -62,13 +63,13 @@ pub(super) struct Head {
 
 /// What a listed thread's entry is called in the accessibility tree,
 /// without a user ID (D92); `open` says that a thread panel shows it.
-pub(super) fn entry_label(e: &ThreadEntry, open: bool) -> String {
+pub(super) fn entry_label(e: &ThreadEntry, setting: RoomMentions, open: bool) -> String {
     let mut label = format!(
         "{}: {}, {}, {}",
         label_of(&e.root),
         e.root_body,
         replies_text(e.replies),
-        badge_text(thread_rules::thread_badge(e.info.facts()))
+        badge_text(thread_rules::thread_badge(e.info.facts(setting)))
     );
     if thread_rules::subscription_offered(e.info.subscription) {
         label.push_str(", ");
@@ -320,7 +321,7 @@ impl Workspace {
             .threads
             .info(account, room, thread)
             .map(|(_, info)| *info);
-        let badge = info.map(|i| thread_rules::thread_badge(i.facts()));
+        let badge = info.map(|i| thread_rules::thread_badge(i.facts(model.room_mentions(room))));
         let subscription = info
             .map(|i| i.subscription)
             .filter(|s| thread_rules::subscription_offered(*s));
@@ -584,7 +585,7 @@ impl Workspace {
         let model = self.accounts.get(account)?;
         let count = self.shown_entries(p, account, room).len();
         let list = self.threads.list(account, room);
-        let badge = list.map(super::threads::ListData::room_badge);
+        let badge = list.map(|list| list.room_badge(self.room_mentions(account, room)));
         let filter = self.threads.filter(p);
         let filter_text = match filter {
             ThreadFilter::All => "Showing every thread",
@@ -706,7 +707,8 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
-        let badge = thread_rules::thread_badge(e.info.facts());
+        let setting = self.room_mentions(account, room);
+        let badge = thread_rules::thread_badge(e.info.facts(setting));
         let key = e.thread.0;
         let select = Box::new(actions::Select { thread: key });
         let (me, thread) = (cx.weak_entity(), e.thread);
@@ -770,7 +772,7 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("thread-entry-{p}-{key}")))
             .role(Role::ListItem)
-            .aria_label(entry_label(e, open))
+            .aria_label(entry_label(e, setting, open))
             .aria_selected(selected)
             .when(
                 selected && held,

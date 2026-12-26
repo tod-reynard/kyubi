@@ -25,7 +25,9 @@ use crate::accounts::{self, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
-use crate::workspace::quiet_actions::{LevelArg, Levels, Mute, SetLevel, Unmute, Why};
+use crate::workspace::quiet_actions::{
+    LevelArg, Levels, Mute, SetLevel, SetRoomMentions, Unmute, Why,
+};
 use crate::workspace::status_bar::actions as status_bar;
 
 /// An entry made from what the workspace offers: the action with its
@@ -280,6 +282,12 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::Why", why),
     each(ROOM, ANYWHERE, "notifications::Levels", levels),
     each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
+    each(
+        ROOM,
+        ANYWHERE,
+        "notifications::SetRoomMentions",
+        room_mentions,
+    ),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
     found_by(
@@ -1878,6 +1886,19 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
         filled(set, title)
     })
     .collect()
+}
+
+fn room_mentions(offer: &Offer) -> Vec<Filled> {
+    let title = if offer.everyone_counts {
+        "Don't count @room as a mention in this room"
+    } else {
+        "Count @room as a mention in this room"
+    };
+    offer
+        .mutable
+        .then(|| filled(SetRoomMentions::default(), title))
+        .into_iter()
+        .collect()
 }
 
 fn theme_modes(_: &Offer) -> Vec<Filled> {

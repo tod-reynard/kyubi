@@ -794,6 +794,7 @@ impl PutOut {
             push_notify: true,
             loud: true,
             push_highlight: true,
+            everyone: false,
             thread: None,
             sender_named: who.name.is_some(),
             sender_name: who

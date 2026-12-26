@@ -26,7 +26,7 @@ use kyubi_matrix::account::facts::ServerFactsData;
 use kyubi_matrix::account::members::MembersCommand;
 use kyubi_matrix::account::rows::{Person, RoomKey, UserKey};
 use kyubi_matrix::account::threads::{
-    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
+    Counts, ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
 };
 use kyubi_matrix::storage::AcctId;
 
@@ -154,10 +154,13 @@ fn thread(key: u64, subscription: Subscription, messages: u64) -> ThreadEntry {
             subscription,
             participated: true,
             mentioned: false,
-            counts: UnreadCounts {
-                messages,
-                notifications: 0,
-                mentions: 0,
+            counts: Counts {
+                unread: UnreadCounts {
+                    messages,
+                    notifications: 0,
+                    mentions: 0,
+                },
+                everyone: 0,
             },
         },
     }

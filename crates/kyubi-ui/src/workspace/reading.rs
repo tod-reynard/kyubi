@@ -295,7 +295,7 @@ impl Workspace {
             key: row.key.0,
             kind,
             own: row.own,
-            mention: row.mention,
+            mention: self.row_mentions(account, room, row),
         })
     }
 

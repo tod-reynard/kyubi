@@ -1237,6 +1237,7 @@ pub(crate) mod facts {
             ("notifications.quiet_days", json!(["monday"])),
             ("notifications.quiet_whole_days", json!([])),
             ("notifications.level", json!("mentions")),
+            ("notifications.room_mentions", json!("mention")),
             ("notifications.direct_level", json!("all")),
             ("notifications.show_encrypted_text", json!(true)),
             ("notifications.show_room", json!(false)),
@@ -1251,7 +1252,7 @@ pub(crate) mod facts {
         let request = match request {
             RoomRequest::Rooms(lookup) => {
                 let level = RoomsOwn {
-                    value: values["notifications.level"].clone(),
+                    value: values[lookup.key.as_str()].clone(),
                     own: false,
                     locked: false,
                 };
@@ -1661,6 +1662,67 @@ pub(crate) mod facts {
                 heard.push(facts.body);
             }
             assert_eq!(heard, expected, "{level}, {more}");
+        }
+    }
+
+    /// D506: a message to everyone is reported as a mention or as an ordinary
+    /// message, as the setting says, and as one to everyone alone. One that
+    /// names the account too is a mention either way.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_to_everyone_counts_as_the_setting_says() {
+        let said = |name: &str, mentions: Value| -> Raw<AnySyncTimelineEvent> {
+            serde_json::from_value(json!({
+                "type": "m.room.message", "event_id": format!("${name}:hs.test"),
+                "sender": SENDER, "origin_server_ts": 1_000,
+                "content": { "msgtype": "m.text", "body": name, "m.mentions": mentions },
+            }))
+            .expect("a raw event")
+        };
+        let plain = ("plain", false, false);
+        let both = ("both", true, false);
+        for (level, setting, expected) in [
+            ("mentions", "mention", vec![("all", true, true), both]),
+            ("mentions", "message", vec![both]),
+            ("all", "message", vec![plain, ("all", false, true), both]),
+            ("mute", "mention", vec![]),
+        ] {
+            let server = Server::new().await;
+            let ids = ProfileIds::default();
+            let mut values = values_at(level);
+            values.insert("notifications.room_mentions", json!(setting));
+            let (client, mut rx) = account(&server, &ids, Some(lookups(values)), synced()).await;
+            // Without it the SDK takes nobody to have the power to do so.
+            let create = state(json!({
+                "type": "m.room.create", "state_key": "", "event_id": "$create:hs.test",
+                "sender": SENDER, "origin_server_ts": 0,
+                "content": { "creator": SENDER, "room_version": "10" },
+            }));
+            let power = state(json!({
+                "type": "m.room.power_levels", "state_key": "", "event_id": "$power:hs.test",
+                "sender": SENDER, "origin_server_ts": 0, "content": { "users": { SENDER: 100 } },
+            }));
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_state_event(create)
+                        .add_state_event(power)
+                        .add_timeline_event(said("plain", json!({})))
+                        .add_timeline_event(said("all", json!({ "room": true })))
+                        .add_timeline_event(said(
+                            "both",
+                            json!({ "room": true, "user_ids": [OWN] }),
+                        )),
+                )
+                .await;
+            let mut heard = Vec::new();
+            while let Some(facts) = next(&mut rx).await {
+                assert_eq!(facts.loud, facts.push_highlight);
+                heard.push((facts.body, facts.push_highlight, facts.everyone));
+            }
+            let heard: Vec<_> = heard.iter().map(|(b, h, e)| (b.as_str(), *h, *e)).collect();
+            assert_eq!(heard, expected, "{level} {setting}");
         }
     }
 

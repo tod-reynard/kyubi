@@ -541,6 +541,7 @@ impl AccountHandle for Counting {
                     own: false,
                     rule: PushRule::Notifies,
                     level: None,
+                    everyone: None,
                 }));
             }
             Command::Quiet(QuietCommand::Room { done, .. }) => {
@@ -720,6 +721,10 @@ const REFUSED: &[(&str, &str)] = &[
     ),
     (
         "notifications::Levels.0",
+        "the fixture has no report of a room's settings; `quiet_tests` has",
+    ),
+    (
+        "notifications::SetRoomMentions.0",
         "the fixture has no report of a room's settings; `quiet_tests` has",
     ),
     (

@@ -21,6 +21,7 @@ use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::thread_rules::{ThreadBadge, ThreadMark, thread_badge};
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::rows::{RootSummary, RowKey, RowThread, TimelineRow};
@@ -40,9 +41,10 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 /// The text of an inline reply's link to its root.
 pub(super) const IN_THREAD_TEXT: &str = "in thread";
 
-/// A root's badge, the core's answer over its facts, once they are read.
-fn root_badge(summary: &RootSummary) -> Option<ThreadBadge> {
-    summary.info.map(|info| thread_badge(info.facts()))
+/// A root's badge, the core's answer over its facts, once they are read, in
+/// a room where `@room` counts as `setting`.
+fn root_badge(summary: &RootSummary, setting: RoomMentions) -> Option<ThreadBadge> {
+    summary.info.map(|info| thread_badge(info.facts(setting)))
 }
 
 /// How many replies a thread has, in words. 0 is a count nobody knows, or
@@ -57,12 +59,12 @@ pub(super) fn replies_text(replies: u32) -> String {
 
 /// What a root's row says of its thread: its reply count, its latest
 /// reply, and its badge where the facts are read and something is unread.
-pub(super) fn root_text(summary: &RootSummary) -> String {
+pub(super) fn root_text(summary: &RootSummary, setting: RoomMentions) -> String {
     let mut text = replies_text(summary.replies);
     if let (Some(sender), Some(body)) = (&summary.latest_sender, &summary.latest_body) {
         let _written = write!(text, ", latest {sender}: {body}");
     }
-    if let Some(badge) = root_badge(summary)
+    if let Some(badge) = root_badge(summary, setting)
         && !matches!(badge.mark, ThreadMark::None)
     {
         text.push_str(", ");
@@ -72,18 +74,18 @@ pub(super) fn root_text(summary: &RootSummary) -> String {
 }
 
 /// What a row's thread part adds to its accessible label.
-pub(super) fn label_part(thread: &RowThread) -> String {
+pub(super) fn label_part(thread: &RowThread, setting: RoomMentions) -> String {
     match thread {
-        RowThread::Root(summary) => root_text(summary),
+        RowThread::Root(summary) => root_text(summary, setting),
         RowThread::Reply { .. } => IN_THREAD_TEXT.to_owned(),
     }
 }
 
 /// A row's thread part, for its snapshot.
-pub(super) fn snap(thread: &RowThread) -> RowThreadSnap {
+pub(super) fn snap(thread: &RowThread, setting: RoomMentions) -> RowThreadSnap {
     match thread {
         RowThread::Root(summary) => {
-            let badge = root_badge(summary);
+            let badge = root_badge(summary, setting);
             RowThreadSnap {
                 thread: summary.thread.0,
                 role: "root",
@@ -160,15 +162,18 @@ impl Workspace {
         let element = match row.thread.as_ref()? {
             RowThread::Root(summary) => {
                 let key = row.key.0;
-                let text = root_text(summary);
-                let opens = self
+                let place = self
                     .panel_numbered(p)
-                    .and_then(|panel| self.message_panel(panel))
-                    .is_some_and(|at| {
-                        self.features.account_active(at.account, THREADS) == Some(true)
-                    });
+                    .and_then(|panel| self.message_panel(panel));
+                let setting = place.map_or(RoomMentions::Mention, |at| {
+                    self.room_mentions(at.account, at.room)
+                });
+                let text = root_text(summary, setting);
+                let opens = place.is_some_and(|at| {
+                    self.features.account_active(at.account, THREADS) == Some(true)
+                });
                 let said = if opens { t.link } else { t.text_muted };
-                let unread = root_badge(summary)
+                let unread = root_badge(summary, setting)
                     .is_some_and(|b| matches!(b.mark, ThreadMark::Unread | ThreadMark::Mention));
                 div()
                     .id(SharedString::from(format!("thread-{p}-{}", row.key.0)))
@@ -308,7 +313,7 @@ mod tests {
 
     use kyubi_core::thread_rules::{Subscription, UnreadCounts};
     use kyubi_matrix::account::rows::{RowContent, SendState, SentAs};
-    use kyubi_matrix::account::threads::ThreadInfo;
+    use kyubi_matrix::account::threads::{Counts, ThreadInfo};
 
     use super::*;
 
@@ -334,6 +339,7 @@ mod tests {
             pinned: false,
             face: kyubi_matrix::account::avatars::Face::default(),
             mention: false,
+            everyone: false,
             edited: false,
             reply: None,
             reactions: Vec::new(),
@@ -356,10 +362,13 @@ mod tests {
             subscription,
             participated: false,
             mentioned: mentions > 0,
-            counts: UnreadCounts {
-                messages,
-                notifications: messages,
-                mentions,
+            counts: Counts {
+                unread: UnreadCounts {
+                    messages,
+                    notifications: messages,
+                    mentions,
+                },
+                everyone: 0,
             },
         }
     }
@@ -371,10 +380,10 @@ mod tests {
     fn a_roots_part_is_its_summary_and_the_cores_badge() {
         let unread = summary(Some(info(Subscription::Subscribed, 3, 0)));
         assert_eq!(
-            root_text(&unread),
+            root_text(&unread, RoomMentions::Mention),
             "2 replies, latest Bob: a reply, 3 unread"
         );
-        let s = snap(&RowThread::Root(Arc::new(unread)));
+        let s = snap(&RowThread::Root(Arc::new(unread)), RoomMentions::Mention);
         assert_eq!((s.thread, s.role, s.replies), (7, "root", Some(2)));
         assert_eq!(s.mark, Some("unread"));
         assert_eq!((s.count, s.mentions), (Some(3), Some(0)));
@@ -382,30 +391,47 @@ mod tests {
 
         let quiet = summary(Some(info(Subscription::Unsubscribed, 3, 0)));
         assert_eq!(
-            snap(&RowThread::Root(Arc::new(quiet.clone()))).mark,
+            snap(
+                &RowThread::Root(Arc::new(quiet.clone())),
+                RoomMentions::Mention
+            )
+            .mark,
             Some("quiet")
         );
         assert_eq!(
-            root_text(&quiet),
+            root_text(&quiet, RoomMentions::Mention),
             "2 replies, latest Bob: a reply, unread, not counted"
         );
 
         let unread_mention = summary(Some(info(Subscription::Unavailable, 1, 1)));
         assert_eq!(
-            snap(&RowThread::Root(Arc::new(unread_mention))).mark,
+            snap(
+                &RowThread::Root(Arc::new(unread_mention)),
+                RoomMentions::Mention
+            )
+            .mark,
             Some("mention")
         );
 
         let unknown = summary(None);
-        assert_eq!(root_text(&unknown), "2 replies, latest Bob: a reply");
-        assert_eq!(snap(&RowThread::Root(Arc::new(unknown))).mark, None);
+        assert_eq!(
+            root_text(&unknown, RoomMentions::Mention),
+            "2 replies, latest Bob: a reply"
+        );
+        assert_eq!(
+            snap(&RowThread::Root(Arc::new(unknown)), RoomMentions::Mention).mark,
+            None
+        );
 
         let read = summary(Some(info(Subscription::Subscribed, 0, 0)));
-        assert_eq!(root_text(&read), "2 replies, latest Bob: a reply");
+        assert_eq!(
+            root_text(&read, RoomMentions::Mention),
+            "2 replies, latest Bob: a reply"
+        );
         let mut one = summary(None);
         one.replies = 1;
         one.latest_body = None;
-        assert_eq!(root_text(&one), "1 reply");
+        assert_eq!(root_text(&one, RoomMentions::Mention), "1 reply");
     }
 
     /// An inline reply's part is its link, and `SelectThreadRoot` finds the
@@ -415,8 +441,8 @@ mod tests {
         let reply = RowThread::Reply {
             thread: ThreadKey(7),
         };
-        assert_eq!(label_part(&reply), IN_THREAD_TEXT);
-        let s = snap(&reply);
+        assert_eq!(label_part(&reply, RoomMentions::Mention), IN_THREAD_TEXT);
+        let s = snap(&reply, RoomMentions::Mention);
         assert_eq!(
             (s.thread, s.role, s.replies, s.mark),
             (7, "reply", None, None)

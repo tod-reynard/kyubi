@@ -96,6 +96,7 @@ impl<'a> Two<'a> {
                         room: ROOM,
                         messages: 0,
                         highlights: 0,
+                        everyone: 0,
                         ..first.clone()
                     };
                     change(&mut entry);
@@ -127,6 +128,7 @@ impl<'a> Two<'a> {
             encrypted: false,
             push_notify: true,
             push_highlight: false,
+            everyone: false,
             loud: true,
             read: false,
             thread: None,

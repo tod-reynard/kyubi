@@ -15,15 +15,17 @@
 //! [`AccountEvent::Levels`]: kyubi_matrix::account::actor::AccountEvent::Levels
 
 use gpui::{App, Context, Window};
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::everyone::{ROOM_MENTIONS, room_mentions_named};
 use kyubi_matrix::account::levels::{DIRECT_LEVEL, LEVEL, level_named};
 use kyubi_matrix::account::room_settings::RoomChange;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::store::Role;
 use serde_json::Value;
 
-use super::actions::{LevelArg, SetLevel};
+use super::actions::{CountsArg, LevelArg, SetLevel, SetRoomMentions};
 use super::dialog::{Choice, Run};
 use super::{Asked, Subject, words};
 use crate::settings::RoomReports;
@@ -51,6 +53,17 @@ pub(super) struct LevelFacts {
     /// Which scope sets the level outside of it, in words; none for the
     /// registered default.
     pub(super) set_by: Option<String>,
+    /// What a message to everyone counts as there (D506).
+    pub(super) everyone: RoomMentions,
+}
+
+/// What the settings say of messages to everyone in a room or a space.
+#[derive(Clone, Copy)]
+struct EveryoneFacts {
+    /// What such a message counts as there.
+    now: RoomMentions,
+    /// What it would count as if the room or space set nothing itself.
+    outer: RoomMentions,
 }
 
 impl Workspace {
@@ -143,6 +156,7 @@ impl Workspace {
         let account_muted =
             level.from == LevelFrom::Outer && Some(level.level) != read(&found.value);
         Some(LevelFacts {
+            everyone: self.everyone_facts(account, room, cx)?.now,
             space: report.space,
             account_muted,
             own,
@@ -154,6 +168,29 @@ impl Workspace {
                 .iter()
                 .rfind(|layer| layer.role == Role::Winner)
                 .map(layer_words),
+        })
+    }
+
+    /// What the account reported of messages to everyone there.
+    fn everyone_facts(&self, account: usize, room: RoomKey, cx: &App) -> Option<EveryoneFacts> {
+        let model = self.accounts.get(account)?;
+        let report = cx
+            .try_global::<RoomReports>()?
+            .get(&model.acct.to_string(), room)?;
+        let setting = report.settings.get(ROOM_MENTIONS)?;
+        let found = &setting.inspection;
+        let read = |value: &Value| room_mentions_named(value.as_str()?);
+        let outside = found
+            .layers
+            .get(..setting.layer.unwrap_or(found.layers.len()))?;
+        let outer = outside
+            .iter()
+            .rfind(|layer| !matches!(layer.role, Role::Ignored(_) | Role::Inactive))
+            .and_then(|layer| layer.value.as_ref())
+            .unwrap_or(&found.default);
+        Some(EveryoneFacts {
+            now: read(&found.value)?,
+            outer: read(outer)?,
         })
     }
 
@@ -199,6 +236,12 @@ impl Workspace {
         } else {
             LEVEL
         };
+        let (label, says) = words::ROOM_MENTIONS;
+        choices.push(
+            Choice::new("room_mentions", label, Run::RoomMentions)
+                .says(says)
+                .ticked(facts.everyone == RoomMentions::Mention),
+        );
         choices.push(Choice::new(
             "settings",
             "Change the account's default…",
@@ -240,11 +283,11 @@ impl Workspace {
             }],
             done,
         });
-        let space = self.accounts.get(account).is_some_and(|model| {
-            model.strip.iter().any(|s| s.space == room)
-                || model.rooms.iter().any(|e| e.room == room && e.space)
-        });
-        let what = if space { "Space" } else { "Room" };
+        let what = if self.is_space(account, room) {
+            "Space"
+        } else {
+            "Room"
+        };
         cx.spawn(async move |this, cx| {
             let answer = in_words(answer.await);
             let _gone = this.update(cx, |this, cx| {
@@ -267,6 +310,125 @@ impl Workspace {
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Whether `room` of account `account` is a space.
+    fn is_space(&self, account: usize, room: RoomKey) -> bool {
+        self.accounts.get(account).is_some_and(|model| {
+            model.strip.iter().any(|s| s.space == room)
+                || model.rooms.iter().any(|e| e.room == room && e.space)
+        })
+    }
+
+    /// `notifications::SetRoomMentions`.
+    pub(in crate::workspace) fn set_room_mentions(
+        &mut self,
+        action: &SetRoomMentions,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.status = None;
+        match self.level_subject(action.space) {
+            Some((account, room)) => self.write_room_mentions(account, room, action.counts, cx),
+            None => self.refuse("Refused: no room or space is selected", cx),
+        }
+    }
+
+    /// Has the account keep what a message to everyone counts as in the room
+    /// or space, and says what came of it. Without `counts` it is the other
+    /// of the two than now, and nothing of its own where what the room or
+    /// space follows says that already.
+    pub(super) fn write_room_mentions(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        counts: Option<CountsArg>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let unread = || "Refused: its settings could not be read".to_owned();
+        let report = self.ask_room(account, |done| Command::ReportRoomSettings { room, done });
+        cx.spawn(async move |this, cx| {
+            let report = in_words(report.await);
+            let asked = this.update(cx, |this, cx| {
+                report?;
+                let facts = this.everyone_facts(account, room, cx).ok_or_else(unread)?;
+                let (now, own) = match counts {
+                    Some(CountsArg::Default) => (facts.outer, None),
+                    Some(CountsArg::Mention) => {
+                        (RoomMentions::Mention, Some(RoomMentions::Mention))
+                    }
+                    Some(CountsArg::Message) => {
+                        (RoomMentions::Ordinary, Some(RoomMentions::Ordinary))
+                    }
+                    None => {
+                        let other = match facts.now {
+                            RoomMentions::Mention => RoomMentions::Ordinary,
+                            RoomMentions::Ordinary => RoomMentions::Mention,
+                        };
+                        (other, Some(other).filter(|other| *other != facts.outer))
+                    }
+                };
+                let answer = this.ask_room(account, |done| Command::ChangeRoomSettings {
+                    room,
+                    changes: vec![RoomChange {
+                        key: ROOM_MENTIONS.to_owned(),
+                        value: own.map(|own| Value::from(words::room_mentions_name(own))),
+                    }],
+                    done,
+                });
+                Ok((now, answer))
+            });
+            let done = match asked {
+                Ok(Ok((now, answer))) => in_words(answer.await).map(|()| now),
+                Ok(Err(why)) => Err(why),
+                Err(_) => return,
+            };
+            let _gone = this.update(cx, |this, cx| {
+                this.room_mentions_written(account, room, done, cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Says what became of a change to what `@room` counts as, in the open
+    /// dialog too where that is about the same room.
+    fn room_mentions_written(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        done: Result<RoomMentions, String>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match done {
+            Ok(now) => {
+                let ticked = now == RoomMentions::Mention;
+                let counts = if ticked {
+                    "a mention"
+                } else {
+                    "an ordinary message"
+                };
+                let place = if self.is_space(account, room) {
+                    "space"
+                } else {
+                    "room"
+                };
+                self.notice = Some(format!("@room counts as {counts} in this {place}").into());
+                let subject = Subject {
+                    account,
+                    room: Some(room),
+                };
+                if let Some(dialog) = &self.quiet.dialog {
+                    dialog.update(cx, |dialog, cx| {
+                        if dialog.is_about(subject) {
+                            dialog.tick(Run::RoomMentions, ticked, cx);
+                        }
+                    });
+                }
+            }
+            Err(why) => self.status = Some(StatusLine::failed(why)),
+        }
+        self.data_revision += 1;
         cx.notify();
     }
 

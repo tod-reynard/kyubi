@@ -49,6 +49,7 @@ use kyubi_core::inbox::{
     Turn as Turned, View, Waiting,
 };
 use kyubi_core::layout::{AcctRef, Axis, OpenKind, Side};
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, notifying};
 use kyubi_core::navigator::Step;
 use kyubi_core::notify::{EventFacts, SharedEvent};
@@ -170,6 +171,8 @@ pub(super) enum Line {
         /// The window's number for the event.
         event: u64,
         mention: bool,
+        /// Whether it is to everyone in the room, and to nobody else.
+        everyone: bool,
         /// Whether it is a reply in a thread.
         thread: bool,
         /// Whether it counts as read.
@@ -253,6 +256,10 @@ pub(super) struct InboxUi {
     /// The latest events that were deleted, for a message that arrives
     /// after its deletion.
     deleted: VecDeque<u64>,
+    /// The held messages that are to everyone in their room alone (D506), by
+    /// the account that heard them, and whether each notifies in a room set
+    /// to mentions where such a one is an ordinary message.
+    to_everyone: HashMap<(u32, u64), bool>,
     /// What each account said of its rooms beside their entries.
     activity: HashMap<Place, RoomActivity>,
     /// The tab shown, and which messages the first one lists (D437). Only
@@ -303,6 +310,7 @@ impl Default for InboxUi {
         Self {
             notes: Vec::new(),
             texts: HashMap::new(),
+            to_everyone: HashMap::new(),
             numbers: Numbers::default(),
             deleted: VecDeque::new(),
             activity: HashMap::new(),
@@ -525,6 +533,9 @@ pub struct InboxRowSnap {
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,
+    /// Whether the message is to everyone in the room, and to the account
+    /// only so.
+    pub everyone: bool,
     /// Whether the message is a reply in a thread.
     pub thread: bool,
     /// Whether it counts as read.
@@ -607,6 +618,8 @@ impl InboxUi {
         self.notes = by(std::mem::take(&mut self.notes));
         let held: HashSet<u64> = self.notes.iter().map(|note| note.event).collect();
         self.texts.retain(|event, _| held.contains(event));
+        self.to_everyone
+            .retain(|(_, event), _| held.contains(event));
         self.stale = true;
     }
 
@@ -754,6 +767,11 @@ impl Workspace {
             at: facts.at,
             done: facts.read,
         };
+        if facts.everyone {
+            // A reply in a thread the user follows is loud by that alone.
+            let ordinary = facts.loud && (!facts.push_highlight || facts.thread.is_some());
+            inbox.to_everyone.insert((acct.raw(), number), ordinary);
+        }
         let text = super::rich_rows::spoiler_free(facts.html.as_deref(), &facts.body);
         let said = NoteText {
             sender: facts.sender_name.clone(),
@@ -773,6 +791,21 @@ impl Workspace {
             Entry::Occupied(_) => {}
         }
         inbox.change(|notes| inbox::note_added(notes, note));
+    }
+
+    /// Has the messages to everyone that account `account` heard count as its
+    /// settings say now (D506).
+    pub(super) fn everyone_counts_again(&mut self, account: usize) {
+        let (Some(acct), Some(model)) = (acct_ref(account), self.accounts.get(account)) else {
+            return;
+        };
+        let inbox = &mut self.inbox;
+        for note in inbox.notes.iter_mut().filter(|note| note.account == acct) {
+            if let Some(ordinary) = inbox.to_everyone.get(&(acct.raw(), note.event)) {
+                note.mention = model.room_mentions(RoomKey(note.room)) == RoomMentions::Mention;
+                note.loud = note.mention || *ordinary;
+            }
+        }
     }
 
     /// Holds what an account's list says of rooms it was put out of, each as
@@ -887,9 +920,9 @@ impl Workspace {
                     further: self.inbox.further.contains_key(&(index, entry.room)),
                     unread: entry.messages,
                     notifying: level.map_or(entry.notifications, |level| {
-                        notifying(level, entry.messages, entry.highlights)
+                        notifying(level, entry.messages, model.mentions_in(entry))
                     }),
-                    mentions: entry.highlights,
+                    mentions: model.mentions_in(entry),
                     at: activity.at,
                 })
             }));
@@ -989,6 +1022,9 @@ impl Workspace {
                     at,
                     event: note.event,
                     mention: note.mention,
+                    everyone: inbox
+                        .to_everyone
+                        .contains_key(&(note.account.raw(), note.event)),
                     thread: note.thread.is_some(),
                     read: read.get(n).copied().unwrap_or(false),
                     time: note.at,
@@ -1646,6 +1682,7 @@ impl Workspace {
                 text: self.inbox_latest(*line).map(|line| line.said()),
                 unread: entry.map_or(0, |entry| entry.messages),
                 mention: false,
+                everyone: false,
                 thread: false,
                 read: false,
             };
@@ -1672,6 +1709,7 @@ impl Workspace {
                 Line::Note {
                     event,
                     mention,
+                    everyone,
                     thread,
                     read,
                     ..
@@ -1688,6 +1726,7 @@ impl Workspace {
                         text: said.map(|said| said.shown().to_owned()),
                         unread: 0,
                         mention,
+                        everyone,
                         thread,
                         read,
                         ..row

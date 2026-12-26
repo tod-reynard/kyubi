@@ -8,6 +8,7 @@
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::notify::Silence;
 use kyubi_core::quiet::{Mute, Outlook, PushRule, Quiet, Reason, RoomPush, Why};
@@ -59,6 +60,21 @@ pub(super) const LEVELS: [(Level, &str, &str, &str); 4] = [
         "Nothing notifies or leaves a mark, not even a mention.",
     ),
 ];
+
+/// The checkbox for messages to everyone (D506), and what it means.
+pub(super) const ROOM_MENTIONS: (&str, &str) = (
+    "@room counts as a mention",
+    "Without this, a message to everyone follows the level like any other. One that also names \
+     you or has a keyword still counts.",
+);
+
+/// A value of `notifications.room_mentions`.
+pub(super) const fn room_mentions_name(counts: RoomMentions) -> &'static str {
+    match counts {
+        RoomMentions::Mention => "mention",
+        RoomMentions::Ordinary => "message",
+    }
+}
 
 /// What the choice of no own level means where there is one now.
 pub(super) const UNSET: &str = "Follow the space, the account or the default.";
@@ -194,7 +210,7 @@ pub(super) const fn fix(fix: &Run) -> (&'static str, &'static str) {
         Run::EndDoNotDisturb => ("end_dnd", "Turn do not disturb off"),
         Run::OpenSetting(_) => ("settings", "Open the setting"),
         Run::Levels => ("levels", "Change the level…"),
-        Run::Mute(_) | Run::Level(_) | Run::Close => ("close", "Close"),
+        Run::Mute(_) | Run::Level(_) | Run::RoomMentions | Run::Close => ("close", "Close"),
     }
 }
 
@@ -205,10 +221,20 @@ type Answer = (Vec<String>, Option<Run>);
 pub(super) fn message(
     why: Why,
     level: Option<RoomLevel>,
+    everyone: Option<RoomMentions>,
     until: &dyn Fn(Mute) -> String,
 ) -> Answer {
     let plain = |text: &str| (vec![text.to_owned()], None);
     match why {
+        Why::Notified if everyone == Some(RoomMentions::Mention) => (
+            vec![
+                "Yes. Kyubi showed a notification for it.".to_owned(),
+                "It is to everyone in the room (@room), which counts as a mention here. You can \
+                 change that beside the level."
+                    .to_owned(),
+            ],
+            Some(Run::Levels),
+        ),
         Why::Notified => plain("Yes. Kyubi showed a notification for it."),
         Why::Own => plain("No. This account sent it, and your own messages do not notify."),
         Why::NeverDecided => plain(
@@ -223,6 +249,10 @@ pub(super) fn message(
         Why::Rule(rule @ (PushRule::RoomMuted | PushRule::RoomMentionsOnly)) => {
             let own = match rule {
                 PushRule::RoomMuted => "",
+                _ if everyone == Some(RoomMentions::Ordinary) => {
+                    " The message is to everyone (@room), which counts as an ordinary message \
+                     here."
+                }
                 _ => " The message has no mention or keyword.",
             };
             let level = level.map_or_else(String::new, level_says);

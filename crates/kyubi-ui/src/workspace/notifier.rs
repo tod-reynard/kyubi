@@ -125,7 +125,11 @@ impl Notifier {
         let body = super::rich_rows::spoiler_free(facts.html.as_deref(), &facts.body);
         // Whoever runs the room chose its name, and the sender theirs.
         let room_name = super::people::plain_name(&facts.room_name);
-        let sender_name = super::people::plain_name(&facts.sender_name);
+        let mut sender_name = super::people::plain_name(&facts.sender_name);
+        // A mention of everyone is told apart from one of the user (D506).
+        if facts.everyone && facts.push_highlight && !sender_name.is_empty() {
+            sender_name.push_str(" to everyone");
+        }
         let event = EventFacts {
             account: AcctRef::new(raw),
             room: facts.room.0,
@@ -603,6 +607,7 @@ mod tests {
             push_notify: true,
             loud: false,
             push_highlight: false,
+            everyone: false,
             thread: None,
             sender_name: SENDER_NAME.to_owned(),
             sender_named: true,

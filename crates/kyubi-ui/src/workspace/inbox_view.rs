@@ -918,11 +918,16 @@ impl Workspace {
     }
 
     /// What a message's row says to a screen reader, and what it draws.
-    fn inbox_message_row(&self, p: u64, line: Line) -> Option<(String, Vec<AnyElement>)> {
+    pub(super) fn inbox_message_row(
+        &self,
+        p: u64,
+        line: Line,
+    ) -> Option<(String, Vec<AnyElement>)> {
         let Line::Note {
             at,
             event,
             mention,
+            everyone,
             thread,
             read,
             time,
@@ -940,7 +945,8 @@ impl Workspace {
             labels::row_head(&said.sender_label(), Some(time), said.shown())
         };
         for (holds, words) in [
-            (mention && !said.put_out, "mentions you"),
+            (mention && !said.put_out && !everyone, "mentions you"),
+            (everyone, "to everyone"),
             (thread, "in a thread"),
             (read, "read"),
         ] {
@@ -960,6 +966,19 @@ impl Workspace {
             .rounded(scaled(2.))
             .bg(t.highlight_badge)
             .debug_selector(|| format!("inbox-{p}-mention-{event}"));
+        let note = |sign: Icon, words: &'static str| {
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(4.))
+                .text_size(scaled(11.5))
+                .text_color(t.text_muted)
+                .child(icon(sign, 11.).text_color(t.text_muted))
+                .child(words)
+                .into_any_element()
+        };
         let mut body = Vec::new();
         if mention {
             body.push(edge.into_any_element());
@@ -977,20 +996,11 @@ impl Workspace {
                     .into_any_element(),
             );
         }
+        if everyone {
+            body.push(note(Icon::Members, "To everyone"));
+        }
         if thread {
-            body.push(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(scaled(4.))
-                    .text_size(scaled(11.5))
-                    .text_color(t.text_muted)
-                    .child(icon(Icon::Thread, 11.).text_color(t.text_muted))
-                    .child("In a thread")
-                    .into_any_element(),
-            );
+            body.push(note(Icon::Thread, "In a thread"));
         }
         body.push(
             div()

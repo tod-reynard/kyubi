@@ -31,11 +31,12 @@ use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region,
 };
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::navigator::Step;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadListFacts, ThreadMark,
-    UnreadCounts, UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
+    UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
 };
 use kyubi_core::timeline_list::{ListCall, ListRow, Screen, list_call, selection_place};
 use kyubi_feature_api::actions::ActionCx;
@@ -52,7 +53,7 @@ use kyubi_matrix::account::rows::{
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{
-    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo,
+    Counts, ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo,
     ThreadKey, subscription_name,
 };
 
@@ -140,15 +141,15 @@ pub(super) struct ListData {
     /// Whether the page loaded last could not be loaded.
     failed: bool,
     /// The room's main-timeline counts: the room badge's other input.
-    main: UnreadCounts,
+    main: Counts,
 }
 
 impl ListData {
     /// The room's badge: the core's, over its main timeline's counts and
-    /// every listed thread (TH-6 to TH-8).
-    pub(super) fn room_badge(&self) -> RoomBadge {
-        let facts: Vec<_> = self.entries.iter().map(|e| e.info.facts()).collect();
-        thread_rules::room_badge(self.main, &facts)
+    /// every listed thread (TH-6 to TH-8), where `@room` counts as `setting`.
+    pub(super) fn room_badge(&self, setting: RoomMentions) -> RoomBadge {
+        let facts: Vec<_> = self.entries.iter().map(|e| e.info.facts(setting)).collect();
+        thread_rules::room_badge(self.main.by(setting), &facts)
     }
 }
 
@@ -159,11 +160,7 @@ impl Default for ListData {
             paging: Paging::Loading,
             first_page_ended: false,
             failed: false,
-            main: UnreadCounts {
-                messages: 0,
-                notifications: 0,
-                mentions: 0,
-            },
+            main: Counts::NONE,
         }
     }
 }
@@ -825,6 +822,7 @@ impl ThreadsUi {
         account: usize,
         room: RoomKey,
         thread: ThreadKey,
+        setting: RoomMentions,
     ) -> (Vec<ThreadMark>, Option<usize>) {
         let Some(list) = self.list(account, room) else {
             return (Vec::new(), None);
@@ -832,7 +830,7 @@ impl ThreadsUi {
         let marks = list
             .entries
             .iter()
-            .map(|e| thread_rules::thread_badge(e.info.facts()).mark)
+            .map(|e| thread_rules::thread_badge(e.info.facts(setting)).mark)
             .collect();
         (marks, list.entries.iter().position(|e| e.thread == thread))
     }
@@ -1261,7 +1259,8 @@ impl Workspace {
             let focused = self.layout.focused_panel() == panel;
             let list = self.threads.list_facts(account, room);
             let draft = self.thread_draft_held(panel, cx);
-            let (marks, at) = self.threads.list_marks(account, room, thread);
+            let setting = self.room_mentions(account, room);
+            let (marks, at) = self.threads.list_marks(account, room, thread, setting);
             let Some(ui) = self.threads.panels.get_mut(&panel.raw()) else {
                 continue;
             };
@@ -1507,11 +1506,11 @@ impl Workspace {
         &self,
         panel: u64,
         thread: ThreadKey,
-    ) -> Option<(usize, ThreadInfo)> {
+    ) -> Option<(usize, RoomKey, ThreadInfo)> {
         let (account, room) = self.thread_list_of(self.panel_numbered(panel)?)?;
         let entries = self.shown_entries(panel, account, room);
         let entry = entries.iter().find(|e| e.thread == thread)?;
-        Some((account, entry.info))
+        Some((account, room, entry.info))
     }
 
     /// Whether `thread` is open in a thread panel through `account`.
@@ -1788,10 +1787,11 @@ impl Workspace {
                 } else {
                     UnreadMove::Prev
                 };
+                let setting = self.room_mentions(account, room);
                 let entries = self.shown_entries(panel.raw(), account, room);
                 let marks: Vec<ThreadMark> = entries
                     .iter()
-                    .map(|e| thread_rules::thread_badge(e.info.facts()).mark)
+                    .map(|e| thread_rules::thread_badge(e.info.facts(setting)).mark)
                     .collect();
                 let ui = self.threads.panels.entry(panel.raw()).or_default();
                 let at = ui
@@ -1816,7 +1816,8 @@ impl Workspace {
                 };
                 self.threads.drop_refused_list(account, room);
                 let list = self.threads.list_facts(account, room);
-                let (marks, at) = self.threads.list_marks(account, room, thread);
+                let setting = self.room_mentions(account, room);
+                let (marks, at) = self.threads.list_marks(account, room, thread, setting);
                 let ui = self.threads.panels.entry(panel.raw()).or_default();
                 match ui.unread.pressed(thread.0, step, list, &marks, at) {
                     UnreadPress::Show(place) => {
@@ -3010,7 +3011,8 @@ impl Workspace {
                 let model = self.accounts.get(account)?;
                 let info = self.threads.info(account, room, thread);
                 let facts = info.map(|(_, i)| *i);
-                let badge = facts.map(|i| thread_rules::thread_badge(i.facts()));
+                let setting = model.room_mentions(room);
+                let badge = facts.map(|i| thread_rules::thread_badge(i.facts(setting)));
                 let modules = super::row_actions::modules_or_none(cx);
                 let dispatched = self.thread_dispatched(&modules, account, room, cx);
                 let (places, _) = self.thread_positions(account, room, thread, &modules, cx);
@@ -3130,15 +3132,16 @@ impl Workspace {
         room: RoomKey,
     ) -> Option<ModelSnap> {
         let model = self.accounts.get(account)?;
+        let setting = model.room_mentions(room);
         let list = self.threads.list(account, room);
         let ui = self.threads.panels.get(&panel.raw());
-        let room_badge = list.map(ListData::room_badge);
+        let room_badge = list.map(|list| list.room_badge(setting));
         let selected = ui.and_then(|u| u.thread);
         let entries = self
             .shown_entries(panel.raw(), account, room)
             .into_iter()
             .map(|e| {
-                let badge = thread_rules::thread_badge(e.info.facts());
+                let badge = thread_rules::thread_badge(e.info.facts(setting));
                 ThreadEntrySnap {
                     thread: e.thread.0,
                     root_sender: super::people::label_of(&e.root),
@@ -3232,23 +3235,27 @@ impl ThreadsUi {
 #[cfg(test)]
 mod tests {
     use eyeball_im::VectorDiff;
+    use kyubi_core::levels::everyone::RoomMentions;
     use kyubi_core::thread_rules::{
         Subscription, ThreadMark, UnreadCounts, UnreadMove, UnreadPress, UnreadWait,
     };
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_matrix::account::rows::{Person, UserKey};
     use kyubi_matrix::account::threads::{
-        ListUpdate, Paging, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
+        Counts, ListUpdate, Paging, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
     };
 
     use super::{ThreadsUi, mark_name, paging_name};
     use crate::workspace::PanelKind;
 
-    fn counts(messages: u64, notifications: u64, mentions: u64) -> UnreadCounts {
-        UnreadCounts {
-            messages,
-            notifications,
-            mentions,
+    fn counts(messages: u64, notifications: u64, mentions: u64) -> Counts {
+        Counts {
+            unread: UnreadCounts {
+                messages,
+                notifications,
+                mentions,
+            },
+            everyone: 0,
         }
     }
 
@@ -3316,14 +3323,17 @@ mod tests {
         );
         let list = ui.list(0, room).expect("the list");
         assert_eq!(list.entries.len(), 2);
-        assert_eq!(list.main.notifications, 1);
+        assert_eq!(list.main.unread.notifications, 1);
         assert_eq!(paging_name(list), "more");
         // The core's badge for each: the quiet thread counts nothing, the
         // one the user took part in counts in full (TH-2, TH-5).
         let marks: Vec<&str> = list
             .entries
             .iter()
-            .map(|e| mark_name(kyubi_core::thread_rules::thread_badge(e.info.facts()).mark))
+            .map(|e| {
+                let facts = e.info.facts(RoomMentions::Mention);
+                mark_name(kyubi_core::thread_rules::thread_badge(facts).mark)
+            })
             .collect();
         assert_eq!(marks, ["quiet", "unread"]);
         ui.apply(
@@ -3387,7 +3397,8 @@ mod tests {
         // What a press in a panel that shows `thread` answers, with the
         // thread it names.
         let press = |ui: &ThreadsUi, account: usize, thread: u64, step| {
-            let (marks, at) = ui.list_marks(account, room, ThreadKey(thread));
+            let (marks, at) =
+                ui.list_marks(account, room, ThreadKey(thread), RoomMentions::Mention);
             let list = ui.list_facts(account, room);
             let press = UnreadWait::none().pressed(thread, step, list, &marks, at);
             let shown = match press {

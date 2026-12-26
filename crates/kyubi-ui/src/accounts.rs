@@ -17,12 +17,13 @@
     reason = "the unsafe is in the impls gpui's Action derive generates; these argument structs hold plain strings"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{Action, actions};
 use kyubi_core::levels::RoomLevel;
+use kyubi_core::levels::everyone::{RoomMentions, own_mentions};
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
@@ -659,6 +660,9 @@ pub struct AccountModel {
     /// How much each joined room notifies (D500), as the account reported it
     /// last.
     pub levels: HashMap<RoomKey, RoomLevel>,
+    /// The rooms where a message to everyone counts as an ordinary one
+    /// (D506), as the account reported them last.
+    pub ordinary_everyone: HashSet<RoomKey>,
     /// Whether the account is muted by its own level (D504).
     pub muted_by_level: bool,
     /// The homeserver it was added on, for the automation endpoint's
@@ -719,6 +723,33 @@ impl AccountModel {
         (self.user_id.is_some() || self.own_profile.is_some()).then(|| self.drawn_name())
     }
 
+    /// What a message to everyone in a room counts as (D506): a mention until
+    /// the account has said otherwise.
+    pub fn room_mentions(&self, room: RoomKey) -> RoomMentions {
+        if self.ordinary_everyone.contains(&room) {
+            RoomMentions::Ordinary
+        } else {
+            RoomMentions::Mention
+        }
+    }
+
+    /// How many unread messages of an entry of its list count as mentions
+    /// (NL-9).
+    pub fn mentions_in(&self, entry: &RoomEntry) -> u64 {
+        own_mentions(
+            self.room_mentions(entry.room),
+            entry.highlights,
+            entry.everyone,
+        )
+    }
+
+    /// Whether a row of `room` counts as a mention of the account there: one
+    /// to everyone alone does only where such messages do.
+    pub fn mentioned_in(&self, room: RoomKey, row: &TimelineRow) -> bool {
+        let (mentions, everyone) = (u64::from(row.mention), u64::from(row.everyone));
+        own_mentions(self.room_mentions(room), mentions, everyone) > 0
+    }
+
     /// The account's name for `reader`.
     pub fn name(&self, reader: Reader) -> &str {
         match reader {
@@ -774,6 +805,9 @@ impl AccountModel {
                     .collect();
             }
             AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
+            AccountEvent::RoomMentions(rooms) => {
+                self.ordinary_everyone = rooms.into_iter().collect();
+            }
             AccountEvent::AccountMuted(muted) => self.muted_by_level = muted,
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
             AccountEvent::TabRooms { tab, diffs } => {

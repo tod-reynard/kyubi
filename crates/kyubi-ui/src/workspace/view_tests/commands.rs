@@ -311,6 +311,7 @@ fn entry(room: RoomKey, name: &str) -> RoomEntry {
         name: name.to_owned(),
         direct: false,
         highlights: 0,
+        everyone: 0,
         membership: Membership::Joined,
         space: room == SPACE,
         encrypted: false,

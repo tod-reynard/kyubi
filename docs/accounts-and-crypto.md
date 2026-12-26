@@ -1176,6 +1176,17 @@ value in kyubi, and a direct room without either has
 - **What is marked.** A number counts mentions and keywords, a dot says
   that something else is unread; "no unread dot" leaves the dot out and
   "Mute" both. A space sums up the rooms in it, each once.
+- **Messages to everyone** ([D506][dr]). Where a rule for `@room`
+  decided about a message, the actor asks the push rules a second time
+  without the two for `@room`, and the core says which answer counts by
+  `notifications.room_mentions`. matrix-sdk counts `@room` and personal
+  mentions in one number, so `account/everyone.rs` goes over the same
+  events of the event cache as the SDK did, from the newest back to
+  where its count starts, and finds those to everyone alone. Each room
+  and thread reports both numbers, and the core takes one off the other
+  in the window, so a change of the setting shows at once. Like the
+  SDK's number, this one is over the events that are loaded: right after
+  a start that may be the newest few.
 - **What is sent.** Nothing. The level is a setting of this computer,
   sealed for a room or a space (D146), and the push rules are read from
   the local store.

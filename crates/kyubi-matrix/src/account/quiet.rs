@@ -31,6 +31,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, RoomLevel, room_push, why_rule};
 use kyubi_core::notify::{NotifySettings, SharedEvent, thread_rules_apply};
 use kyubi_core::quiet::{
@@ -122,6 +123,9 @@ pub struct MessageNotifies {
     /// The room's level; `None` where it could not be read, and `rule` is
     /// [`PushRule::Unknown`] then.
     pub level: Option<RoomLevel>,
+    /// For a message to everyone in the room alone (NL-8), what such a one
+    /// counts as there (D506).
+    pub everyone: Option<RoomMentions>,
 }
 
 /// What the actor knows of a room for "Does this notify?".
@@ -386,11 +390,13 @@ impl Quiet {
         // says nothing about the message.
         let encrypted = item.content().is_unable_to_decrypt();
         let level = self.levels.of(timeline.room()).await;
-        let rule = match (item.original_json(), level) {
+        let mentions = self.levels.mentions(timeline.room()).await;
+        let (rule, everyone) = match (item.original_json(), level) {
             (Some(json), Some(level)) if !encrypted => {
-                self.rule(timeline.room(), level.level, json).await
+                let room = timeline.room();
+                self.rule(room, level.level, mentions, json).await
             }
-            _ => PushRule::Unknown,
+            _ => (PushRule::Unknown, false),
         };
         Some(MessageNotifies {
             event: self
@@ -400,21 +406,32 @@ impl Quiet {
             own,
             rule,
             level,
+            everyone: everyone.then_some(mentions),
         })
     }
 
-    /// What the push rule that matches `event` means in a room of this
-    /// level, from the rules and the room as the account has them stored.
-    async fn rule(&self, room: &Room, level: Level, event: &Raw<AnySyncTimelineEvent>) -> PushRule {
+    /// What the push rule that matches `event` means in a room of this level
+    /// where `@room` counts as `mentions`, from the rules and the room as the
+    /// account has them stored; and whether the message is to everyone in the
+    /// room alone (NL-8).
+    async fn rule(
+        &self,
+        room: &Room,
+        level: Level,
+        mentions: RoomMentions,
+        event: &Raw<AnySyncTimelineEvent>,
+    ) -> (PushRule, bool) {
         let Some(matches) = levels::matches(room, event).await else {
-            return PushRule::Unknown;
+            return (PushRule::Unknown, false);
         };
+        let (counts, everyone) = matches.weighed(mentions);
         let in_thread = thread_rules_apply(
             notify::thread_root(event).is_some(),
             self.threads.room(self.keys.room(room.room_id())),
             self.threads.get(),
         );
-        why_rule(level, matches.rule, matches.predefined, in_thread)
+        let rule = why_rule(level, counts.rule, counts.predefined, in_thread);
+        (rule, everyone)
     }
 
     /// What notifies in a room now.

@@ -28,6 +28,7 @@ use gpui::{
 use gpui_base::ElementExt as _;
 use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
@@ -840,7 +841,7 @@ impl Workspace {
         window: &Window,
         cx: &App,
     ) {
-        let Some((account, info)) = self.listed_thread(panel, thread) else {
+        let Some((account, room, info)) = self.listed_thread(panel, thread) else {
             return;
         };
         items.module("open", "Open thread", THREAD, window, cx);
@@ -854,7 +855,9 @@ impl Workspace {
             items.module("open_other", label, "threads::OpenOther", window, cx);
         }
         items.line();
-        if wants_reading(thread_rules::thread_badge(info.facts())) {
+        if wants_reading(thread_rules::thread_badge(
+            info.facts(self.room_mentions(account, room)),
+        )) {
             items.module("read", "Mark as read", "threads::MarkRead", window, cx);
         }
         if thread_rules::subscription_offered(info.subscription) {
@@ -976,6 +979,14 @@ impl Workspace {
         );
         items.on_chosen("source", "View source", accounts::ViewSource);
         items.on_chosen("why", "Did this notify?", quiet_actions::Why::default());
+        if row.everyone {
+            let label = match self.room_mentions(at.account, at.room) {
+                RoomMentions::Mention => "Don't count @room as a mention here",
+                RoomMentions::Ordinary => "Count @room as a mention here",
+            };
+            let other = quiet_actions::SetRoomMentions::default();
+            items.on_chosen("room_mentions", label, other);
+        }
         items.line();
         items.on_chosen(
             "profile",

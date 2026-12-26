@@ -11,11 +11,12 @@ use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext,
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Region, Side, Visibility};
 use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::thread_rules::{RoomBadge, Subscription, UnreadCounts};
+use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_matrix::account::threads::{ThreadEvent, ThreadInfo, ThreadKey};
+use kyubi_matrix::account::threads::{Counts, ThreadEvent, ThreadInfo, ThreadKey};
 use kyubi_settings::groups::FocusBorder;
 
-use super::super::{Workspace, node_name};
+use super::super::{Workspace, labels, node_name};
 use super::click;
 use super::navigator::{browsing, hearing};
 use crate::actions;
@@ -427,6 +428,74 @@ fn a_tab_says_what_is_unread_in_its_room(cx: &mut TestAppContext) {
     }
 }
 
+/// Pings of everyone count on a room's tab, a thread's and a row of the room
+/// list only where they are mentions (NL-9); the room keeps its dot.
+#[gpui::test]
+fn pings_of_everyone_count_as_the_setting_says(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    open(&workspace, cx, 1, OpenKind::Target);
+    let (room, thread) = (RoomKey(1), ThreadKey(7));
+    let (tab, in_thread) = workspace.update_in(cx, |ws, window, cx| {
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, room, thread, window, cx);
+        (from.raw(), ws.layout.focused_panel().raw())
+    });
+    join_first(&workspace, cx);
+    unread(&workspace, cx, 1, (5, 3), Level::Mentions);
+    let tell = |cx: &mut VisualTestContext, pings: u64, ordinary: bool| {
+        workspace.update(cx, |ws, cx| {
+            let entries = &mut ws.accounts[0].rooms;
+            let at = entries.iter().position(|e| e.room == room).expect("listed");
+            let mut entry = entries[at].clone();
+            entry.everyone = pings;
+            entries.set(at, entry);
+            let info = ThreadInfo {
+                subscription: Subscription::Subscribed,
+                participated: true,
+                mentioned: true,
+                counts: Counts {
+                    unread: UnreadCounts {
+                        messages: 5,
+                        notifications: 5,
+                        mentions: 3,
+                    },
+                    everyone: pings,
+                },
+            };
+            let root = None;
+            let told = ThreadEvent::Info {
+                room,
+                thread,
+                root,
+                info,
+            };
+            ws.threads.apply(0, told);
+            let rooms = ordinary.then_some(room).into_iter().collect();
+            ws.account_event(0, AccountEvent::RoomMentions(rooms), cx);
+        });
+        draw(cx);
+    };
+    let number = |n| ((false, true), (true, n));
+    let dot = ((true, false), (true, 0));
+    for (pings, ordinary, wanted) in [
+        (2, false, number(3)),
+        (2, true, number(1)),
+        (3, true, dot),
+        (3, false, number(3)),
+    ] {
+        tell(cx, pings, ordinary);
+        assert_eq!(on_tab(&workspace, cx, tab), wanted, "{pings} {ordinary}");
+        assert_eq!(on_tab(&workspace, cx, in_thread), wanted, "the thread");
+        let row = workspace.read_with(cx, |ws, _| {
+            let model = &ws.accounts[0];
+            let entry = model.rooms.iter().find(|e| e.room == room);
+            labels::entry_badge(model, entry.expect("listed")).mentions
+        });
+        assert_eq!(row, wanted.1.1, "the room list");
+    }
+}
+
 /// The tab of a thread has what is unread in the thread, not in its room,
 /// where the thread counts for the user; and nothing in a muted room (D505).
 #[gpui::test]
@@ -454,10 +523,13 @@ fn a_thread_s_tab_has_the_marks_of_the_thread(cx: &mut TestAppContext) {
                 subscription: Subscription::Unavailable,
                 participated,
                 mentioned: mentions > 0,
-                counts: UnreadCounts {
-                    messages: 2,
-                    notifications: 2,
-                    mentions,
+                counts: Counts {
+                    unread: UnreadCounts {
+                        messages: 2,
+                        notifications: 2,
+                        mentions,
+                    },
+                    everyone: 0,
                 },
             };
             let root = None;

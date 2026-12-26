@@ -1991,7 +1991,8 @@ it there and puts it away again.
   where it is in one, its text and its time. One that mentions the user
   has the mention's colour at its edge. A message with a spoiler shows
   no text, as in a notification, and one whose key had not come says
-  that it is encrypted.
+  that it is encrypted. One to everyone in the room says "To everyone",
+  and has that colour only where `@room` counts as a mention (D506).
 - **"Show 12 more"** stands under the fifth message of a room that has
   more, and shows them all. Used again, it shows five. `e` does the same
   for the selected row's room.
@@ -2372,6 +2373,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
 | `space q n` | `notifications::Levels`: choose how much the room notifies ([Quiet](#quiet), D500, built 2026-12-23); `standard` and `kyubi` reach it through menus and the palette | yes |
+| `space q e` | `notifications::SetRoomMentions`: have `@room` count as a mention in the room, or no longer ([Quiet](#quiet), D506, built 2026-12-26); `standard` and `kyubi` reach it through menus and the palette | yes |
 | `space q w` / `q r` | `notifications::Why`: say why the selected message did or did not notify, or whether the room notifies now | yes |
 | `space o t` / `o l` | open Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` | open members / room info / thread list / space browser for the focused room | yes |
@@ -4577,7 +4579,7 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; what `@room` counts as here, where it used that (D506); send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
@@ -4727,6 +4729,7 @@ on 2026-12-22 (`kyubi-ui` `workspace/quiet.rs`). What quiet means is in
 | Action | Mouse | With Vim keys |
 |---|---|---|
 | Choose how much a room or a space notifies (`notifications::Levels`, D500) | "Notifications…" in its menu | `space q n` for the room |
+| Say what `@room` counts as in a room or a space (`notifications::SetRoomMentions`, D506) | the checkbox in that dialog, or the menu of a message that used `@room` | `space q e` for the room |
 | Mute a room or an account (`notifications::Mute`) | "Mute…" in its menu | `space q m` for the room |
 | Take the mute off (`notifications::Unmute`) | the same menu, which then says so | `space q u` for the room |
 | Ask about the selected message, or the room where none is selected (`notifications::Why`) | "Did this notify?" in a message's menu | `space q w` |
@@ -4744,6 +4747,16 @@ selected in the navigator.
   last button opens that setting. `notifications::SetLevel` sets a level
   at once: `{ "level": "mentions" }`, and with `"space": true` for the
   space whose tab the navigator shows.
+- **"@room counts as a mention"** is a checkbox under the levels, ticked
+  unless the room or what it follows says otherwise. `enter` or a press
+  changes it, and the dialog stays open. Without the tick a message to
+  everyone is like any other: the level decides, it has no colour of its
+  own in the timeline, and no number counts it. One that also names the
+  user, or holds a keyword, still counts. `kyubi-ctl do` gives
+  `notifications::SetRoomMentions` what it is to be,
+  `{ "counts": "mention" }`, `"message"` or `"default"`, which takes the
+  room's own value away; without `counts` it changes to the other of the
+  two.
 - **Muting asks how long** in a small dialog whose buttons are the
   lengths. `kyubi-ctl do` gives it as an argument instead:
   `{ "length": { "minutes": 60 } }`, `"morning"` or `"always"`, with

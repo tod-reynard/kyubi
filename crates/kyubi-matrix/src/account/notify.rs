@@ -268,8 +268,13 @@ pub struct NotifyFacts {
     /// Whether the event would be let through in a room set to mentions and
     /// keywords too.
     pub loud: bool,
-    /// Whether the push rules highlight the event.
+    /// Whether the push rules highlight the event, and so a mention or a
+    /// keyword as [`everyone`](Self::everyone) has it.
     pub push_highlight: bool,
+    /// Whether the event is to everyone in the room (`@room`) and nothing
+    /// else in it mentions the user or is a keyword (NL-8). Where that is an
+    /// ordinary message, `loud` and `push_highlight` are those of one.
+    pub everyone: bool,
     /// For a reply in a thread, where the threads module is active in the
     /// event's room, what the thread rules read.
     pub thread: Option<ThreadReply>,
@@ -1134,7 +1139,7 @@ pub(super) async fn facts(
     // (NT-13), from the gate's answer for the room where it holds one and
     // the threads module's answer for the account.
     let applies = thread_rules_apply(root.is_some(), watch.threads.room(key), watch.threads.get());
-    if matches.matched() == Matched::Nothing {
+    if matches.left_out() {
         return Err(Told::Done);
     }
     let Some(level) = watch.levels.of(room).await else {
@@ -1142,7 +1147,9 @@ pub(super) async fn facts(
         tracing::warn!(name: log_events::ACCOUNT_NOTIFICATION_SKIPPED, reason);
         return Err(Told::Done);
     };
-    let push_notify = lets_through(level.level, matches.matched(), applies);
+    // What a message to everyone counts as here (D506).
+    let (counts, everyone) = matches.weighed(watch.levels.mentions(room).await);
+    let push_notify = lets_through(level.level, counts.matched(), applies);
     if !push_notify {
         let a_mention_would = lets_through(level.level, Matched::Loud, applies);
         return Err(if a_mention_would && is_encrypted(event) {
@@ -1199,8 +1206,9 @@ pub(super) async fn facts(
         sender: watch.ids.user(&read.sender),
         encrypted,
         push_notify,
-        loud: lets_through(Level::Mentions, matches.matched(), applies),
-        push_highlight: matches.highlight,
+        loud: lets_through(Level::Mentions, counts.matched(), applies),
+        push_highlight: counts.highlight,
+        everyone,
         thread,
         sender_name,
         sender_named,

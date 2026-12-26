@@ -61,6 +61,7 @@ async fn the_room_timeline_reports_its_rows_again_when_asked() {
         polls: polls.watch(),
         roots: threads.roots(),
         read_by: ReadBy::new(keys.clone(), None),
+        everyone: crate::account::everyone::ToEveryone::default(),
         keys,
         pinned: Mutex::new(Vec::new()),
         sdk_room: fixture.room.clone(),

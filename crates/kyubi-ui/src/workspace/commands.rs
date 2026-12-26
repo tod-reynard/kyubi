@@ -137,6 +137,7 @@ impl Workspace {
             room: self.room_in_view().is_some(),
             message: row.is_some(),
             mutable,
+            everyone_counts: self.everyone_counts(),
             on_space: browsing && matches!(self.nav.tab, Tab::Space(_)),
             muted,
             muted_accounts: (0..self.accounts.len())

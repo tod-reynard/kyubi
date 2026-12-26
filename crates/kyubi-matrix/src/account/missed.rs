@@ -25,7 +25,7 @@ use std::hash::{BuildHasher as _, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use kyubi_core::levels::{Level, Matched};
+use kyubi_core::levels::Level;
 use kyubi_core::notify::{FetchedEvent, GAP_EVENTS, GapFacts, NotifySession, missed_events};
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
@@ -446,7 +446,7 @@ pub(super) async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Arrive
     let raw = event.raw();
     let matches = levels::matches(room, raw).await?;
     let decrypted = event.encryption_info().is_some();
-    (matches.matched() != Matched::Nothing).then(|| Arrived::new(raw.clone(), decrypted))
+    (!matches.left_out()).then(|| Arrived::new(raw.clone(), decrypted))
 }
 
 /// What of a room's history, read from its newest event back, was not missed:

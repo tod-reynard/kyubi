@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::send::{ReceiptKind, TypingEnd, receipt_check, typing_end};
 use kyubi_core::thread_rules::{Subscription, UnreadCounts};
 use kyubi_feature_api::host::HostRequest;
@@ -28,7 +29,8 @@ use kyubi_matrix::account::rows::{
     Person, RoomEntry, RoomKey, RootSummary, RowPool, RowThread, UserKey,
 };
 use kyubi_matrix::account::threads::{
-    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo, ThreadKey,
+    Counts, ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo,
+    ThreadKey,
 };
 use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
@@ -176,11 +178,14 @@ fn replies(replies: &Replies) -> Vec<(String, bool, bool)> {
     replies.lock().map_or_else(|_| Vec::new(), |r| r.clone())
 }
 
-fn counts(messages: u64) -> UnreadCounts {
-    UnreadCounts {
-        messages,
-        notifications: 0,
-        mentions: 0,
+fn counts(messages: u64) -> Counts {
+    Counts {
+        unread: UnreadCounts {
+            messages,
+            notifications: 0,
+            mentions: 0,
+        },
+        everyone: 0,
     }
 }
 
@@ -357,6 +362,7 @@ fn the_next_unread_move_is_carried_out_when_the_list_arrives(cx: &mut TestAppCon
                 name: "random".to_owned(),
                 direct: false,
                 highlights: 0,
+                everyone: 0,
                 space: false,
                 encrypted: true,
                 topic: None,
@@ -1306,8 +1312,11 @@ fn a_click_opens_a_listed_thread_and_its_label_names_no_user_id(cx: &mut TestApp
     let mut nameless = entry(3, 0);
     nameless.root.name = "@carol:example.org".to_owned();
     nameless.root.id = None;
-    assert!(entry_label(&entry(1, 0), false).starts_with("Carol: root 1, 1 reply"));
-    let label = entry_label(&nameless, false);
+    assert!(
+        entry_label(&entry(1, 0), RoomMentions::Mention, false)
+            .starts_with("Carol: root 1, 1 reply")
+    );
+    let label = entry_label(&nameless, RoomMentions::Mention, false);
     assert!(!label.contains('@') && !label.contains("example.org"));
     let list = |threads: Vec<ThreadEntry>| ThreadEvent::List {
         room: RoomKey(1),

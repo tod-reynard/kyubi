@@ -1346,6 +1346,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                     text: d.text.clone(),
                     choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
                     current: d.current.map(str::to_owned),
+                    ticked: d.ticked.iter().map(|&id| id.to_owned()).collect(),
                     selected: d.selected,
                 }),
         },
@@ -2422,6 +2423,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     text: row.text.as_ref().map(|text| shown(text, clear)),
                     unread: row.unread,
                     mention: row.mention,
+                    everyone: row.everyone,
                     thread: row.thread,
                     read: row.read,
                 })

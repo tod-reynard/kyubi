@@ -85,6 +85,7 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
         pinned: false,
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
+        everyone: false,
         edited: false,
         reply: None,
         reactions: Vec::new(),

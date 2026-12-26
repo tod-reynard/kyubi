@@ -1530,6 +1530,7 @@ impl Workspace {
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: HashMap::new(),
             levels: HashMap::new(),
+            ordinary_everyone: HashSet::new(),
             muted_by_level: false,
             homeserver: start.homeserver,
             state: start.state,
@@ -2937,7 +2938,9 @@ impl Workspace {
                             undecryptable: r.content == RowContent::Undecryptable,
                             pinned: r.pinned && pins,
                             pool: r.pool.map(|pool| self.pool_snap(pool)),
-                            thread: r.thread.as_ref().map(thread_rows::snap),
+                            thread: r.thread.as_ref().map(|thread| {
+                                thread_rows::snap(thread, self.room_mentions(account, room))
+                            }),
                             rich: Some(self.rich_snap(panel.raw(), (account, room), r, cx)),
                             readers: row_readers::at_row(rows, &places, at).len(),
                             time: r.time,
@@ -4941,6 +4944,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &quiet::actions::SetLevel, _, cx| {
                 this.set_level(a, cx);
             }))
+            .on_action(
+                cx.listener(|this, a: &quiet::actions::SetRoomMentions, _, cx| {
+                    this.set_room_mentions(a, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
@@ -6136,6 +6144,7 @@ impl Workspace {
             let levels = matches!(
                 event,
                 kyubi_matrix::account::actor::AccountEvent::Levels(_)
+                    | kyubi_matrix::account::actor::AccountEvent::RoomMentions(_)
                     | kyubi_matrix::account::actor::AccountEvent::AccountMuted(_)
             );
             // What a gate reads changed, so what the rows show
@@ -6185,6 +6194,7 @@ impl Workspace {
             this.settle_arrival(cx);
             this.settle_joined(index, cx);
             if levels {
+                this.everyone_counts_again(index);
                 this.inbox_is_stale();
             }
             if rooms {

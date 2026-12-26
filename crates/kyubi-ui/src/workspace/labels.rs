@@ -23,10 +23,11 @@
 use jiff::civil::Weekday;
 use jiff::{Timestamp, tz::TimeZone};
 use kyubi_core::layout::PanelId;
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, level_marks, total_marks};
 use kyubi_core::membership::offers;
 use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge, thread_badge};
-use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
+use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, TimelineRow};
 
 use super::navigator::NavRow;
 use super::{PanelKind, Workspace};
@@ -152,7 +153,7 @@ pub(super) fn entry_badge(model: &AccountModel, entry: &RoomEntry) -> RoomBadge 
         UnreadCounts {
             messages: entry.messages,
             notifications: entry.notifications,
-            mentions: entry.highlights,
+            mentions: model.mentions_in(entry),
         },
         &[],
     );
@@ -233,7 +234,7 @@ impl Workspace {
                 let model = self.accounts.get(account);
                 let held = self.threads.info(account, room, thread);
                 model.zip(held).map_or(NOTHING, |(model, (_, info))| {
-                    let badge = thread_badge(info.facts());
+                    let badge = thread_badge(info.facts(model.room_mentions(room)));
                     let own = RoomBadge {
                         unread: super::threads::wants_reading(badge),
                         count: badge.count,
@@ -244,6 +245,20 @@ impl Workspace {
             }
             _ => NOTHING,
         }
+    }
+
+    /// What a message to everyone in a room counts as for an account.
+    pub(super) fn room_mentions(&self, account: usize, room: RoomKey) -> RoomMentions {
+        self.accounts
+            .get(account)
+            .map_or(RoomMentions::Mention, |model| model.room_mentions(room))
+    }
+
+    /// Whether a row counts as a mention of the account that shows it.
+    pub(super) fn row_mentions(&self, account: usize, room: RoomKey, row: &TimelineRow) -> bool {
+        self.accounts
+            .get(account)
+            .is_some_and(|model| model.mentioned_in(room, row))
     }
 
     /// The marks of a room as account `account` lists it.
@@ -387,6 +402,7 @@ mod tests {
             name: "general".to_owned(),
             direct: false,
             highlights,
+            everyone: 0,
             messages,
             notifications,
             space: false,

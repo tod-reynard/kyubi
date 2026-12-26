@@ -279,7 +279,7 @@ async fn the_thread_list_converts_and_subscriptions_wait_for_the_server() {
     assert!(!own.info.mentioned);
     for e in &seen.entries {
         assert!(matches!(e.info.subscription, Subscription::Unavailable));
-        assert_eq!(e.info.counts.mentions, 0);
+        assert_eq!(e.info.counts.unread.mentions, 0);
     }
     assert_ne!(own.thread, theirs.thread, "each thread its own key");
     let thread = theirs.thread;

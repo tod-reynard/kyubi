@@ -1078,6 +1078,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
         })),
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
+        everyone: false,
         edited: false,
         reply: None,
         reactions: Vec::new(),

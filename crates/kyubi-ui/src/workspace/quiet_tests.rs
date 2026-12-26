@@ -15,6 +15,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::notify::{ContentLevel, NotifySettings, SharedEvent};
 use kyubi_core::quiet::{Mute, PushRule, QuietHours, RoomPush};
@@ -76,6 +77,8 @@ struct Told {
     asked: Option<(Shown, RowKey)>,
     /// The levels it was told to keep, by the room's or space's key.
     levels: Vec<(RoomKey, Option<serde_json::Value>)>,
+    /// What it was told `@room` counts as, likewise.
+    everyone: Vec<(RoomKey, Option<serde_json::Value>)>,
     /// Whether a question about a room waits in `waiting` for its answer.
     slow: bool,
     waiting: Vec<oneshot::Sender<Option<RoomNotifies>>>,
@@ -105,8 +108,13 @@ impl AccountHandle for Keeper {
                 done,
             } => {
                 for change in changes {
-                    assert_eq!(change.key, "notifications.level");
-                    told.levels.push((room, change.value));
+                    match change.key.as_str() {
+                        "notifications.level" => told.levels.push((room, change.value)),
+                        "notifications.room_mentions" => {
+                            told.everyone.push((room, change.value));
+                        }
+                        other => panic!("told to change {other}"),
+                    }
                 }
                 let _answered = done.send(Ok(()));
                 return Ok(());
@@ -288,7 +296,16 @@ fn arrives_for(
     hours: QuietHours,
     cx: &mut VisualTestContext,
 ) -> u64 {
-    let facts = NotifyFacts {
+    let facts = facts(event, hours);
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(account, AccountEvent::Notification(facts.into()), cx);
+    });
+    cx.update(|_, cx| crate::notify::counts(cx).2)
+}
+
+/// What the account says of event `event` of `general`.
+fn facts(event: u64, hours: QuietHours) -> NotifyFacts {
+    NotifyFacts {
         room: GENERAL,
         event: named(event),
         at: 0,
@@ -299,6 +316,7 @@ fn arrives_for(
         push_notify: true,
         loud: false,
         push_highlight: false,
+        everyone: false,
         thread: None,
         sender_name: "a sender".to_owned(),
         sender_named: true,
@@ -308,11 +326,7 @@ fn arrives_for(
         settings: settings(),
         own: vec![900],
         hours,
-    };
-    workspace.update(cx, |ws, cx| {
-        ws.account_event(account, AccountEvent::Notification(facts.into()), cx);
-    });
-    cx.update(|_, cx| crate::notify::counts(cx).2)
+    }
 }
 
 /// Opens `general` with message 5 selected.
@@ -496,6 +510,7 @@ fn a_message_says_why_it_was_silent(cx: &mut TestAppContext) {
         own,
         rule,
         level: Some(MENTIONS),
+        everyone: None,
     };
     let answer = |facts| told.lock().expect("the lock").message = facts;
     tell(&workspace, room_muted(Mute::Until(monday(8))), cx);
@@ -733,6 +748,7 @@ fn accounts_are_quiet_apart(cx: &mut TestAppContext) {
         own: false,
         rule: PushRule::Notifies,
         level: Some(MENTIONS),
+        everyone: None,
     });
     run(cx, actions::Why::default());
     assert!(says(&workspace, cx).starts_with("Yes."));
@@ -888,12 +904,87 @@ fn reports(
     };
     let report = RoomReport {
         space,
-        settings: [("notifications.level", setting)].into(),
+        settings: [
+            ("notifications.level", setting),
+            ("notifications.room_mentions", everyone_setting(None, None)),
+        ]
+        .into(),
     };
+    put_report(workspace, room, report, cx);
+}
+
+fn put_report(
+    workspace: &Entity<Workspace>,
+    room: RoomKey,
+    report: RoomReport,
+    cx: &mut VisualTestContext,
+) {
     cx.update(|_, cx| {
         let acct = workspace.read(cx).accounts[0].acct.to_string();
         cx.default_global::<RoomReports>().put(&acct, room, report);
     });
+}
+
+/// What `@room` counts as by the account's setting, where it has one, and by
+/// the room's or space's own.
+fn everyone_setting(account: Option<&str>, own: Option<&str>) -> RoomSetting {
+    let layer = |origin, value: &str, role| LayerReport {
+        origin,
+        conditions: Vec::new(),
+        trusted: true,
+        role,
+        value: Some(json!(value)),
+        unread: false,
+    };
+    let above = if own.is_some() {
+        Role::Overridden
+    } else {
+        Role::Winner
+    };
+    let outer = account.map(|value| layer(Origin::Profile("work".to_owned()), value, above));
+    let inner = own.map(|value| layer(Origin::Room(String::new()), value, Role::Winner));
+    RoomSetting {
+        inspection: Inspection {
+            value: json!(own.or(account).unwrap_or("mention")),
+            locked: false,
+            default: json!("mention"),
+            layers: outer.into_iter().chain(inner).collect(),
+        },
+        layer: own.map(|_| usize::from(account.is_some())),
+        own: own.map(|own| json!(own)),
+    }
+}
+
+/// Has the room's report say what `@room` counts as there, and the account
+/// too.
+fn everyone_is(
+    workspace: &Entity<Workspace>,
+    account: Option<&str>,
+    own: Option<&str>,
+    cx: &mut VisualTestContext,
+) {
+    reports(workspace, GENERAL, false, &[], None, cx);
+    let mut report = cx.update(|_, cx| {
+        let acct = workspace.read(cx).accounts[0].acct.to_string();
+        let held = cx.global::<RoomReports>().get(&acct, GENERAL);
+        RoomReport::clone(&held.expect("the report"))
+    });
+    let setting = everyone_setting(account, own);
+    let counts = setting.inspection.value.clone();
+    report
+        .settings
+        .insert("notifications.room_mentions", setting);
+    put_report(workspace, GENERAL, report, cx);
+    let ordinary = counts == json!("message");
+    workspace.update(cx, |ws, cx| {
+        let rooms = ordinary.then_some(GENERAL).into_iter().collect();
+        ws.account_event(0, AccountEvent::RoomMentions(rooms), cx);
+    });
+    cx.run_until_parked();
+}
+
+fn everyone_told(told: &Shared) -> Vec<(RoomKey, Option<serde_json::Value>)> {
+    std::mem::take(&mut told.lock().expect("the lock").everyone)
 }
 
 fn levels_told(told: &Shared) -> Vec<(RoomKey, Option<serde_json::Value>)> {
@@ -918,7 +1009,15 @@ fn level_is(
 #[gpui::test]
 fn a_level_is_chosen_by_keys(cx: &mut TestAppContext) {
     let (workspace, told, cx) = window(cx);
-    let all = ["default", "all", "mentions", "quiet", "mute", "settings"];
+    let all = [
+        "default",
+        "all",
+        "mentions",
+        "quiet",
+        "mute",
+        "room_mentions",
+        "settings",
+    ];
     let of_space = Origin::Space(String::new());
     reports(&workspace, GENERAL, false, &[(of_space, "all")], None, cx);
     level_is(&workspace, Level::All, LevelFrom::Outer, cx);
@@ -1055,6 +1154,222 @@ fn a_level_is_set_at_once(cx: &mut TestAppContext) {
         "{}",
         open.text
     );
+}
+
+/// D506 by keys alone: the checkbox under the levels says what `@room` counts
+/// as, and changes it while the dialog stays open.
+#[gpui::test]
+fn what_everyone_counts_as_is_chosen_by_keys(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window(cx);
+    everyone_is(&workspace, None, None, cx);
+    press(cx, "space q n");
+    let open = dialog(&workspace, cx).expect("the dialog");
+    assert_eq!(open.ticked, ["room_mentions"]);
+    press(cx, "up up enter");
+    assert_eq!(everyone_told(&told), [(GENERAL, Some(json!("message")))]);
+    let open = dialog(&workspace, cx).expect("it stays open");
+    assert_eq!((open.ticked.len(), open.selected), (0, 5));
+    let notice = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    let said = notice.map_or_default(|said| said.to_string());
+    assert_eq!(said, "@room counts as an ordinary message in this room");
+
+    // Back to what the room follows: it keeps nothing of its own.
+    everyone_is(&workspace, None, Some("message"), cx);
+    press(cx, "enter");
+    assert_eq!(everyone_told(&told), [(GENERAL, None)]);
+    let open = dialog(&workspace, cx).expect("it stays open");
+    assert_eq!(open.ticked, ["room_mentions"]);
+    press(cx, "escape");
+    assert_eq!(dialog(&workspace, cx), None);
+    assert_eq!(levels_told(&told), [], "no level was touched");
+
+    // Against an account where `@room` is an ordinary message.
+    everyone_is(&workspace, Some("message"), None, cx);
+    press(cx, "space q n");
+    let open = dialog(&workspace, cx).expect("the dialog");
+    assert!(open.ticked.is_empty(), "{:?}", open.ticked);
+    press(cx, "escape space q e");
+    assert_eq!(everyone_told(&told), [(GENERAL, Some(json!("mention")))]);
+}
+
+/// D506 by the mouse alone: the checkbox, and the menu of a message that was
+/// to everyone, which no other message's has.
+#[gpui::test]
+fn what_everyone_counts_as_is_chosen_by_the_mouse(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window(cx);
+    everyone_is(&workspace, None, None, cx);
+    let entry = workspace.update(cx, |ws, _| ws.timeline_context(0, GENERAL).raw());
+    let menu = |on: Subject, cx: &mut VisualTestContext| {
+        let open = Open {
+            on: Some(on),
+            at: None,
+        };
+        run(cx, open);
+    };
+    menu(Subject::Room { entry, under: None }, cx);
+    click(cx, ".levels");
+    click(cx, ".choice.room_mentions");
+    assert_eq!(everyone_told(&told), [(GENERAL, Some(json!("message")))]);
+    assert!(dialog(&workspace, cx).is_some_and(|open| open.ticked.is_empty()));
+    press(cx, "escape");
+
+    press(cx, "shift-enter");
+    let mut to_all = message_row(6, false);
+    (to_all.mention, to_all.everyone) = (true, true);
+    let values = [message_row(5, false), to_all].into_iter().collect();
+    feed(&workspace, cx, vec![VectorDiff::Reset { values }]);
+    let panel = workspace.update(cx, |ws, _| ws.layout.focused_panel().raw());
+    let offers = |cx: &mut VisualTestContext| {
+        let all = cx.update(|window, cx| Pressables::drawn(window, cx));
+        all.iter().any(|d| d.id.ends_with(".room_mentions"))
+    };
+    menu(Subject::Row { panel, row: 5 }, cx);
+    assert!(!offers(cx), "message 5 was to nobody");
+    press(cx, "escape");
+    menu(Subject::Row { panel, row: 6 }, cx);
+    click(cx, ".room_mentions");
+    assert_eq!(everyone_told(&told), [(GENERAL, Some(json!("message")))]);
+}
+
+/// `SetRoomMentions` says which it is to be, and takes the room's own away.
+#[gpui::test]
+fn what_everyone_counts_as_is_set_at_once(cx: &mut TestAppContext) {
+    use actions::{CountsArg, SetRoomMentions};
+    let (workspace, told, cx) = window(cx);
+    everyone_is(&workspace, Some("message"), Some("mention"), cx);
+    for (counts, kept, said) in [
+        (CountsArg::Mention, Some(json!("mention")), "a mention"),
+        (
+            CountsArg::Message,
+            Some(json!("message")),
+            "an ordinary message",
+        ),
+        (CountsArg::Default, None, "an ordinary message"),
+    ] {
+        let counts = Some(counts);
+        run(
+            cx,
+            SetRoomMentions {
+                counts,
+                space: false,
+            },
+        );
+        assert_eq!(everyone_told(&told), [(GENERAL, kept)]);
+        let notice = cx.update(|_, cx| workspace.read(cx).notice.clone());
+        let notice = notice.map_or_default(|said| said.to_string());
+        assert_eq!(notice, format!("@room counts as {said} in this room"));
+    }
+    let space = SetRoomMentions {
+        counts: None,
+        space: true,
+    };
+    run(cx, space);
+    let said = status(&workspace, cx).unwrap_or_default();
+    assert!(said.starts_with("Refused"), "no space is shown: {said}");
+}
+
+/// "Did this notify?" says that a message was to everyone, and leads to the
+/// checkbox.
+#[gpui::test]
+fn an_answer_says_that_a_message_was_to_everyone(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window(cx);
+    everyone_is(&workspace, None, None, cx);
+    arrives(&workspace, 1, NO_HOURS, cx);
+    read_message(&workspace, cx);
+    for (rule, everyone, start, end) in [
+        (
+            PushRule::Notifies,
+            RoomMentions::Mention,
+            "Yes.",
+            "counts as a mention here. You can change that beside the level.",
+        ),
+        (
+            PushRule::RoomMentionsOnly,
+            RoomMentions::Ordinary,
+            "No.",
+            "(@room), which counts as an ordinary message here.",
+        ),
+    ] {
+        told.lock().expect("the lock").message = Some(MessageNotifies {
+            event: Some(named(1)).filter(|_| rule == PushRule::Notifies),
+            own: false,
+            rule,
+            level: Some(MENTIONS),
+            everyone: Some(everyone),
+        });
+        run(cx, actions::Why::default());
+        let open = dialog(&workspace, cx).expect("an answer");
+        assert!(open.text.starts_with(start), "{}", open.text);
+        assert!(open.text.ends_with(end), "{}", open.text);
+        assert_eq!(open.choices, ["levels", "close"]);
+        press(cx, "escape");
+    }
+}
+
+/// A notification says that a mention was of everyone, but not where such a
+/// message is an ordinary one, nor where it names no sender.
+#[gpui::test]
+fn a_notification_says_who_was_mentioned(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window(cx);
+    let text = "a sender: a message";
+    let to_all = "a sender to everyone: a message";
+    for (event, everyone, highlight, content, body) in [
+        (1, false, true, ContentLevel::Full, text),
+        (2, true, true, ContentLevel::Full, to_all),
+        (3, true, false, ContentLevel::Full, text),
+        (4, true, true, ContentLevel::Generic, "New message"),
+    ] {
+        let mut facts = facts(event, NO_HOURS);
+        (facts.everyone, facts.push_highlight) = (everyone, highlight);
+        facts.settings.content = content;
+        workspace.update(cx, |ws, cx| {
+            ws.account_event(0, AccountEvent::Notification(facts.into()), cx);
+        });
+        let shown = workspace.read_with(cx, |ws, _| ws.notifier.latest_text());
+        assert_eq!(shown.map(|(_, body)| body).as_deref(), Some(body));
+    }
+}
+
+/// A message to everyone is drawn as a mention, and taken for one by the
+/// jumps, only where it counts as one.
+#[gpui::test]
+fn a_row_to_everyone_is_marked_as_the_setting_says(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window(cx);
+    press(cx, "shift-enter");
+    let row = |key, everyone| {
+        let mut row = message_row(key, false);
+        (row.mention, row.everyone) = (true, everyone);
+        row
+    };
+    let values = [row(5, false), row(6, true)].into_iter().collect();
+    feed(&workspace, cx, vec![VectorDiff::Reset { values }]);
+    let marked = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let rows = ws.read_rows(0, GENERAL, cx);
+            rows.iter().map(|row| row.mention).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(marked(cx), [true, true]);
+    everyone_is(&workspace, None, Some("message"), cx);
+    assert_eq!(marked(cx), [true, false]);
+}
+
+/// Pings of everyone leave the profile's total where they are ordinary
+/// messages (NL-9).
+#[gpui::test]
+fn the_total_leaves_out_pings_of_everyone(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window(cx);
+    workspace.update(cx, |ws, cx| {
+        let model = &mut ws.accounts[0];
+        let mut entry = model.rooms[0].clone();
+        entry.everyone = 2;
+        model.rooms.set(0, entry);
+        cx.notify();
+    });
+    assert_eq!(badge(&workspace, cx), 3);
+    everyone_is(&workspace, Some("message"), None, cx);
+    assert_eq!(badge(&workspace, cx), 1);
 }
 
 /// "Does this notify?" names the level and leads to its dialog (D502).

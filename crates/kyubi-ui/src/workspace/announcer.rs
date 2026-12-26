@@ -456,6 +456,7 @@ mod tests {
             time: None,
             face: Face::default(),
             mention: false,
+            everyone: false,
             edited: false,
             reply: None,
             reactions: Vec::new(),

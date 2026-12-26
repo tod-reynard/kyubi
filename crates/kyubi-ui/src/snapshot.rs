@@ -116,6 +116,8 @@ pub struct QuietDialogSnap {
     pub choices: Vec<&'static str>,
     /// The button of the level that is set, in the dialog of the levels.
     pub current: Option<&'static str>,
+    /// Its checkboxes that are ticked.
+    pub ticked: Vec<&'static str>,
     /// Which button is selected.
     pub selected: usize,
 }

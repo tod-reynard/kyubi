@@ -385,6 +385,7 @@ impl Kyubi {
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::SpaceSettings { .. }
                 | AccountEvent::Levels(_)
+                | AccountEvent::RoomMentions(_)
                 | AccountEvent::AccountMuted(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
