@@ -184,7 +184,13 @@ pub(super) proof fn lemma_word_next(
             &&& spec_flag_word(text, mentions, at) && !spec_ends_flags(text, mentions, at)
                 ==> next.args == reader.args && !next.ended
             &&& !spec_flag_word(text, mentions, at) ==> {
-                &&& spec_is_argument(table.arguments, text[at])
+                &&& spec_is_argument(table.arguments, text[at]) || spec_everybody(
+                    table.arguments,
+                    text,
+                    mentions,
+                    reader.args.len() as int,
+                    at,
+                )
                 &&& spec_takes_more(table.arguments, reader.args.len() as int)
                 &&& next == (Reader {
                     at: end,
@@ -217,7 +223,13 @@ pub(super) proof fn lemma_word_rest(
     ensures
         spec_word(table, text, mentions, reader, at) is Rest <==> !(table.follows is Nothing) && (
         reader.ended || spec_bare_message(table) || !spec_flag_word(text, mentions, at)
-            && !spec_is_argument(table.arguments, text[at])),
+            && !spec_is_argument(table.arguments, text[at]) && !spec_everybody(
+            table.arguments,
+            text,
+            mentions,
+            reader.args.len() as int,
+            at,
+        )),
 {
     if spec_flag_word(text, mentions, at) {
         if text[at + 1] != b'-' || spec_covered(mentions, at + 1) {
@@ -258,16 +270,23 @@ pub(super) open spec fn spec_edge(text: Seq<u8>, from: int, at: int) -> bool {
     at == from || 1 <= at <= text.len() && text[at - 1] < 0x80u8 || spec_boundary(text, at)
 }
 
-/// CL-6. What an argument is.
+/// CL-6. What the argument is that `count` others stand before.
 pub(super) open spec fn spec_arg_ok(
     table: TableModel,
     text: Seq<u8>,
     from: int,
     mentions: Seq<Mention>,
     arg: Span,
+    count: int,
 ) -> bool {
     &&& from <= arg.start < arg.end <= text.len()
-    &&& spec_is_argument(table.arguments, text[arg.start as int])
+    &&& spec_is_argument(table.arguments, text[arg.start as int]) || spec_everybody(
+        table.arguments,
+        text,
+        mentions,
+        count,
+        arg.start as int,
+    )
     &&& !spec_break(text, mentions, arg.start as int)
     &&& arg.start == from || spec_break(text, mentions, arg.start - 1)
     &&& arg.end == spec_word_end(text, mentions, arg.start as int)
@@ -284,7 +303,7 @@ pub(super) open spec fn spec_args_ok(
     upto: int,
 ) -> bool {
     &&& forall|i: int|
-        0 <= i < args.len() ==> spec_arg_ok(table, text, from, mentions, #[trigger] args[i])
+        0 <= i < args.len() ==> spec_arg_ok(table, text, from, mentions, #[trigger] args[i], i)
             && args[i].end <= upto
     &&& forall|i: int, j: int|
         0 <= i < j < args.len() ==> (#[trigger] args[i]).end < (#[trigger] args[j]).start

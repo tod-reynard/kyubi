@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::{
-    Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Rems,
+    Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     Styled as _, div, relative,
 };
 use kyubi_matrix::account::actor::Command;
@@ -35,7 +35,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 use super::Workspace;
 use super::identity::Element;
 use crate::picture::{Cut, Picture, pictured};
-use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
+use crate::theme::{scaled, shape::Corner};
 
 /// The size of an account's avatar as a badge on another (D496).
 const BADGE: f32 = 11.;
@@ -181,13 +181,13 @@ fn frame(shape: Shape, size: f32) -> Div {
 
 /// The radius of a `shape`'s corners at `size` design pixels: `None` for
 /// round.
-fn radius(shape: Shape, size: f32) -> Option<Rems> {
+fn radius(shape: Shape, size: f32) -> Option<Corner> {
     match shape {
         Shape::Person => None,
-        Shape::Room if size < 20. => Some(scaled(3.)),
-        Shape::Room => Some(RADIUS_CONTROL),
-        Shape::Account if size < 24. => Some(scaled(4.)),
-        Shape::Account => Some(RADIUS_ACCOUNT),
+        Shape::Room if size < 20. => Some(Corner::Small(3.)),
+        Shape::Room => Some(Corner::Picture(0., size)),
+        Shape::Account if size < 24. => Some(Corner::Small(4.)),
+        Shape::Account => Some(Corner::Picture(2., size)),
     }
 }
 
@@ -239,6 +239,32 @@ impl Workspace {
             with_picture(frame, Shape::Person, size, image)
         } else {
             let (back, ink) = self.fallback_tile(element, face.seed);
+            lettered(frame, initials(name), size, back, ink)
+        }
+    }
+
+    /// A person's avatar as [`Self::person_avatar`] draws it, for a link that
+    /// names them. Unless `asks`, the image comes only from this window or
+    /// from the account's own store: the homeserver is not asked for it
+    /// (D713).
+    pub(super) fn linked_avatar(
+        &self,
+        (account, room): (usize, RoomKey),
+        face: Face,
+        name: &str,
+        size: f32,
+        asks: bool,
+    ) -> Div {
+        let frame = frame(Shape::Person, size);
+        let image = face.avatar.and_then(|avatar| {
+            let room = Some(room);
+            self.avatars
+                .image(account, AvatarWant { avatar, room, asks })
+        });
+        if let Some(image) = image {
+            with_picture(frame, Shape::Person, size, image)
+        } else {
+            let (back, ink) = self.fallback_tile(None, face.seed);
             lettered(frame, initials(name), size, back, ink)
         }
     }
@@ -370,7 +396,7 @@ impl Workspace {
                     .right(scaled(-BADGE_OUT - BADGE_GAP))
                     .bottom(scaled(-BADGE_OUT - BADGE_GAP))
                     .p(scaled(BADGE_GAP))
-                    .rounded(scaled(4. + BADGE_GAP))
+                    .rounded(Corner::Small(4. + BADGE_GAP))
                     .bg(back)
                     .child(badge.debug_selector(|| selector)),
             )
@@ -425,7 +451,9 @@ impl Workspace {
 
     fn face_image(&self, account: usize, room: Option<RoomKey>, face: Face) -> Option<Rc<Picture>> {
         let avatar = face.avatar?;
-        self.avatars.image(account, AvatarWant { avatar, room })
+        let asks = true;
+        self.avatars
+            .image(account, AvatarWant { avatar, room, asks })
     }
 }
 

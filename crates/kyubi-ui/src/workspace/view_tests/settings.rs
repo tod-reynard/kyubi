@@ -11,6 +11,7 @@ use gpui::{
     Bounds, Entity, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px, size,
 };
+use kyubi_core::app_link::{AppLink, parse, setting_link};
 use kyubi_core::layout::PanelId;
 use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
@@ -193,13 +194,13 @@ fn sections_are_reached_by_key_and_by_press(cx: &mut TestAppContext) {
     keys(cx, "{");
     let now = shown(&workspace, cx);
     assert_eq!(now.row(now.selected()).section, first);
-    click(cx, ".section.composer");
+    click(cx, ".section.navigator");
     let now = shown(&workspace, cx);
     let key = now.selected();
-    assert_eq!(now.row(key).section, "composer");
+    assert_eq!(now.row(key).section, "navigator");
     assert!(in_view(cx, key));
     // The heading alone stands between the scope tabs and the row.
-    let row = drawn(cx, ".setting.composer.confirm_send").expect("the row is drawn");
+    let row = drawn(cx, ".setting.navigator.sort").expect("the row is drawn");
     let tab = drawn(cx, ".target.profile").expect("the tab is drawn");
     assert!(row.top() - tab.bottom() < px(60.), "{row:?} {tab:?}");
     let _removed = std::fs::remove_dir_all(&dir);
@@ -499,6 +500,51 @@ fn a_drop_down_list_chooses_a_value(cx: &mut TestAppContext) {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
+/// A list of more values than fit a glance, such as the system's fonts, has
+/// a field: what is typed leaves those that fit, the arrows still choose, and
+/// the press of one still sets it (D888).
+#[gpui::test]
+fn a_long_list_is_searched_by_typing(cx: &mut TestAppContext) {
+    let names: Vec<String> = (10..40).map(|n| format!("Example {n}")).collect();
+    let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
+    names.push("Other Serif");
+    crate::theme::fonts::pretend_installed(&names);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
+    let key = "appearance.fonts.interface";
+    select(cx, key);
+    keys(cx, "enter");
+    let choosing = |cx: &mut VisualTestContext| shown(&workspace, cx).choosing;
+    assert_eq!(choosing(cx).as_deref(), Some("Source Sans 3"));
+    // Letters that are keys of the rows are typed here.
+    keys(cx, "e x a m p l e space 2");
+    assert_eq!(choosing(cx).as_deref(), Some("Example 20"));
+    keys(cx, "down");
+    assert_eq!(choosing(cx).as_deref(), Some("Example 21"));
+    assert!(drawn(cx, ".choice.Other Serif").is_none());
+    crate::paint::paint_order(cx).expect("the list is over the rows");
+    keys(cx, "enter");
+    let chosen = shown(&workspace, cx);
+    assert_eq!(chosen.choosing, None);
+    assert_eq!(chosen.row(key).here.as_deref(), Some("\"Example 21\""));
+    assert_eq!(&*crate::theme::fonts::interface(), "Example 21");
+    // The keys are the rows' again.
+    keys(cx, "j");
+    assert_ne!(shown(&workspace, cx).selected(), key);
+
+    click(cx, &format!(".setting.{key}.value"));
+    keys(cx, "n o n e");
+    assert_eq!(choosing(cx), None);
+    keys(cx, "enter");
+    assert_eq!(shown(&workspace, cx).row(key).here, chosen.row(key).here);
+    keys(cx, "escape");
+    click(cx, &format!(".setting.{key}.value"));
+    keys(cx, "s e r i f");
+    click(cx, ".choice.Other Serif");
+    let chosen = shown(&workspace, cx);
+    assert_eq!(chosen.row(key).here.as_deref(), Some("\"Other Serif\""));
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// A set has a button for each of its values, which a press puts in or
 /// takes out; `enter` types the set as words.
 #[gpui::test]
@@ -608,10 +654,10 @@ fn the_window_bars_button_opens_the_settings(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, "kyubi.bar.settings");
     let _open = shown(&workspace, cx);
-    assert!(drawn(cx, ".section.composer").is_some());
+    assert!(drawn(cx, ".section.navigator").is_some());
     cx.simulate_resize(size(px(560.), px(500.)));
     cx.run_until_parked();
-    assert!(drawn(cx, ".section.composer").is_none());
+    assert!(drawn(cx, ".section.navigator").is_none());
     let key = shown(&workspace, cx).selected();
     assert!(in_view(cx, key));
     let _removed = std::fs::remove_dir_all(&dir);
@@ -657,4 +703,53 @@ fn do_not_disturb_is_switched_by_mouse(cx: &mut TestAppContext) {
         choose(cx, "quiet");
         assert_eq!(cx.update(|_, cx| do_not_disturb(cx)), on);
     }
+}
+
+/// D710: `shift-y` and the button beside a setting's title copy a link that
+/// names the setting alone, whatever its value; the button's own setting is
+/// the one copied. Every setting has such a link.
+#[gpui::test]
+fn a_link_to_each_setting_can_be_copied(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let copied = |cx: &mut VisualTestContext| {
+        cx.read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_default()
+    };
+    select(cx, "composer.send_key");
+    keys(cx, "shift-y");
+    assert_eq!(copied(cx), "kyubi://settings/composer.send_key");
+    let said = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
+    assert_eq!(said.as_deref(), Some("Link copied"));
+    // The setting below the selected one, which is drawn with it.
+    let now = shown(&workspace, cx);
+    let at = now.rows.iter().position(|r| r.selected).expect("a row");
+    let other = now.rows[at + 1].key;
+    click(cx, &format!(".setting.{other}.link"));
+    assert_eq!(copied(cx), format!("kyubi://settings/{other}"));
+    assert_eq!(shown(&workspace, cx).selected(), other);
+    for row in shown(&workspace, cx).rows {
+        let link = setting_link(row.key).unwrap_or_else(|| panic!("{} has no link", row.key));
+        let read = match parse(&link) {
+            Some(AppLink::Setting { key }) => key.as_str().to_owned(),
+            _ => String::new(),
+        };
+        assert_eq!(read, row.key);
+    }
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// Without a setting to name, nothing is copied and the reason is said.
+#[gpui::test]
+fn no_link_is_copied_where_no_setting_is_listed(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
+    cx.dispatch_action(crate::settings_editor::FocusSearch);
+    cx.simulate_input("no such setting");
+    cx.run_until_parked();
+    cx.dispatch_action(crate::settings_editor::CopyLink);
+    cx.run_until_parked();
+    assert!(cx.read_from_clipboard().is_none());
+    let said = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
+    assert_eq!(said.as_deref(), Some("Refused: select a setting first"));
+    let _removed = std::fs::remove_dir_all(&dir);
 }

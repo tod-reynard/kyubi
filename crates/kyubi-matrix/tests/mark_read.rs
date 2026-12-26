@@ -12,12 +12,15 @@ use kyubi_matrix::account::notify::{ProfileIds, ReadPart};
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
+use kyubi_matrix::account::unread::SentReceipts;
 use matrix_sdk::ThreadingSupport;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, event_id, room_id};
+use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use serde_json::{Value, json};
@@ -53,6 +56,35 @@ struct World {
     reader: MarkReader,
     rooms: [RoomKey; 2],
     root: SharedEvent,
+}
+
+/// A settings route that answers each lookup's keys with `value`.
+fn route(
+    value: impl Fn(&str, bool) -> Option<Value> + Send + 'static,
+) -> (String, RoomSettingsLookups) {
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            if let Some(lookup) = request.into_lookup() {
+                let of = |key: &String| value(key, lookup.facts.thread);
+                let answer = lookup.keys.iter().map(of).collect();
+                let _answered = lookup.reply.send(answer);
+            }
+        }
+    });
+    ("account".to_owned(), route)
+}
+
+/// A route under which receipts are sent as `how` says, in rooms that are
+/// not read-only.
+pub(crate) fn receipts_sent(how: &'static str) -> (String, RoomSettingsLookups) {
+    route(move |key, _| {
+        Some(if key == READ_ONLY {
+            json!(false)
+        } else {
+            json!(how)
+        })
+    })
 }
 
 /// Two joined rooms; the first holds a thread between two messages.
@@ -106,6 +138,8 @@ async fn world(settings: Option<(String, RoomSettingsLookups)>) -> World {
             ids: Some(ids),
             settings,
             threaded: true,
+            news: None,
+            sent: SentReceipts::default(),
         },
     }
 }
@@ -183,10 +217,10 @@ impl World {
 
 /// A room gets one receipt without a thread, for its newest event, and one
 /// for its thread's newest reply; the next room follows. They are private
-/// where nothing says otherwise (SA-9).
+/// where the setting says so (SA-9).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_room_and_its_threads_are_marked_read_room_after_room() {
-    let world = world(None).await;
+    let world = world(Some(receipts_sent("private"))).await;
     world
         .server
         .mock_send_receipt(ReceiptType::ReadPrivate)
@@ -194,6 +228,10 @@ async fn a_room_and_its_threads_are_marked_read_room_after_room() {
         .mount()
         .await;
     let answers = world.mark_both().await;
+    // A room opened before the homeserver returns them goes by them (B1002).
+    for room in world.rooms {
+        assert!(world.reader.sent.of(room).is_some());
+    }
     let [first, second] = world.rooms;
     assert_eq!(
         answers,
@@ -230,7 +268,7 @@ async fn a_room_and_its_threads_are_marked_read_room_after_room() {
 /// named it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reply_that_is_newest_keeps_no_count() {
-    let mut world = world(None).await;
+    let mut world = world(Some(receipts_sent("private"))).await;
     world
         .server
         .mock_send_receipt(ReceiptType::ReadPrivate)
@@ -295,7 +333,7 @@ async fn a_reply_that_is_newest_keeps_no_count() {
     );
 }
 
-/// `privacy.receipts.public` makes them public, but a thread's stays
+/// `privacy.receipts.send` makes them public, but a thread's stays
 /// private where a `[thread]` block says so, and all do in a read-only room,
 /// or where nobody can say whether it is one (WA-2).
 #[tokio::test(flavor = "multi_thread")]
@@ -315,21 +353,12 @@ async fn mark_under_each_setting() {
         (true, None),
     ] {
         let held = read_only != Some(json!(false));
-        let (route, mut asked) = RoomSettingsLookups::channel();
-        tokio::spawn(async move {
-            while let Some(request) = asked.recv().await {
-                if let Some(lookup) = request.into_lookup() {
-                    let public = threads_too || !lookup.facts.thread;
-                    let of = |key: &String| match key.as_str() {
-                        READ_ONLY => read_only.clone(),
-                        _ => Some(json!(public)),
-                    };
-                    let answer = lookup.keys.iter().map(of).collect();
-                    let _answered = lookup.reply.send(answer);
-                }
-            }
-        });
-        let world = world(Some(("account".to_owned(), route))).await;
+        let world = world(Some(route(move |key, thread| match key {
+            READ_ONLY => read_only.clone(),
+            _ if threads_too || !thread => Some(json!("public")),
+            _ => Some(json!("private")),
+        })))
+        .await;
         for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
             world.server.mock_send_receipt(kind).ok().mount().await;
         }
@@ -338,20 +367,131 @@ async fn mark_under_each_setting() {
         let sent = world.receipts().await;
         assert_eq!(sent.len(), 3);
         for (what, thread) in sent {
-            let public = !held && (threads_too || thread.is_none());
+            let apart = thread.is_some_and(|thread| thread != "main");
+            let public = !held && (threads_too || !apart);
             assert_eq!(what.starts_with("m.read/"), public, "{what}");
         }
     }
+}
+
+/// With `none` a room is marked read without a request: each room is answered
+/// as it is with receipts, and counts nothing any more (D522).
+#[tokio::test(flavor = "multi_thread")]
+async fn without_receipts_the_rooms_are_read_here() {
+    let told = world(Some(receipts_sent("private"))).await;
+    let mock = told.server.mock_send_receipt(ReceiptType::ReadPrivate);
+    mock.ok().mount().await;
+    let as_with_receipts = told.mark_both().await;
+
+    let kept = world(Some(receipts_sent("none"))).await;
+    for id in [first(), second()] {
+        let marked = EventFactory::new().marked_unread(true);
+        let joined = JoinedRoomBuilder::new(id).add_account_data(marked);
+        kept.server.sync_room(&kept.reader.client, joined).await;
+    }
+    let rooms = [first(), second()].map(|id| kept.reader.client.get_room(id).expect("joined"));
+    assert!(rooms.iter().all(|room| room.num_unread_messages() > 0));
+    assert_eq!(kept.mark_both().await, as_with_receipts);
+    assert!(rooms.iter().all(|room| room.num_unread_messages() == 0));
+    let requests = kept.server.server().received_requests().await;
+    for request in requests.unwrap_or_default() {
+        let path = request.url.path();
+        let about = ["/receipt/", "/read_markers", "marked_unread"];
+        assert!(!about.iter().any(|about| path.contains(about)), "{path}");
+    }
+}
+
+/// A receipt without a thread covers a room's threads too. Where these send
+/// none, the room's is for what is outside them and tells nothing of them,
+/// and takes the unread flag back all the same; where the room alone sends
+/// none, only the thread's goes out (D522).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rooms_receipt_tells_nothing_of_threads_that_send_none() {
+    for in_threads in [false, true] {
+        let world = world(Some(route(move |key, thread| {
+            Some(match key {
+                READ_ONLY => json!(false),
+                _ if thread == in_threads => json!("private"),
+                _ => json!("none"),
+            })
+        })))
+        .await;
+        let mock = world.server.mock_send_receipt(ReceiptType::ReadPrivate);
+        mock.ok().mount().await;
+        let account_data = Mock::given(path_regex("/account_data/.*marked_unread$"));
+        let taken_back =
+            account_data.respond_with(ResponseTemplate::new(200).set_body_json(json!({})));
+        taken_back.mount(world.server.server()).await;
+        let marked = EventFactory::new().marked_unread(true);
+        let joined = JoinedRoomBuilder::new(first()).add_account_data(marked);
+        world.server.sync_room(&world.reader.client, joined).await;
+
+        let answers = world.mark_both().await;
+        assert!(answers.iter().all(|marked| marked.read.is_some()));
+        let named = |thread: &str, event: &str| {
+            let what = format!("m.read.private/{event}:hs.test");
+            (what, Some(thread.to_owned()))
+        };
+        let expected = if in_threads {
+            vec![named("$root:hs.test", "$reply-2")]
+        } else {
+            vec![named("main", "$last"), named("main", "$only")]
+        };
+        assert_eq!(world.receipts().await, expected);
+        let requests = world.server.server().received_requests().await;
+        let mut requests = requests.unwrap_or_default().into_iter();
+        let flag = requests.any(|request| request.url.path().contains("marked_unread"));
+        assert_eq!(flag, !in_threads);
+    }
+}
+
+/// Where only replies are held, no receipt for the room can name one without
+/// telling of the thread, so the room's is kept here (D522).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_is_not_named_for_a_room_whose_threads_send_none() {
+    let world = world(Some(route(|key, thread| {
+        Some(match key {
+            READ_ONLY => json!(false),
+            _ if thread => json!("none"),
+            _ => json!("private"),
+        })
+    })))
+    .await;
+    let mock = world.server.mock_send_receipt(ReceiptType::ReadPrivate);
+    mock.ok().mount().await;
+    let third = room_id!("!third:hs.test");
+    let reply = message("$lone:hs.test", Some("$gone:hs.test"));
+    let joined = JoinedRoomBuilder::new(third).add_timeline_event(reply);
+    world.server.sync_room(&world.reader.client, joined).await;
+    world.holds(third, 1).await;
+    let (done, mut answers) = mpsc::unbounded_channel();
+    let room = world.reader.keys.room(third);
+    let read = ReadRoom {
+        room,
+        threads: Vec::new(),
+    };
+    let command = MarkRead {
+        rooms: vec![read],
+        turn: None,
+        done,
+    };
+    world.reader.run(command).await;
+    let answer = answers.recv().await.expect("an answer");
+    assert!(answer.read.is_some());
+    assert_eq!(world.receipts().await, []);
 }
 
 /// A receipt the server refuses ends the run: the rooms after it are
 /// answered as not marked, and nothing is sent for them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failure_ends_the_run() {
-    let world = world(None).await;
+    let world = world(Some(receipts_sent("private"))).await;
     // No receipt endpoint is mounted, so the server answers 404.
     let answers = world.mark_both().await;
     assert_eq!(answers, world.none_marked());
+    for room in world.rooms {
+        assert_eq!(world.reader.sent.of(room), None);
+    }
     let sent = world.receipts().await;
     assert!(sent.iter().all(|(what, _)| what.contains("$last")));
 }
@@ -361,7 +501,7 @@ async fn a_failure_ends_the_run() {
 /// whose turn never comes sends nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_that_arrives_before_the_turn_stays_unread() {
-    let world = world(None).await;
+    let world = world(Some(receipts_sent("private"))).await;
     world
         .server
         .mock_send_receipt(ReceiptType::ReadPrivate)
@@ -400,7 +540,7 @@ async fn a_message_that_arrives_before_the_turn_stays_unread() {
 /// it does not cover what is sent later.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_date_in_the_future_reads_no_later_message() {
-    let world = world(None).await;
+    let world = world(Some(receipts_sent("private"))).await;
     world
         .server
         .mock_send_receipt(ReceiptType::ReadPrivate)

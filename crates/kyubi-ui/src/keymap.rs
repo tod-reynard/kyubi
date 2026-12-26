@@ -429,6 +429,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_ROWS: &str = "SettingsEditor && !Input && !choosing && !resetting";
     const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
     const SET_VALUE: &str = "SettingsValue > Input";
+    const SET_FIND: &str = "SettingsFind > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
@@ -800,6 +801,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Its emoji in the same kind of card (D514).
         bare("g e", accounts::ShowEmoji, TL),
         bare("g e", accounts::ShowEmoji, THREAD_ROW),
+        // And what its links open (D713).
+        bare("g k", accounts::ShowLinks, TL),
+        bare("g k", accounts::ShowLinks, THREAD_ROW),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -989,6 +993,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g u", accounts::GoToUnread, TL),
             bare("g b", accounts::ReturnToRow, TL),
             bare("g b", accounts::ReturnToRow, THREAD_ROW),
+            bare("g shift-u", accounts::MarkRead, TL),
             bare("g @", accounts::GoToNextMention, TL),
             bare("g o", accounts::GoToReplied::default(), TL),
             all("enter", report::Send, REPORT),
@@ -1363,6 +1368,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The field for a reason in the questions that have one (D463): the
     // keys start on the answers, so a letter typed as one is never text.
     {
+        use crate::workspace::deleting_actions as deleting;
         use crate::workspace::membership_actions::leave_question;
         use crate::workspace::reason_actions as reason;
         use crate::workspace::room_commands_actions as rooms;
@@ -1370,6 +1376,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         for asking in [
             "LeavingRoom && !Input",
             "RoomsQuestion && !Input",
+            "DeletingMessages && !Input",
             "SpaceBrowser && leaving && !Input",
             "Timeline && deleting && !Input",
             "ThreadPanel && deleting && !Input",
@@ -1393,6 +1400,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 "secondary-enter",
                 rooms::Confirm,
                 "RoomsQuestion > ReasonField > Input",
+            ),
+            all(
+                "secondary-enter",
+                deleting::Confirm,
+                "DeletingMessages > ReasonField > Input",
             ),
         ]);
     }
@@ -1443,6 +1455,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+    }
+    // The question before several messages are deleted (D467). `enter` alone
+    // never deletes.
+    {
+        use crate::workspace::deleting_actions as deleting;
+        use crate::workspace::tasks_actions as tasks;
+        const ASKING: &str = "DeletingMessages && !Input";
+        rows.extend([
+            bare("y", deleting::Confirm, ASKING),
+            all("secondary-enter", deleting::Confirm, ASKING),
+            bare("n", deleting::Cancel, ASKING),
+            all("escape", deleting::Cancel, ASKING),
+            bare("s", deleting::StopReading, ASKING),
+            all("alt-s", deleting::StopReading, ASKING),
+            bare("p", tasks::TogglePause::default(), ASKING),
+            bare("b", tasks::ToBackground, ASKING),
         ]);
     }
     // Asking to join a room (`knocking.rs`, D740). `enter` alone never
@@ -1705,9 +1734,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
             all("escape", removal::Cancel, REMOVING),
             all("enter", rename::Continue, DIALOG),
+            all("alt-enter", rename::ConfirmRemoval, DIALOG),
             all("escape", rename::Cancel, DIALOG),
             all("enter", rename::Submit, FIELD),
             all("alt-g", rename::Generate, FIELD),
+            all("alt-r", rename::RemoveName, FIELD),
             all("ctrl-enter", rename::SendAnyway, FIELD),
             all("escape", rename::Cancel, FIELD),
         ]);
@@ -1783,6 +1814,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("e", settings_editor::Edit, SET_ROWS),
         bare("x", settings_editor::Reset, SET_ROWS),
         all("delete", settings_editor::Reset, SET_ROWS),
+        bare("shift-y", settings_editor::CopyLink, SET_ROWS),
+        all("secondary-c", settings_editor::CopyLink, SET_ROWS),
         bare("/", settings_editor::FocusSearch, SET_ROWS),
         all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
         all("escape", settings_editor::ClearSearch, SET_ROWS),
@@ -1791,6 +1824,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),
         all("escape", settings_editor::Cancel, SET_VALUE),
+        all("down", settings_editor::SelectNext, SET_FIND),
+        all("up", settings_editor::SelectPrev, SET_FIND),
+        all("enter", settings_editor::Apply, SET_FIND),
+        all("escape", settings_editor::Cancel, SET_FIND),
         all("enter", settings_editor::LeaveSearch, SET_SEARCH),
         all("down", settings_editor::LeaveSearch, SET_SEARCH),
         all("escape", settings_editor::ClearSearch, SET_SEARCH),
@@ -1921,6 +1958,61 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),
+        ]);
+    }
+    // The theme editor (D889).
+    {
+        use crate::workspace::theme_editor_actions as theme;
+        const IN: &str = "ThemeEditor && !Input";
+        const ROWS: &str = "ThemeEditor && !Input && !choosing";
+        const CHOICES: &str = "ThemeEditor && choosing && !Input";
+        const POINTING: &str = "ThemeEditor && pointing && !Input";
+        const TYPED: &str = "ThemeField > Input";
+        const FIND: &str = "ThemeFind > Input";
+        let by = |by| theme::Adjust { by };
+        rows.extend([
+            vim("space o shift-t", theme::Open, WS),
+            bare("j", theme::SelectNext, IN),
+            all("down", theme::SelectNext, IN),
+            bare("k", theme::SelectPrev, IN),
+            all("up", theme::SelectPrev, IN),
+            bare("g g", theme::SelectFirst, IN),
+            all("home", theme::SelectFirst, IN),
+            bare("shift-g", theme::SelectLast, IN),
+            all("end", theme::SelectLast, IN),
+            bare("h", by(-1), ROWS),
+            all("left", by(-1), ROWS),
+            bare("l", by(1), ROWS),
+            all("right", by(1), ROWS),
+            bare("shift-h", by(-10), ROWS),
+            all("shift-left", by(-10), ROWS),
+            bare("shift-l", by(10), ROWS),
+            all("shift-right", by(10), ROWS),
+            bare("s", theme::NextSlider, ROWS),
+            all("shift-down", theme::NextSlider, ROWS),
+            bare("shift-s", theme::PrevSlider, ROWS),
+            all("shift-up", theme::PrevSlider, ROWS),
+            bare("]", theme::NextTab, ROWS),
+            all("pagedown", theme::NextTab, ROWS),
+            bare("[", theme::PrevTab, ROWS),
+            all("pageup", theme::PrevTab, ROWS),
+            all("enter", theme::Edit, ROWS),
+            bare("e", theme::Edit, ROWS),
+            bare("x", theme::Reset, ROWS),
+            all("delete", theme::Reset, ROWS),
+            bare("f", theme::Fix, ROWS),
+            bare("u", theme::UndoAll, ROWS),
+            bare("p", theme::PointAt, ROWS),
+            all("secondary-s", theme::Save, ROWS),
+            all("escape", theme::Cancel, POINTING),
+            all("enter", theme::Apply, CHOICES),
+            all("escape", theme::Cancel, CHOICES),
+            all("enter", theme::Apply, TYPED),
+            all("escape", theme::Cancel, TYPED),
+            all("down", theme::SelectNext, FIND),
+            all("up", theme::SelectPrev, FIND),
+            all("enter", theme::Apply, FIND),
+            all("escape", theme::Cancel, FIND),
         ]);
     }
     // Timed mutes, and why something notified (D340, D342), with the

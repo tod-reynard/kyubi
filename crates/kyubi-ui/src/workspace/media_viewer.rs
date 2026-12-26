@@ -64,7 +64,8 @@ use crate::accounts;
 use crate::assets::{Icon, icon};
 use crate::picture::{Picture, paint_standing, paint_viewed, viewed_size};
 use crate::snapshot::ViewerSnap;
-use crate::theme::{Tokens, scaled};
+use crate::theme::shape::Depth as _;
+use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, RADIUS_SMALL, Tokens, scaled, spaced};
 
 /// How far a press may move and still be a click, in pixels.
 const CLICK: f32 = 4.;
@@ -1390,9 +1391,9 @@ impl MediaViewer {
                         )
                         .cursor_pointer()
                         .px(scaled(10.))
-                        .py(scaled(4.))
-                        .rounded(scaled(3.))
-                        .border_1()
+                        .py(spaced(4.))
+                        .rounded(RADIUS_SMALL)
+                        .border(OUTLINE)
                         .border_color(t.border)
                         .child("Try again"),
                 )
@@ -1477,8 +1478,8 @@ impl MediaViewer {
                 .items_center()
                 .gap(scaled(6.))
                 .px(scaled(8.))
-                .py(scaled(4.))
-                .rounded(scaled(3.))
+                .py(spaced(4.))
+                .rounded(RADIUS_SMALL)
                 .text_color(t.text_muted)
                 .hover(move |d| d.bg(hover).text_color(text))
                 .child(icon(which, 15.).text_color(t.text_muted))
@@ -1515,7 +1516,7 @@ impl MediaViewer {
                 // As high as the menu has it, which is no higher than
                 // "Reply": the row under the image grows for neither.
                 .h(scaled(28.))
-                .rounded_full()
+                .rounded(PILL)
                 .hover(move |d| d.bg(hover))
         });
         let reactions = {
@@ -1566,8 +1567,8 @@ impl MediaViewer {
             .justify_center()
             .gap(scaled(10.))
             .px(scaled(12.))
-            .py(scaled(5.))
-            .border_t_1()
+            .py(spaced(5.))
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .bg(t.overlay)
             .child(named(
@@ -1594,7 +1595,7 @@ impl MediaViewer {
             Self::button(id, label, action, ws, &self.focus)
                 .flex_none()
                 .p(scaled(6.))
-                .rounded(scaled(3.))
+                .rounded(RADIUS_SMALL)
                 .hover(move |d| d.bg(hover))
                 .child(icon(which, 16.).text_color(colour))
         };
@@ -1699,8 +1700,8 @@ impl MediaViewer {
             .items_center()
             .gap(scaled(6.))
             .pl(scaled(12.))
-            .py(scaled(5.))
-            .border_b_1()
+            .py(spaced(5.))
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .bg(t.overlay)
             .children(of_message)
@@ -1728,7 +1729,7 @@ impl MediaViewer {
                     .child(
                         div()
                             .p(scaled(6.))
-                            .rounded(scaled(3.))
+                            .rounded(RADIUS_SMALL)
                             .group_hover("media-viewer-close", |d| d.bg(t.hover))
                             .child(icon(Icon::Close, 16.).text_color(t.text_muted)),
                     ),
@@ -1835,11 +1836,11 @@ impl Render for MediaViewer {
                         .min_w_0()
                         .occlude()
                         .p(scaled(4.))
-                        .rounded(scaled(6.))
-                        .border_1()
+                        .rounded(RADIUS_CONTROL)
+                        .border(OUTLINE)
                         .border_color(t.divider)
                         .bg(t.overlay)
-                        .shadow_lg()
+                        .floats()
                         .text_size(scaled(12.))
                         .child(message),
                 )
@@ -1888,7 +1889,7 @@ impl Render for MediaViewer {
                 .max_h(scaled(96.))
                 .overflow_hidden()
                 .px(scaled(16.))
-                .py(scaled(6.))
+                .py(spaced(6.))
                 .text_center()
                 .child(crate::emoji::text(text))
         });
@@ -2038,7 +2039,7 @@ impl Render for MediaViewer {
             )
             .children(bars)
             .children(under)
-            .children(ask.map(|ask| div().flex_none().px(scaled(12.)).pb(scaled(8.)).child(ask)))
+            .children(ask.map(|ask| div().flex_none().px(scaled(12.)).pb(spaced(8.)).child(ask)))
             .children(answers)
             .when(picking, |d| d.child(div().absolute().inset_0().occlude()))
             .into_any_element()

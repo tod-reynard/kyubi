@@ -71,6 +71,7 @@ const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
 const TASKS: &str = "Background tasks";
 const PRIVACY: &str = "Privacy";
+const THEME: &str = "Theme";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
@@ -96,8 +97,10 @@ const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_TASKS: &str = "BackgroundTasks";
 /// Where a command that goes on has its question or its row.
-const AT_TASK: &str = "BackgroundTasks || Acting || RoomsQuestion || manage_saving";
+const AT_TASK: &str =
+    "BackgroundTasks || Acting || RoomsQuestion || DeletingMessages || manage_saving";
 const IN_PRIVACY: &str = "PrivacyDashboard";
+const IN_THEME: &str = "ThemeEditor";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
@@ -286,6 +289,49 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
+    each(APP, ANYWHERE, "appearance::SelectTheme", themes),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::UseKyubiTheme",
+        "Use Kyubi's own theme",
+        "colours look reset default",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::RemoveOwnColours",
+        "Remove your own colours",
+        "theme look reset custom",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::OpenThemesFolder",
+        "Open the folder of your themes",
+        "colours look file add install",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::ReloadThemes",
+        "Read your themes again",
+        "reload refresh colours look file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::UseThemeFonts",
+        "Use the fonts that the theme brings",
+        "typeface allow yes trust",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::KeepOwnFonts",
+        "Keep Kyubi's own fonts in place of the theme's",
+        "typeface refuse no deny",
+    ),
     found_by(
         APP,
         ANYWHERE,
@@ -470,6 +516,62 @@ pub(crate) const ROWS: &[Row] = &[
         "privacy::OpenDashboard",
         "Open the privacy dashboard",
         "security audit exposure findings sessions address",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "theme_editor::Open",
+        "Edit the theme",
+        "editor colours colors fonts icons corners shape appearance",
+    ),
+    each(THEME, IN_THEME, "theme_editor::ShowTab", theme_tabs),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Edit",
+        "Type or choose the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Fix",
+        "Make the selected colour readable",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::PointAt",
+        "Point at a colour in the window",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Reset",
+        "Take back the change of the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::UndoAll",
+        "Take back every change that is not saved",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Save",
+        "Save the changes in your own theme",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::SaveAsNew",
+        "Save the changes as a new theme",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::PutAside",
+        "Put your own copy of the theme aside",
     ),
     each(PRIVACY, IN_PRIVACY, "privacy::Fix", fix_findings),
     one(
@@ -826,6 +928,10 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
     ),
+    on_reactable(
+        "timeline::ShowLinks",
+        "Show what the selected message's links name",
+    ),
     on_message(
         "timeline::ViewSource",
         "Show or hide the selected message's source",
@@ -859,6 +965,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Timeline || ThreadPanel",
         "timeline::ReturnToRow",
         "Go back to the message selected before",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::MarkRead",
+        "Mark the room read",
     ),
     one(
         ROOM,
@@ -1409,11 +1521,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Connect the account as before",
     ),
     // The account manager.
-    one(
+    found_by(
         ACCOUNTS,
         IN_ACCOUNTS,
         "account_manager::RenameDevice",
         "Rename the selected account's device",
+        "remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
@@ -1428,7 +1541,7 @@ pub(crate) const ROWS: &[Row] = &[
         IN_DEVICES,
         "account_devices::Rename",
         "Rename the selected device",
-        "session",
+        "session remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
@@ -1578,6 +1691,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_SETTINGS,
         "settings_editor::Reset",
         "Reset the selected setting here",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::CopyLink",
+        "Copy a link to the selected setting",
     ),
     one(
         SETTINGS,
@@ -1886,6 +2005,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
+    ("theme_editor::SelectFirst", "Go to the first value"),
     ("source::ScrollToTop", "Go to the top"),
     ("media_viewer::Top", "Go to the top"),
     ("tab_group::FocusDown", "Go to the group below"),
@@ -2089,6 +2209,18 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn themes(offer: &Offer) -> Vec<Filled> {
+    let themes = offer.themes.iter().cloned();
+    themes
+        .map(|(theme, name)| {
+            filled(
+                appearance::SelectTheme { theme },
+                format!("Use the theme {name}"),
+            )
+        })
+        .collect()
+}
+
 fn theme_modes(_: &Offer) -> Vec<Filled> {
     use appearance::{Mode, SetMode};
     [
@@ -2148,6 +2280,19 @@ fn fix_findings(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(way, title)| filled(Fix { finding: None, way }, title))
+    .collect()
+}
+
+fn theme_tabs(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::theme_editor_actions::{ShowTab, TabArg};
+    [
+        (TabArg::Colours, "Show the theme's colours"),
+        (TabArg::Shape, "Show the theme's shape"),
+        (TabArg::Text, "Show the theme's fonts"),
+        (TabArg::Icons, "Show the theme's icons"),
+    ]
+    .into_iter()
+    .map(|(tab, title)| filled(ShowTab { tab }, title))
     .collect()
 }
 

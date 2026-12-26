@@ -50,7 +50,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.media.autoload_other_servers",
         "privacy.media.check_own",
         "privacy.media.mark_exposed",
-        "privacy.receipts.public",
+        "privacy.receipts.send",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
         "privacy.attachments.keep_filenames",
@@ -161,7 +161,7 @@ fn defaults_are_the_documented_ones() {
         ("privacy.media.autoload_other_servers", json!(true)),
         ("privacy.media.check_own", json!("downloaded")),
         ("privacy.media.mark_exposed", json!(false)),
-        ("privacy.receipts.public", json!(false)),
+        ("privacy.receipts.send", json!("private")),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
         ("privacy.attachments.keep_filenames", json!(false)),
@@ -236,6 +236,7 @@ fn documented_scopes_and_merge_kinds() {
         .map(|m| m.key)
         .collect();
     let mut expected = [
+        "appearance.fonts.files",
         "log.filter",
         "keymap.preset",
         "keymap.modal",

@@ -32,6 +32,7 @@ use kyubi_decoder::{Decoder, Kind, NotDecoded};
 
 use crate::device_px::{device_span, thumbnail_size};
 use crate::theme::scaled;
+use crate::theme::shape::Corner;
 
 /// How many sizes of one picture are kept: a window moved to a display of
 /// another scale, a zoom, or a picture drawn at two sizes at once (the rail
@@ -181,7 +182,7 @@ pub(crate) enum Cut {
     /// Square corners.
     Square,
     /// Corners rounded by this radius.
-    Rounded(Rems),
+    Rounded(Corner),
     /// Round: corners of half the shorter side.
     Round,
 }
@@ -400,7 +401,7 @@ fn nothing(canvas: Canvas<()>) -> Canvas<()> {
 }
 
 /// The application's decoder, or the one a test has set.
-fn decoder(cx: &App) -> Decoder {
+pub(crate) fn decoder(cx: &App) -> Decoder {
     THUMBNAILS
         .with(|thumbnails| thumbnails.borrow().decoder.clone())
         .or_else(|| {
@@ -408,6 +409,14 @@ fn decoder(cx: &App) -> Decoder {
             Some(accounts.0.decoder())
         })
         .unwrap_or_default()
+}
+
+/// Has this thread's test decode in its own process.
+#[cfg(test)]
+pub(crate) fn decode_in_process() {
+    THUMBNAILS.with_borrow_mut(|thumbnails| {
+        thumbnails.decoder = Some(Decoder::in_process());
+    });
 }
 
 /// Has `bytes` decoded unless it is or will be, and the windows drawn again

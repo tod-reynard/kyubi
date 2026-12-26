@@ -24,6 +24,7 @@ default-members = [
   "crates/kyubi-feature-reporting",
   "crates/kyubi-feature-spaces",
   "crates/kyubi-feature-threads",
+  "crates/kyubi-fonts",
   "crates/kyubi-matrix",
   "crates/kyubi-media",
   "crates/kyubi-net",
@@ -56,6 +57,7 @@ kyubi-feature-polls = { path = "crates/kyubi-feature-polls" }
 kyubi-feature-reporting = { path = "crates/kyubi-feature-reporting" }
 kyubi-feature-spaces = { path = "crates/kyubi-feature-spaces" }
 kyubi-feature-threads = { path = "crates/kyubi-feature-threads" }
+kyubi-fonts = { path = "crates/kyubi-fonts" }
 kyubi-matrix = { path = "crates/kyubi-matrix" }
 kyubi-media = { path = "crates/kyubi-media" }
 kyubi-net = { path = "crates/kyubi-net" }
@@ -118,6 +120,12 @@ futures-executor = { version = "0.3.34", default-features = false, features = ["
 futures-util = { version = "0.3.34", default-features = false }
 tokio = "1.54.1"
 
+# Cleaning the font files of themes (D888), in kyubi-fonts only: the OpenType
+# Sanitizer with the decompressors that are written in Rust, and what writes a
+# font without its programs.
+fontsan = { version = "0.8.0", default-features = false, features = ["libz-rs", "wuff"] }
+write-fonts = { version = "0.56.0", features = ["read"] }
+
 # HTTP, in kyubi-net only. No system-proxy, no native TLS (D20).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "socks", "http2", "gzip", "stream"] }
 # The TLS configuration kyubi-net hands to reqwest, which has no option for
@@ -145,6 +153,7 @@ notify = "9.0.0"
 notify-debouncer-full = "0.8.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
+roxmltree = { version = "0.21.2", default-features = false, features = ["std"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "2.2.0"
@@ -216,6 +225,9 @@ unicode-segmentation = "1.13.3"
 # completion and the emoji picker (D410, D411), in kyubi-ui only, at the
 # version matrix-sdk-ui brings.
 emojis = "0.9.1"
+# The arithmetic and the units of `/calculate` and `/convert` (D465), in
+# kyubi-ui only. No dependencies, no I/O.
+fend-core = "1.5.9"
 directories = "6.0.0"
 # The Windows icon resource of the kyubi binary (its build script): the
 # version gpui already locks for its manifest. A build-dependency only.
@@ -254,13 +266,21 @@ block2 = "0.6.2"
 # the taskbar's icon (D832): the version ashpd has, so the lockfile gains no
 # crate.
 zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+# The connection to the user's message bus (D990): the runtime zbus uses for
+# it, and the hand-over of an open socket. Both are zbus's own versions.
+async-io = "2.6"
+rustix = { version = "1.1", features = ["net"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 x11rb = "0.13.2"
 
-# SQLite with page encryption in place of plain SQLite (D630).
 [patch.crates-io]
+# The desktop portal and the keyring over a connection that kyubi gives them
+# (D990).
+ashpd = { path = "crates/ashpd" }
+zbus-secret-service-keyring-store = { path = "crates/zbus-secret-service-keyring-store" }
+# SQLite with page encryption in place of plain SQLite (D630).
 libsqlite3-sys = { path = "crates/libsqlite3-sys" }
 # A blocked device gets no key, whatever `encryption.send_to` is (D444).
 matrix-sdk-crypto = { path = "crates/matrix-sdk-crypto" }
@@ -373,6 +393,7 @@ libsqlite3-sys = { opt-level = 3 }
 fdeflate = { opt-level = 3 }
 image = { opt-level = 3 }
 image-webp = { opt-level = 3 }
+kyubi-fonts = { opt-level = 3 }
 kyubi-media = { opt-level = 3 }
 moxcms = { opt-level = 3 }
 png = { opt-level = 3 }

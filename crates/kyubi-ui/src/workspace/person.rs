@@ -68,12 +68,12 @@ use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text, UNNAMED_PERSON};
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, MONO};
 use crate::clipboard;
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced};
 
 /// Why a device of the user's own is not blocked.
 const OWN_DEVICE: &str = "Refused: this is a device of your own, which you can sign out instead";
@@ -1394,7 +1394,7 @@ impl Workspace {
             .children(self.person_banner(p, whom, details))
             .child(
                 column()
-                    .pt(scaled(16.))
+                    .pt(spaced(16.))
                     .flex()
                     .flex_col()
                     .gap(scaled(16.))
@@ -1470,7 +1470,7 @@ impl Workspace {
         let spaces = self.shared_with(whom).map_or(0, |with| with.spaces.len());
         if spaces > 0 {
             let head = self.person_heading(p, "spaces", "Spaces you share", Some(spaces));
-            lines.insert(rooms, column().pt(scaled(16.)).child(head));
+            lines.insert(rooms, column().pt(spaced(16.)).child(head));
         }
         // The spaces stand after their heading.
         if let Some(at) = selected {
@@ -1479,12 +1479,12 @@ impl Workspace {
         children.append(&mut lines);
         let body = div()
             .id(SharedString::from(format!("person-{p}-body")))
-            .pb(scaled(16.))
+            .pb(spaced(16.))
             .child(top)
             .children(children)
             .children(self.many_shared(whom).then(|| {
                 let all = view.is_some_and(|v| v.rooms);
-                column().pt(scaled(8.)).flex().child(self.info_button(
+                column().pt(spaced(8.)).flex().child(self.info_button(
                     (PERSON_VIEW, p),
                     "all_rooms",
                     if all {
@@ -1553,7 +1553,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(6.))
-            .pb(scaled(4.))
+            .pb(spaced(4.))
             .text_size(scaled(13.))
             .child(
                 div()
@@ -1588,7 +1588,7 @@ impl Workspace {
                 .w_full()
                 .max_w(scaled(WIDTH))
                 .px(scaled(16.))
-                .pt(scaled(12.))
+                .pt(spaced(12.))
                 .flex()
                 .child(
                     div()
@@ -1776,7 +1776,7 @@ impl Workspace {
                     said("bio", "About", bio.clone())
                         .p(scaled(12.))
                         .rounded(RADIUS_CONTROL)
-                        .border_1()
+                        .border(OUTLINE)
                         .border_color(t.divider)
                         .bg(t.surface_raised)
                         .child(crate::emoji::text(bio))
@@ -1893,14 +1893,14 @@ impl Workspace {
                 .collect();
             let Text { drawn, label } = text;
             self.person_status(p, "device_names", label.into())
-                .py(scaled(4.))
+                .py(spaced(4.))
                 .child(id_text(drawn, &ids))
         });
         div()
             .flex()
             .flex_col()
             .child(self.person_heading(p, "devices", "Devices", Some(details.devices.len())))
-            .children(note.map(|note| self.person_note(p, "devices_state", note).py(scaled(4.))))
+            .children(note.map(|note| self.person_note(p, "devices_state", note).py(spaced(4.))))
             .children(names)
     }
 
@@ -1941,7 +1941,7 @@ impl Workspace {
     /// The buttons under the devices.
     fn devices_foot(&self, p: u64, details: &PersonDetails, all: bool) -> Div {
         div()
-            .pt(scaled(8.))
+            .pt(spaced(8.))
             .flex()
             .flex_row()
             .flex_wrap()
@@ -2008,9 +2008,9 @@ impl Workspace {
                 DeviceReads::Reads | DeviceReads::OnRequest
             );
         let (mark, ink) = if good {
-            (Icon::Lock, t.success)
+            (Icon::Lock, Mark::Safe)
         } else {
-            (Icon::ShieldWarning, t.warning)
+            (Icon::ShieldWarning, Mark::Careful)
         };
         div()
             .id(SharedString::from(format!("person-{p}-device-{at}")))
@@ -2022,14 +2022,18 @@ impl Workspace {
             .when(selected, StatefulInteractiveElement::aria_active_descendant)
             .when(selected, |d| d.bg(t.selection))
             .px(scaled(6.))
-            .py(scaled(7.))
+            .py(spaced(7.))
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(10.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
-            .child(icon(mark, 15.).text_color(ink))
+            .child(if selected {
+                mark_icon(t, mark, 15., ink, &[t.selection])
+            } else {
+                mark_icon(t, mark, 15., ink, &t.grounds())
+            })
             .child(
                 div()
                     .flex_1()
@@ -2105,9 +2109,9 @@ impl Workspace {
             .cursor_pointer()
             .flex_none()
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .hover(|d| d.border_color(t.border))
             .text_size(scaled(12.))
@@ -2181,12 +2185,12 @@ impl Workspace {
         if details.own {
             return None;
         }
-        let note = self.shared_note(whom, details);
+        let note = self.rooms_note(whom, details);
         let count = self.shared_with(whom).map_or(0, |with| with.rooms.len());
         Some(
             div()
                 .child(self.person_heading(p, "rooms", "Rooms you share", Some(count)))
-                .children(note.map(|note| self.person_note(p, "rooms_state", note).py(scaled(4.)))),
+                .children(note.map(|note| self.person_note(p, "rooms_state", note).py(spaced(4.)))),
         )
     }
 
@@ -2282,7 +2286,7 @@ impl Workspace {
             rooms_asked: details.map(|d| d.mutual_asked.name()),
             rooms_note: details
                 .filter(|d| !d.own)
-                .and_then(|d| self.shared_note(whom, d)),
+                .and_then(|d| self.rooms_note(whom, d)),
             selected: self
                 .selected_mutual(key)
                 .and_then(|at| self.drawn_shared(key).0.get(at).map(|s| s.number)),

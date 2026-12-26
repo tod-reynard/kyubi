@@ -110,7 +110,7 @@ use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::palette::fold;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, row_height, scaled, spaced};
 
 /// The view name in accessibility IDs, and its key context.
 pub(super) const MEMBERS_VIEW: &str = "members";
@@ -488,7 +488,9 @@ const fn role_heading(role: MemberRole) -> &'static str {
 }
 
 /// How high one line of a members list is, in design pixels.
-const MEMBER_LINE: f32 = 38.;
+fn member_line() -> f32 {
+    row_height(38., 30.)
+}
 /// How much higher a line is that has somebody's reason to ask.
 const REASON_LINE: f32 = 16.;
 
@@ -496,8 +498,8 @@ const REASON_LINE: f32 = 16.;
 /// needs them.
 fn line_height(list: Membership) -> f32 {
     match list {
-        Membership::Asking => MEMBER_LINE + REASON_LINE,
-        _ => MEMBER_LINE,
+        Membership::Asking => member_line() + REASON_LINE,
+        _ => member_line(),
     }
 }
 
@@ -1845,7 +1847,7 @@ impl Workspace {
             .w_full()
             .h(scaled(height))
             .px(scaled(12.))
-            .pb(scaled(3.))
+            .pb(spaced(3.))
             .flex()
             .flex_row()
             .items_end()
@@ -2004,11 +2006,16 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(scaled(3.))
-                        .border_1()
+                        .rounded(RADIUS_SMALL)
+                        .border(OUTLINE)
                         .border_color(if marked { t.accent } else { t.border })
                         .when(marked, |d| {
-                            d.child(div().size(scaled(6.)).rounded(scaled(1.)).bg(t.accent))
+                            d.child(
+                                div()
+                                    .size(scaled(6.))
+                                    .rounded(crate::theme::shape::Corner::Small(1.))
+                                    .bg(t.accent),
+                            )
                         }),
                 )
             })
@@ -2189,7 +2196,7 @@ impl Workspace {
                 .aria_label(text)
                 .accessibility_id(format!("{id}.{part}"))
                 .px(scaled(12.))
-                .py(scaled(6.))
+                .py(spaced(6.))
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
                 .child(text)
@@ -2221,7 +2228,7 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .border_b_1()
+                    .border_b(OUTLINE)
                     .border_color(t.divider)
                     .child(
                         div()
@@ -2393,7 +2400,7 @@ impl Workspace {
                 )
                 .cursor_pointer()
                 .px(scaled(6.))
-                .py(scaled(2.))
+                .py(spaced(2.))
                 .rounded(RADIUS_CONTROL)
                 .text_size(scaled(11.))
                 .text_color(if on || waits { t.text } else { t.text_muted })
@@ -2464,7 +2471,7 @@ impl Workspace {
                 .items_center()
                 .gap(scaled(5.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .child(
                     div()

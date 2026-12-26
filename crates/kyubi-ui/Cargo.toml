@@ -15,6 +15,7 @@ accesskit.workspace = true
 anyhow.workspace = true
 emojis.workspace = true
 eyeball-im.workspace = true
+fend-core.workspace = true
 # The type GPUI's platform trait answers file prompts with
 # (`platform.rs`, D640).
 futures-channel.workspace = true
@@ -28,6 +29,7 @@ image = { workspace = true, features = ["bmp"] }
 jiff.workspace = true
 kyubi-core.workspace = true
 kyubi-decoder.workspace = true
+kyubi-fonts.workspace = true
 kyubi-feature-api.workspace = true
 kyubi-matrix.workspace = true
 # Pictures resized to the device pixels they cover, and modules'

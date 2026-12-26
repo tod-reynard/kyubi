@@ -36,7 +36,7 @@ use super::Workspace;
 use super::key_tip::{Acts, KeyTip};
 use crate::a11y::Pressables;
 use crate::snapshot::HintSnap;
-use crate::theme::{Tokens, scaled};
+use crate::theme::{OUTLINE, RADIUS_SMALL, Tokens, scaled};
 
 /// An element that has a key, as this frame draws it.
 #[derive(Clone)]
@@ -210,8 +210,8 @@ fn draw(tokens: &Tokens, words: String, bright: bool) -> AnyElement {
     div()
         .child(crate::paint::overlay_mark())
         .px(scaled(4.))
-        .rounded(scaled(3.))
-        .border_1()
+        .rounded(RADIUS_SMALL)
+        .border(OUTLINE)
         .border_color(if bright { back } else { tokens.divider })
         .bg(back)
         .text_color(text)

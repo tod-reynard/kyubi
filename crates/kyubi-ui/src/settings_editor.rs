@@ -39,12 +39,14 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::{
     Action, App, BorrowAppContext as _, Entity, EntityId, FocusHandle, Focusable as _,
     ListAlignment, ListState, ScrollHandle, Subscription, Window, px,
 };
 use gpui_base::input::InputState;
+use kyubi_core::app_link::{LinkGuard, LinkInput, guarded};
 use kyubi_core::members::selection_after;
 use kyubi_core::navigator::Step;
 use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
@@ -53,7 +55,7 @@ use kyubi_matrix::account::room_settings::RoomChange;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
-use kyubi_settings::shape::{Shape, one_line};
+use kyubi_settings::shape::{Choice, Shape, one_line};
 use kyubi_settings::store::{
     Context, ContextStack, FileId, Inspection, LayerReport, Origin, Place, Role as LayerRole,
     Settings, SettingsError,
@@ -66,10 +68,12 @@ use serde_json::Value;
 
 use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
+use crate::matching::best;
 use crate::palette::fold;
 use crate::settings::SettingsGlobal;
 use crate::workspace::move_in;
 
+pub(crate) mod choices;
 mod render;
 
 pub use render::{Asked, Drawing, TabView, render};
@@ -104,6 +108,9 @@ gpui::actions!(
         /// Remove the selected setting from the edited scope's file, so
         /// broader scopes show through.
         Reset,
+        /// Copy a link to the selected setting, which opens it in Kyubi for
+        /// whoever clicks it. It names the setting and never its value.
+        CopyLink,
         /// Type in the search field.
         FocusSearch,
         /// Go from the search field to the settings it lists.
@@ -332,6 +339,10 @@ pub fn target_name(target: &Target) -> String {
     }
 }
 
+/// The origin of a value that the theme gives in the place of the default
+/// (D886).
+const THEME: &str = "theme";
+
 /// The layer origin a target's file section is read as.
 fn target_origin(target: &Target) -> Option<Origin> {
     match target {
@@ -438,7 +449,7 @@ pub type Names = [(String, Text)];
 
 /// What the registry says about a setting, in the form the editor uses. It
 /// never changes, so it is made once for each setting.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     /// The form of its values, which picks its widget.
     pub shape: Shape,
@@ -455,6 +466,19 @@ pub struct Facts {
 /// folded as the palette folds.
 fn searched(text: &str) -> Vec<u32> {
     fold(&one_line(text))
+}
+
+/// The most values a list shows without a field to find one by typing.
+pub(crate) const SHORT: usize = 12;
+
+/// The places in `choices` of those that fit `sought`, the best first (D551).
+pub(crate) fn fitting(choices: &[Choice], sought: &str) -> Vec<usize> {
+    let sought = searched(sought);
+    if sought.is_empty() {
+        return (0..choices.len()).collect();
+    }
+    let names: Vec<Vec<u32>> = choices.iter().map(|c| searched(&c.label)).collect();
+    best(&sought, &names)
 }
 
 /// The scopes a file section can stand for, for the `@scope:` tags.
@@ -502,6 +526,19 @@ impl Facts {
             tags: tags.iter().map(|t| searched(t)).collect(),
             shape: Shape::of(meta),
             description,
+        }
+    }
+
+    /// The facts of `meta` as they are now: a theme is chosen among those
+    /// there are (D880).
+    fn now(meta: &'static SettingMeta, group: Option<&SettingGroup>) -> Rc<Self> {
+        let facts = Self::of(meta, group);
+        match crate::theme::library::choices(meta.key) {
+            Some(themes) => Rc::new(Self {
+                shape: Shape::Choice(themes),
+                ..(*facts).clone()
+            }),
+            None => facts,
         }
     }
 
@@ -607,10 +644,13 @@ impl RowView {
             .map(|code| format!("No file of this editor may hold it ({code})"))
     }
 
-    /// The value at place `at` of the row's list of values.
-    pub fn choice(&self, at: usize) -> Option<String> {
+    /// The value at place `at` of those in the row's list that fit `sought`.
+    pub fn choice(&self, sought: &str, at: usize) -> Option<String> {
         match &self.facts.shape {
-            Shape::Choice(choices) => choices.get(at).map(|c| c.value.clone()),
+            Shape::Choice(choices) => {
+                let at = *fitting(choices, sought).get(at)?;
+                choices.get(at).map(|c| c.value.clone())
+            }
             _ => None,
         }
     }
@@ -636,6 +676,7 @@ impl RowView {
         });
         if let Some(origin) = from {
             notes.push(match origin.strip_prefix(UNREAD) {
+                None if origin == THEME => "From the theme".to_owned(),
                 Some(lost) => format!(
                     "The settings for {} could not be read, so the safest value is used",
                     layer_label(lost)
@@ -877,6 +918,14 @@ fn group_of(settings: &Settings, key: &str) -> Option<&'static SettingGroup> {
         .find(|g| g.metas.iter().any(|m| m.key == key))
 }
 
+/// The heading and the title of the setting `key` names, or nothing where
+/// this Kyubi has no such setting.
+pub fn called(settings: &Settings, key: &str) -> Option<(&'static str, &'static str)> {
+    let group = group_of(settings, key)?;
+    let meta = group.metas.iter().find(|m| m.key == key)?;
+    Some((section_of(Some(group), false).1, meta.title))
+}
+
 /// The prefix of every module's `features.<id>` flag, which are groups of
 /// one setting each.
 const FEATURES: &str = "features";
@@ -1035,6 +1084,8 @@ impl Theirs<'_> {
 /// the editor's scopes holds it and takes a change.
 struct Found {
     inspection: Inspection,
+    /// Whether the theme gives the default.
+    themed: bool,
     /// The name of each of the inspection's layers.
     names: Vec<String>,
     /// The place among the layers of the one that holds `here`.
@@ -1137,6 +1188,7 @@ impl Found {
             },
             also_set_in,
             overriding,
+            themed: stack.is_themed(meta.key),
             inspection,
         })
     }
@@ -1163,6 +1215,8 @@ impl Found {
         let held = setting.own.is_some();
         Self {
             inspection,
+            // No theme gives a room or a space a value.
+            themed: false,
             names,
             own: setting.layer.filter(|_| held),
             here: setting.own.clone(),
@@ -1209,13 +1263,16 @@ fn row(
         title: meta.title,
         section,
         section_title,
-        facts: Facts::of(meta, group),
+        facts: Facts::now(meta, group),
         value: shown(&inspection.value),
         default: shown(&inspection.default),
         managed_by: inspection
             .locked
             .then(|| winner.clone().unwrap_or_else(|| "policy".to_owned())),
-        origin: winner.unwrap_or_else(|| "default".to_owned()),
+        origin: winner.unwrap_or_else(|| {
+            let own = if found.themed { THEME } else { "default" };
+            own.to_owned()
+        }),
         set_in: found.set_in,
         reset_in: found.reset_in,
         here: found.here.as_ref().map(shown),
@@ -1258,7 +1315,7 @@ pub enum Mode {
     /// The selected setting's value field.
     Field,
     /// The list of the selected setting's values, with the place of the one
-    /// selected in it.
+    /// selected among those that fit what is typed.
     Choices(usize),
 }
 
@@ -1274,8 +1331,12 @@ pub struct EditorState {
     pub mode: Mode,
     /// What the editor last said.
     pub message: Option<Message>,
-    /// The value field.
+    /// The value field, and the one that finds a value in a long list.
     pub input: Entity<InputState>,
+    /// What is typed to find a value in the open list.
+    sought: String,
+    /// Whether the open list is long enough to have that field.
+    finding: bool,
     /// The search field.
     pub search: Entity<InputState>,
     /// The drawn list: one item for each heading and each row.
@@ -1297,12 +1358,17 @@ pub struct EditorState {
     /// typed in ([`Self::opened`]). Another one is refused until the row
     /// shows what the first did.
     saving: Option<u64>,
+    /// Set while a link's opening of a setting may still catch a key or a
+    /// click meant for something else (D710), with the time `made` counts.
+    guard: Option<LinkGuard>,
+    /// What the guard's times count from.
+    made: Instant,
     /// How many times the value field was opened.
     opened: u64,
     /// Whether it asks before a room loses its own settings
     /// (`room::ResetSettings`).
     pub resetting: bool,
-    _searching: Subscription,
+    _typing: [Subscription; 2],
 }
 
 /// How a frame scrolls the list to the selected row.
@@ -1324,12 +1390,14 @@ const OVERDRAW: f32 = 400.;
 impl EditorState {
     /// A fresh editor that shows `tab`: `input` is its value field and
     /// `search` its search field, whose edits `searching` reports to
-    /// [`EditorState::searched`].
+    /// [`EditorState::searched`], as it does those of `input` to
+    /// [`EditorState::seek`].
     pub fn new(
         tab: Tab,
+        made: Instant,
         input: Entity<InputState>,
         search: Entity<InputState>,
-        searching: Subscription,
+        typing: [Subscription; 2],
     ) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         let scrolled = Rc::new(Cell::new(false));
@@ -1341,17 +1409,21 @@ impl EditorState {
             mode: Mode::Rows,
             message: None,
             input,
+            sought: String::new(),
+            finding: false,
             search,
             list,
             items: RefCell::default(),
             reveal: Cell::default(),
+            guard: None,
+            made,
             sections: ScrollHandle::new(),
             scrolled,
             marked: Cell::default(),
             saving: None,
             opened: 0,
             resetting: false,
-            _searching: searching,
+            _typing: typing,
         }
     }
 
@@ -1419,7 +1491,27 @@ impl EditorState {
 
     /// The field that has the keys, when the rows do not.
     pub fn field_handle(&self, cx: &App) -> Option<FocusHandle> {
-        self.editing().then(|| self.input.read(cx).focus_handle(cx))
+        let typed_in = self.editing() || self.finding();
+        typed_in.then(|| self.input.read(cx).focus_handle(cx))
+    }
+
+    /// Whether a list of values is open with a field that finds one.
+    pub fn finding(&self) -> bool {
+        self.choosing() && self.finding
+    }
+
+    /// What is typed to find a value in the open list.
+    pub fn sought(&self) -> &str {
+        if self.finding() { &self.sought } else { "" }
+    }
+
+    /// After an edit of the value field: a list of values shows those that
+    /// fit `text`, with the best one selected.
+    pub fn seek(&mut self, text: &str) {
+        if self.finding() && self.sought != text {
+            text.clone_into(&mut self.sought);
+            self.mode = Mode::Choices(0);
+        }
     }
 
     /// After an edit of the search field: what was open on a row is closed,
@@ -1435,6 +1527,30 @@ impl EditorState {
         self.tab = tab;
         self.mode = Mode::Rows;
         self.message = None;
+    }
+
+    /// The time `cx` has, as the guard counts it.
+    fn clock(&self, cx: &App) -> u64 {
+        let now = cx.background_executor().now();
+        u64::try_from(now.saturating_duration_since(self.made).as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Whether `input` acts, by the core's rule for a setting that a link
+    /// opened (KL-9 to KL-12).
+    pub fn admits(&mut self, input: LinkInput, cx: &App) -> bool {
+        let answer = guarded(self.guard, input, self.clock(cx));
+        self.guard = answer.guard;
+        answer.acts
+    }
+
+    /// Says why a key or a press that would have changed the setting did
+    /// nothing.
+    pub fn say_held_back(&mut self) {
+        self.message = Some(Message {
+            error: false,
+            text: FROM_A_LINK.to_owned(),
+            key: self.selected,
+        });
     }
 
     /// Selects `key`'s row and closes what was open on another, so that the
@@ -1455,6 +1571,10 @@ impl EditorState {
         });
     }
 }
+
+/// Said where a key or a click might have been meant for something else than
+/// the setting that a link opened.
+const FROM_A_LINK: &str = "A link opened this setting. Press again to change it";
 
 /// Said about a second change to a room's settings while the first is out.
 pub const STILL_SAVING: &str = "The last change is still being saved";
@@ -1495,6 +1615,9 @@ pub enum EditorAction {
     Step(Step),
     /// Select the row of a key.
     Select(String),
+    /// Select the row of a key for a link that names it (D710), and end a
+    /// search that hides it.
+    Show(String),
     /// Move to another section's first row.
     Section(Step),
     /// Select the first row of this section.
@@ -1520,6 +1643,26 @@ pub enum EditorAction {
     LeaveSearch,
     /// Empty the search field and give the rows the keys.
     ClearSearch,
+}
+
+impl EditorAction {
+    /// What the action is to the guard of a setting that a link opened, or
+    /// nothing for the link itself.
+    fn input(&self) -> Option<LinkInput> {
+        match self {
+            Self::Show(_) => None,
+            Self::Step(_)
+            | Self::Section(_)
+            | Self::Cancel
+            | Self::FocusSearch
+            | Self::LeaveSearch
+            | Self::ClearSearch => Some(LinkInput::Choose),
+            // A press names what it is on: a setting, a section, or a
+            // setting's control and value.
+            Self::Select(_) | Self::SelectSection(_) | Self::Set { .. } => Some(LinkInput::Click),
+            Self::Edit | Self::Apply | Self::Reset => Some(LinkInput::Key),
+        }
+    }
 }
 
 /// A change to a room's or a space's own settings, for its account to make
@@ -1583,6 +1726,16 @@ pub fn act(
     window: &mut Window,
     cx: &mut App,
 ) -> Outcome {
+    if !action.input().is_none_or(|input| state.admits(input, cx)) {
+        // The second click of a double click on a row says nothing.
+        if !matches!(
+            action,
+            EditorAction::Select(_) | EditorAction::SelectSection(_)
+        ) {
+            state.say_held_back();
+        }
+        return Outcome::default();
+    }
     let query = state.query(cx);
     let Some(settings) = cx.try_global::<SettingsGlobal>().map(|g| &g.0) else {
         state.fail(None, "No settings store in this window");
@@ -1610,12 +1763,28 @@ pub fn act(
     match action {
         EditorAction::Step(step) => match (state.mode, row.map(|r| &r.facts.shape)) {
             (Mode::Choices(at), Some(Shape::Choice(choices))) => {
-                state.mode = Mode::Choices(move_in(Some(at), choices.len(), step).unwrap_or(0));
+                let count = fitting(choices, state.sought()).len();
+                state.mode = Mode::Choices(move_in(Some(at), count, step).unwrap_or(0));
+                if state.finding() {
+                    return in_field;
+                }
             }
             _ => state.select(key_at(move_in(place, view.rows.len(), step))),
         },
         EditorAction::Select(key) => match view.order.iter().find(|k| **k == key) {
             Some(key) => state.select(Some(key)),
+            None => state.fail(None, "No setting has this key"),
+        },
+        EditorAction::Show(key) => match view.order.iter().find(|k| **k == key) {
+            Some(key) => {
+                if view.rows.iter().all(|row| row.key != *key) {
+                    state
+                        .search
+                        .update(cx, |search, cx| search.set_value("", window, cx));
+                }
+                state.select(Some(key));
+                state.guard = Some(LinkGuard::opened(state.clock(cx)));
+            }
             None => state.fail(None, "No setting has this key"),
         },
         EditorAction::Section(step) => {
@@ -1658,12 +1827,23 @@ pub fn act(
                         .iter()
                         .position(|c| Some(c.value.as_str()) == row.current.as_str());
                     state.mode = Mode::Choices(now.unwrap_or(0));
+                    state.finding = choices.len() > SHORT;
+                    state.sought.clear();
+                    if state.finding {
+                        state.input.update(cx, |input, cx| {
+                            input.set_placeholder("Type to find one", window, cx);
+                            input.set_value("", window, cx);
+                            input.focus(window, cx);
+                        });
+                        return in_field;
+                    }
                 }
                 shape => {
                     let text = shape.edit_text(&row.current);
                     state.mode = Mode::Field;
                     state.opened += 1;
                     state.input.update(cx, |input, cx| {
+                        input.set_placeholder("", window, cx);
                         input.set_value(text, window, cx);
                         input.select_all(window, cx);
                         input.focus(window, cx);
@@ -1678,9 +1858,10 @@ pub fn act(
             };
             let text = match (state.mode, &row.facts.shape) {
                 (Mode::Field, _) => state.input.read(cx).value().to_string(),
-                (Mode::Choices(at), Shape::Choice(choices)) => match choices.get(at) {
-                    Some(choice) => choice.value.clone(),
-                    None => return Outcome::default(),
+                (Mode::Choices(at), Shape::Choice(_)) => match row.choice(state.sought(), at) {
+                    Some(value) => value,
+                    // Nothing fits what is typed, so the list stays open.
+                    None => return in_field,
                 },
                 _ => return Outcome::default(),
             };
@@ -2233,8 +2414,8 @@ mod tests {
         let settings = load(&dir);
         let listed = |target, query| keys(&shown_in(&settings, &window(), target, query));
         let all = listed(1, "");
-        let receipts = listed(1, "  RECEIPTS\u{a0}public ");
-        assert_eq!(receipts, ["privacy.receipts.public"]);
+        let receipts = listed(1, "  RECEIPTS\u{a0}send ");
+        assert_eq!(receipts, ["composer.read_only", "privacy.receipts.send"]);
         assert_eq!(listed(1, "@id:log.filter"), ["log.filter"]);
         assert_eq!(listed(0, "@modified"), ["composer.send_key"]);
         assert_eq!(listed(1, "@modified"), Vec::<&str>::new());

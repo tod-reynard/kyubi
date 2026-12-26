@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Three hues a third of the circle apart: red-orange, green and violet-blue.
+# Everything else is nearly grey, so that the three can speak.
+# Its high-contrast schemes are made by Kyubi from these two.
+
+name = "Trine"
+description = "Three hues, evenly apart, on quiet grey."
+author = "The Kyubi contributors"
+licence = "GPL-3.0-or-later"
+
+[light]
+background = "#e6e8eb"
+surface = "#f6f7f8"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#818285"
+divider = "#dadbdc"
+text = "#1b1d22"
+text_muted = "#565a61"
+text_disabled = "#96999d"
+link = "#4042bf"
+code_background = "#ebecef"
+accent = "#c43b15"
+on_accent = "#ffffff"
+focus_ring = "#c43b15"
+selection = "#d5d6ee"
+hover = "#e9eaeb"
+danger = "#b41515"
+warning = "#775404"
+success = "#03683b"
+mention_highlight = "#f5e3db"
+unread_badge = "#e0e1e3"
+highlight_badge = "#c43b15"
+own_message = "#eeeff1"
+spoiler = "#cacbcd"
+hint_label_background = "#1b1d22"
+hint_label_text = "#f6f7f8"
+identity = [
+  "#9a3041",
+  "#99341b",
+  "#884402",
+  "#316202",
+  "#036337",
+  "#066251",
+  "#0f56a2",
+  "#444ea5",
+  "#62459f",
+]
+
+[dark]
+background = "#0f1013"
+surface = "#18191c"
+surface_raised = "#222428"
+overlay = "#27292d"
+border = "#737477"
+divider = "#343538"
+text = "#edeef1"
+text_muted = "#abaeb4"
+text_disabled = "#707277"
+link = "#9faefe"
+code_background = "#121316"
+accent = "#fb794a"
+on_accent = "#190c07"
+focus_ring = "#fb794a"
+selection = "#303445"
+hover = "#252629"
+danger = "#ff7e77"
+warning = "#eac25a"
+success = "#5dd68f"
+mention_highlight = "#3a2822"
+unread_badge = "#2d2e31"
+highlight_badge = "#fb794a"
+own_message = "#1f2023"
+spoiler = "#434447"
+hint_label_background = "#edeef1"
+hint_label_text = "#18191c"
+identity = [
+  "#fe9aa2",
+  "#fd9e85",
+  "#f6a56d",
+  "#99cc7c",
+  "#77d199",
+  "#55d4b6",
+  "#8bbeff",
+  "#a6b5ff",
+  "#c0abfe",
+]

@@ -28,13 +28,18 @@
 //! `https://matrix.to/#/` link (ID-9, ID-12) becomes a Matrix link, which
 //! the shell shows as a mention or opens in the app, and no other link does
 //! (HS-3): a `matrix:` target the parser refuses is no link at all, and a
-//! `matrix.to` target it refuses is an ordinary `https` link.
+//! `matrix.to` target it refuses is an ordinary `https` link. A target that
+//! component 141 reads as an app link, `kyubi://` and what follows, becomes an
+//! app link (D710), which the shell shows in Kyubi and never hands to a
+//! browser: such a target has none of the schemes of the other links.
 //!
 //! Text inside a spoiler is never kept outside one (HS-9): the last level
 //! the nesting limit allows is kept for a spoiler, so a spoiler nested as
 //! deep as the limit is still a spoiler. A result with nothing to draw (no
 //! text but white space, no image, no rule) says so, and the shell then
 //! shows `body` (HS-8).
+#[cfg(verus_only)]
+use crate::app_link::{spec_opens_kyubi, spec_parse};
 use crate::ids::{MatrixUri, MxcUri};
 #[cfg(verus_only)]
 use crate::ids::{mxc_uri_ok, spec_parse_link};
@@ -780,7 +785,7 @@ pub closed spec fn spec_starts_with(text: Seq<u8>, prefix: Seq<u8>) -> bool {
 /// HS-2. Whether a link's target has one of the schemes a link may keep:
 /// `https`, `http`, `ftp`, `mailto` or `magnet`, the scheme and its colon
 /// at the very start, in any ASCII case. A `matrix:` target has none of
-/// them (HS-3).
+/// them (HS-3), and neither has an app link.
 pub closed spec fn spec_link_ok(href: Seq<char>) -> bool {
     let bytes = vstd::utf8::encode_utf8(href);
     ||| spec_starts_with(bytes, vstd::utf8::encode_utf8("https:"@))
@@ -794,6 +799,13 @@ pub closed spec fn spec_link_ok(href: Seq<char>) -> bool {
 /// `https://matrix.to/#/` link that component 4's parser accepts.
 pub closed spec fn spec_matrix_link(href: Seq<char>) -> bool {
     spec_parse_link(vstd::utf8::encode_utf8(href)) is Some
+}
+
+/// HS-3. Whether a link's target is an app link: a `kyubi://` address that
+/// component 141's parser accepts, whether this version knows what it opens
+/// or not. It is one as a whole, with nothing trimmed from it.
+pub closed spec fn spec_app_target(href: Seq<char>) -> bool {
+    spec_parse(href) is Some
 }
 
 /// The value of a hexadecimal digit, in either case.
@@ -1022,6 +1034,12 @@ pub ghost enum KindModel {
         /// The target, which component 4's parser accepts.
         href: Seq<char>,
     },
+    /// An app link (`a`): its target names a place in Kyubi, or nothing that
+    /// this version knows (component 141).
+    AppLink {
+        /// The target, which component 141's parser accepts.
+        href: Seq<char>,
+    },
     /// Coloured text (`span` with `data-mx-color`).
     Colour {
         /// The text's colour, adjusted to be readable on the theme's
@@ -1069,6 +1087,7 @@ pub closed spec fn spec_is_inline(kind: KindModel) -> bool {
         | KindModel::Subscript
         | KindModel::Link { .. }
         | KindModel::MatrixLink { .. }
+        | KindModel::AppLink { .. }
         | KindModel::Colour { .. }
         | KindModel::Spoiler { .. } => true,
         _ => false,
@@ -1091,13 +1110,16 @@ pub closed spec fn spec_image(attrs: Seq<HtmlAttr>) -> ClassModel {
 
 /// HS-2, HS-3. What an `a` element becomes: a Matrix link when component
 /// 4's parser accepts its `href` as one, else a link when its `href` has an
-/// allowed scheme, and otherwise its content alone.
+/// allowed scheme, else an app link when component 141's parser accepts it,
+/// and otherwise its content alone.
 pub closed spec fn spec_link(attrs: Seq<HtmlAttr>) -> ClassModel {
     match spec_attr(attrs, "href"@) {
         Some(href) => if spec_matrix_link(href) {
             ClassModel::Element(KindModel::MatrixLink { href })
         } else if spec_link_ok(href) {
             ClassModel::Element(KindModel::Link { href })
+        } else if spec_app_target(href) {
+            ClassModel::Element(KindModel::AppLink { href })
         } else {
             ClassModel::Transparent
         },
@@ -1823,6 +1845,25 @@ pub closed spec fn spec_nothing_to_draw(
     forall|k: int| 0 <= k < tokens.len() ==> !spec_draws(input, #[trigger] tokens[k])
 }
 
+/// HS-3, a second time, in literal terms and of an output alone: the target of
+/// every app link opens with `kyubi://` and holds only printable ASCII
+/// (`spec_opens_kyubi`), so it is no address of the web, of mail or of a file;
+/// and the target of every other link starts with no `k`, so whoever hands the
+/// targets of `Link` nodes to a browser hands it no app link.
+pub closed spec fn spec_app_links_apart(tokens: Seq<RichTokenModel>) -> bool {
+    forall|k: int|
+        0 <= k < tokens.len() ==> match #[trigger] tokens[k] {
+            RichTokenModel::Open { kind: KindModel::AppLink { href }, .. } => spec_opens_kyubi(
+                href,
+            ),
+            RichTokenModel::Open { kind: KindModel::Link { href }, .. } => href.len() > 0 && href[0]
+                != 'k' && href[0] != 'K',
+            RichTokenModel::Open { kind: KindModel::MatrixLink { href }, .. } => href.len() > 0
+                && href[0] != 'k' && href[0] != 'K',
+            _ => true,
+        }
+}
+
 /// HS-1 to HS-7, HS-9. What holds of a sanitizer's answer, given its input:
 ///
 /// - every token comes from the input token its `source` names, which the
@@ -2022,6 +2063,15 @@ pub enum Kind {
         /// The target.
         href: String,
     },
+    /// An app link (`a`): a `kyubi://` address that names a place in Kyubi, and
+    /// is shown there or nowhere (D710). It is never handed to a browser. Its
+    /// target is one [`parse`] accepts, and that function says what it names.
+    ///
+    /// [`parse`]: crate::app_link::parse
+    AppLink {
+        /// The target.
+        href: String,
+    },
     /// Coloured text (`span` with `data-mx-color`).
     Colour {
         /// The text's colour, adjusted to be readable on the theme's
@@ -2062,6 +2112,7 @@ impl View for Kind {
             Kind::Subscript => KindModel::Subscript,
             Kind::Link { href } => KindModel::Link { href: href@ },
             Kind::MatrixLink { href } => KindModel::MatrixLink { href: href@ },
+            Kind::AppLink { href } => KindModel::AppLink { href: href@ },
             Kind::Colour { colour } => KindModel::Colour { colour },
             Kind::Spoiler { reason } => KindModel::Spoiler { reason: spec_text_of(reason) },
         }
@@ -3207,6 +3258,7 @@ fn is_inline(kind: &Kind) -> (inline: bool)
             | Kind::Subscript
             | Kind::Link { .. }
             | Kind::MatrixLink { .. }
+            | Kind::AppLink { .. }
             | Kind::Colour { .. }
             | Kind::Spoiler { .. }
     )
@@ -3311,6 +3363,15 @@ fn matrix_link(href: &str) -> (ok: bool)
     MatrixUri::parse_link(href).is_some()
 }
 
+/// Whether a link's target is an app link (HS-3): whether component 141's
+/// parser accepts it.
+fn app_target(href: &str) -> (ok: bool)
+    ensures
+        ok == spec_app_target(href@),
+{
+    crate::app_link::parse(href).is_some()
+}
+
 /// What an `a` element with a target becomes (HS-2, HS-3).
 fn link_to(href: &str) -> (class: Class)
     ensures
@@ -3318,6 +3379,8 @@ fn link_to(href: &str) -> (class: Class)
             ClassModel::Element(KindModel::MatrixLink { href: href@ })
         } else if spec_link_ok(href@) {
             ClassModel::Element(KindModel::Link { href: href@ })
+        } else if spec_app_target(href@) {
+            ClassModel::Element(KindModel::AppLink { href: href@ })
         } else {
             ClassModel::Transparent
         }),
@@ -3326,6 +3389,8 @@ fn link_to(href: &str) -> (class: Class)
         Class::Element(Kind::MatrixLink { href: href.to_owned() })
     } else if link_ok(href) {
         Class::Element(Kind::Link { href: href.to_owned() })
+    } else if app_target(href) {
+        Class::Element(Kind::AppLink { href: href.to_owned() })
     } else {
         Class::Transparent
     }
@@ -3536,7 +3601,9 @@ fn cut(bytes: &[u8], at: usize) -> (keep: usize)
 /// - HS-2: a link keeps its target only with an allowed scheme, an image
 ///   only an `mxc://` source, a colour only as `#RRGGBB`.
 /// - HS-3: a link is a Matrix link exactly when component 4's parser accepts
-///   its target.
+///   its target, and an app link exactly when component 141's does; the target
+///   of an app link is no address for a browser, and no other link has one that
+///   opens like it.
 /// - HS-4: no node is deeper than `limits.max_depth`, and every node is
 ///   closed; the last level is kept for a spoiler.
 /// - HS-5: at most `limits.max_spans` spans and `limits.max_text` bytes of
@@ -3554,9 +3621,12 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
         (rich.models(), rich.cut_short()) == spec_sanitize(input@, limits, theme),
         spec_sanitized_ok(input@, limits, theme, rich.models(), rich.cut_short()),
         rich.nothing_to_draw() == spec_nothing_to_draw(input@, rich.models()),
+        // HS-3, in literal terms, of the answer itself.
+        spec_app_links_apart(rich.models()),
 {
     proof {
         lemma_hs_the_answer_is_sanitized(input@, limits, theme);
+        lemma_app_links_apart(input@, theme, spec_sanitize(input@, limits, theme).0);
     }
     let count = input.len();
     let mut out: Vec<RichToken> = Vec::new();
@@ -3869,6 +3939,299 @@ pub(crate) proof fn lemma_hs7_the_luminance_of_888888()
 {
     reveal(spec_linear);
     reveal(spec_linear_8);
+}
+
+/// HS-7, in values: the linear values on both sides of the greys that WCAG's
+/// ratios set on white and on black, for the worked examples of
+/// `crate::theme_lookup` (TV-8).
+pub(crate) proof fn lemma_hs7_linear_at_wcags_greys()
+    ensures
+        spec_linear(0x59) == 999,
+        spec_linear(0x5a) == 1022,
+        spec_linear(0x76) == 1812,
+        spec_linear(0x77) == 1845,
+        spec_linear(0x94) == 2961,
+        spec_linear(0x95) == 3005,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_5);
+    reveal(spec_linear_7);
+    reveal(spec_linear_9);
+}
+
+/// HS-7, in values: the linear values beside the greys that the security
+/// marks of `crate::theme_lookup` become in its worked examples (TV-10), and
+/// of `#888888`.
+pub(crate) proof fn lemma_hs7_linear_at_the_marks_greys()
+    ensures
+        spec_linear(1) == 3,
+        spec_linear(0x88) == 2462,
+        spec_linear(0xd0) == 6308,
+        spec_linear(0xd1) == 6376,
+        spec_linear(254) == 9911,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_8);
+    reveal(spec_linear_13);
+    reveal(spec_linear_15);
+}
+
+/// HS-7. The luminance of a grey is ten thousand times its linear value.
+pub(crate) proof fn lemma_hs7_the_luminance_of_a_grey(grey: u8)
+    ensures
+        spec_luminance(Rgb { red: grey, green: grey, blue: grey }) == 10_000 * spec_linear(
+            grey as int,
+        ),
+{
+}
+
+/// HS-7. The luminance of a colour by its channels, for the worked examples
+/// of `crate::see_through`.
+pub(crate) proof fn lemma_hs7_the_luminance_by_channels(colour: Rgb)
+    ensures
+        spec_luminance(colour) == 2126 * spec_linear(colour.red as int) + 7152 * spec_linear(
+            colour.green as int,
+        ) + 722 * spec_linear(colour.blue as int),
+{
+}
+
+/// HS-7. The linear value of the next channel value is no lower, and at most
+/// a hundredth of white's higher.
+proof fn lemma_linear_rises_by_one(c: int)
+    requires
+        0 <= c < 255,
+    ensures
+        spec_linear(c) <= spec_linear(c + 1) <= spec_linear(c) + 100,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_1);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_6);
+    reveal(spec_linear_7);
+    reveal(spec_linear_8);
+    reveal(spec_linear_9);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_13);
+    reveal(spec_linear_14);
+    reveal(spec_linear_15);
+}
+
+/// HS-7. A higher channel value never has a lower linear value.
+pub(crate) proof fn lemma_hs7_linear_rises(lower: int, higher: int)
+    requires
+        0 <= lower <= higher <= 255,
+    ensures
+        spec_linear(lower) <= spec_linear(higher),
+    decreases higher - lower,
+{
+    if lower < higher {
+        lemma_hs7_linear_rises(lower, higher - 1);
+        lemma_linear_rises_by_one(higher - 1);
+    }
+}
+
+/// HS-7. A colour that is no lower in any channel has no lower luminance.
+pub(crate) proof fn lemma_hs7_luminance_rises(lower: Rgb, higher: Rgb)
+    requires
+        lower.red <= higher.red,
+        lower.green <= higher.green,
+        lower.blue <= higher.blue,
+    ensures
+        spec_luminance(lower) <= spec_luminance(higher),
+{
+    lemma_hs7_linear_rises(lower.red as int, higher.red as int);
+    lemma_hs7_linear_rises(lower.green as int, higher.green as int);
+    lemma_hs7_linear_rises(lower.blue as int, higher.blue as int);
+}
+
+/// HS-7. A colour that is at most one higher in each channel has a luminance
+/// at most a hundredth of white's higher.
+pub(crate) proof fn lemma_hs7_the_next_colour_is_near(lower: Rgb, higher: Rgb)
+    requires
+        lower.red <= higher.red <= lower.red + 1,
+        lower.green <= higher.green <= lower.green + 1,
+        lower.blue <= higher.blue <= lower.blue + 1,
+    ensures
+        spec_luminance(higher) <= spec_luminance(lower) + 1_000_000,
+{
+    if lower.red < higher.red {
+        lemma_linear_rises_by_one(lower.red as int);
+    }
+    if lower.green < higher.green {
+        lemma_linear_rises_by_one(lower.green as int);
+    }
+    if lower.blue < higher.blue {
+        lemma_linear_rises_by_one(lower.blue as int);
+    }
+}
+
+/// HS-7, in values: the linear values that the worked examples of
+/// `crate::see_through` (TW-5 and TW-7) reach.
+pub(crate) proof fn lemma_hs7_linear_under_see_through_surfaces()
+    ensures
+        spec_linear(0) == 0,
+        spec_linear(3) == 9,
+        spec_linear(6) == 18,
+        spec_linear(0x11) == 56,
+        spec_linear(0x12) == 60,
+        spec_linear(0x15) == 75,
+        spec_linear(0x16) == 80,
+        spec_linear(0x33) == 331,
+        spec_linear(0x40) == 513,
+        spec_linear(0x43) == 561,
+        spec_linear(0x44) == 578,
+        spec_linear(0x45) == 595,
+        spec_linear(0x46) == 612,
+        spec_linear(0x48) == 648,
+        spec_linear(0x4a) == 685,
+        spec_linear(0x55) == 908,
+        spec_linear(0x56) == 931,
+        spec_linear(0x57) == 953,
+        spec_linear(0x59) == 999,
+        spec_linear(0x74) == 1746,
+        spec_linear(0x75) == 1779,
+        spec_linear(0x76) == 1812,
+        spec_linear(0x77) == 1845,
+        spec_linear(0x78) == 1878,
+        spec_linear(0x79) == 1912,
+        spec_linear(0x9a) == 3231,
+        spec_linear(0x9b) == 3278,
+        spec_linear(0xa8) == 3916,
+        spec_linear(0xb3) == 4508,
+        spec_linear(0xb7) == 4735,
+        spec_linear(0xc4) == 5520,
+        spec_linear(0xc5) == 5583,
+        spec_linear(0xc6) == 5647,
+        spec_linear(0xc8) == 5776,
+        spec_linear(0xcc) == 6038,
+        spec_linear(0xf7) == 9301,
+        spec_linear(0xf9) == 9473,
+        spec_linear(0xfa) == 9560,
+        spec_linear(0xfd) == 9823,
+        spec_linear(0xfe) == 9911,
+        spec_linear(0xff) == 10000,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_1);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_7);
+    reveal(spec_linear_9);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_15);
+}
+
+/// HS-7, in values: the further linear values that the worked examples of
+/// `crate::see_through` over known shades (TW-6, TW-10 and TW-11) reach.
+pub(crate) proof fn lemma_hs7_linear_over_a_picture()
+    ensures
+        spec_linear(0x0b) == 33,
+        spec_linear(0x13) == 65,
+        spec_linear(0x14) == 70,
+        spec_linear(0x17) == 86,
+        spec_linear(0x18) == 91,
+        spec_linear(0x1b) == 110,
+        spec_linear(0x1d) == 123,
+        spec_linear(0x20) == 144,
+        spec_linear(0x2d) == 262,
+        spec_linear(0x30) == 296,
+        spec_linear(0x36) == 369,
+        spec_linear(0x3a) == 423,
+        spec_linear(0x3b) == 437,
+        spec_linear(0x3c) == 452,
+        spec_linear(0x3d) == 467,
+        spec_linear(0x3e) == 482,
+        spec_linear(0x3f) == 497,
+        spec_linear(0x42) == 545,
+        spec_linear(0x4b) == 704,
+        spec_linear(0x58) == 976,
+        spec_linear(0x5e) == 1119,
+        spec_linear(0x7f) == 2122,
+        spec_linear(0x80) == 2159,
+        spec_linear(0x9c) == 3325,
+        spec_linear(0xaa) == 4020,
+        spec_linear(0xb0) == 4342,
+        spec_linear(0xc9) == 5841,
+        spec_linear(0xca) == 5906,
+        spec_linear(0xcb) == 5972,
+        spec_linear(0xdc) == 7157,
+        spec_linear(0xe4) == 7758,
+        spec_linear(0xe5) == 7835,
+        spec_linear(0xfb) == 9647,
+        spec_linear(0xfc) == 9734,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_1);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_7);
+    reveal(spec_linear_8);
+    reveal(spec_linear_9);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_13);
+    reveal(spec_linear_14);
+    reveal(spec_linear_15);
+}
+
+/// HS-7, in values: the linear values that the worked examples of
+/// `crate::strong_scheme` (HC-5 and HC-7) reach, with that of the darkest
+/// ground of a light scheme and of the lightest of a dark one (HC-1).
+pub(crate) proof fn lemma_hs7_linear_in_strengthened_schemes()
+    ensures
+        spec_linear(0) == 0,
+        spec_linear(0x09) == 27,
+        spec_linear(0x20) == 144,
+        spec_linear(0x21) == 152,
+        spec_linear(0x3e) == 482,
+        spec_linear(0x3f) == 497,
+        spec_linear(0x40) == 513,
+        spec_linear(0x4a) == 685,
+        spec_linear(0x4b) == 704,
+        spec_linear(0x55) == 908,
+        spec_linear(0x56) == 931,
+        spec_linear(0x62) == 1221,
+        spec_linear(0x77) == 1845,
+        spec_linear(0xa9) == 3968,
+        spec_linear(0xaa) == 4020,
+        spec_linear(0xb4) == 4564,
+        spec_linear(0xb5) == 4621,
+        spec_linear(0xc7) == 5711,
+        spec_linear(0xc8) == 5776,
+        spec_linear(0xc9) == 5841,
+        spec_linear(0xe3) == 7682,
+        spec_linear(0xf7) == 9301,
+        spec_linear(0xf8) == 9387,
+        spec_linear(0xff) == 10000,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_6);
+    reveal(spec_linear_7);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_14);
+    reveal(spec_linear_15);
 }
 
 /// HS-7. What the contrast check computes: two colours have a contrast of
@@ -4772,8 +5135,8 @@ proof fn lemma_ascii_bytes(text: Seq<char>)
 /// `a` whose `href` component 4's parser accepts as a `matrix:` URI or an
 /// `https://matrix.to/#/` link, and its target is then that `href`,
 /// unchanged. An `a` whose `href` the parser accepts is a Matrix link, and
-/// one whose `href` it refuses is an ordinary link under HS-2 or its content
-/// alone.
+/// one whose `href` it refuses is an ordinary link under HS-2, an app link or
+/// its content alone.
 pub proof fn lemma_hs3_matrix_links_come_from_the_parser(
     tag: Seq<char>,
     attrs: Seq<HtmlAttr>,
@@ -4787,6 +5150,8 @@ pub proof fn lemma_hs3_matrix_links_come_from_the_parser(
                 ClassModel::Element(KindModel::MatrixLink { href })
             } else if spec_link_ok(href) {
                 ClassModel::Element(KindModel::Link { href })
+            } else if spec_app_target(href) {
+                ClassModel::Element(KindModel::AppLink { href })
             } else {
                 ClassModel::Transparent
             }),
@@ -4842,6 +5207,272 @@ pub proof fn lemma_hs3_a_matrix_uri_is_no_link(href: Seq<char>)
     }
     if spec_starts_with(bytes, magnet) {
         assert(spec_fold(bytes[2]) == spec_fold(magnet[2]));
+    }
+}
+
+/// The first byte of a text is its first character, where either is ASCII.
+proof fn lemma_first_byte(text: Seq<char>)
+    requires
+        text.len() > 0,
+    ensures
+        vstd::utf8::encode_utf8(text).len() > 0,
+        text[0] as u32 <= 0x7f || vstd::utf8::encode_utf8(text)[0] <= 0x7f ==> text[0] as u32
+            == vstd::utf8::encode_utf8(text)[0],
+{
+    let first = text[0] as u32;
+    vstd::utf8::encode_utf8_first_scalar(text);
+    vstd::utf8::encode_utf8_valid_utf8(text);
+    vstd::utf8::encode_utf8_decode_utf8(text);
+    vstd::utf8::char_is_scalar(text[0]);
+    assert(first <= 0x7f ==> (first & 0x7f) as u8 == first as u8 && first as u8 == first)
+        by (bit_vector);
+}
+
+/// HS-2. A text does not start with a word whose first letter is another one.
+proof fn lemma_starts_otherwise(text: Seq<char>, word: Seq<char>)
+    requires
+        text.len() > 0,
+        word.len() > 0,
+        text[0] as u32 <= 0x7f,
+        word[0] as u32 <= 0x7f,
+        spec_fold(text[0] as u8) != spec_fold(word[0] as u8),
+    ensures
+        !spec_starts_with(vstd::utf8::encode_utf8(text), vstd::utf8::encode_utf8(word)),
+{
+    let bytes = vstd::utf8::encode_utf8(text);
+    let prefix = vstd::utf8::encode_utf8(word);
+    lemma_first_byte(text);
+    lemma_first_byte(word);
+    if spec_starts_with(bytes, prefix) {
+        assert(spec_fold(bytes[0]) == spec_fold(prefix[0]));
+    }
+}
+
+/// HS-2, HS-3. The target of a link that is no app link starts with `h`, `f` or
+/// `m`.
+proof fn lemma_how_other_targets_start(href: Seq<char>)
+    requires
+        spec_link_ok(href) || spec_matrix_link(href),
+    ensures
+        href.len() > 0,
+        href[0] == 'h' || href[0] == 'H' || href[0] == 'f' || href[0] == 'F' || href[0] == 'm'
+            || href[0] == 'M',
+{
+    let bytes = vstd::utf8::encode_utf8(href);
+    reveal_strlit("https:");
+    reveal_strlit("http:");
+    reveal_strlit("ftp:");
+    reveal_strlit("mailto:");
+    reveal_strlit("magnet:");
+    lemma_first_byte("https:"@);
+    lemma_first_byte("http:"@);
+    lemma_first_byte("ftp:"@);
+    lemma_first_byte("mailto:"@);
+    lemma_first_byte("magnet:"@);
+    if spec_matrix_link(href) {
+        crate::ids::lemma_id12_how_a_link_starts(bytes);
+    } else {
+        let https = vstd::utf8::encode_utf8("https:"@);
+        let http = vstd::utf8::encode_utf8("http:"@);
+        let ftp = vstd::utf8::encode_utf8("ftp:"@);
+        let mailto = vstd::utf8::encode_utf8("mailto:"@);
+        let magnet = vstd::utf8::encode_utf8("magnet:"@);
+        assert(spec_fold(bytes[0]) == spec_fold(https[0]) || spec_fold(bytes[0]) == spec_fold(
+            http[0],
+        ) || spec_fold(bytes[0]) == spec_fold(ftp[0]) || spec_fold(bytes[0]) == spec_fold(mailto[0])
+            || spec_fold(bytes[0]) == spec_fold(magnet[0]));
+    }
+    if href.len() == 0 {
+        assert(href =~= Seq::<char>::empty());
+    } else {
+        lemma_first_byte(href);
+    }
+}
+
+/// HS-3. `spec_app_links_apart` holds of whatever tokens come from the input by the
+/// rules.
+proof fn lemma_app_links_apart(input: Seq<HtmlToken>, theme: Theme, tokens: Seq<RichTokenModel>)
+    requires
+        forall|k: int|
+            0 <= k < tokens.len() ==> spec_token_from(input, theme, #[trigger] tokens[k]),
+    ensures
+        spec_app_links_apart(tokens),
+{
+    assert forall|k: int| 0 <= k < tokens.len() implies match #[trigger] tokens[k] {
+        RichTokenModel::Open { kind: KindModel::AppLink { href }, .. } => spec_opens_kyubi(href),
+        RichTokenModel::Open { kind: KindModel::Link { href }, .. } => href.len() > 0 && href[0]
+            != 'k' && href[0] != 'K',
+        RichTokenModel::Open { kind: KindModel::MatrixLink { href }, .. } => href.len() > 0
+            && href[0] != 'k' && href[0] != 'K',
+        _ => true,
+    } by {
+        reveal(spec_classify);
+        match tokens[k] {
+            RichTokenModel::Open { kind: KindModel::AppLink { href }, .. } => {
+                crate::app_link::lemma_kl1_what_every_link_is(href);
+            },
+            RichTokenModel::Open { kind: KindModel::Link { href }, .. } => {
+                lemma_how_other_targets_start(href);
+            },
+            RichTokenModel::Open { kind: KindModel::MatrixLink { href }, .. } => {
+                lemma_how_other_targets_start(href);
+            },
+            _ => {},
+        }
+    }
+}
+
+/// HS-3. App links: an element becomes an app link exactly when it is an `a`
+/// whose `href` component 141's parser accepts, and its target is then that
+/// `href`, unchanged. The order in which the three kinds of links are asked for
+/// does not matter: no target is of two kinds.
+pub proof fn lemma_hs3_app_links_come_from_the_parser(
+    tag: Seq<char>,
+    attrs: Seq<HtmlAttr>,
+    theme: Theme,
+)
+    ensures
+        spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::AppLink { href })
+            ==> tag == "a"@ && spec_attr(attrs, "href"@) == Some(href) && spec_app_target(href)
+            && !spec_link_ok(href) && !spec_matrix_link(href),
+        tag == "a"@ ==> (spec_attr(attrs, "href"@) matches Some(href) ==> (spec_app_target(href)
+            ==> spec_classify(tag, attrs, theme) == ClassModel::Element(
+            KindModel::AppLink { href },
+        ))),
+        spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::Link { href })
+            ==> !spec_app_target(href),
+        spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::MatrixLink { href })
+            ==> !spec_app_target(href),
+{
+    reveal(spec_classify);
+    if let Some(href) = spec_attr(attrs, "href"@) {
+        if spec_app_target(href) {
+            lemma_hs3_an_app_link_is_no_other_address(href);
+        }
+    }
+}
+
+/// HS-3. App links: the target of one opens with `kyubi://` in literal terms, has
+/// none of the schemes that a link to the outside may keep (HS-2), and is no
+/// Matrix link. So nothing that reads an app link can hand it to a browser as an
+/// address of the web, of mail, of a file or of a torrent, and nothing that reads
+/// it can take it for the name of a user or a room.
+pub proof fn lemma_hs3_an_app_link_is_no_other_address(href: Seq<char>)
+    requires
+        spec_app_target(href),
+    ensures
+        spec_opens_kyubi(href),
+        !spec_link_ok(href),
+        !spec_matrix_link(href),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("http"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("mailto:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("magnet:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("matrix:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("file:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("ftp:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("data:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("javascript:"@)),
+{
+    crate::app_link::lemma_kl1_what_every_link_is(href);
+    if spec_link_ok(href) || spec_matrix_link(href) {
+        lemma_how_other_targets_start(href);
+    }
+    reveal_strlit("http");
+    reveal_strlit("mailto:");
+    reveal_strlit("magnet:");
+    reveal_strlit("matrix:");
+    reveal_strlit("file:");
+    reveal_strlit("ftp:");
+    reveal_strlit("data:");
+    reveal_strlit("javascript:");
+    lemma_starts_otherwise(href, "http"@);
+    lemma_starts_otherwise(href, "mailto:"@);
+    lemma_starts_otherwise(href, "magnet:"@);
+    lemma_starts_otherwise(href, "matrix:"@);
+    lemma_starts_otherwise(href, "file:"@);
+    lemma_starts_otherwise(href, "ftp:"@);
+    lemma_starts_otherwise(href, "data:"@);
+    lemma_starts_otherwise(href, "javascript:"@);
+}
+
+/// HS-2, HS-3, in values: what an `a` becomes whose one attribute is an `href`.
+/// D710's example is an app link, in capital letters too, and so is one that this
+/// version does not know. One with a space before or a line break behind it, one
+/// without the two slashes and a scheme that is not listed leave the content
+/// alone, and a web address that holds an app link is a web address.
+pub proof fn lemma_hs3_app_links_in_values(attrs: Seq<HtmlAttr>, theme: Theme)
+    requires
+        attrs.len() == 1,
+        attrs[0].name@ == "href"@,
+    ensures
+        attrs[0].value@ == "kyubi://settings/appearance.theme"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) == ClassModel::Element(KindModel::AppLink { href: attrs[0].value@ }),
+        attrs[0].value@ == "KYUBI://settings/appearance.theme"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) == ClassModel::Element(KindModel::AppLink { href: attrs[0].value@ }),
+        attrs[0].value@ == "kyubi://panel/x"@ ==> spec_classify("a"@, attrs, theme)
+            == ClassModel::Element(KindModel::AppLink { href: attrs[0].value@ }),
+        attrs[0].value@ == "https://example.org/kyubi://settings/a"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) == ClassModel::Element(KindModel::Link { href: attrs[0].value@ }),
+        attrs[0].value@ == " kyubi://settings/a"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) is Transparent,
+        attrs[0].value@ == "kyubi://settings/a\n"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) is Transparent,
+        attrs[0].value@ == "kyubi:settings/a"@ ==> spec_classify("a"@, attrs, theme) is Transparent,
+        attrs[0].value@ == "vscode://settings/a"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) is Transparent,
+{
+    let href = attrs[0].value@;
+    assert(spec_attr(attrs, "href"@) == Some(href)) by {
+        assert(spec_attr(attrs, "href"@) == spec_attr_from(attrs, "href"@, 0));
+    }
+    lemma_hs3_matrix_links_come_from_the_parser("a"@, attrs, theme);
+    crate::app_link::lemma_kl2_settings_in_values();
+    crate::app_link::lemma_kl2_other_kinds_in_values();
+    crate::app_link::lemma_kl1_no_links_in_values();
+    reveal_strlit(" kyubi://settings/a");
+    reveal_strlit("kyubi:settings/a");
+    reveal_strlit("kyubi://settings/a\n");
+    reveal_strlit("vscode://settings/a");
+    reveal_strlit("https://example.org/kyubi://settings/a");
+    if spec_app_target(href) {
+        lemma_hs3_an_app_link_is_no_other_address(href);
+    }
+    if href == "https://example.org/kyubi://settings/a"@ {
+        // Its ninth character is no `m`, so it is no `https://matrix.to/#/` link.
+        let bytes = vstd::utf8::encode_utf8(href);
+        lemma_ascii_bytes(href);
+        reveal_strlit("https:");
+        lemma_ascii_bytes("https:"@);
+        assert(spec_starts_with(bytes, vstd::utf8::encode_utf8("https:"@)));
+        if spec_matrix_link(href) {
+            let prefix = crate::ids::matrix_to_prefix();
+            crate::ids::lemma_id12_how_a_link_starts(bytes);
+            assert(bytes[0] == b'h' && bytes[8] == b'e');
+            assert(crate::ids::lower(bytes[0]) != crate::ids::lower(
+                crate::ids::matrix_scheme()[0],
+            ));
+            assert(crate::ids::lower(bytes[8]) == crate::ids::lower(prefix[8]));
+        }
+    } else if spec_link_ok(href) || spec_matrix_link(href) {
+        lemma_how_other_targets_start(href);
     }
 }
 

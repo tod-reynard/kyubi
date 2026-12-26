@@ -4,7 +4,7 @@
 //! network policy is not known.
 //!
 //! Component 13 of [verification.md](../../../../docs/verification.md), "Link
-//! actions", properties LA-8 to LA-11. A link that [`link_action`] opens in
+//! actions", properties LA-8 to LA-12. A link that [`link_action`] opens in
 //! the app (LA-1) names a room or a user. The account's actor reads the
 //! link with the Matrix URI parser and collects, from what its client
 //! already holds and without a request, the rooms the link's identifier
@@ -19,6 +19,10 @@
 //!   chat, and the join or the chat is answered only once the user has
 //!   confirmed it (LA-9);
 //! - the link's `action` and its routing servers change nothing (LA-10).
+//!
+//! A link to a user that the user follows shows that person instead, and
+//! [`link_shows`] tells the two apart (LA-12, D714). [`link_opens`] still
+//! answers for one who is to be written to.
 //!
 //! [`link_action_for`] is [`link_action`] for a panel: where the shell does
 //! not know the panel's network policy, the strictest one answers (LA-11).
@@ -181,6 +185,31 @@ pub fn link_opens(uri: &MatrixUri, held: &[HeldRoom], confirmed: bool) -> (r: Li
         (UriKind::User, false) => LinkOpens::AskChat,
         (_, true) => LinkOpens::Join,
         (_, false) => LinkOpens::AskJoin,
+    }
+}
+
+/// What following a Matrix link shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LinkShows {
+    /// The person it names, in a view of them.
+    Person,
+    /// The room it names, or the event there: what [`link_opens`] answers.
+    Room,
+}
+
+/// Decides what a Matrix link that the user follows shows (D714).
+///
+/// LA-12: a link to a user shows that person, and every other link a room.
+/// So following a link neither opens nor starts a chat with anybody, and
+/// asks about none, whatever rooms the account holds and whatever the
+/// link's `action` says.
+pub fn link_shows(uri: &MatrixUri) -> (r: LinkShows)
+    ensures
+        r is Person <==> uri@.kind is User,
+{
+    match uri.kind() {
+        UriKind::User => LinkShows::Person,
+        _ => LinkShows::Room,
     }
 }
 

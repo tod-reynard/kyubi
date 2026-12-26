@@ -28,7 +28,7 @@ use std::time::Duration;
 use kyubi_core::levels::{Level, Matched};
 use kyubi_core::notify::{FetchedEvent, GAP_EVENTS, GapFacts, NotifySession, missed_events};
 use matrix_sdk::deserialized_responses::TimelineEvent;
-use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
+use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId};
 use matrix_sdk::sync::RoomUpdates;
@@ -42,6 +42,7 @@ use super::levels;
 use super::look::{LookAsk, Looks, said_by};
 use super::mark_read::thread_root;
 use super::notify::Arrived;
+use super::own_reads;
 use crate::log_events;
 
 /// How long a room's newest messages wait for what was missed before them,
@@ -469,7 +470,7 @@ impl Covered {
     /// covers the gap from its start.
     async fn load(room: &Room, known: &Mutex<Known>, newest: &EventId) -> Self {
         let mut to = [Vec::new(), Vec::new()];
-        for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
+        for kind in own_reads::kinds() {
             for (thread, to) in [ReceiptThread::Unthreaded, ReceiptThread::Main]
                 .iter()
                 .zip(&mut to)

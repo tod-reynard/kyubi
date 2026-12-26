@@ -37,7 +37,7 @@ use kyubi_core::room_sidebar::SidebarList;
 use super::{Workspace, node_name, room_sidebar};
 use crate::a11y::{Pressables, Pressed};
 use crate::snapshot::HintSnap;
-use crate::theme::scaled;
+use crate::theme::{RADIUS_SMALL, scaled};
 use crate::views::ViewKind;
 
 /// The alphabet when `keyboard.hint_alphabet` cannot be read: the
@@ -612,7 +612,7 @@ impl Workspace {
                         .left(bounds.origin.x)
                         .top(bounds.origin.y)
                         .px(scaled(4.))
-                        .rounded(scaled(3.))
+                        .rounded(RADIUS_SMALL)
                         .bg(t.hint_label_background)
                         .text_color(t.hint_label_text)
                         .font_family(crate::assets::MONO)

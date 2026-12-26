@@ -59,7 +59,9 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
 use crate::assets::MONO;
 use crate::features::{self, PaletteOffer};
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
+};
 use crate::views::ViewKind;
 use crate::workspace::quick_reactions::{self, Quick};
 
@@ -1013,6 +1015,7 @@ impl Workspace {
             items.line();
         }
         let has_emoji = !self.emoji_of(panel, (at.account, at.room), row).is_empty();
+        let has_links = !self.links_of(panel, row).is_empty();
         // A thread panel's rows take only these of the rest.
         if at.thread.is_some() {
             items.on_chosen("react", "React", accounts::PickReaction);
@@ -1021,6 +1024,9 @@ impl Workspace {
             }
             if has_emoji {
                 items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
+            }
+            if has_links {
+                items.on_chosen("links", "Links in this message", accounts::ShowLinks);
             }
             if super::completion::may_mention(row) {
                 items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
@@ -1050,6 +1056,9 @@ impl Workspace {
         }
         if has_emoji {
             items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
+        }
+        if has_links {
+            items.on_chosen("links", "Links in this message", accounts::ShowLinks);
         }
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
@@ -1464,6 +1473,7 @@ impl Workspace {
             if !self.not_joined_yet(account, room) {
                 let unread = accounts::GoToUnread;
                 items.on_chosen("unread", "Go to the first unread message", unread);
+                items.on_chosen("mark_read", "Mark the room read", accounts::MarkRead);
             }
             self.about_room(items, account, room);
             // What a narrow header leaves out is here (`header_fit`), the
@@ -2006,7 +2016,7 @@ impl ContextMenu {
                 .aria_position_in_set(ix + 1)
                 .aria_size_of_set(self.items.len())
                 .px(scaled(9.))
-                .py(scaled(4.))
+                .py(spaced(4.))
                 .text_size(scaled(12.5))
                 .text_color(t.text_muted)
                 .truncate()
@@ -2057,7 +2067,7 @@ impl ContextMenu {
             .items_center()
             .gap(scaled(20.))
             .px(scaled(9.))
-            .py(scaled(4.))
+            .py(spaced(4.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.5))
             .text_color(t.text)
@@ -2122,10 +2132,10 @@ impl Render for ContextMenu {
             .flex_col()
             .p(scaled(5.))
             .bg(t.overlay)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .shadow_lg()
+            .floats()
             // A press outside closes the menu and then acts where it fell,
             // as it does for the palette (B70).
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))

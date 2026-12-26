@@ -302,7 +302,9 @@ fn action_name(action: FlowAction) -> &'static str {
 
 /// A restored client of `@alice:hs.test` on `server`, with its session
 /// writer and its temporary directory.
-async fn alice(server: &MatrixMockServer) -> (Client, SessionWriter, std::path::PathBuf) {
+pub(crate) async fn alice(
+    server: &MatrixMockServer,
+) -> (Client, SessionWriter, std::path::PathBuf) {
     let mut raw = [0u8; 8];
     getrandom::fill(&mut raw).expect("randomness");
     let dir = std::env::temp_dir().join(format!(

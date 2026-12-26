@@ -29,7 +29,7 @@ use kyubi_matrix::account::rows::RowContent;
 
 use super::Workspace;
 use crate::assets::Icon;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
 
 /// The open text's actions, bound in its field.
 pub mod actions {
@@ -157,7 +157,7 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(6.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
                 .bg(t.surface_raised)
                 .child(

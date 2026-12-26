@@ -87,12 +87,12 @@ setting's new max scope and the work.
 
 ## Overview
 
-A **setting** is one key, such as `privacy.receipts.public`, with a
-type, a default and metadata. A **setting group** is the Rust struct
-that declares a family of keys under one prefix. Every lookup is made
-for a [context](architecture.md#glossary) (an account and a room, an
-account and a space, or an account alone) as seen from one window. The
-window supplies the profile.
+A **setting** is one key, such as `privacy.receipts.send`, with a type,
+a default and metadata. A **setting group** is the Rust struct that
+declares a family of keys under one prefix. Every lookup is made for a
+[context](architecture.md#glossary) (an account and a room, an account
+and a space, or an account alone) as seen from one window. The window
+supplies the profile.
 
 `kyubi-settings` collects the values that apply to that context into a
 **layer stack**. A **layer** is the set of values one file section
@@ -833,12 +833,12 @@ user's values for S then reach that room. Therefore:
   security-ordered setting that must never come from a space at all gets
   max scope `account`.
 
-Example: the user sets `privacy.receipts.public = true` in community
+Example: the user sets `privacy.receipts.send = "public"` in community
 space S. An admin of S attaches the user's private room X. X's chain now
-contains S, but S's layer is untrusted for X, so `true` cannot loosen
-X's `false` default. In rooms the user pinned to S, `true` applies. The
-UI offers "pin all current rooms of S", which pins the rooms that exist
-now; rooms attached later are not pinned automatically.
+contains S, but S's layer is untrusted for X, so `public` cannot loosen
+X's `private` default. In rooms the user pinned to S, `public` applies.
+The UI offers "pin all current rooms of S", which pins the rooms that
+exist now; rooms attached later are not pinned automatically.
 
 ## Merge kinds, safety orders and layer trust
 
@@ -902,7 +902,7 @@ kind. Settings without a safety order take values from untrusted layers
 normally.
 
 This is how a `replace` setting that needs a per-room opt-in, such as
-`privacy.receipts.public`, stays safe against space admins: the user can
+`privacy.receipts.send`, stays safe against space admins: the user can
 loosen it in a room's own table, and no space binding or condition can.
 The same holds for every starred `replace` setting in
 [privacy-and-security.md](privacy-and-security.md#defaults).
@@ -964,11 +964,11 @@ Worked examples:
    `false`. Account A then says `true`: meet keeps `false`. A narrower
    scope cannot loosen what a broader one set, as the glossary's
    definition requires.
-2. `privacy.receipts.public` is `replace`, ordered `false` ⊑ `true`,
-   default `false`. Space S says `true` and is unpinned for room X: meet
-   gives `false`. Room Y is pinned to S, so S is trusted for Y and
-   `true` replaces. Room Y's own table then says `false`, which replaces
-   again.
+2. `privacy.receipts.send` is `replace`, ordered `none` ⊑ `private` ⊑
+   `public`, default `private`. Space S says `public` and is unpinned
+   for room X: meet gives `private`. Room Y is pinned to S, so S is
+   trusted for Y and `public` replaces. Room Y's own table then says
+   `none`, which replaces again.
 3. `privacy.media.autoload` is `replace`, ordered `never` ⊑ `joined` ⊑
    `all`, default `joined`. The account's `[dm]` block says `all`:
    `[dm]` is untrusted, so meet keeps `joined`. Its `[public]` block
@@ -1045,7 +1045,7 @@ registry test:
   reserved top-level key (`extends`, `rooms`, `spaces`,
   `settings_parent`, `$schema`).
 - An inline code span in a description that names a registered key, such
-  as `` `privacy.receipts.public` ``, becomes a link in the UI. A test
+  as `` `privacy.receipts.send` ``, becomes a link in the UI. A test
   fails on spans that look like keys but are not registered.
 - A deprecated key with `renamed_to` is still read and mapped to the new
   key, with a warning whose quick fix renames the key in the file
@@ -1190,8 +1190,19 @@ security-ordered, with the safe end first.
 | `appearance.mode` | **`system`**, `light`, `dark` | profile | replace | R3. Read since 2026-12-16, for the window's profile since 2026-12-21 ([D145](architecture.md#decision-records)). gpui-component's theme is one global, so two windows of different modes wait for [Q424](open-questions.md#settled-by-a-test-or-prototype) ([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) |
 | `appearance.contrast` | **`system`**, `normal`, `high` | profile | replace | whether the light and dark themes are the high-contrast ones, by default as the operating system asks ([D400, D401](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#high-contrast)). `appearance::SetContrast` writes it to the window's profile; of two windows whose profiles differ, the last to apply its own wins for gpui-component's widgets, as with `appearance.mode` ([Q424](open-questions.md#settled-by-a-test-or-prototype)). Read since 2026-12-22 |
 | `appearance.zoom` | whole number from 50 to 300, default **100** | profile | replace | how large everything in the window is drawn, in percent of its usual size ([D170](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#interface-zoom)). `secondary-+`, `secondary--` and `secondary-0` write it to the window's profile; of two windows whose profiles differ, the last to apply its own wins, as with `appearance.mode` ([Q424](open-questions.md#settled-by-a-test-or-prototype)). Read since 2026-12-21 |
-| `appearance.light_theme` | theme name (runtime enum), default `kyubi-light` | profile | replace | same reason |
-| `appearance.dark_theme` | theme name (runtime enum), default `kyubi-dark` | profile | replace | same reason |
+| `appearance.theme` | ID of a bundled theme or of a folder in `<config>/themes`, default **`kyubi`** | profile | replace | the theme everything is drawn in ([D880, D881](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)). `appearance::SelectTheme` writes it to the window's profile. An ID that is not found draws Kyubi's own and says so. Of two windows whose profiles differ, the last to apply its own wins for gpui-component's widgets, as with `appearance.mode`. Read since 2026-12-25, in place of `light_theme` and `dark_theme`, which were never built |
+| `appearance.from.<part>` | theme ID, default empty: the chosen theme | profile | replace | the theme one part comes from: `light_colours`, `dark_colours`, each with its high-contrast version, and since 2026-12-26 `shape`, `fonts`, `icons` and `window` ([D881, D886](architecture.md#decision-records)). Read since 2026-12-25 |
+| `appearance.shape.<name>` | `corners` 0 to 16, default **5**; `spacing` 70 to 150, default **100** (percent); `gaps` 0 to 14, default **0**; `lines` 1 to 3, default **1**; `shadows` 0 to 32, default **15**; `raised` **`false`**, `true` | profile | replace | how the interface is shaped, in pixels at the usual zoom. The chosen theme can put its own values in the place of these defaults ([D886](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)). Read since 2026-12-26 |
+| `appearance.fonts.interface`, `.code` | name of a font that a theme brings or of a font family, defaults **`Source Sans 3`** and **`Source Code Pro`** | profile | replace | the font of the interface, and of code in messages and text files; Matrix IDs keep Kyubi's own ([D123, D888](architecture.md#decision-records)). A name that is not found draws Kyubi's own and says so. A theme can put its own in the place of the defaults. Read since 2026-12-26 |
+| `appearance.fonts.files` | `true` or `false` by the digest of a font's files, default empty | application | deep-merge | whether the font files a theme brings may be used, for exactly those files ([D1006](architecture.md#decision-records)). A theme can't set it. `appearance::UseThemeFonts` and `appearance::KeepOwnFonts` write it; a font without an answer is asked about. Read since 2026-12-26 |
+| `appearance.window.effect` | **`solid`**, `wallpaper`, `blur`, `glass` | profile | replace | what shows through the window bar, the navigator and the status bar ([D884, D1000](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)). Read since 2026-12-26, as are the next six; a theme can give all of them but `keep_readable` |
+| `appearance.window.opacity` | whole number from 30 to 100, default **80** | profile | replace | how much of the theme's colour covers what shows through, in percent |
+| `appearance.window.keep_readable` | **`true`**, `false` | profile | replace | whether more is covered, and less grain drawn, where text could be lost |
+| `appearance.window.system_accent` | **`false`**, `true` | profile | replace | whether the accent, the focus ring and links take the system's accent colour, made readable ([D1001](architecture.md#decision-records)) |
+| `appearance.window.grain` | whole number from 0 to 20, default **0** | profile | replace | how strong the grain on the panels is, in percent ([D1002](architecture.md#decision-records)) |
+| `appearance.window.picture` | path of a file, or in a theme the name of one in its `images` folder; default empty: the theme's; `none` for no picture | profile | replace | a picture behind everything in the window ([D1004](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
+| `appearance.window.picture_fit` | **`fill`**, `tile` | profile | replace | whether the picture fills the window or is repeated |
+| `appearance.custom.<scheme>.<token>` | a colour, default unset | profile | deep-merge | the user's own colours over any theme's, for `light`, `dark`, `light_high_contrast` and `dark_high_contrast`, with the tokens of a theme file. Read since 2026-12-25 |
 | `appearance.focus_border` | **`room`**, `accent`, `neutral`, `off`, `dim` | profile | replace | how the focused panel is marked while the centre is split. By a border: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). By no border (`off`), or by dimming the centre's other groups instead (`dim`; in a high-contrast theme an accent border), both since 2026-12-23 ([D493](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.expand_palette` | **`true`**, `false` | profile | replace | whether the theme's identity palette grows from its anchors to as many colours as the theme allows (the built-in themes: about 80, at least 0.04 apart in OKLab), so that fewer people, rooms and spaces share one; off, the anchors are the palette ([D117, D120](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.emoji` | **`system`**, `twemoji`, `openmoji`, `noto`, `blobmoji` | profile | replace | the face emoji are drawn in: the platform's own (with Twemoji's flags where it has none), or the bundled Twemoji, OpenMoji, Noto or Blobmoji ([D133, D212](architecture.md#decision-records)). On macOS and Linux the bundled faces draw as `system` until they are shown to draw in colour there (`TODO.md`). Read since 2026-12-21; `noto` and `blobmoji` since 2026-12-22 |
@@ -1241,8 +1252,9 @@ security-ordered, with the safe end first.
 | `privacy.media.autoload_other_servers` | `false`, **`true`** | room | replace | ordered; `false` holds back what another server than the account's own hosts until it is clicked ([D78](architecture.md#decision-records), Q160). Registered 2026-12-16 |
 | `privacy.media.check_own` | `never`, **`downloaded`**, `fetch` | room | replace | ordered; whether kyubi looks for metadata in the files the account sent, and whether it downloads its pictures for that, once each and slowly ([D581](architecture.md#decision-records), [Q870](open-questions.md#for-the-user)). Read by the account actor for each file that is drawn. Registered 2026-12-23 |
 | `privacy.media.mark_exposed` | **`false`**, `true` | room | replace | ordered; marks messages whose file gives something away, where the account may delete other people's messages ([D582](architecture.md#decision-records)). Registered 2026-12-23 |
-| `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
+| `privacy.receipts.send` | `none`, **`private`**, `public` | room | replace | ordered; what tells others how far the account read. With `none` nothing is sent, the homeserver is told nothing either, and how far a room was read is kept on this computer ([D522](architecture.md#decision-records)). Registered 2026-12-23 in place of `privacy.receipts.public` (`true` is `public`, `false` is `private`), which is an unknown setting since |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
+| `privacy.tooltips.look_up` | `never`, **`unencrypted`**, `always` | room | replace | ordered; where the homeserver may be asked, without a click, for the message or the picture that a link names. The room is the one the link stands in ([D713](architecture.md#decision-records)). Read by the account actor for each link that is looked at. Registered 2026-12-25 |
 | `privacy.presence.publish` | **`false`**, `true` | account | replace | ordered; effect account |
 | `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | ordered; effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. `replace`, like `privacy.presence.publish`, so one account can opt in under an application-wide `false`. With max scope `account` no space or condition block can reach it, and the safety order would clamp an untrusted layer anyway. The owner kept it an opt-in rather than a fixed "never" on 2026-12-03 ([Q68](open-questions.md#for-the-user)) |
 | `privacy.identity_server.url` | URL, default none | account | replace | |
@@ -1283,6 +1295,7 @@ security-ordered, with the safe end first.
 | `timeline.most_used_reactions` | integer, 0 to 6, default 3 | room | replace | [D515, D516](architecture.md#decision-records): how many of the most used stand behind them; 0 counts nothing, and for an account deletes its counts |
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
+| `composer.silly_commands` | `true`, **`false`** | account | replace | offers `/shrug`, `/tableflip`, `/unflip` and `/lenny` ([D469](architecture.md#decision-records)); built 2026-12-26 |
 | `composer.markdown` | **`true`**, `false` | room | replace | |
 | `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
 | `composer.read_only` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; nothing others would see is done there as this account ([D350](architecture.md#decision-records)) |
@@ -1448,7 +1461,7 @@ no schema.
   that asks for the system alone holds what its section's plain values
   may; every other block holds only room-settable settings.
 - Each setting appears twice, as a flat dotted property
-  (`"privacy.receipts.public"`) and inside nested objects, so completion
+  (`"privacy.receipts.send"`) and inside nested objects, so completion
   works in either style.
 - Unknown properties are not allowed (`additionalProperties: false`),
   but kyubi reports them as warnings, not errors (see
@@ -1562,7 +1575,7 @@ All three formats accept both styles, and they may be mixed in one file:
 
 ```jsonc
 {
-  "privacy.receipts.public": false,
+  "privacy.receipts.send": "private",
   "privacy": { "typing": { "send": false } }
 }
 ```
@@ -1575,8 +1588,8 @@ All three formats accept both styles, and they may be mixed in one file:
   (`"timeline.event_visibility.m.room.member"`) is an error. Event types
   and room IDs contain dots, so splitting would be ambiguous.
 - **TOML.** Dotted keys are already nested tables. Quoted keys
-  (`"privacy.receipts.public" = ...`) are a single key containing dots
-  and are split like a JSONC flat key.
+  (`"privacy.receipts.send" = ...`) are a single key containing dots and
+  are split like a JSONC flat key.
 - **Duplicates.** A setting given twice in one file section, as two flat
   keys, as a flat and a nested key, or as a YAML or JSONC duplicate key,
   is an error on every occurrence. The setting is then unset in that
@@ -1889,6 +1902,15 @@ While kyubi runs, a saved settings or keymap file is in force at once
   feature modules name).
 - **The keymap file** is looked at with them. Its shortcuts are bound
   again if its text changed.
+- **The user's themes** have a watch of their own
+  (`kyubi_ui::theme::live`), over `themes/`, each theme's directory, its
+  `icons/`, its `images/` and each font's directory in its `fonts/`. All
+  of them are read again after a report, and drawn if one says something
+  else than before. A theme whose file is gone or empty stays for a
+  second look too. The status line says "Read your themes again", and
+  names a mistake in the theme in use. A report about a picture or a
+  font has those read again too, with nothing said, and what is drawn
+  stays until that is done.
 
 ## Validation and diagnostics
 
@@ -2154,6 +2176,10 @@ with each choice's description for an enum, a text field for text, a
 number with its bounds, and a list of words, a toggle per value for a
 set of an enum's values, which can be typed as words too, and a field of
 JSON for a map or anything else. There is no table editor for a map yet.
+A list of more than 12 values, such as the fonts of the system, opens
+with a field: typing leaves the values that fit, the arrows choose among
+them and `enter` takes one
+([D888](architecture.md#decision-records)).
 
 A row's notes name an origin by its layer or `default`, without an
 `acct-id` or room ID; a value from `kyubi --set` shows the command line

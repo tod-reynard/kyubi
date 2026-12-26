@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `kyubi-decoder`, the process that decodes one received picture for kyubi
-//! (D841, D850). It gives up everything it could reach, says what it could
+//! `kyubi-decoder`, the process that decodes one received picture for kyubi,
+//! or cleans one font of a theme (D841, D850, D1005). It gives up everything it could reach, says what it could
 //! still reach, waits for a file, answers and ends. It writes nothing but
 //! that answer: no log, no message of a panic, since either could quote a
 //! file.
@@ -10,13 +10,13 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Write as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::ExitCode;
 
 use kyubi_core::decoding::MOST_FILE_BYTES;
-use kyubi_decoder::wire::{Head, Hello, Question};
-use kyubi_decoder::{ALLOWANCE, decode};
+use kyubi_decoder::wire::{Head, Hello, Question, Wanted, read_exactly};
+use kyubi_decoder::{ALLOWANCE, clean_font, decode};
 use kyubi_platform::{Attempts, STARTED_BY_REACH, confine_self, reach};
 
 fn main() -> ExitCode {
@@ -48,24 +48,24 @@ fn serve() -> io::Result<()> {
     if question.bytes > MOST_FILE_BYTES {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let len = usize::try_from(question.bytes).map_err(|_too_long| io::ErrorKind::OutOfMemory)?;
-    let mut file = Vec::new();
-    file.try_reserve_exact(len)
-        .map_err(|_none| io::ErrorKind::OutOfMemory)?;
-    input.take(question.bytes).read_to_end(&mut file)?;
-    if file.len() != len {
-        return Err(io::ErrorKind::UnexpectedEof.into());
-    }
+    let file = read_exactly(&mut input, question.bytes)?;
     // A decoder that panics refuses its file. Nothing of it is used again.
-    let image = catch_unwind(AssertUnwindSafe(|| {
-        decode(question.kind, question.side, &file)
+    let (head, answer) = catch_unwind(AssertUnwindSafe(|| match question.wanted {
+        Wanted::Picture(kind, side) => decode(kind, side, &file).map(|image| {
+            (
+                Head::Picture(image.width(), image.height()),
+                image.into_raw(),
+            )
+        }),
+        Wanted::Font(number) => {
+            clean_font(&file, number).map(|font| (Head::File(font.len() as u64), font))
+        }
     }))
-    .unwrap_or(None);
+    .ok()
+    .flatten()
+    .unwrap_or((Head::Refused, Vec::new()));
     let mut out = io::stdout().lock();
-    let size = image.as_ref().map(image::RgbaImage::dimensions);
-    Head { size }.write(&mut out)?;
-    if let Some(image) = image {
-        out.write_all(image.as_raw())?;
-    }
+    head.write(&mut out)?;
+    out.write_all(&answer)?;
     out.flush()
 }

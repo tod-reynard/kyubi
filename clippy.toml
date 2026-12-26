@@ -31,6 +31,7 @@ disallowed-methods = [
   # read a file's bytes, and a crafted file does its harm there. Each site
   # elsewhere names whose bytes it reads.
   { path = "kyubi_media::avatar::avatar", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
+  { path = "kyubi_fonts::clean", reason = "gives a stranger's file to C++; a font goes through kyubi_decoder::Decoder (D1005)" },
   { path = "kyubi_media::sized::picture", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
   { path = "kyubi_media::sized::preview", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
   { path = "kyubi_media::decode::prepare", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
@@ -51,6 +52,10 @@ disallowed-methods = [
   # Process environment: unsafe in edition 2024 and racy once threads run.
   { path = "std::env::set_var", reason = "pass configuration explicitly; Command::env for children" },
   { path = "std::env::remove_var", reason = "pass configuration explicitly; Command::env for children" },
+
+  # What the taskbar shows of other programs' windows is not kyubi's (B843).
+  { path = "windows::Win32::UI::Shell::ITaskbarList::ActivateTab", reason = "a click on any program's button then restores its window instead of minimizing it, until Explorer restarts (B843)", allow-invalid = true },  # behind the crate's Win32_UI_Shell feature
+  { path = "windows::Win32::UI::Shell::ITaskbarList::SetActiveAlt", reason = "names the active button to the taskbar, as ActivateTab does (B843)", allow-invalid = true },  # behind the crate's Win32_UI_Shell feature
 
   # One network constructor (architecture boundary 3). Sanctioned site: kyubi_net::make_http_client.
   { path = "reqwest::Client::new", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
@@ -87,10 +92,10 @@ disallowed-methods = [
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   { path = "matrix_sdk_ui::spaces::leave::LeaveSpaceHandle::leave", reason = "calls Room::leave on each room; use kyubi_matrix::account::membership::leave_listed (D281)" },
   # Pooled decryption only under the core's KeyPoolPermit (D46).
-  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690)" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690, D467)" },
 
   # Every upload goes out under the core's AttachmentPermit (verification.md section 17, AT-7).
-  # Sanctioned site: kyubi_matrix::account::attachments::upload.
+  # Sanctioned sites: kyubi_matrix::account::attachments::upload, and upload_own beside it (D469).
   { path = "matrix_sdk_ui::timeline::Timeline::send_attachment", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
   { path = "matrix_sdk_ui::timeline::Timeline::edit_with_attachment", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
   { path = "matrix_sdk_ui::timeline::Timeline::send_gallery", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)", allow-invalid = true },  # behind unstable-msc4274

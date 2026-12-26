@@ -35,6 +35,8 @@ mod in_place;
 mod interface_zoom;
 #[path = "layout/jumps.rs"]
 mod jumps;
+#[path = "core/link_guard.rs"]
+mod link_guard;
 #[path = "core/playing.rs"]
 mod playing;
 #[path = "layout/profiles.rs"]
@@ -53,6 +55,8 @@ mod row_readers;
 mod settings_search;
 #[path = "core/space_order.rs"]
 mod space_order;
+#[path = "core/sums.rs"]
+mod sums;
 #[path = "core/text_file.rs"]
 mod text_file;
 #[path = "layout/thread_places.rs"]

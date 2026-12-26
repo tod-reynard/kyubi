@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The decoding process: when it may be handed a received file, which answers
-//! of it are believed, and what follows when it fails.
+//! The decoding process: when it may be handed a file that somebody else made,
+//! which answers of it are believed, and what follows when it fails.
 //!
 //! Component 153 of [verification.md](../../../docs/verification.md), "The
-//! decoding process", properties DC-1 to DC-10, for D841 and D850 of
+//! decoding process", properties DC-1 to DC-13, for D841, D850 and D1005 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). All
-//! received media is hostile, so it is decoded in a confined process, and that
-//! process counts as hostile too once it has a file. Each file gets a new one,
+//! received media is hostile, and so is a font file that a theme brings, so
+//! each is read in a confined process, and that process counts as hostile too
+//! once it has a file. It answers a received file with a picture, and a font
+//! with a cleaned font, which is a file again. Each file gets a new one,
 //! which ends with its answer, and a few wait ready. The shell holds the
 //! processes and their pipes, and asks:
 //!
@@ -18,8 +20,10 @@
 //!   lock, in the order they end.
 //! - [`request`] for the [`Request`] of a file, which spends the permit. Only
 //!   that is sent, and the process gets nothing after it.
-//! - [`Request::answer_bytes`] with the size an answer names, before a byte of
-//!   its pixels is read or room is made for them. `None` ends the process.
+//! - [`Request::answer_bytes`] with the size of a picture that an answer names,
+//!   or [`Request::file_fits`] with the length of a file that it names, before a
+//!   byte of either is read or room is made for it. `None` or `false` ends the
+//!   process. The two never agree to answers of one request.
 //! - [`after_unanswered`] when a request ends without a whole answer. It takes
 //!   the request, and its [`Again`] is the only way to a second one
 //!   ([`request_again`]).
@@ -32,7 +36,7 @@ verus! {
 
 /// DC-1. The version of the messages between kyubi and the decoding process.
 /// Both programs read it here, and a change of the messages raises it.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// DC-3. The most bytes of a file that are handed over: 512 MiB.
 pub const MOST_FILE_BYTES: u64 = 512 * 1024 * 1024;
@@ -44,6 +48,14 @@ pub const MOST_LONGER_SIDE: u32 = 8_192;
 /// DC-3. The largest side that [`Bound::Shorter`] may ask for. A picture that
 /// is so high and eight times as wide has just under [`MOST_PIXEL_BYTES`].
 pub const MOST_SHORTER_SIDE: u32 = 2_896;
+
+/// DC-11. The most bytes of a file that are handed over to be answered with
+/// another file: 32 MiB. The largest fonts of one style are near 20 MiB.
+pub const MOST_TO_CLEAN_BYTES: u64 = 32 * 1024 * 1024;
+
+/// DC-11. The largest file that [`Bound::File`] may ask for: 64 MiB. A font that
+/// came compressed is larger once it is cleaned.
+pub const MOST_CLEAN_BYTES: u64 = 64 * 1024 * 1024;
 
 /// DC-5. The most bytes of pixels that one answer may have, whatever was
 /// asked: 256 MiB.
@@ -81,13 +93,14 @@ pub closed spec fn spec_unfit(report: Option<ProcessReport>) -> Option<Unfit> {
     }
 }
 
-/// DC-3. Whether a picture within `bound` may be asked for, of a file of so
-/// many bytes.
+/// DC-3, DC-11. Whether an answer within `bound` may be asked for, of a file of
+/// so many bytes.
 pub closed spec fn spec_askable(bound: Bound, bytes: u64) -> bool {
     &&& bytes <= MOST_FILE_BYTES
     &&& match bound {
         Bound::Shorter(side) => side <= MOST_SHORTER_SIDE,
         Bound::Longer(side) => side <= MOST_LONGER_SIDE,
+        Bound::File(most) => most <= MOST_CLEAN_BYTES && bytes <= MOST_TO_CLEAN_BYTES,
     }
 }
 
@@ -101,7 +114,8 @@ pub closed spec fn spec_side(side: u32) -> int {
     }
 }
 
-/// DC-4. Whether a size of at least one pixel each way is within a bound.
+/// DC-4, DC-13. Whether a size of at least one pixel each way is within a bound.
+/// No picture is within the bound of a file.
 pub closed spec fn spec_within(bound: Bound, width: int, height: int) -> bool {
     let shorter = if width <= height {
         width
@@ -117,6 +131,7 @@ pub closed spec fn spec_within(bound: Bound, width: int, height: int) -> bool {
     &&& match bound {
         Bound::Shorter(side) => shorter <= spec_side(side) && longer <= 8 * spec_side(side),
         Bound::Longer(side) => longer <= spec_side(side),
+        Bound::File(_) => false,
     }
 }
 
@@ -133,6 +148,12 @@ pub closed spec fn spec_answer_bytes(bound: Bound, width: int, height: int) -> O
     } else {
         None
     }
+}
+
+/// DC-12, DC-13. Whether an answer that is a file of so many bytes fits what was
+/// asked. None fits a request for a picture.
+pub closed spec fn spec_file_fits(bound: Bound, length: int) -> bool {
+    bound is File && 0 < length && length <= bound->File_0
 }
 
 /// DC-6. Whether a file is asked for once more, after a request that ended so
@@ -245,7 +266,7 @@ pub enum Unfit {
     NoReport,
 }
 
-/// The permission to hand one received file to one process. Only [`started`]
+/// The permission to hand one file to one process. Only [`started`]
 /// makes one, it cannot be copied, and [`request`] and [`request_again`] take
 /// it, so that each permit leads to at most one request (DC-10). It does not
 /// say which process it was issued for: the shell keeps it in the same value as
@@ -324,8 +345,8 @@ impl DecodePermit {
     }
 }
 
-/// How large the picture may be that is asked for. A picture is never made
-/// larger, so an answer may be of any size below it.
+/// What is asked for, a picture or a file, and how large it may be. A picture is
+/// never made larger, so an answer may be of any size below it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Bound {
     /// The shorter side is at most so many pixels, and the longer at most eight
@@ -334,10 +355,14 @@ pub enum Bound {
     /// Neither side is over so many pixels: a preview, the viewer's picture, or
     /// one frame of an animation.
     Longer(u32),
+    /// Not a picture: a file of at most so many bytes. Only a cleaned font is
+    /// asked for so (D1005), and the system reads it afterwards, so this is not
+    /// for received media.
+    File(u64),
 }
 
-/// One file to be decoded, how large its picture may be, and whether it is
-/// asked for the second time. Only [`request`] and [`request_again`] make one,
+/// One file to be decoded or cleaned, how large the answer may be, and whether
+/// it is asked for the second time. Only [`request`] and [`request_again`] make one,
 /// and it cannot be copied. The shell sends it once, keeps it while the process
 /// has the file in hand, and gives it to [`after_unanswered`] when no whole
 /// answer came.
@@ -355,12 +380,12 @@ pub struct Request {
 }
 
 impl Request {
-    /// DC-3. How large the picture may be.
+    /// DC-3, DC-11. What may answer it, and how large that may be.
     pub closed spec fn spec_bound(self) -> Bound {
         self.bound
     }
 
-    /// DC-3. How many bytes the file has.
+    /// DC-3, DC-11. How many bytes the file has.
     pub closed spec fn spec_bytes(self) -> u64 {
         self.bytes
     }
@@ -370,22 +395,24 @@ impl Request {
         self.again
     }
 
-    /// DC-3. No request is for more than may be asked.
+    /// DC-3, DC-11. No request is for more than may be asked.
     #[verifier::type_invariant]
     spec fn within_the_most(self) -> bool {
         spec_askable(self.bound, self.bytes)
     }
 
-    /// How large the picture may be, for the message to the process.
+    /// What may answer it, for the message to the process.
     ///
-    /// DC-3: the bound that was asked for, and never one over 8192 pixels, or
-    /// 2896 for the shorter side. DC-9: no precondition, never panics.
+    /// DC-3, DC-11: the bound that was asked for, and never one over 8192 pixels,
+    /// 2896 for the shorter side, or 64 MiB for a file. DC-9: no precondition,
+    /// never panics.
     pub fn bound(&self) -> (bound: Bound)
         ensures
             bound == self.spec_bound(),
             match bound {
                 Bound::Shorter(side) => side <= 2_896,
                 Bound::Longer(side) => side <= 8_192,
+                Bound::File(most) => most <= 67_108_864,
             },
     {
         proof {
@@ -397,12 +424,13 @@ impl Request {
     /// How many bytes the file has, and so how many are written after the
     /// request.
     ///
-    /// DC-3: the length that was asked for, and never more than 512 MiB. DC-9:
-    /// no precondition, never panics.
+    /// DC-3, DC-11: the length that was asked for, and never more than 512 MiB, or
+    /// 32 MiB where the answer is a file. DC-9: no precondition, never panics.
     pub fn bytes(&self) -> (bytes: u64)
         ensures
             bytes == self.spec_bytes(),
             bytes <= 536_870_912,
+            self.spec_bound() is File ==> bytes <= 33_554_432,
     {
         proof {
             use_type_invariant(self);
@@ -421,7 +449,7 @@ impl Request {
         self.again
     }
 
-    /// Decides whether an answer of `width` by `height` pixels fits what was
+    /// Decides whether a picture of `width` by `height` pixels answers what was
     /// asked, and how many bytes of pixels then follow it.
     ///
     /// - DC-4: it fits exactly when both sides are at least 1 and the bound of
@@ -429,6 +457,7 @@ impl Request {
     /// - DC-5: there follow four bytes for each pixel, never more than
     ///   [`MOST_PIXEL_BYTES`]. That refuses no answer within the bound, since
     ///   DC-3 lets no larger bound be asked for.
+    /// - DC-13: no picture answers a request for a file.
     /// - DC-9: no precondition, never panics, never overflows.
     pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>)
         ensures
@@ -450,6 +479,7 @@ impl Request {
                     },
                     Bound::Longer(0) => width == 1 && height == 1,
                     Bound::Longer(side) => width <= side && height <= side,
+                    Bound::File(_) => false,
                 }
             },
             // DC-5. The number itself, and the most of it.
@@ -469,6 +499,7 @@ impl Request {
             Bound::Shorter(side) => (side, 8 * side),
             Bound::Longer(0) => (1, 1),
             Bound::Longer(side) => (side, side),
+            Bound::File(_) => return None,
         };
         if shorter >= 1 && shorter <= most_shorter && longer <= most_longer {
             proof {
@@ -484,6 +515,37 @@ impl Request {
             Some(4 * u64::from(width) * u64::from(height))
         } else {
             None
+        }
+    }
+
+    /// Decides whether a file of `length` bytes answers what was asked, so that
+    /// so many bytes are read after it.
+    ///
+    /// - DC-12: it does exactly when a file was asked for and it has at least one
+    ///   byte and at most as many as the bound of this request, so never more
+    ///   than [`MOST_CLEAN_BYTES`].
+    /// - DC-13: no file answers a request for a picture, whatever its length.
+    /// - DC-9: no precondition, never panics.
+    ///
+    /// It says nothing of what the bytes are.
+    pub fn file_fits(&self, length: u64) -> (fits: bool)
+        ensures
+            fits == spec_file_fits(self.spec_bound(), length as int),
+            // DC-12, DC-13. Each sort of request by itself.
+            match self.spec_bound() {
+                Bound::Shorter(_) => !fits,
+                Bound::Longer(_) => !fits,
+                Bound::File(most) => fits <==> length != 0 && !(length > most),
+            },
+            // DC-12. The most of it, whatever was asked.
+            fits ==> 1 <= length <= 67_108_864,
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        match self.bound {
+            Bound::File(most) => length != 0 && length <= most,
+            Bound::Shorter(_) | Bound::Longer(_) => false,
         }
     }
 }
@@ -504,7 +566,7 @@ pub struct Again {
 }
 
 impl Again {
-    /// DC-6. How large the picture may be, as in the first request.
+    /// DC-6. What may answer it, as in the first request.
     pub closed spec fn spec_bound(self) -> Bound {
         self.bound
     }
@@ -514,7 +576,7 @@ impl Again {
         self.bytes
     }
 
-    /// DC-3. What was asked for once may be asked for again.
+    /// DC-3, DC-11. What was asked for once may be asked for again.
     #[verifier::type_invariant]
     spec fn within_the_most(self) -> bool {
         spec_askable(self.bound, self.bytes)
@@ -522,7 +584,7 @@ impl Again {
 }
 
 /// How a request ended that got no whole answer. An answer is whole once the
-/// last byte of its pixels was read.
+/// last byte of its pixels, or of its file, was read.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Unanswered {
     /// The process ended first, or the shell ended it: for an answer that did
@@ -530,7 +592,8 @@ pub enum Unanswered {
     Ended,
     /// It took too long, and the shell ended the process.
     TookTooLong,
-    /// The process answered that this is no picture kyubi decodes.
+    /// The process answered that this is no picture kyubi decodes, or no font it
+    /// can clean.
     Refused,
 }
 
@@ -538,7 +601,7 @@ pub enum Unanswered {
 pub enum NextStep {
     /// The file is handed over once more, to a new process.
     AskAgain(Again),
-    /// It is not decoded.
+    /// There is no answer.
     GiveUp,
 }
 
@@ -585,8 +648,8 @@ impl Starts {
     }
 }
 
-/// Counts one start of a process, and decides whether a received file may be
-/// handed to it. `report` is what it reported of itself, and `None` when it did
+/// Counts one start of a process, and decides whether a file may be handed to
+/// it. `report` is what it reported of itself, and `None` when it did
 /// not start, ended or did not report in time; `now_ms` is the shell's
 /// monotonic clock then. It is asked once for each start, when that has ended,
 /// so starts that overlap are counted in the order they end.
@@ -662,15 +725,18 @@ pub fn started(starts: Starts, report: Option<ProcessReport>, now_ms: u64) -> (r
 }
 
 /// Decides whether a file of `bytes` bytes may be asked for at all, from the
-/// process that `permit` was issued for, to be made a picture within `bound`.
-/// The request is a first one. The permit is spent, also where there is none.
+/// process that `permit` was issued for, to be made a picture or another file
+/// within `bound`. The request is a first one. The permit is spent, also where there is none.
 ///
-/// - DC-3: there is a request exactly when the file has at most
+/// - DC-3: for a picture there is a request exactly when the file has at most
 ///   [`MOST_FILE_BYTES`] bytes and the side in `bound` is at most
 ///   [`MOST_LONGER_SIDE`] or [`MOST_SHORTER_SIDE`], for what was asked and
 ///   nothing else; and there is none without a permit, so none for a process
 ///   that is not confined or speaks another version. `None` means that the file
 ///   is not decoded.
+/// - DC-11: for a file there is one exactly when the file handed over has at
+///   most [`MOST_TO_CLEAN_BYTES`] bytes and the one asked for may have at most
+///   [`MOST_CLEAN_BYTES`]. All else is as for a picture.
 /// - DC-10: the permit is taken, so there is no second request under it.
 /// - DC-9: no precondition, never panics.
 #[expect(
@@ -680,14 +746,15 @@ pub fn started(starts: Starts, report: Option<ProcessReport>, now_ms: u64) -> (r
 pub fn request(permit: DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Request>)
     ensures
         r is Some <==> spec_askable(bound, bytes),
-        // DC-3. In literal terms, and nothing else than what was asked.
-        r is Some <==> bytes <= 536_870_912 && match bound {
-            Bound::Shorter(side) => side <= 2_896,
-            Bound::Longer(side) => side <= 8_192,
+        // DC-3, DC-11. In literal terms, and nothing else than what was asked.
+        r is Some <==> match bound {
+            Bound::Shorter(side) => side <= 2_896 && bytes <= 536_870_912,
+            Bound::Longer(side) => side <= 8_192 && bytes <= 536_870_912,
+            Bound::File(most) => most <= 67_108_864 && bytes <= 33_554_432,
         },
         r is Some ==> r->0.spec_bound() == bound && r->0.spec_bytes() == bytes
             && !r->0.spec_again(),
-        // DC-1, DC-3. Whatever is asked is asked of a process that could do
+        // DC-1, DC-3, DC-11. Whatever is asked is asked of a process that could do
         // nothing.
         ({
             let report = permit.report();
@@ -705,10 +772,11 @@ pub fn request(permit: DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Req
     }
     let _ = permit;
     let fits = match bound {
-        Bound::Shorter(side) => side <= MOST_SHORTER_SIDE,
-        Bound::Longer(side) => side <= MOST_LONGER_SIDE,
+        Bound::Shorter(side) => side <= MOST_SHORTER_SIDE && bytes <= MOST_FILE_BYTES,
+        Bound::Longer(side) => side <= MOST_LONGER_SIDE && bytes <= MOST_FILE_BYTES,
+        Bound::File(most) => most <= MOST_CLEAN_BYTES && bytes <= MOST_TO_CLEAN_BYTES,
     };
-    if fits && bytes <= MOST_FILE_BYTES {
+    if fits {
         Some(Request { bound, bytes, again: false })
     } else {
         None
@@ -731,7 +799,7 @@ pub fn request_again(permit: DecodePermit, again: Again) -> (r: Request)
         r.spec_bound() == again.spec_bound(),
         r.spec_bytes() == again.spec_bytes(),
         r.spec_again(),
-        // DC-1, DC-3. This too is asked of a process that could do nothing.
+        // DC-1, DC-3, DC-11. This too is asked of a process that could do nothing.
         ({
             let report = permit.report();
             &&& report.protocol == PROTOCOL
@@ -833,11 +901,13 @@ pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64)
 
 /// DC-1, DC-2. Reports, in values: a process that could do nothing is fit, each
 /// thing alone makes it unfit, any other version, older or newer, is named
-/// before anything else, and one that said nothing is not fit.
+/// before anything else, and one that said nothing is not fit. kyubi's version is
+/// the second: the first knew of pictures only.
 pub proof fn lemma_dc1_each_report_in_values(other: u32)
     requires
         other != PROTOCOL,
     ensures
+        PROTOCOL == 2,
         ({
             let good = ProcessReport {
                 protocol: PROTOCOL,
@@ -1028,6 +1098,67 @@ pub proof fn lemma_dc5_the_most_is_out_of_the_way(side: u32, width: int, height:
                 (width <= 2896 && height <= 23168) || (width <= 23168 && height <= 2896),
         ;
     }
+}
+
+/// DC-11. What may be asked for a file, in values: the largest of both, one byte
+/// more of either, and the least. A picture may still be asked of a file that is
+/// too large to be cleaned.
+pub proof fn lemma_dc11_files_in_values()
+    ensures
+        MOST_TO_CLEAN_BYTES == 33_554_432,
+        MOST_CLEAN_BYTES == 67_108_864,
+        spec_askable(Bound::File(67_108_864), 33_554_432),
+        spec_askable(Bound::File(67_108_864), 0),
+        spec_askable(Bound::File(1), 33_554_432),
+        spec_askable(Bound::File(0), 0),
+        !spec_askable(Bound::File(67_108_865), 33_554_432),
+        !spec_askable(Bound::File(67_108_865), 0),
+        !spec_askable(Bound::File(67_108_864), 33_554_433),
+        !spec_askable(Bound::File(1), 33_554_433),
+        !spec_askable(Bound::File(1), 536_870_912),
+        !spec_askable(Bound::File(u64::MAX), u64::MAX),
+        spec_askable(Bound::Longer(1), 33_554_433),
+        spec_askable(Bound::Shorter(1), 33_554_433),
+{
+}
+
+/// DC-12. Lengths, in values: none, one, the bound and one more, for the largest
+/// bound and for small ones. A bound of 0 lets nothing through, unlike a side of
+/// 0.
+pub proof fn lemma_dc12_lengths_in_values()
+    ensures
+        spec_file_fits(Bound::File(67_108_864), 1),
+        spec_file_fits(Bound::File(67_108_864), 67_108_864),
+        !spec_file_fits(Bound::File(67_108_864), 67_108_865),
+        !spec_file_fits(Bound::File(67_108_864), 0),
+        !spec_file_fits(Bound::File(67_108_864), u64::MAX as int),
+        spec_file_fits(Bound::File(1_000), 1_000),
+        !spec_file_fits(Bound::File(1_000), 1_001),
+        spec_file_fits(Bound::File(1), 1),
+        !spec_file_fits(Bound::File(1), 2),
+        !spec_file_fits(Bound::File(0), 0),
+        !spec_file_fits(Bound::File(0), 1),
+{
+}
+
+/// DC-13. No request can be answered with both a picture and a file, and each can
+/// be answered with one of them, but for a file of at most no bytes: the least
+/// picture answers every request for one, and a byte every other request.
+pub proof fn lemma_dc13_one_sort_of_answer(bound: Bound, width: int, height: int, length: int)
+    ensures
+        !(spec_answer_bytes(bound, width, height) is Some && spec_file_fits(bound, length)),
+        spec_answer_bytes(bound, 1, 1) is Some || spec_file_fits(bound, 1) || bound == Bound::File(
+            0,
+        ),
+        // The two answers of 4096 bytes, and the 64 pixels each way as a length.
+        spec_answer_bytes(Bound::Longer(64), 32, 32) == Some(4_096int),
+        !spec_file_fits(Bound::Longer(64), 4_096),
+        !spec_file_fits(Bound::Longer(64), 64),
+        !spec_file_fits(Bound::Shorter(64), 1),
+        spec_file_fits(Bound::File(4_096), 4_096),
+        spec_answer_bytes(Bound::File(4_096), 32, 32) is None,
+        spec_answer_bytes(Bound::File(4_096), 1, 1) is None,
+{
 }
 
 /// DC-6. However its requests end, there are at most two for one question, and

@@ -44,10 +44,15 @@ pub struct WorkspaceSnap {
     pub viewer: Option<ViewerSnap>,
     /// The question before people are acted on, while it is open (D470).
     pub acting: Option<crate::workspace::ActingSnap>,
+    /// The question before several messages are deleted.
+    pub deleting: Option<crate::workspace::DeletingSnap>,
     /// The question before a request to join, while it is open (D740).
     pub knock: Option<crate::workspace::KnockSnap>,
     /// The requests to join that the accounts may answer (D742).
     pub requests: Vec<crate::workspace::RequestsSnap>,
+    /// The question whether a theme's fonts may be used, while it is there
+    /// (D1006).
+    pub theme_fonts: Option<crate::workspace::ThemeFontsSnap>,
 }
 
 /// The open media viewer.
@@ -739,6 +744,8 @@ pub enum ModelSnap {
     Tasks(crate::workspace::TasksSnap),
     /// The privacy dashboard (D590).
     Privacy(crate::workspace::PrivacySnap),
+    /// The theme editor.
+    ThemeEditor(crate::workspace::ThemeEditorSnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.
@@ -1351,7 +1358,8 @@ impl From<(&'static str, String)> for VimSnap {
 /// The composer's open completion menu (`completion.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionSnap {
-    /// `people`, `rooms`, `emoji`, `commands`, `flags` or `values`.
+    /// `people`, `rooms`, `emoji`, `commands`, `flags`, `values` or
+    /// `answers`.
     pub kind: &'static str,
     /// The entries' labels, which hold no user ID.
     pub entries: Vec<String>,

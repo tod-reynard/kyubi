@@ -35,7 +35,7 @@ use crate::accounts::{SelectRow, SelectThreadRoot};
 use crate::actions::ActivatePanel;
 use crate::assets::{Icon, icon};
 use crate::snapshot::RowThreadSnap;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _};
 
 /// The text of an inline reply's link to its root.
 pub(super) const IN_THREAD_TEXT: &str = "in thread";
@@ -200,7 +200,8 @@ impl Workspace {
                     .items_center()
                     .gap(scaled(7.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
+                    .stands_out(false)
                     .border_color(t.divider)
                     .bg(t.surface_raised)
                     .text_size(scaled(11.5))

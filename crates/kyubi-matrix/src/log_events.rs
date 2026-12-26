@@ -321,6 +321,13 @@ pub const ACCOUNT_REPORT_FAILED: &str = "account.report_failed";
 /// whether it was one the check flagged and the user sent anyway. The
 /// name is never logged.
 pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
+/// A device's name is gone, as the user asked (D545); `outcome` says what
+/// is left: `no_name` or `blank`, or `had_no_name` or `was_blank` where
+/// nothing was sent.
+pub const ACCOUNT_DEVICE_NAME_REMOVED: &str = "account.device_name_removed";
+/// A device's name was to be taken away, and is not known to be gone;
+/// `error` says why: `still_named`, `not_sent` or `unknown`.
+pub const ACCOUNT_DEVICE_NAME_NOT_REMOVED: &str = "account.device_name_not_removed";
 /// A rename was refused or failed; `error` says why (`flagged` for a name
 /// the check flagged that the user has not confirmed).
 pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
@@ -398,6 +405,10 @@ pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 /// room, or none was on to end. `kind` and `thread` as for
 /// `account.receipt_sent`.
 pub const ACCOUNT_RECEIPT_NOT_NEEDED: &str = "account.receipt_not_needed";
+/// How far the account has read a room, or a thread of it where `thread`
+/// says so, was kept on this computer: `privacy.receipts.send` lets no
+/// receipt go out (D522).
+pub const ACCOUNT_RECEIPT_KEPT: &str = "account.receipt_kept";
 /// A command was refused because its room or account is read-only
 /// (`composer.read_only`, D350); `act` names what it would have done and
 /// `reason` is `read_only` or `setting_unread`.
@@ -407,7 +418,7 @@ pub const ACCOUNT_ACT_HELD_BACK: &str = "account.act_held_back";
 /// account; `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 /// A room was marked read from a list, its threads too (D431); `public` as
-/// for `account.receipt_sent`.
+/// for `account.receipt_sent`, and `false` where none went out for the room.
 pub const ACCOUNT_ROOM_MARKED_READ: &str = "account.room_marked_read";
 /// Marking a room read failed; `reason` is `request`, or `no_event` where
 /// the account holds no event of the room to name.
@@ -472,6 +483,9 @@ pub const CONFIG_FILES_NOT_WATCHED: &str = "config.files_not_watched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
+/// Windows refused to draw anything behind a see-through window, which then
+/// is black there.
+pub const UI_BACKDROP_REFUSED: &str = "ui.backdrop_refused";
 /// A space's child was added or removed under the core's permit; `add`
 /// says which, `ok` whether the SDK's edit succeeded.
 pub const ACCOUNT_SPACE_EDITED: &str = "account.space_edited";
@@ -483,6 +497,9 @@ pub const ACCOUNT_LINK_REFUSED: &str = "account.link_refused";
 /// A Matrix link names a room the account has not joined, or a user it has
 /// no direct room with: the UI asks the user; `ask` is `join` or `chat`.
 pub const ACCOUNT_LINK_ASKED: &str = "account.link_asked";
+/// The user followed a link to a person, whose view opens (D714); `ok`
+/// whether the link's user ID is one.
+pub const ACCOUNT_LINK_PERSON: &str = "account.link_person";
 /// A joined room claims a link's alias, so the homeserver was asked which
 /// room the alias names; `ok` whether it answered.
 pub const ACCOUNT_LINK_ALIAS_RESOLVED: &str = "account.link_alias_resolved";
@@ -515,6 +532,17 @@ pub const ACCOUNT_REQUEST_ANSWERED: &str = "account.request_answered";
 /// The user acted on a person in a room (D470); `act` says how, `outcome`
 /// is `done` or why nothing was done.
 pub const ACCOUNT_PERSON_MODERATED: &str = "account.person_moderated";
+/// Rooms were read for the messages of a command that deletes them (D467):
+/// `rooms` of them, `missed` of which could not be read to the end, and in
+/// all `read` events, of which `found` are to go.
+pub const ACCOUNT_MESSAGES_SEARCHED: &str = "account.messages_searched";
+/// The user deleted several messages (D468): `asked` for, `done` and
+/// `failed`; the rest was refused or not sent.
+pub const ACCOUNT_MESSAGES_DELETED: &str = "account.messages_deleted";
+/// The user changed the name or the picture they have in one room (D469);
+/// `what` says which, `accounts` whether back to the account's own,
+/// `outcome` is `done`, `same` or why nothing was changed.
+pub const ACCOUNT_OWN_MEMBER_CHANGED: &str = "account.own_member_changed";
 /// The user changed what a room is set to (D471); `edit` says what,
 /// `outcome` is `done` or why nothing was changed.
 pub const ACCOUNT_ROOM_EDITED: &str = "account.room_edited";
@@ -1087,6 +1115,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("confirmed", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_DEVICE_NAME_REMOVED,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICE_NAME_NOT_REMOVED,
+        level: "warn",
+        fields: &[("error", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_DEVICE_RENAME_FAILED,
         level: "warn",
         fields: &[("error", "string")],
@@ -1219,6 +1257,11 @@ pub const EVENTS: &[EventDecl] = &[
         ],
     },
     EventDecl {
+        name: ACCOUNT_RECEIPT_KEPT,
+        level: "debug",
+        fields: &[("thread", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_RECEIPT_NOT_NEEDED,
         level: "debug",
         fields: &[("kind", "string"), ("thread", "boolean")],
@@ -1247,6 +1290,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: UI_FONTS_NOT_LOADED,
         level: "warn",
         fields: &[("count", "number")],
+    },
+    EventDecl {
+        name: UI_BACKDROP_REFUSED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_AVATAR,
@@ -1344,6 +1392,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ask", "string")],
     },
     EventDecl {
+        name: ACCOUNT_LINK_PERSON,
+        level: "debug|warn",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_LINK_ALIAS_RESOLVED,
         level: "debug|warn",
         fields: &[("ok", "boolean")],
@@ -1392,6 +1445,34 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PERSON_MODERATED,
         level: "info|warn",
         fields: &[("act", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_MESSAGES_SEARCHED,
+        level: "info",
+        fields: &[
+            ("rooms", "number"),
+            ("read", "number"),
+            ("found", "number"),
+            ("missed", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_MESSAGES_DELETED,
+        level: "info|warn",
+        fields: &[
+            ("asked", "number"),
+            ("done", "number"),
+            ("failed", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_MEMBER_CHANGED,
+        level: "info|warn",
+        fields: &[
+            ("what", "string"),
+            ("accounts", "boolean"),
+            ("outcome", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_ROOM_EDITED,

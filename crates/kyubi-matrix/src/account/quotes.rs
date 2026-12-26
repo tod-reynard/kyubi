@@ -56,7 +56,7 @@ use matrix_sdk::ruma::events::{
 };
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
-use matrix_sdk::{Client, Room};
+use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_base::check_validity_of_replacement_events;
 use matrix_sdk_ui::timeline::{EmbeddedEvent, MsgLikeContent, MsgLikeKind, TimelineItemContent};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -422,6 +422,9 @@ fn found(event: &TimelineEvent) -> Found {
 enum Note {
     /// Look for a message on the device.
     Look(u64),
+    /// A message that only links named is needed now: the key pool is told how
+    /// it stands.
+    Needed(u64),
     /// The UI's command.
     Asked(QuoteCommand),
     /// The account came back online.
@@ -440,10 +443,18 @@ struct Held {
     row: RowKey,
     replied: Replied,
     holds: Option<Holds>,
-    /// Whether a draft answers it, whose composer hears of each change.
-    drafted: bool,
+    /// Whether a draft answers it or a link's tooltip shows it, so that the
+    /// window hears of each change.
+    heard: bool,
     /// Whether the key pool was told that it is undecryptable.
     reported: bool,
+    /// Whether a reply or a draft answers it.
+    answered: bool,
+    /// Whether a link that the homeserver may be asked for names it (D713).
+    /// A message that neither this nor `answered` holds for is no undecryptable
+    /// row of the account's: its key is asked for nowhere, since that would
+    /// tell which message the link names.
+    asked_by_link: bool,
     /// What of it was deleted: the message, or edits of it. A copy from
     /// before, as an answer on its way or one that a later key decrypts,
     /// does not bring it back.
@@ -451,6 +462,11 @@ struct Held {
 }
 
 impl Held {
+    /// Whether its key may be asked for as that of a row is.
+    fn needed(&self) -> bool {
+        self.answered || self.asked_by_link
+    }
+
     fn new(room: RoomKey, event: OwnedEventId, row: RowKey) -> Self {
         Self {
             room,
@@ -458,8 +474,10 @@ impl Held {
             row,
             replied: Replied::looking(),
             holds: None,
-            drafted: false,
+            heard: false,
             reported: false,
+            answered: false,
+            asked_by_link: false,
             gone: HashSet::new(),
         }
     }
@@ -534,7 +552,9 @@ impl Quotes {
         let (numbers, held) = {
             let inner = self.lock();
             let again = |held: &Held| Held {
-                drafted: held.drafted,
+                heard: held.heard,
+                answered: held.answered,
+                asked_by_link: held.asked_by_link,
                 gone: held.gone.clone(),
                 ..Held::new(held.room, held.event.clone(), held.row)
             };
@@ -601,6 +621,28 @@ impl Quotes {
     /// The quote of the message `event` of `room` that a row answers and
     /// its timeline has not loaded.
     pub(super) fn preview(&self, keys: &Keys, room: RoomKey, event: &EventId) -> ReplyPreview {
+        self.need(self.number(keys, room, event), |held| &mut held.answered);
+        self.shown(keys, room, event)
+    }
+
+    /// Notes with `by` that a reply, a draft or a link needs `number`.
+    fn need(&self, number: u64, by: impl FnOnce(&mut Held) -> &mut bool) {
+        let first = {
+            let mut inner = self.lock();
+            let Some(held) = inner.get_mut(number) else {
+                return;
+            };
+            let needed = held.needed();
+            *by(held) = true;
+            !needed
+        };
+        if first {
+            self.note(Note::Needed(number));
+        }
+    }
+
+    /// The message `event` of `room` as a quote shows it.
+    fn shown(&self, keys: &Keys, room: RoomKey, event: &EventId) -> ReplyPreview {
         let number = self.number(keys, room, event);
         let seat = self.lock().seat.clone();
         let pool = seat.and_then(|seat| seat.entry(event));
@@ -662,18 +704,40 @@ impl Quotes {
         event: &EventId,
     ) -> Option<DraftQuote> {
         keys.room_id(room)?;
-        let number = self.preview(keys, room, event).quoted?.number;
-        let row = {
-            let mut inner = self.lock();
-            let held = inner.get_mut(number)?;
-            held.drafted = true;
-            held.row
-        };
+        let row = self.hear(keys, room, event)?;
         // Read again: a change before the mark was told to no composer.
         Some(DraftQuote {
             row,
             preview: Arc::new(self.preview(keys, room, event)),
         })
+    }
+
+    /// The message a link names, for its tooltip, of whose changes the
+    /// window hears from now on as of a draft's (D713). It is looked for on
+    /// the device, and at the homeserver only in a turn the window asks for,
+    /// which it may where the link `asks`. Only then is a key asked for, too.
+    pub(super) fn linked(
+        &self,
+        keys: &Keys,
+        room: RoomKey,
+        event: &EventId,
+        asks: bool,
+    ) -> ReplyPreview {
+        let _row = self.hear(keys, room, event);
+        if asks {
+            let number = self.number(keys, room, event);
+            self.need(number, |held| &mut held.asked_by_link);
+        }
+        self.shown(keys, room, event)
+    }
+
+    /// Has the window hear of each change of `event` of `room`. Its row.
+    fn hear(&self, keys: &Keys, room: RoomKey, event: &EventId) -> Option<RowKey> {
+        let number = self.number(keys, room, event);
+        let mut inner = self.lock();
+        let held = inner.get_mut(number)?;
+        held.heard = true;
+        Some(held.row)
     }
 
     /// The message of `room` that `row` stands for, if it is one of these.
@@ -687,7 +751,7 @@ impl Quotes {
             let message = held.holds.as_ref().map(|holds| holds.message.raw().clone());
             (held.event.clone(), message)
         };
-        let shown = self.preview(keys, room, &event).shown;
+        let shown = self.shown(keys, room, &event).shown;
         Some(Answered { shown, message })
     }
 
@@ -997,6 +1061,12 @@ impl Runner {
     async fn take(&mut self, note: Note) {
         match note {
             Note::Look(quote) => self.look(quote).await,
+            Note::Needed(quote) => {
+                let reported = self.quotes.lock().get(quote).is_none_or(|h| h.reported);
+                if !reported {
+                    self.report(quote);
+                }
+            }
             Note::Asked(QuoteCommand::Turn { quote, done }) => {
                 if switch_due(self.state.get()) {
                     let busy = self.request.is_some();
@@ -1043,7 +1113,7 @@ impl Runner {
         let before = held.replied.stage();
         let turns = matches!(input, Input::Turn { .. });
         let asks = held.replied.step(input);
-        let (room, event) = (held.room, held.event.clone());
+        let (room, event, answered) = (held.room, held.event.clone(), held.answered);
         let changed = held.replied.stage() != before;
         drop(inner);
         if asks {
@@ -1051,7 +1121,9 @@ impl Runner {
             let sdk_room = self
                 .keys
                 .room_id(room)
-                .and_then(|id| self.client.get_room(&id));
+                .and_then(|id| self.client.get_room(&id))
+                // The account may have left the room since the link was read.
+                .filter(|room| answered || room.state() == RoomState::Joined);
             self.request = Some(Request {
                 quote,
                 done,
@@ -1417,6 +1489,9 @@ impl Runner {
         };
         match (&held.holds, held.replied.stage()) {
             (Some(holds), Stage::Undecryptable) => {
+                if !held.needed() {
+                    return;
+                }
                 seat.report_undecryptable(&room, &holds.message);
                 held.reported = true;
             }
@@ -1451,28 +1526,28 @@ impl Runner {
     fn tell(&self, quote: u64) {
         let inner = self.quotes.lock();
         let Some(held) = inner.get(quote) else { return };
-        let (room, drafted) = (held.room, held.drafted);
+        let (room, heard) = (held.room, held.heard);
         drop(inner);
-        self.say(room, drafted);
+        self.say(room, heard);
     }
 
     /// Says that the messages `which` names changed, once a room.
     fn tell_all(&self, which: impl Fn(&Held) -> bool) {
         let mut rooms: HashMap<RoomKey, bool> = HashMap::new();
         for held in self.quotes.lock().held.iter().filter(|held| which(held)) {
-            *rooms.entry(held.room).or_default() |= held.drafted;
+            *rooms.entry(held.room).or_default() |= held.heard;
         }
-        for (room, drafted) in rooms {
-            self.say(room, drafted);
+        for (room, heard) in rooms {
+            self.say(room, heard);
         }
     }
 
-    fn say(&self, room: RoomKey, drafted: bool) {
+    fn say(&self, room: RoomKey, heard: bool) {
         if let Some(id) = self.keys.room_id(room) {
             // Nobody listens while no list is open.
             let _heard = self.quotes.changed.send(id);
         }
-        if drafted {
+        if heard {
             let _sent = self.events.send(AccountEvent::Quotes { room });
         }
     }

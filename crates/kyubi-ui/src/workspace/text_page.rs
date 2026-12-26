@@ -31,6 +31,7 @@ use gpui::{
     list, px, uniform_list,
 };
 use gpui_base::TextSelection;
+use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::rich_text::Theme;
 use kyubi_core::text_file::{MarkdownView, text_rows};
@@ -42,9 +43,9 @@ use super::rich_rows::document::{self, Document};
 use super::status::StatusLine;
 use super::text_line::line;
 use super::text_select::{self, Picked, Said, Selectable};
-use crate::assets::MONO;
 use crate::clipboard;
 use crate::syntax::{self, FILE_TIME, Syntax};
+use crate::theme::fonts::code;
 use crate::theme::{Tokens, scaled};
 
 /// The size of the text, and the height of a row.
@@ -83,7 +84,7 @@ impl Width {
         let texts = window.text_system();
         let size = scaled(TEXT).to_pixels(rem);
         let advance = texts
-            .em_advance(texts.resolve_font(&font(MONO)), size)
+            .em_advance(texts.resolve_font(&font(code())), size)
             .map_or(f32::from(size) * 0.6, f32::from);
         Self {
             all: f32::from(window.viewport_size().width) - sides - edges,
@@ -607,11 +608,12 @@ impl MediaViewer {
                     return div().into_any_element();
                 };
                 ws.read(cx).render_document_item(
-                    &document,
-                    ix,
+                    (&document, ix),
                     (panel, kyubi_matrix::account::rows::RowKey(row)),
                     &picked,
                     Rc::new(|link| Box::new(actions::OpenLink { link })),
+                    &workspace,
+                    cx,
                 )
             });
             (
@@ -644,7 +646,7 @@ impl MediaViewer {
             )
             .size_full()
             .track_scroll(&scroll)
-            .font_family(MONO)
+            .font_family(code())
             .text_size(scaled(TEXT))
             .line_height(scaled(ROW));
             (
@@ -692,7 +694,8 @@ impl MediaViewer {
 
 impl Workspace {
     /// Opens `href`, a link of a file of message `row` in `panel`, which the
-    /// viewer shows. One that opens in the app closes the viewer first; the
+    /// viewer shows. One that opens in the app, or shows a setting (D710),
+    /// closes the viewer first; the
     /// question about another is drawn over it.
     fn open_file_link(
         &mut self,
@@ -712,9 +715,26 @@ impl Workspace {
             self.say(super::rich_rows::POOLED_LINK, cx);
             return;
         }
+        match app_link::parse(&href) {
+            // The settings would open behind the viewer (D710).
+            Some(link @ AppLink::Setting { .. }) => {
+                self.close_viewer(window, cx);
+                self.open_app_link(&link, window, cx);
+                return;
+            }
+            Some(AppLink::Unknown) => {
+                self.say(super::link_opener::UNKNOWN_LINK, cx);
+                return;
+            }
+            None => {}
+        }
         let policy = self.panel_policy(account, cx);
         let panel = panel.raw();
         match link_action_for(&facts(&href), policy) {
+            LinkAction::OpenInApp if super::rich_rows::names_a_person(&href) => {
+                self.close_viewer(window, cx);
+                self.show_linked_person(panel, account, href, window, cx);
+            }
             LinkAction::OpenInApp => {
                 self.close_viewer(window, cx);
                 self.send_link(panel, account, href, false, window, cx);

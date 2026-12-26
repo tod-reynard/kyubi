@@ -38,7 +38,7 @@ use super::previews::in_words;
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::picture::paint_frame;
-use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
+use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, RADIUS_SMALL, Tokens, scaled, spaced};
 
 /// How far a jump key goes, in microseconds.
 const JUMP: i64 = 5_000_000;
@@ -707,7 +707,7 @@ impl MediaViewer {
             Self::button(id, label, action, ws, &self.focus)
                 .flex_none()
                 .p(scaled(6.))
-                .rounded(scaled(3.))
+                .rounded(RADIUS_SMALL)
                 .hover(move |d| d.bg(hover))
                 .child(icon(which, 16.).text_color(t.text))
         };
@@ -767,8 +767,8 @@ impl MediaViewer {
                 .items_center()
                 .gap(scaled(10.))
                 .px(scaled(12.))
-                .py(scaled(5.))
-                .border_t_1()
+                .py(spaced(5.))
+                .border_t(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.overlay)
                 .child(play)
@@ -806,7 +806,7 @@ impl MediaViewer {
             .role(Role::Slider)
             .cursor_pointer()
             // Higher than it looks, so that it is easy to hit.
-            .py(scaled(8.))
+            .py(spaced(8.))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -854,14 +854,14 @@ pub(super) fn track(
             .top_0()
             .h_full()
             .w(relative(part))
-            .rounded_full()
+            .rounded(PILL)
             .bg(colour)
     };
     div()
         .relative()
         .w_full()
         .h(scaled(4.))
-        .rounded_full()
+        .rounded(PILL)
         .bg(t.border)
         .child(
             canvas(move |at, _, _| bounds.set(at), |_, (), _, _| {})
@@ -877,7 +877,7 @@ pub(super) fn track(
                 .left(relative(far))
                 .ml(scaled(-5.))
                 .size(scaled(10.))
-                .rounded_full()
+                .rounded(PILL)
                 .bg(t.text),
         )
 }
@@ -889,7 +889,7 @@ pub(super) fn big_play(t: &Tokens) -> gpui::Div {
         .items_center()
         .justify_center()
         .size(scaled(68.))
-        .rounded_full()
+        .rounded(PILL)
         .bg(t.overlay)
         .child(icon(Icon::Play, 30.).text_color(t.text))
 }
@@ -903,9 +903,9 @@ pub(super) fn said(
     div()
         .max_w(scaled(460.))
         .px(scaled(18.))
-        .py(scaled(14.))
+        .py(spaced(14.))
         .rounded(RADIUS_CONTROL)
-        .border_1()
+        .border(OUTLINE)
         .border_color(t.border)
         .bg(t.overlay)
         .flex()
@@ -970,9 +970,9 @@ impl Page {
                 })
                 .cursor_pointer()
                 .px(scaled(10.))
-                .py(scaled(4.))
-                .rounded(scaled(3.))
-                .border_1()
+                .py(spaced(4.))
+                .rounded(RADIUS_SMALL)
+                .border(OUTLINE)
                 .border_color(t.border)
                 .hover(move |d| d.bg(hover))
                 .child(format!("Go back to {}", clock(back)))
