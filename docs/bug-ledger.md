@@ -70,7 +70,7 @@ found is answered under I or V, which would have come before it.
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 9: B52, B53, B54, B55, B193, B195, B472, B473, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 19: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620, B1119 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 20: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620, B688, B1119 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
@@ -10673,6 +10673,39 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_state_is_logged_where_it_changes` in
   `crates/kyubi/src/logs.rs`.
 - **Fixed by**: this entry's commit (D770).
+
+### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
+
+- **Found by**: the fuzzer `attachment`
+  ([check ledger](check-ledger.md), 2026-12-26).
+- **Where**: `image-webp` 0.2.4, `WebPDecoder::read_chunk`, reached from
+  `kyubi-media::decode`, unverified shell.
+- **What goes wrong**: for a picture's colour profile and its EXIF block
+  the decoder makes a buffer of the size the file claims, up to 4 GiB,
+  before it reads anything, and does not compare that size with the
+  file. `image` 0.25.10 passes it no limit. Where the system refuses the
+  memory, the process ends with every account in it; where it grants it,
+  the read fails at once and the picture is refused. A received
+  picture's preview, a picture sent as an avatar and a file the user
+  attaches all go through this decoder. A preview's file may be read
+  from the cache again at the next start. A lossy frame gets the size
+  its own header claims in the same way, at most 400 MB, whatever the
+  picture's size and the limit on it.
+- **Since**: the first decode of WebP in `kyubi-media` (M4). B140
+  repaired the same for PNG and did not look at WebP.
+- **Would have caught it first**: the fuzzer that did
+  ([F](#checks-the-entries-call-for)): libFuzzer's own limit on a single
+  allocation judges the memory. It exists.
+- **Regression test**: `kyubi-media`'s
+  `sized::tests::a_webp_file_cannot_claim_the_memory`, which ends the
+  process without the repair where memory is limited to 3 GB, and the
+  fuzzer's seed `exif-past-the-end.webp`.
+- **Fixed by**: this entry's commit: `parts::webp_claims_fit` refuses
+  such a file before the decoder is asked for any of the three. The
+  other decoders were tried on 2026-12-26 with every field of 25 small
+  files set to large values, one place at a time (488,817 files). The
+  largest single request was 258 MB, for a progressive JPEG that claims
+  7,900 by 7,900 pixels, which the limits allow.
 
 ### B1022. 2026-12-26, an address from before a move to Tor is called a Tor exit
 
