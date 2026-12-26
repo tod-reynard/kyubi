@@ -178,6 +178,11 @@ pub(crate) struct Kyubi {
     pub(crate) hierarchy: Vec<(u64, HierarchyUpdate)>,
     /// Every thread event, in arrival order (`threads.rs`).
     pub(crate) threads: Vec<kyubi_matrix::account::threads::ThreadEvent>,
+    /// Each list of who asks to join a room, in arrival order
+    /// (`knocking.rs`, D742).
+    pub(crate) requests: Vec<kyubi_matrix::account::requests::RoomRequests>,
+    /// What became of the account's own requests to join, in order (D741).
+    pub(crate) answered: Vec<kyubi_matrix::account::requests::Answered>,
     /// The pinned-events lists the actor sent, in order.
     pub(crate) pins: Vec<kyubi_matrix::account::pins::PinEvent>,
     /// The event-focused timelines' events, in order (D68).
@@ -324,6 +329,8 @@ impl Kyubi {
             rows: Vector::new(),
             hierarchy: Vec::new(),
             threads: Vec::new(),
+            requests: Vec::new(),
+            answered: Vec::new(),
             pins: Vec::new(),
             focused: Vec::new(),
             room_settings: Vec::new(),
@@ -331,12 +338,22 @@ impl Kyubi {
     }
 
     /// Applies events until `done` holds or 30 s pass.
+    pub(crate) async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        self.until_within(30, what, done).await;
+    }
+
+    /// Applies events until `done` holds or `seconds` pass.
     #[expect(
         clippy::panic,
         reason = "a test helper that fails the test with what it waited for"
     )]
-    pub(crate) async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    pub(crate) async fn until_within(
+        &mut self,
+        seconds: u64,
+        what: &str,
+        done: impl Fn(&Self) -> bool,
+    ) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
         while !done(self) {
             let event = tokio::time::timeout_at(deadline, self.events.recv())
                 .await
@@ -392,12 +409,15 @@ impl Kyubi {
                 | AccountEvent::Preview { .. }
                 | AccountEvent::TextPreview { .. }
                 | AccountEvent::FileFacts { .. }
+                | AccountEvent::OlderPhotos(_)
                 | AccountEvent::ImagePacks { .. }
                 | AccountEvent::Mutes(_)
                 | AccountEvent::PutOut(_)
                 | AccountEvent::PutOutNotifies(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
+                AccountEvent::Requests(list) => self.requests.push(list),
+                AccountEvent::Answered(answered) => self.answered.push(answered),
                 AccountEvent::RoomSettings { room, values, .. } => {
                     self.room_settings.push((room, values));
                 }

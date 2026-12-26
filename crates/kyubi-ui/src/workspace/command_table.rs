@@ -44,6 +44,8 @@ pub(super) enum Does {
 pub(super) enum RoomCommand {
     /// Joins rooms.
     Join,
+    /// Asks to join a room.
+    Knock,
     /// Leaves rooms, or this one.
     Leave,
     /// Opens the direct chat with a person.
@@ -225,7 +227,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 21] = [
+pub(super) static COMMANDS: [OwnCommand; 22] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -344,6 +346,33 @@ pub(super) static COMMANDS: [OwnCommand; 21] = [
             ..CommandSpec::PLAIN
         },
         does: Does::Rooms(RoomCommand::Join),
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            name: "knock",
+            summary: "Ask to join a room that lets people in on request",
+            rest: "<reason>",
+            flags: &[
+                REASON_FLAG,
+                FlagSpec {
+                    long: VIA,
+                    short: None,
+                    takes: FlagTakes::Many(ValueKind::Text, "server"),
+                    help: "A server that knows the room, for a room ID",
+                },
+                YES_FLAG,
+            ],
+            arguments: Arguments::Rooms {
+                least: 1,
+                most: Some(1),
+            },
+            follows: Follows::Reason {
+                needed: false,
+                flag: Some(0),
+            },
+            ..CommandSpec::PLAIN
+        },
+        does: Does::Rooms(RoomCommand::Knock),
     },
     OwnCommand {
         spec: CommandSpec {
