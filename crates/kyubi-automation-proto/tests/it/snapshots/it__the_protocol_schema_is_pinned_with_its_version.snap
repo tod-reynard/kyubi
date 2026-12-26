@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 75,
+  "protocol_version": 76,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -4819,7 +4819,7 @@ expression: schema
             "default": false
           },
           "stage": {
-            "description": "`warning`, `naming`, `flagged`, `sending`, `question` (whether to take\nthe name away) or `removing` (the last two since protocol 75).",
+            "description": "`warning`, `naming`, `flagged`, `sending`, `question` (whether to take\nthe name away) or `removing` (the last two since protocol 76).",
             "type": "string"
           },
           "name_chars": {
