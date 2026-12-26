@@ -10467,6 +10467,89 @@ MPL-2.0 and brings seven crates, and `evalexpr` 14.0.0 knows no units.
   its own in their place (D92), and a test holds the ones it tells apart
   to the version in the lockfile.
 
+### D466. A pattern works in every command on people, `*` is everybody, and `--yes` answers for both (accepted)
+
+The owner asked for this on 2026-12-26. It takes the place of what D461
+and D470 say of patterns and `--yes`; the rest of both stands.
+
+- **Where.** `/kick`, `/ban`, `/unban`, `/op`, `/deop` and `/delete`
+  (D467) take patterns. `/invite` does not: there is no list of the
+  people of a server who are not in the room.
+- **Everybody.** A pattern that every user ID matches is taken, and `*`
+  alone is one. For the acts on people it still never means the account
+  itself, nor those there is nothing to do to.
+- **`--yes`** answers the question for a pattern, for a space behind
+  `--in` and for many, as it does for one person. The list is drawn and
+  the run goes on at once, so that it can be seen, paused and cancelled.
+  What cannot be taken back (MO-7) is still asked, since the command did
+  not say that it would happen.
+- **Without `--yes`** the question lists everybody the pattern matched,
+  as before.
+
+Reason: whoever types `-y` behind a pattern has said both, and a
+question all the same makes the flag useless in the case it is for. The
+list and the cancel stay, and `--dry-run` shows the same list first.
+
+### D467. `/delete` finds messages in the room's history and deletes them (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for a command like the one Sable has
+([its source](https://github.com/SableClient/Sable/blob/dev/src/app/hooks/commands/moderation.ts),
+read 2026-12-26: users or servers, `-past`, `-t` and `-r`), with a
+number of messages, with all of them, and with `*` for everybody.
+
+- **How it is typed.** `/delete` (`/purge`), then people and patterns as
+  for `/kick`, and how far back: `-p`, `--past` a span such as `30s`,
+  `5m`, `2h`, `1d`, `1w` or `1d12h`; `-l`, `--last` a number; or `-a`,
+  `--all`. One is needed, since nobody should delete a whole history by
+  leaving a word out. `--past` and `--last` hold together, and `--all`
+  stands alone. The other flags are those of `/kick`, and `-t`,
+  `--type`.
+- **Which messages** (`kyubi_core::sweep`, component 176). The room is
+  read from its newest event back. A message counts when one of the
+  people named sent it, the account's own included (`*` is everybody),
+  it is not deleted yet, and by its own time it is in the span.
+  `--last 20` is the 20 newest that count, in each room, whoever sent
+  them. Reactions, votes and calls are no messages, and a room's
+  settings are never touched. `--type`, any number of times, takes
+  events of those types instead of messages, `m.reaction` for one.
+- **Times are the senders' word.** A server can date a message as it
+  likes. So one with a time before the span is left out and does not end
+  the reading; only 200 events in a row before the span do. What was
+  dated back is found with `--last`. The question shows the times.
+- **Edits go too.** An edit is an event of its own and keeps its text
+  when the message is deleted. An edit goes with its message, and with
+  `--past` one of an older message goes alone, which brings back what
+  the message said before.
+- **The question** shows whom the messages are by, with a number for
+  each, from when to when, and how many are left out because the account
+  may not delete them. The reading can be stopped there, and what was
+  found by then is offered. The list is fixed when it is agreed to.
+  `--dry-run` shows it and has nothing to agree to, and `--yes` skips
+  the question.
+- **No batch request.** The specification (v1.18) deletes one event at a
+  time. The proposal to redact a user's events in one request
+  ([MSC4194](https://github.com/matrix-org/matrix-spec-proposals/pull/4194))
+  is not in it, and asking for it would name an unstable identifier
+  (D23).
+
+Reason: a wave of spam is many messages by a few people within minutes,
+and the menu of one message at a time cannot keep up with it.
+
+### D468. Many messages are deleted by one path (accepted)
+
+`/delete`, and whatever else deletes several messages, hands a list to
+one place in the interface (`workspace/deleting.rs`), which asks one
+question and starts one background task (D680) with a step for each
+message. `kyubi_matrix::account::deleting` alone sends the requests:
+each message is judged by the core right before its own, by who sent it,
+the room's power levels then and whether the user keeps the room
+read-only (D350); each request goes once, waits as long as the
+homeserver says, and can be paused and cancelled between two. A task
+that a quit cuts off is not kept: the messages that are left can be
+found again.
+
+Reason: as D470 for people.
+
 ### D470. One checked path for moderation, in the core, one act or many (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for an interface for the administrators
