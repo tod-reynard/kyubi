@@ -1402,9 +1402,26 @@ fn an_answer_never_goes_to_an_invitation_that_moved_in(cx: &mut TestAppContext) 
                 entry(INVITED, Membership::Invited),
             ],
         );
+        // The selection stays on the invitation chosen (D824).
+        press(cx, keys);
+        let ask = change(&inbox);
+        assert_eq!(ask.room, INVITED, "{keys} is about the one chosen");
+        ask.done
+            .send(Err(MembershipError::Refused))
+            .expect("it waits");
+        cx.run_until_parked();
+        // Withdrawn by its sender, it leaves its place to another.
+        list(
+            &workspace,
+            cx,
+            vec![
+                entry(HOME, Membership::Joined),
+                entry(NEW, Membership::Invited),
+            ],
+        );
         press(cx, keys);
         assert!(unchanged(&inbox), "{keys} answers no other invitation");
-        assert!(status(&workspace, cx).is_some_and(|s| s.contains("moved under the selection")));
+        assert!(status(&workspace, cx).is_some_and(|s| s.contains("has left the list")));
     }
     // Asked again, it is about the room the user now sees selected.
     press(cx, "space i d");
