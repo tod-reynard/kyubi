@@ -153,6 +153,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [151. The badge of the log's button](#151-the-badge-of-the-logs-button)
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
+  - [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown)
   - [157. The message index](#157-the-message-index)
   - [167. What an address says](#167-what-an-address-says)
 - [Order of work](#order-of-work)
@@ -178,7 +179,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-60 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18); going back leads to the room last looked at, and a closed room comes back in the preview's place (LT-35, amended for [D205](architecture.md#decision-records) and specified again and proved on 2026-12-22); the contexts of the jump list are read oldest first, all of them (LT-58, [D370](architecture.md#decision-records), specified and proved on 2026-12-22); a press on a dock's button always shows or hides the dock, by what is drawn in the window, and never ends its auto-hide (LT-59, [D491](architecture.md#decision-records), specified on 2026-12-23 and again the same day, and proved that day); whether going back or forward would lead anywhere is told without going there (LT-60, [D494](architecture.md#decision-records), specified and proved on 2026-12-23) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-64 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified and verified on 2026-12-18); going back leads to the room last looked at, and a closed room comes back in the preview's place (LT-35, amended for [D205](architecture.md#decision-records) and specified again and proved on 2026-12-22); the contexts of the jump list are read oldest first, all of them (LT-58, [D370](architecture.md#decision-records), specified and proved on 2026-12-22); a press on a dock's button always shows or hides the dock, by what is drawn in the window, and never ends its auto-hide (LT-59, [D491](architecture.md#decision-records), specified on 2026-12-23 and again the same day, and proved that day); whether going back or forward would lead anywhere is told without going there (LT-60, [D494](architecture.md#decision-records), specified and proved on 2026-12-23); with `tabs.keep_previews` `when-asked`, what is opened from a room shares one place beside it, where nothing the user kept is replaced, and what becomes of that view when the room goes, and where back and forward bring it, is settled there too (LT-61 to LT-64, [D961](architecture.md#decision-records), specified on 2026-12-25, proved on 2026-12-26; the shell asks it since that day) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-27 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), proved 2026-12-22); no layer of another scope than `profile` and `space` has a depth, so no policy file outranks the derived values (SR-25, specified and proved 2026-12-22); a block that asks for the operating system alone sets what plain values may, and one with a condition of a room or a panel still only what a room may (SR-2, SR-14, SR-18, [D530](architecture.md#decision-records), amended and proved 2026-12-23); an edit goes to the section's block for this system where that block sets the setting, and so takes effect (SR-27, D530, specified and proved 2026-12-23) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell asks it since 2026-12-22, [D391](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -286,6 +287,8 @@ attempt, successful or not, is recorded in
 | 151 | The badge of the log's button | `kyubi-core::log_badge` | LU-1 to LU-5 | Over any run of records and looks, the badge says exactly how many warnings and errors the log stored since it was last on screen in any window, or since the start of the run, also those the full log has dropped; records of other levels count nothing; a window that shows the log has no badge, and none has one where nothing is unseen; it is loud exactly when an error is among the unseen ([D814](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 169 | Tabs that don't fit, and pinned tabs | `kyubi-core::tab_row`, `kyubi-core::layout` | TO-1 to TO-7 | Of the tabs that don't fit, exactly those out of view are counted, never the shown one, and the button that counts them does not decide whether it is needed; pinned tabs stand before the others with the shown tab still shown, and an edit that closes panels closes exactly the ones that are not pinned |
+| 178 | The keys when another tab is shown | `kyubi-core::tab_keys` | TK-1 to TK-6 | A tab that is a conversation gives the keys to a part it has: to the same part that had them in the tab before, to its composer where nothing had them or it has no such list, and to its messages where nobody may write; a tab between that is no conversation, or that has no composer, does not change what is carried; no key in a composer is a command without Vim's keys ([D964](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
@@ -651,6 +654,7 @@ existing one:
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the window bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
 | Which log records count for the badge of the log's button, how many of them nobody has seen, what counts as seen, and whether the badge is loud | [151. The badge of the log's button](#151-the-badge-of-the-logs-button) | [D814](architecture.md#decision-records) |
+| Which part of a tab gets the keys when the user goes to it from another | [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown) | [D964](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | Whether a long message goes as a message or a file or is asked about; whether its content fits into an event; what "Remember my choice" writes and where; the kind, extension and caption of the file | [135. Long messages](#135-long-messages) | [D670](architecture.md#decision-records) |
@@ -2414,6 +2418,97 @@ The properties:
   - Reading 2: forward does not look at what is in front (LT-35, reading
     6), so the button may be lit for an entry whose panel has the focus
     already.
+- LT-61. Whose view an open is (added 2026-12-25 for
+  [D961](architecture.md#decision-records), with LT-62 to LT-64;
+  specified and audited the same day, amended for the audit, not proved;
+  readings and second statements under "One view beside a room", below).
+  `side_opener(from, nav)`, with `nav` the navigator's panel if there is
+  one, is the timeline an open from panel `from` is made for. From the
+  navigator itself it is none. Else, when `from` carries a mark
+  `(T, Thread)`, it is `T`. Else, when `from` is a timeline, it is
+  `from`. Else it is the timeline used last in the centre: of the
+  centre's groups in `mru`, the first whose active tab carries a mark
+  `(T, Thread)` or is a timeline gives that `T`, or that tab. It is none
+  when no such group is there, and when `from` is not live. What it
+  gives is a live timeline. It changes nothing.
+- LT-62. One view beside a room. `open_side(from, nav, facts, place)`,
+  with `facts` of any role but a start panel's and
+  `T = side_opener(from, nav)`, focuses a context that is already open
+  and makes nothing (LT-19); no mark changes, so a preview it finds
+  stays one. Otherwise it makes one panel, marks it `(T, Thread)` and
+  focuses it, and does what an `open` of kind `Thread` from `T` does in
+  everything but where it lands.
+  - The first choice is the place of the panel `u` marked `(T, Thread)`,
+    when there is one, `u` is not `T`, and it is in the centre or in the
+    dock that holds the group `T`'s target link names (LT-16), `T`'s own
+    group included. `place` makes no difference then.
+  - Otherwise `place` says where the first view goes. `OwnGroup`, for a
+    `T` in the centre, is `T`'s own group. `Beside`, and `OwnGroup` for
+    a `T` in a dock, is the group `T`'s target link names; without one,
+    for a `T` in the centre, the most recent other centre group that
+    holds a panel with a mark `(_, Thread)`; and else `T`'s default
+    target.
+  - In that group the new panel takes the place of the first tab, in tab
+    order, that has a mark `(_, Thread)`, whichever timeline's, and is
+    not `T` itself. Without one it lands as a thread does: in place of a
+    start panel, as the tab after the active one, or, where `T`'s group
+    is the centre's only one and the view goes beside it, alone in a new
+    group to its right.
+  - The link: when `T` is in the centre and has no target link, and the
+    panel lands in another group than `T`'s own, the same edit adds the
+    target link from `T` to that group, by LT-30's rule. In `T`'s own
+    group none is made.
+  - What leaves: the replaced panel and no other; it may be `from`. An
+    open that makes a panel is one undo step, and records the replaced
+    panel in `closed`; one that focuses pushes nothing.
+  - Refusals, with the workspace unchanged (LT-2): `Stale` when `from`
+    is not live, else `StartPanel` when `facts` are a start panel's,
+    else `NotNavigation` when `side_opener(from, nav)` is none, so
+    always from the navigator, else, only when a panel has to be made,
+    `Exhausted` when the panel counter is spent, and `Full` when a group
+    has to be made and the arena is full.
+- LT-63. A view whose room has gone. `side_of(T)` is the panel that
+  carries the mark `(T, Thread)`, if there is one, wherever it stands.
+  `settle_side(T, v, nav)` is asked after an edit that may have taken
+  `T` away, with `v` what `side_of(T)` was before it. It answers one of
+  three.
+  - `Left`, and nothing changes, when `T` is live, when `v` is not, when
+    `v` carries a mark, such as that of the next room (LT-20, D615), and
+    when `v` is a start panel, which is nobody's view.
+  - `Held` otherwise, when `nav` is a live navigation panel other than
+    `v`, no panel carries the mark `(nav, Preview)`, and `v` is in the
+    centre. `v` then carries that mark, and nothing else in the
+    arrangement changes. The next `Preview` open from `nav` takes `v`'s
+    place (LT-20).
+  - `Closed` otherwise: `v` closes as `close(v)` closes it (LT-4), with
+    a fresh start panel when it was the centre's last panel, and is
+    recorded in `closed`.
+  - In each case the undo and the redo stack are as they were. So the
+    top undo entry is the arrangement before the edit that took `T`
+    away, and one undo brings back `T` and `v` with its mark.
+  - It is refused, with the workspace unchanged, only with `Exhausted`,
+    and exactly when `v` has to close, is the centre's last panel, and
+    the panel counter is spent.
+- LT-64. Back and forward to a view. `jump_target(back)` is the
+  jump-list entry that `jump(back)` would go to (`jump_to`, LT-35), and
+  none exactly when `can_jump(back)` is false (LT-60). It changes
+  nothing. `jump_beside(back, place)` goes to the same entry `e`, and
+  answers `None`, with nothing changed, when there is none. Let `T` be
+  `side_opener` of the focused panel, asked without a navigator: back is
+  no open, so from the navigator it belongs to the timeline used last.
+  - Without a `T` it does what `jump(back)` does (LT-35).
+  - An `e` that is open is focused as `jump` focuses it, and every mark
+    stays.
+  - Otherwise the arrangement is what `open_side` leaves for `T`, `e`'s
+    facts and `place` (LT-62): the same place, mark and link. No preview
+    gives way.
+  - The histories are as `jump` leaves them: the list is as it was,
+    `jump_at` is at the entry, a panel that is made is one undo step,
+    and the one it replaced goes to `closed`.
+  - Refusals, with the workspace unchanged: `Exhausted` exactly when a
+    panel is needed and the panel counter is spent, as for `jump`, and
+    `Full` when a group has to be made beside `T` and the arena is full,
+    as for `open_side`.
 - LT-36. Layout undo. `undo()` with a non-empty `undo` stack makes `now`
   equal to its top entry up to a renaming of `NodeId`s in which every
   restored node's generation is greater than any generation its slot had
@@ -4155,6 +4250,181 @@ The names that begin with `..` begin with `lemma_lt30_`. The weights
 round the new group (L1-9) and the axis and side of an `open` of kind
 `Beside` (L1-8) were not stated here; they are since the same day, next.
 
+**One view beside a room** (added 2026-12-25 for
+[D961](architecture.md#decision-records), amended the same day after the
+audit of its specification, and proved on 2026-12-26; ledger entry
+"Workspace and layout tree (one view beside a room)"; the submodule
+`layout::side`). LT-61 to LT-64 are new, and no other property changes.
+The core does not read `tabs.keep_previews`: the shell calls `open_side`
+and `jump_beside` with `when-asked`, and the opens and `jump` with
+`when-used`. In the specification `side_opener` says whose view it is,
+`side_target` and `side_plan` where it lands, `open_side_post` what
+bringing it there does, by the predicates `open` has; both edits are
+stated by it. `settles` says what becomes of a view whose room has gone,
+and `closed_along` what its close leaves of the histories. Readings
+chosen where D961 is silent or says less than the code needs:
+
+1. **One step.** A view belongs to the timeline its mark names. Where
+   that timeline is itself another's view, as a thread is, `side_opener`
+   does not go on to the other. So a view opened from a thread is the
+   room's and takes the thread's place, as D961 says, and a timeline
+   that is a view never has a view of its own by `open_side`.
+2. **A thread that was kept opens for itself.** It is a timeline without
+   a mark, and D961 names only panels like a kept search as those that
+   open for the timeline used last.
+3. **"Used last" is the focus history.** The timeline must be in front
+   in its group, or its view must be; a room behind another tab does not
+   count, and neither does one in a dock. A group that never had focus
+   is not in the history and does not count, a collapsed one does.
+4. **The shell names the navigator.** Room info, a search, the members
+   and a person are navigation panels too, so the core cannot tell it
+   from them by its role. A `nav` that is not live, or none, is no
+   panel's, and then every panel counts as another one.
+5. **A context that is open is only focused, and a preview stays one.**
+   An `open` of kind `Target` or `Thread` ends a preview it finds
+   (LT-20). `open_side` does not: it is no wish for a tab, and D960
+   names all that is one. Another room's view that is found stays that
+   room's, and so does one that `jump_beside` finds.
+6. **A timeline's own view comes first, wherever it stands**, also when
+   the timeline has a thread place elsewhere, as after its link was
+   changed. A thread under LT-30 is replaced only in the thread place.
+   The one exception is LT-16's: a view in a dock that the timeline's
+   link does not name (any more) is not replaced. It stays there and
+   loses its mark (WF-12). A view that was moved has none.
+7. **The first in tab order gives way** where a group holds views of
+   several timelines, as it can after `when-used`. The others stay until
+   their own timeline's next view.
+8. **Two rooms alone in two groups** have their views in each other's
+   group, as threads under D615 (LT-30), and so one view each. They
+   share one only where a third group holds one, or where a thread place
+   names a group with one.
+9. **A timeline in a dock** without a thread place has its view in the
+   centre, replaces another room's there, and gets no thread place
+   (LT-30). `OwnGroup` means the same for it as `Beside`: nothing enters
+   a dock without a link (LT-16), as for `open_thread_tab` (LT-43).
+10. **A timeline never gives way to its own view.** With `OwnGroup` a
+    thread that is another room's view stands in the group its view goes
+    to. It stays, so that group then holds two views.
+11. **`settle_side` asks the marks, not the reason.** It does not know
+    which edit took the room away, or whether the room was a preview or
+    a kept tab: D961 treats both alike. It does not know either whether
+    `v` was the room's view before; the shell hands it what `side_of`
+    gave. A view that the user kept is not in that answer.
+12. **Only the centre holds.** A view in a dock closes with its room, so
+    that the next room does not open in a dock (LT-16).
+13. **Redo is left alone too.** `settle_side` is part of the edit before
+    it. Every edit that pushes an undo step has emptied redo already, so
+    there is nothing to lose; and after an `undo` or `redo` that took a
+    room away the steps still to redo stay. Each entry is a whole
+    arrangement, so none can go stale.
+14. **The jump list and the closed list** are treated as after any edit
+    that leaves the same arrangement: `Closed` records the panel that
+    then has the focus, as `close` does, and puts the view before its
+    room in `closed`, so that `reopen_closed` brings the view first.
+    Where the close of a room moved the focus to its view, the view
+    stays in the jump list as a place visited.
+15. **Back belongs to the room that is there.** `jump_beside` brings a
+    view beside the room the focused panel belongs to, and as that
+    room's view, also when it was another room's when it was visited.
+    The core does not record whose it was.
+16. **The core cannot tell a room from a thread**, so it does not choose
+    between `jump` and `jump_beside`. The shell does, by `jump_target`.
+    `can_jump` and `visited` (LT-60, LT-58) do not give the entry: the
+    one says only whether there is one, the other not where the position
+    is.
+17. **`jump_beside` can be refused with `Full`**, which `jump` cannot: a
+    view beside the centre's only group needs a new one.
+18. **Back from the navigator is no open from it.** D961 sends what is
+    opened from the navigator to its preview place, and says that only a
+    room that back leads to takes that place. So `jump_beside` takes no
+    navigator, and brings the view beside the room used last.
+
+Each property is stated a second time
+([D77](architecture.md#decision-records)), apart from the functions its
+contract names. The names that begin with `..` begin with `lemma_lt62_`,
+`lemma_lt63_` or `lemma_lt64_` by the property they are listed under:
+
+- LT-61: the literal clauses of `side_opener` (a live timeline; none
+  from the navigator; by the mark; a timeline for itself; none for a
+  stale panel); `lemma_lt61_the_timeline_used_last`, by position in
+  `mru`; `lemma_lt61_none_without_a_room_in_front`, when there is none;
+  `lemma_lt61_from_the_navigator_there_is_no_room`, that `open_side`
+  then opens nothing and says `NotNavigation`.
+- LT-62, the place beside: `..a_view_takes_the_place_of_the_one_before`;
+  `..rooms_side_by_side_share_a_place` and
+  `..a_thread_place_holds_one_view`, by tabs;
+  `..the_first_view_opens_as_a_thread_does`, which equates it with
+  LT-30's open where no view is there;
+  `..the_first_view_opens_to_the_right`; `..the_place_is_linked`.
+- LT-62, the room's own group:
+  `..in_a_tab_the_first_view_is_next_to_the_active_one` and
+  `..in_a_tab_another_rooms_view_gives_way`, by tabs and links;
+  `..the_first_tab_opens_as_a_thread_tab_does`, which equates it with
+  LT-43's where no view is there; `..the_place_is_the_first_views`, that
+  the choice of place matters only to a first view in the centre.
+- LT-62, over several edits: `..two_views_leave_one`, whichever place
+  each asks for, `..from_the_view_as_from_its_room`,
+  `..a_kept_view_gets_a_tab_next_to_it`,
+  `..the_next_rooms_view_takes_the_earlier_ones_place`,
+  `..one_undo_takes_back_the_view`.
+- LT-62, what stays: `..only_a_view_that_was_not_kept_leaves`,
+  `..a_group_never_gathers_views` (a group with one view at most that
+  was not kept has one at most afterwards),
+  `..an_open_view_is_only_focused`; and its refusals: a clause of
+  `open_side` for each, and when `Full` is possible.
+- LT-63: the literal clauses of `side_of`, and of `settle_side` (when it
+  leaves and holds the view, when it is refused, what is left of the
+  view, and the two stacks); `..a_view_whose_room_closed`, for a room
+  that was the preview and for a kept one;
+  `..the_settings_leave_no_view_behind`;
+  `..the_next_room_keeps_the_view`;
+  `..no_view_is_left_without_its_room`; `..only_the_view_closes`, by
+  panels; `..one_undo_brings_back_the_room_and_its_view`, over the edit,
+  `settle_side` and `undo`; and `..the_next_room_takes_its_place` and
+  `..one_is_held_at_a_time`, for a view that is held.
+- LT-64: the literal clauses of `jump_target`, by position, and of
+  `jump_beside` (when it goes nowhere, what it shows, each refusal);
+  `..back_from_a_person_brings_the_members`, D961's example over three
+  edits; `..an_open_entry_is_focused_as_by_a_jump`, against LT-35;
+  `..no_preview_gives_way`; `..the_target_is_where_a_jump_leads`;
+  `..back_from_the_navigator_belongs_to_the_room`, by position in the
+  focus history.
+- For the profile and the sidebar, `open_side` and `jump_beside` are one
+  more open and `settle_side` one more close:
+  `lemma_lt48_a_view_beside_a_room_keeps_the_profile`,
+  `lemma_lt49_a_view_beside_a_room_names_no_new_account`,
+  `lemma_sb3_a_view_beside_a_room_is_never_in_the_sidebar` and
+  `lemma_sb6_a_settled_view_leaves_the_sidebar`. They have no checked
+  form, since `kyubi-ui` calls the plain edits (LT-44's doors); one is
+  added for `open_side` with the others when its edits go through them.
+
+**What the shell does**, with `when-asked`. The callers are `kyubi-ui`'s
+opens of room info, a search, the members, a person, the thread list, a
+source and a thread, its back and forward, and each edit that can take a
+room away. They are in `workspace/one_place.rs`, `threads.rs` and
+`history.rs` since 2026-12-26.
+
+- An open calls `open_side` with the panel it came from and the
+  navigator's. When that answers `NotNavigation` it opens in the
+  navigator's preview place, by `open` of kind `Preview` from it.
+  `place` is `OwnGroup` for a thread with `threads.open_in = "tab"`, and
+  `Beside` for everything else. A thread with `threads.tab_replaces` off
+  as well is `open_thread_tab`'s, from the timeline `side_opener` names.
+- Before an edit that may take a panel away it asks `side_of` for every
+  timeline there is, and right after the edit, with no other between
+  them, it calls `settle_side` for each that had a view, in the order of
+  their panel IDs; for a timeline that is still there that changes
+  nothing. So the shell need not know which rooms an edit takes. Such
+  edits are a close, a preview, a jump and an account's end, but no
+  `undo` or `redo`, which give a whole arrangement back. The first view
+  that can be held is, and the others close.
+- A restored session and an applied layout, which is loaded afresh with
+  new panel IDs, are not settled: a view whose room did not come back is
+  an ordinary tab, as a thread is.
+- For back and forward it reads `jump_target`. One of the views D961
+  names, a thread too, it goes to with `jump_beside`, with the `place`
+  an open of it would have; a room's timeline and a space with `jump`.
+
 **What an edit leaves alone** (added 2026-12-22; ledger entry "Workspace
 and layout tree (what an edit leaves alone)"; pass B of the layout item
 of `TODO.md`; audited, amended and proved on 2026-12-23). The one-time
@@ -4363,7 +4633,13 @@ that only rooms are opened twice; that `workspace::NewTab` puts a
 new-tab panel in the focused centre group or where an open from the
 focused panel lands (D112); that it drops the new-tab panel's entity and
 makes the new panel's; and that the split keys pass `split` a new-tab
-panel's facts (D105).
+panel's facts (D105). For LT-61 to LT-64: that `kyubi-ui` calls these
+edits with `tabs.keep_previews` `when-asked` only, and for the views
+D961 names, not for one asked for "to the right" or as a tab, or for the
+log; that `nav` is the navigator's panel; that `settle_side` follows
+right after every edit that takes a room away, with what `side_of`
+answered before it; and that the entry it hands to `jump_beside` rather
+than `jump` is one of the views D961 names.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -40120,9 +40396,14 @@ pub struct GoesBack { pub panel: PanelId, pub dock: Region }
 pub struct ClosePlan { pub back: Vec<GoesBack>, pub closes: bool }
 
 impl Layout {
-    pub fn close_plan(&self, what: Closing, homes: &[ViewHome]) -> (r: ClosePlan);
+    pub fn close_plan(&self, what: Closing, homes: &[ViewHome], pins: &[PanelId]) -> (r: ClosePlan);
 }
 ```
+
+`pins` came with
+[component 169](#169-tabs-that-dont-fit-and-pinned-tabs) on 2026-12-26:
+a pinned tab does not close, so it does not go back either (TO-7).
+Without pins the answer is what it was.
 
 **The caller** is `kyubi-ui`'s workspace, in the same feature. What it
 is to do:
@@ -40990,6 +41271,212 @@ timer) fail both contracts.
 
 **Effort.** The ledger entry gives it.
 
+### 169. Tabs that don't fit, and pinned tabs
+
+**Purpose.** Which tabs of a group are out of view, so that a button can
+say how many and list them all
+([D962](architecture.md#decision-records)); and what a pinned tab
+changes: where it stands, and which closes leave it
+([D963](architecture.md#decision-records)). The first is
+`kyubi-core::tab_row`. The second is `kyubi-core::layout`'s `pinned`
+module, with [component 148](#148-where-a-closed-panel-goes)'s
+`close_plan`, which takes the pinned panels as well. No invariant of
+component 1 changes: `Layout` knows no pins, and the shell hands them
+in.
+
+**Status.** Verified on 2026-12-26, TO-1 to TO-7, after an audit whose
+nine findings are in the ledger entry. The independent property test and
+mutation pass are open ([TODO.md](../TODO.md)).
+
+*Sketch:*
+
+```rust
+// tab_row
+pub struct Span { pub from: i32, pub to: i32 }
+pub struct Place { pub across: Span, pub down: Span }
+pub fn hidden_tabs(tabs: &[Place], view: Place, button: u32, shown: Option<usize>)
+    -> (r: Option<Vec<usize>>);
+
+// layout
+impl Layout {
+    pub fn is_pinned(&self, pins: &[PanelId], p: PanelId) -> (r: bool);
+    pub fn settle_pins(&mut self, pins: &[PanelId]);
+    pub fn close_unpinned(&mut self, what: Closing, pins: &[PanelId])
+        -> (r: Result<(), EditError>);
+    pub fn close_plan(&self, what: Closing, homes: &[ViewHome], pins: &[PanelId])
+        -> (r: ClosePlan);
+}
+```
+
+**The caller** is `kyubi-ui`'s workspace, in the same feature. What it
+is to do:
+
+- It measures the tabs and what shows them in the last frame, in whole
+  pixels, and draws another frame when this one has them elsewhere. The
+  button has one width whatever it says, by how wide the whole row is.
+  With `wrap`, where a narrower row would move the tabs, that width
+  stays free also while no button is drawn, and `button` is 0. A row
+  that fits is not left scrolled: GPUI brings its offset back within
+  what there is to scroll.
+- Where pinned tabs stand in a part of their own, it asks `hidden_tabs`
+  for each part, with `shown` only for the one that has the shown tab,
+  and shows the button when either needs it. For the pinned part
+  `button` is 0, as the button takes nothing from it.
+- It keeps the pinned panels with the layout they are of, in no order
+  that matters: a loaded or reopened layout brings its own. It adds one
+  only by the user's action or from a saved layout. Where an edit makes
+  a new panel in a pinned one's place (`replace_context`,
+  `open_in_place`), the new one is pinned.
+- It calls `settle_pins` after every change of the layout: an edit, an
+  undo, a load.
+- Each edit by which the user closes panels is `close_unpinned`, after
+  `close_plan` with the same pins. The entry in a pinned tab's own menu
+  is `close`, after `close_plan` without pins, so a log goes back to its
+  dock from there as [D780](architecture.md#decision-records) says. What
+  kyubi closes itself does not ask.
+
+**Properties.**
+
+- TO-1. In view. A tab is in view when the whole of it is, along both
+  axes, give or take one pixel at each end for the shell's rounding.
+- TO-2. The button. It is needed exactly when the tabs, from the first
+  one's beginning to the last one's end, take more than the row would
+  have without the button, and never for the shown tab alone. Second
+  statements: `lemma_to2_the_button_does_not_decide`, that a row needs
+  it just as much while it is drawn as while it is not, for tabs that
+  stay where they are; and `lemma_to2_all_in_view_needs_no_button`.
+- TO-3. The hidden tabs. While the button is needed, the answer is the
+  places of the tabs that are not in view, each once and in order,
+  without the one whose panel is shown, which is before the user's eyes
+  even where its tab is cut. Second statement: `lemma_to3_an_example`.
+- TO-4. What is pinned, in one layout. A live panel of the centre that
+  is among the pins and is no start panel. A pin of a panel in a dock,
+  or of one that is gone, says nothing and does no harm.
+- TO-5. Pinned tabs stand first. `settle_pins` puts the pinned tabs of
+  every group before the others, both in the order they had, and ends
+  the preview's or thread's mark of each, which an undo may bring back:
+  no open then replaces a pinned tab. Every group keeps its panels and
+  shows the one it showed; the focus, the trees, the links and
+  everything else are as they were; it pushes nothing to undo and keeps
+  what could be redone; and where the tabs stand so already the whole
+  workspace is as it was. Second statements: the literal clauses on each
+  group's tabs, `lemma_to5_settling_twice_is_settling_once` and
+  `lemma_to5_an_example`.
+- TO-6. What closes. `close_unpinned` closes exactly the panels the edit
+  would close (HM-1) that are not pinned, one after another by `close`'s
+  rules (LT-4), group by group in reading order and tab by tab, in one
+  step to undo. With none it changes nothing at all. The others stay
+  where they are, and other regions are as they were. A stale name is
+  refused as for the edit, and else only where the panels to close are
+  all that the centre has. Closing all but a live group or tab is never
+  refused, and no close is refused for being the centre's last while a
+  tab is pinned. Second statements: the clauses on single panels, the
+  one that a pinned tab is pinned still, the one for the close key on a
+  pinned tab, and `lemma_to6_an_example`.
+- TO-7. Nothing pinned goes back to a dock. In `close_plan` the panels
+  that HM-1 to HM-5 speak of are those that are not pinned.
+
+**Readings chosen**, where D962 and D963 are silent:
+
+1. A tab of which any part is out of view is hidden, also where most of
+   its name can be read. The shown one never is.
+2. "Close group" leaves the group with its pinned tabs, where it has
+   any.
+3. The order in which `close_unpinned` closes, and so the order in which
+   "Reopen closed" brings back, is that of the edits it stands in for.
+4. A tab that is replaced in place, such as a room sent to from another
+   account, stays pinned.
+5. An unpinned tab moved before a pinned one is put behind the pinned
+   ones again, and a pinned one that is moved to another group is pinned
+   there.
+
+**Not proved.**
+
+- That the shell measures and calls as said above. View tests hold it
+  ([Property tests in the shell](#property-tests-in-the-shell)).
+- That `close_unpinned` without pins is the very edit it stands in for.
+  Both close the same panels by the same steps, but the focus history of
+  the two is not compared.
+
+### 178. The keys when another tab is shown
+
+**Purpose.** Whoever goes to another tab finds the keys where they were
+in the tab before ([D964](architecture.md#decision-records)). Which part
+of the tab that is, is a choice over plain data, so under D15 the core
+makes it: `kyubi-core::tab_keys`, specified and proved on 2026-12-26.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum TabKeys { Typing, Commands, Messages, List }
+pub struct TabParts { pub messages: bool, pub composer: bool, pub list: bool }
+pub fn keys_given(left: Option<TabKeys>, modes: bool, tab: TabParts) -> (given: Option<TabKeys>);
+pub fn keys_left(now: Option<TabKeys>, before: Option<TabKeys>, tab: TabParts)
+    -> (left: Option<TabKeys>);
+```
+
+**The caller** is `kyubi-ui`'s `Workspace::changing_tab`, through which
+every way to another tab goes. It reads GPUI's focus, asks `keys_left`
+what the user comes with, shows the tab, and gives the keys to the part
+`keys_given` names.
+
+**What the specification assumes**, and does not check:
+
+- `messages` says that the tab shows a room or a thread, `composer` that
+  it has a composer the account may write in, and `list` that the list
+  of members or threads is drawn beside or over its messages.
+- `now` is the part that has GPUI's focus, `None` where a dialog or
+  nothing of the conversation has it. `Commands` is only given where a
+  composer is in a mode of Vim's other than Insert and Replace.
+- The caller asks `keys_given` only for another tab than the one that
+  was shown; one that stays keeps the keys where they are.
+- `before` is what `keys_left` answered when this tab was gone to, and
+  `None` where the user came to it another way.
+
+**Properties.**
+
+- TK-1. A conversation gives the keys to a part it has, and any other
+  tab names none, so that its own rule holds.
+- TK-2. The part that had the keys gets them, wherever the tab has it.
+- TK-3. Where nothing had them, or the tab lacks the list that had them,
+  the composer does; where nobody may write, the messages.
+- TK-4. The fallback in the composer is Normal with Vim's keys. Without
+  them no key in a composer is a command.
+- TK-5. What the user comes with is what has the keys now, but in a tab
+  that is no conversation or has no composer it is what they came to
+  that tab with, unless they went to its list.
+- TK-6. Whoever types goes through such a tab to a conversation and
+  types there, and whoever reads the messages reads on; going to a tab
+  of the same parts and back changes nothing. These are relations over
+  steps, `lemma_tk6_through_a_tab_without_it` and
+  `lemma_tk6_there_and_back`.
+
+The second statements of TK-1 to TK-5 are the literal clauses of the two
+functions. Both are total: neither has a precondition or panics.
+
+**Readings chosen**, where D964 is silent:
+
+1. **Messages in a tab without a composer** count as what the user came
+   with, not as a choice: the messages have the keys there because
+   nothing else can.
+2. **A list that the tab lacks** falls back to the composer and not to
+   the messages, as if nothing had the keys.
+3. **A tab with a composer and no list**, gone to from a list, is where
+   the user is now: the next tab gets the keys in its composer, also
+   where it has a list. Whoever went on from it may have written there.
+4. **Going to the list** of a tab without a composer is a choice, and
+   what the user came with is forgotten.
+5. **Replace counts as typing**, though the shell then goes to Insert.
+6. **A list is a list**: members and threads are one part.
+7. **Commands carried to a tab without Vim's keys** is typing; the
+   setting can change between two switches.
+
+**Not proved.** That every way to another tab goes through
+`changing_tab`, and that GPUI gives the focus where it is told to:
+`workspace/tab_focus_tests.rs` tries each way.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 157. The message index
 
 **Purpose.** The index of an account's messages
@@ -41345,7 +41832,7 @@ every component is attempted, whatever the earlier ones cost (D18).
 ```mermaid
 flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
-    lt["1. Workspace and layout tree<br/>LT-0 to LT-60"]
+    lt["1. Workspace and layout tree<br/>LT-0 to LT-64"]
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
     sr["3. Settings resolver<br/>SR-0 to SR-27"]
     id["4. Identifier parsers<br/>ID-1 to ID-12"]
@@ -41449,7 +41936,7 @@ island lands.
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 (2026-12-14, by neither Verus role): each of the four other checked edits against the table and against the plain edit on a twin, with the plain edit's refusals passed on; random runs of all five checked edits with closes, the histories and `close_account`, after each of which every window holds only its profile's accounts and keeps its profile; each checked loader over descriptions built by hand as the plain loader, and no window a checked loader gives holding a panel of another profile's account; they fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q267](open-questions.md#for-the-user) is answered: what a loader answers for a description holding such a panel, whether pruned panels, replaced regions and unused fallbacks are asked about, and the four edits' order of refusals and their answer for a context open already ([TODO.md](../TODO.md)) |
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
 | A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built. The session's saves and `workspace::SaveLayout` call `describe` (checked 2026-12-23); the test by neither Verus role is part of the open item "Property tests for saved window layouts" of [TODO.md](../TODO.md) |
-| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112; 2026-12-23, `tests/layout/in_place.rs`, but for a spent counter): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-37's focus and LT-23's docks (2026-12-23, `tests/layout/restored.rs`): sessions one region of which fails its check, with the focus history, the links and the report written out for each kind of dock the history leads to; the docks of a window at the design's sizes, at the widths where one yields and under a zoom, and in random windows against the page on regions. For LT-30, LT-43 and LT-18 as amended for D330 (2026-12-22, `tests/layout/thread_places.rs`): hand-drawn workspaces with the arrangement and the links written out for the first and the next thread of a timeline beside another conversation, in a dock and with the thread open already, for `open_thread_tab` with `replaces` off, and for a close whose link has two groups to choose from; for D615 (2026-12-25, the same file) also for a first thread in an unsplit centre, beside one group and beside several, where another room's thread is, with a collapsed group, in a stack and where no further split fits, and for the thread place under the next preview, a kept thread, a preview that is no room and back. What an edit leaves alone (LT-3 to LT-5, LT-26, LT-32, LT-33 and LT-37, 2026-12-23, `tests/layout/frames.rs`): hand-drawn workspaces with the weights, the tabs, the docks, the zoom, a thread's mark and the focus history written out after each edit. For LT-35 as amended for D205 (2026-12-23, `tests/layout/jumps.rs`): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list. For LT-60 (D494): not built, an open item of [TODO.md](../TODO.md) ("The tests of D493, D494 and D495"): before each jump of the random runs in `jumps.rs`, `can_jump` against whether a copy of the workspace then jumps, and the hand-drawn ones with the answer written out for both ways. For LT-59 (D491): not built, an open item of [TODO.md](../TODO.md) ("The test of a press on a dock's button"), by neither Verus role: the design's docks in windows with and without room for them, each hidden, shown and auto-hide, with the focus in it, in the centre and in another dock, and with a zoom in it, in the centre and in another dock; each answer carried out, after which the dock is on screen exactly when it was not, by `dock_extents` and the zoom, and an auto-hide dock is one still |
+| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112; 2026-12-23, `tests/layout/in_place.rs`, but for a spent counter): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-37's focus and LT-23's docks (2026-12-23, `tests/layout/restored.rs`): sessions one region of which fails its check, with the focus history, the links and the report written out for each kind of dock the history leads to; the docks of a window at the design's sizes, at the widths where one yields and under a zoom, and in random windows against the page on regions. For LT-30, LT-43 and LT-18 as amended for D330 (2026-12-22, `tests/layout/thread_places.rs`): hand-drawn workspaces with the arrangement and the links written out for the first and the next thread of a timeline beside another conversation, in a dock and with the thread open already, for `open_thread_tab` with `replaces` off, and for a close whose link has two groups to choose from; for D615 (2026-12-25, the same file) also for a first thread in an unsplit centre, beside one group and beside several, where another room's thread is, with a collapsed group, in a stack and where no further split fits, and for the thread place under the next preview, a kept thread, a preview that is no room and back. What an edit leaves alone (LT-3 to LT-5, LT-26, LT-32, LT-33 and LT-37, 2026-12-23, `tests/layout/frames.rs`): hand-drawn workspaces with the weights, the tabs, the docks, the zoom, a thread's mark and the focus history written out after each edit. For LT-35 as amended for D205 (2026-12-23, `tests/layout/jumps.rs`): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list. For LT-60 (D494): not built, an open item of [TODO.md](../TODO.md) ("The tests of D493, D494 and D495"): before each jump of the random runs in `jumps.rs`, `can_jump` against whether a copy of the workspace then jumps, and the hand-drawn ones with the answer written out for both ways. For LT-59 (D491): not built, an open item of [TODO.md](../TODO.md) ("The test of a press on a dock's button"), by neither Verus role: the design's docks in windows with and without room for them, each hidden, shown and auto-hide, with the focus in it, in the centre and in another dock, and with a zoom in it, in the centre and in another dock; each answer carried out, after which the dock is on screen exactly when it was not, by `dock_extents` and the zoom, and an auto-hide dock is one still. For LT-61 to LT-64 (D961): not built, an open item of [TODO.md](../TODO.md) ("The test of one view beside a room"), by neither Verus role: hand-drawn workspaces with the arrangement, the marks, the links and the closed list written out for each view opened after each other from a room, from its view, from a kept search and from the navigator, in an unsplit centre, beside a kept panel and beside another room's view; for a first thread as a tab of the room's group, with and without another room's view there, and the views after it; for a view that was kept; for the next room under a view; for a room that closes, as the preview and as a kept tab, with and without another preview, and one whose place the settings took, each undone in one step and redone; for back and forward between two views, to one that is open, from the navigator and from the settings, with `jump_target` before each; and random runs of clicks on rooms, opens of views, closes, jumps and undos, after which no room has two views that were not kept and no view that was not kept is without its room |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)). For KS-42 (2026-12-22, `key_pool/fetch_tests.rs` and `a_pooled_attempt_asks_no_backup`, against a mock homeserver): the requests that leave for a page of rows of one session, under `once`, for an ID that names no session, and for a pooled attempt, and how many run at a time; and the same rule (2026-12-23, `tests/backup_refetch.rs`, by neither Verus role, D77): every run of four sights and answers over a session of three rows, under both values of the setting, against a reference that looks back over what happened and holds no record; and every record, plan, cause, reason and sight. For KS-30, KS-32, KS-33, KS-37 and KS-43 to KS-45 as specified on 2026-12-19 (2026-12-23, `tests/pool_own_answer.rs`, by neither Verus role): every answer of the own client against every result, candidate and state; every run of four sights of two rows; every run of five steps of a taken row, whose reads begin and end with keys between them; every ask of up to two accounts; every set of keys over two accounts, rooms and sessions; and every case of the permit. 24 planted faults were caught by the two |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)). For DN-14 to DN-16 (2026-12-23): random runs of the dialog's steps, late flags of the same and of another account's dialog among them, against a model of what the user has in front of them |
@@ -41567,12 +42054,14 @@ island lands.
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
+| The keys when another tab is shown | `kyubi-ui` | Built 2026-12-26, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `workspace/tab_focus_tests.rs`, `the_rule_over_every_case`, every input of `keys_given` (80) and of `keys_left` (200) against D964's sentences written out as code of another form |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
+| Tabs that don't fit, and pinned tabs | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Tabs that don't fit and pinned tabs, component 169"), by neither Verus role ([D77](architecture.md#decision-records)), from D962, D963 and the prose of the section. `workspace/tab_row_tests.rs` and `workspace/pinned_tabs_tests.rs` test the callers |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
 
 Each trusted library specification of a verified island is exercised the
