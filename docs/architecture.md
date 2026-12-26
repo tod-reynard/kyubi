@@ -13410,6 +13410,48 @@ The default filter stays `warn,kyubi=info` (D34). Reason: the default
 log then holds what happened and what went wrong, in few enough lines to
 read, and the filter opens the rest.
 
+### D772. A library's warning that reports nothing wrong is kept as `debug` (proposed)
+
+The user asked on 2026-12-26 about two warnings of an ordinary start: a
+font that isn't installed, and another person's device that was refused.
+Nothing was wrong in either case, and nothing could be done. The
+libraries log such things as `warn` or `error`, since they can't know
+what is ordinary in kyubi.
+
+- **A list of single records.** `kyubi`'s `logs/harmless.rs` names each
+  by the module that logs it and the start of its text, and where that
+  isn't enough by the error it names. The entry says what the record
+  means and why nothing is wrong. Anything else of the same library
+  keeps its level, and so does a listed one whose text an update
+  changed.
+- **They become `debug`.** The default filter then leaves them out, and
+  a filter that keeps the library's `debug` records, such as
+  `warn,gpui=debug`, still shows them.
+- **On the list**, read in the locked sources and seen in a run of the
+  application against the test homeserver:
+  - the font gpui-component asks for because it can't exist;
+  - another person's device without a signing key (`MissingSigningKey`),
+    which the SDK refuses again at every query of their keys. A device
+    of one of the user's own accounts still warns, and so does every
+    other reason, such as a signature that doesn't verify;
+  - an answer "not found" (404, `M_NOT_FOUND`), by which a homeserver
+    says that something was never set. Who asked decides whether that is
+    a failure;
+  - the rules of a room asked for before its creation event was read,
+    once for each room of a first sync.
+- **Left as they are**: what the environment lacks (a locale, a mouse)
+  and "Our own device might have been deleted", which comes at each
+  login before the new device's keys are sent, but reads the same when
+  it is true.
+
+The comparisons stay in the shell, as D88 proposes for one name: the
+list is literals from other projects' sources, which a contract could
+only repeat. What is chosen by more than a literal is whether a record
+is about one of the user's own accounts, and it only ever keeps a
+warning. Reason: a warning that needs nothing hides the one that does,
+and a count of warnings is worth nothing while an ordinary start adds to
+it.
+
 ### D780. A view that belongs in a dock goes back there when it is closed elsewhere (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that a tab moved out of the bottom dock

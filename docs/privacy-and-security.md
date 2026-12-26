@@ -3896,6 +3896,12 @@ read by outline without seeing their values.
   with a test that pins the names and feeds the layer the SDK's shapes
   (a debug-formatted event field and an empty span field recorded
   later).
+- **Harmless warnings of libraries.** A few records that a library logs
+  as `warn` or `error` report nothing wrong. The layer keeps them as
+  `debug`, by a list in `kyubi`'s `logs/harmless.rs` that names each
+  ([D772](architecture.md#decision-records), **proposed**). For one of
+  them it compares the record's `user_id` with the user's own accounts,
+  in memory.
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format

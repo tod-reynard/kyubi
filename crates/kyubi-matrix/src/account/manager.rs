@@ -585,6 +585,15 @@ impl Manager {
         self
     }
 
+    /// Keeps the user IDs of the accounts whose session is read in `users`,
+    /// which the log's layer reads too: it must tell a record about one of
+    /// them from one about somebody else (D772).
+    #[must_use]
+    pub fn with_own_users(mut self, users: OwnUsers) -> Self {
+        self.shared.own_users = users;
+        self
+    }
+
     /// Where servers see each profile's accounts come from, by the network
     /// policy the registry has for each: two accounts with one proxy have
     /// its number in common, however they sign in to it. Empty when the

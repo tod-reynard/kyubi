@@ -67,7 +67,7 @@ found is answered under I or V, which would have come before it.
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 7: B1, B91, B251, B457, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 20: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612, B901, B903, B1023 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 14: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012, B1080 | no |
-| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
+| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 6: B11, B781, B784, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 9: B52, B53, B54, B55, B193, B195, B472, B473, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 20: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620, B688, B1119 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
@@ -10796,6 +10796,25 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_state_is_logged_where_it_changes` in
   `crates/kyubi/src/logs.rs`.
 - **Fixed by**: this entry's commit (D770).
+
+### B784. 2026-12-26, an ordinary start fills the log with warnings about nothing
+
+- **Found by**: the user, in the log of an ordinary start: a missing
+  font, and another person's device that was refused; the other two by
+  running the application against the test homeserver.
+- **Where**: `kyubi`'s `logs.rs`, unverified shell, which took each
+  library's own level.
+- **What goes wrong**: a font that can't exist, a device somebody else
+  published without a signing key, an answer "not found" and a room
+  whose creation event is still to come were warnings or errors, the
+  second again and again. Real ones were lost among them.
+- **Since**: the first version of the layer.
+- **Would have caught it first**: the idle soak
+  ([S](#checks-the-entries-call-for)), if it allowed no warning in a
+  session in which nothing fails. It does not exist.
+- **Regression test**: `a_harmless_warning_of_a_library_is_left_out` in
+  `crates/kyubi/src/logs.rs`.
+- **Fixed by**: this entry's commit (D772).
 
 ### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
 

@@ -21,11 +21,16 @@
 //! the SDK's device ID and identity keys and the name typed at login, from
 //! events and spans alike: they reach neither the redactor nor the ring (D78,
 //! Q115, D823).
+//!
+//! A library's warning that reports nothing wrong is kept as `debug`, and
+//! only where the filter keeps that module's `debug` records
+//! ([`harmless`], D772).
 
 use std::fmt::Write as _;
 use std::sync::{Arc, RwLock};
 
 use kyubi_core::redact::{KnownServers, MAX_VALUE_BYTES, Tag};
+use kyubi_matrix::account::own_users::OwnUsers;
 use kyubi_platform::secret_mem::SecretKey;
 use kyubi_ui::logs::{FieldValue, LogRing, LogText, Record};
 use tracing::field::{Field, Visit};
@@ -34,6 +39,8 @@ use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 use zeroize::Zeroizing;
+
+mod harmless;
 
 /// The name stored for a dependency's event that has no written-out name.
 /// tracing names such an event after its source file and line, which can
@@ -234,16 +241,55 @@ impl Visit for Collect<'_> {
     }
 }
 
+/// The reload handle of the ring layer's filter, the `log.filter`
+/// directives.
+pub(crate) type FilterHandle = tracing_subscriber::reload::Handle<
+    tracing_subscriber::filter::Targets,
+    tracing_subscriber::Registry,
+>;
+
 /// Kyubi's own layer: it redacts, then stores into the ring.
 pub(crate) struct RingLayer {
     redactor: Redactor,
     ring: LogRing,
+    filter: FilterHandle,
+    own: OwnUsers,
 }
 
 impl RingLayer {
-    /// A layer storing into `ring` through `redactor`.
-    pub(crate) fn new(redactor: Redactor, ring: LogRing) -> Self {
-        Self { redactor, ring }
+    /// A layer storing into `ring` through `redactor`. `filter` is the
+    /// filter it runs under and `own` the user's accounts, both for a
+    /// library's harmless warnings (D772).
+    pub(crate) fn new(
+        redactor: Redactor,
+        ring: LogRing,
+        filter: FilterHandle,
+        own: OwnUsers,
+    ) -> Self {
+        Self {
+            redactor,
+            ring,
+            filter,
+            own,
+        }
+    }
+
+    /// The level a record is kept with, or none where the filter leaves it
+    /// out: its own, or `debug` for a harmless warning of a library (D772).
+    fn level(&self, given: Level, target: &str, fields: &[(String, FieldValue)]) -> Option<Level> {
+        // `Level` orders the most urgent as the least.
+        if given > Level::WARN {
+            return Some(given);
+        }
+        let module = harmless::module(target, fields);
+        if !harmless::is_harmless(module, fields, &self.own) {
+            return Some(given);
+        }
+        // Without a filter to ask, the record stays.
+        self.filter
+            .with_current(|filter| filter.would_enable(module, &Level::DEBUG))
+            .unwrap_or(true)
+            .then_some(Level::DEBUG)
     }
 }
 
@@ -292,6 +338,10 @@ where
             fields: Vec::new(),
         };
         event.record(&mut collect);
+        let metadata = event.metadata();
+        let Some(level) = self.level(*metadata.level(), metadata.target(), &collect.fields) else {
+            return;
+        };
         let mut spans = Vec::new();
         if let Some(scope) = ctx.event_scope(event) {
             for span in scope.from_root() {
@@ -300,7 +350,6 @@ where
                 }
             }
         }
-        let metadata = event.metadata();
         let name = if metadata.name().starts_with("event ") {
             UNNAMED.to_owned()
         } else {
@@ -312,7 +361,7 @@ where
         self.ring.push(Record {
             seq: 0,
             time_ms,
-            level: level_name(*metadata.level()),
+            level: level_name(level),
             target: metadata.target().to_owned(),
             name,
             spans,
@@ -391,22 +440,13 @@ where
 /// log view sets `log.filter` for the session through it (Q361, D108). A
 /// filter removes records; none turns the redactor off (D34).
 pub(crate) struct Reloader {
-    handle: tracing_subscriber::reload::Handle<
-        tracing_subscriber::filter::Targets,
-        tracing_subscriber::Registry,
-    >,
+    handle: FilterHandle,
     started: String,
 }
 
 impl Reloader {
     /// A reloader over `handle`, whose run started with `started`.
-    pub(crate) fn new(
-        handle: tracing_subscriber::reload::Handle<
-            tracing_subscriber::filter::Targets,
-            tracing_subscriber::Registry,
-        >,
-        started: String,
-    ) -> Self {
+    pub(crate) fn new(handle: FilterHandle, started: String) -> Self {
         Self { handle, started }
     }
 }
@@ -486,15 +526,33 @@ mod tests {
         assert!(!kept.redacted().contains("alice"));
     }
 
-    /// Runs `f` under the layer alone and returns what the ring stored.
-    fn capture(f: impl FnOnce()) -> Vec<Record> {
+    /// Runs `f` under the layer, behind `directives` as `main` builds it,
+    /// with `@me:hs.example.org` as the user's only account. Returns what
+    /// the ring stored.
+    fn capture_under(directives: &str, f: impl FnOnce()) -> Vec<Record> {
         let ring = LogRing::default();
         let redactor = Redactor::new().expect("a key");
         redactor.know("hs.example.org");
+        let own = OwnUsers::new();
+        own.record(
+            kyubi_matrix::storage::AcctId::new_random(),
+            "default",
+            "@me:hs.example.org".try_into().expect("a user ID"),
+        );
+        let (filter, handle) =
+            tracing_subscriber::reload::Layer::new(parse_filter(directives).expect("parses"));
         let subscriber =
-            tracing_subscriber::registry().with(RingLayer::new(redactor, ring.clone()));
+            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
+                RingLayer::new(redactor, ring.clone(), handle, own),
+                AccountSpans(filter),
+            ));
         tracing::subscriber::with_default(subscriber, f);
         ring.since(0)
+    }
+
+    /// [`capture_under`] a filter that keeps everything.
+    fn capture(f: impl FnOnce()) -> Vec<Record> {
+        capture_under("trace", f)
     }
 
     /// D770: a state is logged where it is another than before, not at each
@@ -526,14 +584,8 @@ mod tests {
     /// event where it went well.
     #[test]
     fn the_default_filter_keeps_a_failure_and_not_a_routine_step() {
-        let ring = LogRing::default();
         let default = kyubi_settings::groups::Log::default().filter;
-        let subscriber =
-            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
-                RingLayer::new(Redactor::new().expect("a key"), ring.clone()),
-                parse_filter(&default).expect("parses"),
-            ));
-        tracing::subscriber::with_default(subscriber, || {
+        let records = capture_under(&default, || {
             for (ok, outcome) in [(true, "written"), (false, "failed")] {
                 log_events::ended!(
                     ok, debug | warn,
@@ -543,9 +595,108 @@ mod tests {
                 );
             }
         });
-        let records = ring.since(0);
         let kept: Vec<(&str, &str)> = records.iter().map(|r| (r.level, r.name.as_str())).collect();
         assert_eq!(kept, [("warn", log_events::LAYOUT_WRITTEN)]);
+    }
+
+    /// What libraries warn of though nothing is wrong, each beside the
+    /// records most like it that do report something (D772). The texts are
+    /// those of the locked versions.
+    fn harmless_and_real() {
+        let font = |family: &str| {
+            format!(
+                "failed to load font Font {{ family: \"{family}\", features: FontFeatures, \
+                 fallbacks: None, weight: FontWeight(400.0), style: Normal }}: not found"
+            )
+        };
+        // As the `log` crate's records arrive.
+        for family in ["gpui-kit-font-that-is-not-installed", "Iosevka"] {
+            tracing::warn!(target: "log", { "log.target" = "gpui::text_system" }, "{}", font(family));
+        }
+        // The probe's name from elsewhere is not the probe.
+        let probe = font("gpui-kit-font-that-is-not-installed");
+        tracing::warn!(target: "log", { "log.target" = "gpui::window" }, "{probe}");
+        for (user_id, error) in [
+            ("@bot:hs.example.org", "MissingSigningKey"),
+            ("@bot:hs.example.org", "VerificationError"),
+            ("@me:hs.example.org", "MissingSigningKey"),
+        ] {
+            tracing::warn!(
+                target: "matrix_sdk_crypto::identities::manager",
+                ?user_id,
+                device_id = ?"QZDEVICE",
+                error = %error,
+                "Rejecting a previously unseen device",
+            );
+        }
+        tracing::warn!(
+            target: "matrix_sdk_crypto::identities::manager",
+            error = %"MissingSigningKey",
+            "Rejecting a previously unseen device",
+        );
+        for (status, kind) in [
+            ("404", "NotFound"),
+            ("404", "Unrecognized"),
+            ("500", "Unknown"),
+        ] {
+            tracing::error!(
+                target: "matrix_sdk::http_client",
+                "Error while sending request: Api(Server(MatrixError(Error {{ status_code: \
+                 {status}, body: Standard(StandardErrorBody {{ kind: {kind}, message: \"\" }}) }})))"
+            );
+        }
+        tracing::warn!(
+            target: "matrix_sdk_base::room::room_info",
+            "Unable to get the room version rules, defaulting to rules for room version 11"
+        );
+    }
+
+    /// D772: under the default filter a library's harmless warnings are
+    /// left out, and the real ones beside them stay as they are.
+    #[test]
+    fn a_harmless_warning_of_a_library_is_left_out() {
+        let default = kyubi_settings::groups::Log::default().filter;
+        let records = capture_under(&default, harmless_and_real);
+        // The level, and what tells each from the harmless one beside it.
+        let real = [
+            ("warn", "\"Iosevka\"", ""),
+            (
+                "warn",
+                "gpui-kit-font-that-is-not-installed",
+                "gpui::window",
+            ),
+            ("warn", "VerificationError", "@bot:hs.example.org"),
+            ("warn", "MissingSigningKey", "@me:hs.example.org"),
+            ("warn", "MissingSigningKey", ""),
+            ("error", "kind: Unrecognized", ""),
+            ("error", "status_code: 500", ""),
+        ];
+        assert_eq!(records.len(), real.len(), "{records:?}");
+        for (record, (level, one, other)) in records.iter().zip(real) {
+            let values: Vec<&str> = ["message", "log.target", "user_id", "error"]
+                .iter()
+                .filter_map(|name| harmless::text(&record.fields, name))
+                .collect();
+            let values = values.join("|");
+            assert_eq!(record.level, level, "{values}");
+            assert!(values.contains(one) && values.contains(other), "{values}");
+        }
+    }
+
+    /// D772: where the filter keeps the `debug` records of the library, its
+    /// harmless warnings are there as such, and only of that library.
+    #[test]
+    fn a_harmless_warning_is_a_debug_record_where_those_are_kept() {
+        let records = capture_under("warn,gpui=debug", harmless_and_real);
+        let debug: Vec<&str> = records
+            .iter()
+            .filter(|r| r.level == "debug")
+            .map(|r| r.target.as_str())
+            .collect();
+        assert_eq!(debug, ["log"], "the font alone, of the four");
+        let all = capture(harmless_and_real);
+        assert_eq!(all.len(), 11, "none is lost");
+        assert_eq!(all.iter().filter(|r| r.level == "debug").count(), 4);
     }
 
     /// D22, D33: identifiers and known server names in a string field are
@@ -610,10 +761,10 @@ mod tests {
         let redactor = Redactor::new().expect("a key");
         let (filter, handle) =
             tracing_subscriber::reload::Layer::new(parse_filter("warn").expect("parses"));
-        let reloader = Reloader::new(handle, "warn".to_owned());
+        let reloader = Reloader::new(handle.clone(), "warn".to_owned());
         let subscriber =
             tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
-                RingLayer::new(redactor, ring.clone()),
+                RingLayer::new(redactor, ring.clone(), handle, OwnUsers::new()),
                 AccountSpans(filter),
             ));
         tracing::subscriber::with_default(subscriber, || {

@@ -514,6 +514,13 @@ the choice is the core's. The cases:
   [45. Sync restarts](#45-sync-restarts)). Not proved: that Windows
   calls the callback at all; nothing automatic can make a machine sleep,
   so a resume on a real machine is the check (`TODO.md`).
+- which records of a library are harmless warnings: the module, the
+  start of the text and the error of each (`kyubi`'s `logs/harmless.rs`,
+  D772, 2026-12-26; [6. Log redactor](#6-log-redactor)). One of them
+  must also be about nobody among the user's own accounts. Not proved:
+  that the texts are the libraries'; tests hold them as the locked
+  versions write them, each beside a real failure that must stay a
+  warning.
 
 Code under an exception is kept as thin as the library allows. Its
 output is converted into core types, and any decision over that output

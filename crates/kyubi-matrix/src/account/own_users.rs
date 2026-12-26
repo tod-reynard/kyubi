@@ -87,6 +87,12 @@ impl OwnUsers {
         self.lock().retain(|e| e.acct != acct);
     }
 
+    /// Whether `user` is the user ID of a recorded account, in any profile.
+    #[must_use]
+    pub fn holds(&self, user: &str) -> bool {
+        self.lock().iter().any(|e| e.user == user)
+    }
+
     /// The handle an actor of `profile` reads the list through.
     #[must_use]
     pub fn profile(&self, profile: &str) -> ProfileUsers {
