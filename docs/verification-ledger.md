@@ -38527,6 +38527,65 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   nothing reads; its exec `first_owned` and `lemma_first_owned` were
   retired, as the coordinator allowed.
 
+### 2026-12-23, Which change of the network is a wake, verified
+
+- **Component and properties**:
+  [45. Sync restarts](verification.md#45-sync-restarts), SY-11, a new
+  property for D795 in `kyubi-core::sync_restart`: `after_network` with
+  `Reach` and `NetworkReport`. SY-1 to SY-10 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8), in the session that wrote D795 and the shell. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, body and proof.
+
+- **Size**: about 230 lines of `sync_restart.rs`.
+
+- **Effort**: two attempts, each verified at the first run of Verus. The
+  first was audited and given up; the second is the one that stands: 40
+  verified, 0 errors in the module.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `after_network`;
+  `lemma_sy11_in_values`; `lemma_sy11_a_repeated_state_wakes_nothing`.
+
+- **Mutants**: none run. Planned for the independent mutation pass
+  (D84): (1) 50 counts as a way out; (2) 40 counts as no network; (3)
+  another connection is a wake where the network reaches nowhere; (4) a
+  fall from the internet to a way out is a wake.
+
+- **Second check**: `kyubi-matrix`'s `tests/sync_restart.rs`, by the
+  author of the spec. One by neither Verus role is owed (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-23, on
+  the first attempt, with `NetworkManager`'s source. It found that an
+  attempt to connect and a container's network would have been wakes, as
+  40 counted as no network and 50 as one; that what was kept between two
+  reports was the shell's; that the lemma said less than its comment;
+  and that D795 did not say what a VPN is. The second attempt answers
+  each. It was not audited again. The owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell passes on each value the bus
+  delivers, and which connection was named last; tested in `kyubi`'s
+  `wakes::system_bus` tests against a made-up `NetworkManager`.
+
+- **Notes**: none.
+
 ### 2026-12-19, Fable's second look at the high-stakes specifications, not a proof attempt
 
 - **Component and properties**: the fourteen high-stakes components of

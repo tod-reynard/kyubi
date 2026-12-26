@@ -3335,15 +3335,15 @@ account `Command::Wake` (D107; verification.md §45, step 6).
   older build, such as Windows 10 Enterprise LTSC 2019, and reports only
   resumes there (both read on Microsoft's reference pages on 2026-12-19,
   and the signatures in `windows` 0.62.2's registry source).
-- Linux, macOS and the BSDs: nothing yet; a `TODO.md` item. A
-  `NETLINK_ROUTE` socket on the link and address groups was built and
-  dropped before landing (bug B11): the kernel also sends on them when a
-  router advertisement or a DHCP renewal refreshes an address's
-  lifetimes and when containers or VPNs add links, so it woke every
-  account every few seconds with no change of connectivity, undoing
-  D107's growing delay and bringing failing accounts back in step. A
-  Linux hook needs a source that reports connectivity, or a rule in the
-  core that bounds how often a wake may cut a failure's delay.
+- Linux, macOS and the BSDs: nothing yet; a `TODO.md` item (Linux and
+  FreeBSD since D795). A `NETLINK_ROUTE` socket on the link and address
+  groups was built and dropped before landing (bug B11): the kernel also
+  sends on them when a router advertisement or a DHCP renewal refreshes
+  an address's lifetimes and when containers or VPNs add links, so it
+  woke every account every few seconds with no change of connectivity,
+  undoing D107's growing delay and bringing failing accounts back in
+  step. A Linux hook needs a source that reports connectivity, or a rule
+  in the core that bounds how often a wake may cut a failure's delay.
 - The one choice in the shell is which power event is a resume, one
   comparison with a literal that a test pins (D88). A report's content
   is never read, so nothing reads a proxy, resolver or route from the
@@ -13565,6 +13565,36 @@ Reason: looking leaves nothing behind, and what goes on there cannot end
 unseen. Making it an ordinary tab from the start would put a tab bar
 before everybody who only looked. The shell has no rule of its own about
 what still runs: the core says it (KV-1, IR-10).
+
+### D795. On Linux a resume and the network are heard over the system bus (proposed)
+
+D111 left Linux without either report, so an account that lost its
+connection waited out a delay of up to a minute after the computer woke
+or the network came back.
+
+- **A resume** is logind's `PrepareForSleep` with `false`.
+- **A network change** is what `NetworkManager` says in `State`, how far
+  the network reaches, and in `PrimaryConnection`, which connection has
+  the default route. It wakes the accounts only when the network reaches
+  further than before (a way out, then the internet), or when one that
+  reaches somewhere goes over another connection (SY-11). A renewed
+  lease, an attempt to connect and the interfaces of containers are
+  none, which is what B11 needs. A homeserver in a network with no way
+  out is therefore tried again after D107's own delay.
+- **A VPN** counts where `NetworkManager` names it as the connection
+  with the default route. One that carries only some addresses, or that
+  another program keeps, is not heard of.
+- **Where neither runs** nothing is reported, as before. A computer
+  whose network is kept by `systemd-networkd`, ConnMan or a script hears
+  of a resume alone.
+- **Nothing is asked for** beyond these values: no route, resolver,
+  proxy or name of a network (D20), and nothing of them is logged. The
+  bus is on the computer, so nothing leaves it.
+
+Reason: both services run on nearly every Linux desktop, `zbus` is there
+already for the screen's lock (D636), and what they report is
+connectivity and not every change of an address. Other sources can be
+added where somebody needs them.
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 

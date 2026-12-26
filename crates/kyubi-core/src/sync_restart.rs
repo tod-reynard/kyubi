@@ -4,7 +4,7 @@
 //! starts it again (D107).
 //!
 //! Component 45 of [verification.md](../../../docs/verification.md), "Sync
-//! restarts", properties SY-1 to SY-10. matrix-sdk-ui 0.20.0's `SyncService`
+//! restarts", properties SY-1 to SY-11. matrix-sdk-ui 0.20.0's `SyncService`
 //! ends its loop on any error and must be started again by its caller. The
 //! account's actor keeps one [`Restarts`], which starts as
 //! [`Restarts::new`] says, and one pending timer, and asks:
@@ -23,6 +23,9 @@
 //! - [`restart_due`] with the account's state at the moment the timer ends;
 //!   when it answers `true`, the actor calls `SyncService::start` on the
 //!   account's own service, which does nothing while the service runs.
+//!
+//! On Linux the network's service reports every change of its own state, and
+//! the shell asks [`after_network`] which of them is a wake at all (D795).
 //!
 //! Each delay is in milliseconds and comes from a seed the shell draws from
 //! the operating system for that delay alone, so accounts that lose one
@@ -334,6 +337,203 @@ pub fn after_wake(restarts: Restarts, seed: Option<u64>, bounds: RestartBounds) 
         None => bounds.wake_ms,
     };
     (restarts, RestartPlan::After { ms })
+}
+
+/// How far the network reaches, by what the system says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reach {
+    /// No further than the computer and the networks it is in.
+    Nowhere,
+    /// There is a way out, and the internet was not reached.
+    Part,
+    /// The internet.
+    Internet,
+}
+
+/// What `NetworkManager` reports.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NetworkReport {
+    /// Its `State`, a number of `NMState`.
+    State(u32),
+    /// Its `PrimaryConnection`, which connection has the default route.
+    Connection {
+        /// It names one, and not the one that was named last.
+        another: bool,
+    },
+}
+
+/// SY-11. What a state says: from 10 there is no network, 30 and 40 are on
+/// the way from one state to the next and say nothing, as 0 does, which is
+/// unknown, 50 has no way out, 60 has one, and 70 is the internet.
+pub open spec fn spec_reach(state: u32) -> Option<Reach> {
+    if state >= 70 {
+        Some(Reach::Internet)
+    } else if state >= 60 {
+        Some(Reach::Part)
+    } else if state >= 50 || 10 <= state < 30 {
+        Some(Reach::Nowhere)
+    } else {
+        None
+    }
+}
+
+/// SY-11. How far the network reaches after `report`.
+pub open spec fn spec_reached(before: Reach, report: NetworkReport) -> Reach {
+    match report {
+        NetworkReport::State(state) => match spec_reach(state) {
+            Some(now) => now,
+            None => before,
+        },
+        NetworkReport::Connection { .. } => before,
+    }
+}
+
+/// SY-11. Whether `report` is a wake: the network reaches further than
+/// before, or goes over another connection while it reaches somewhere.
+pub open spec fn spec_network_wakes(before: Reach, report: NetworkReport) -> bool {
+    let now = spec_reached(before, report);
+    match report {
+        NetworkReport::State(_) => before is Nowhere && !(now is Nowhere) || before is Part
+            && now is Internet,
+        NetworkReport::Connection { another } => another && !(now is Nowhere),
+    }
+}
+
+/// Says how far the network reaches where `NetworkManager` is in `state`,
+/// and `None` where the state does not say.
+fn reach(state: u32) -> (r: Option<Reach>)
+    ensures
+        r == spec_reach(state),
+{
+    if state >= 70 {
+        Some(Reach::Internet)
+    } else if state >= 60 {
+        Some(Reach::Part)
+    } else if state >= 50 {
+        Some(Reach::Nowhere)
+    } else if state >= 30 {
+        None
+    } else if state >= 10 {
+        Some(Reach::Nowhere)
+    } else {
+        None
+    }
+}
+
+/// Decides whether what the system reports of its network is a wake, and
+/// says how far the network reaches after it; `before` is the answer to the
+/// report before, and [`Reach::Nowhere`] at the start.
+///
+/// SY-11: a wake exactly when the network reaches further than before, or
+/// goes over another connection while it reaches somewhere. A lease that is
+/// renewed, a container's interface, a network that is lost and one that is
+/// being set up are none (B11). SY-9: no precondition, never panics.
+pub fn after_network(before: Reach, report: NetworkReport) -> (r: (Reach, bool))
+    ensures
+        r.0 == spec_reached(before, report),
+        r.1 == spec_network_wakes(before, report),
+        // SY-11, in literal terms.
+        r.1 ==> !(r.0 is Nowhere),
+        report matches NetworkReport::State(state) ==> {
+            &&& r.0 is Internet <==> state >= 70 || before is Internet && (state < 10 || 30 <= state
+                < 50)
+            &&& r.1 <==> state >= 70 && !(before is Internet) || 60 <= state < 70
+                && before is Nowhere
+        },
+        report matches NetworkReport::Connection { another } ==> {
+            &&& r.0 == before
+            &&& r.1 <==> another && !(before is Nowhere)
+        },
+{
+    match report {
+        NetworkReport::State(state) => {
+            let now = match reach(state) {
+                Some(now) => now,
+                None => before,
+            };
+            let further =
+                matches!(
+                (before, now),
+                (Reach::Nowhere, Reach::Part | Reach::Internet) | (Reach::Part, Reach::Internet)
+            );
+            (now, further)
+        },
+        NetworkReport::Connection { another } => (
+            before,
+            another && !matches!(before, Reach::Nowhere),
+        ),
+    }
+}
+
+/// SY-11. How far the network reaches after all of `reports`.
+pub open spec fn spec_reached_after(reports: Seq<NetworkReport>) -> Reach
+    decreases reports.len(),
+{
+    if reports.len() == 0 {
+        Reach::Nowhere
+    } else {
+        spec_reached(spec_reached_after(reports.drop_last()), reports.last())
+    }
+}
+
+/// SY-11, over any run of reports: a state that repeats the last one that
+/// said something is no wake, whatever attempts to connect, and whatever
+/// changes of the connection, came between the two.
+pub proof fn lemma_sy11_a_repeated_state_wakes_nothing(
+    reports: Seq<NetworkReport>,
+    said: int,
+    state: u32,
+)
+    requires
+        0 <= said < reports.len(),
+        reports[said] == NetworkReport::State(state),
+        spec_reach(state) is Some,
+        forall|k: int|
+            said < k < reports.len() ==> (#[trigger] reports[k] matches NetworkReport::State(other)
+                ==> spec_reach(other) is None),
+    ensures
+        Some(spec_reached_after(reports)) == spec_reach(state),
+        !spec_network_wakes(spec_reached_after(reports), NetworkReport::State(state)),
+    decreases reports.len(),
+{
+    if said < reports.len() - 1 {
+        let before = reports.drop_last();
+        assert(before[said] == reports[said]);
+        assert forall|k: int| said < k < before.len() implies (
+        #[trigger] before[k] matches NetworkReport::State(other) ==> spec_reach(other) is None) by {
+            assert(before[k] == reports[k]);
+        }
+        lemma_sy11_a_repeated_state_wakes_nothing(before, said, state);
+        assert(reports.last() == reports[reports.len() - 1]);
+    }
+}
+
+/// SY-11, in values. A laptop that wakes, with its network back; one kept
+/// from the internet that tries another connection; a container's network on
+/// a computer with no other; and a change from one network to the next.
+pub proof fn lemma_sy11_in_values()
+    ensures
+        ({
+            let after = |before: Reach, state: u32|
+                {
+                    let report = NetworkReport::State(state);
+                    (spec_reached(before, report), spec_network_wakes(before, report))
+                };
+            let another = NetworkReport::Connection { another: true };
+            &&& after(Reach::Internet, 10) == (Reach::Nowhere, false)
+            &&& after(Reach::Nowhere, 20) == (Reach::Nowhere, false)
+            &&& after(Reach::Nowhere, 40) == (Reach::Nowhere, false)
+            &&& after(Reach::Nowhere, 60) == (Reach::Part, true)
+            &&& after(Reach::Part, 70) == (Reach::Internet, true)
+            &&& after(Reach::Part, 40) == (Reach::Part, false)
+            &&& after(Reach::Part, 60) == (Reach::Part, false)
+            &&& after(Reach::Nowhere, 50) == (Reach::Nowhere, false)
+            &&& after(Reach::Internet, 60) == (Reach::Part, false)
+            &&& after(Reach::Internet, 0) == (Reach::Internet, false)
+            &&& spec_network_wakes(Reach::Internet, another)
+            &&& !spec_network_wakes(Reach::Nowhere, another)
+        }),
+{
 }
 
 /// Decides whether an account is started again when its restart timer
