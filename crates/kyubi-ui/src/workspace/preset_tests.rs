@@ -74,6 +74,7 @@ pub(super) fn account_one() -> AccountModel {
         out: Vec::new(),
         tab_rooms_for: Some(Tab::Outside),
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
         gone: Vec::new(),
         user_id: None,
