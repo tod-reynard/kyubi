@@ -171,6 +171,10 @@
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
 //!
+//! For the changes of a room in its timeline: which look each has, which of
+//! them fold into one line and what that says, and what differs between a
+//! change and what was before it ([`changes`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -220,6 +224,8 @@ pub mod broadcast;
 pub mod broadcast_queue;
 
 pub mod capture;
+
+pub mod changes;
 
 pub mod command;
 

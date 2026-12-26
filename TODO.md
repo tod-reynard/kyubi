@@ -1029,6 +1029,21 @@ What M6 built is under Done. What is left of the rules in
       in `kyubi-ui`. What it covers is in the row. Done when it fails on
       the frozen spec's stub bodies and passes on the proved ones.
 
+- [ ] The tests of changes of the room (RC-1 to RC-14, component 177),
+      by neither Verus role and by somebody who has not read the
+      specification functions of `kyubi-core::changes` (D77), written
+      from [D1030 and D1031](docs/architecture.md#decision-records) and
+      the prose of
+      [verification.md §177](docs/verification.md#177-changes-of-the-room),
+      in `kyubi-ui`. What it covers is in its row of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
+      With them `reading_tests` learns that a change of the room is
+      never new, is no message below the view, and may be where a jump
+      is made from (RR-1, RR-7, RR-9), and `kyubi-matrix`'s
+      `tests/timeline_list.rs` that the selection rests on one (KS-35).
+      Done when they fail on the frozen spec's stub bodies and pass on
+      the proved ones.
+
 - [ ] The independent mutation pass over the components proved since
   2026-12-17 ([D84](docs/architecture.md#decision-records)). One item
   since 2026-12-23 in place of one for each component. Each component

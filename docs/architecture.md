@@ -14923,3 +14923,121 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1030. The timeline draws changes of the room (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. Until now a timeline drew only messages. Memberships,
+profiles and every other change of the room arrived and were drawn as
+nothing, and the settings `timeline.show_membership_events` and
+`timeline.event_visibility` were read by nothing. A setting does what it
+says or does not exist, and a power user wants to see what changed.
+
+- **Every state event is a change**, known or not, and stands in the
+  timeline as one muted line with an icon where a message has its avatar
+  and the time at the right. It says in words what the change did, from
+  the old value to the new: "Ann made Ben a moderator (was member)". A
+  type Kyubi has no words for says "Ann changed `<type>`". A module's
+  renderer for a type still comes first (D55).
+- **`timeline.show_membership_events`** off hides every `m.room.member`
+  event: joining, leaving, invitations, kicks and bans, and changes of a
+  name or a picture, which are the same event type.
+- **`timeline.event_visibility`** gives one of three looks to an event
+  type of a change: `shown`, a line of its own; `collapsed`, a line that
+  folds together with its neighbours; `hidden`, no line. It says nothing
+  of messages; what Kyubi cannot show among those is
+  `timeline.unsupported_events`'s. **Proposed:** a type that is not in
+  the map is `collapsed`.
+- **Both work per room**: the room's resolved value decides, and the
+  account's where none was read for the room, as with
+  `timeline.unsupported_events` (RN-11). Where neither was read, the
+  defaults hold.
+- **A run of collapsed changes is one line**, "Ann, Ben and 3 others
+  joined · Cem left". A run is two or more collapsed changes with
+  nothing drawn between them; a message, a day divider or a `shown`
+  change ends it, a hidden row does not. One alone is a line like a
+  shown one. An opened run has its line and every change below it.
+- **A change is not a message.** It is never new to a reader, moves no
+  "New messages" line, counts for no "messages below" and is not
+  announced. The selection rests on it, so that the keys can open it,
+  and so it counts for paging (Q370, readings 33 and 39: a folded run
+  counts once).
+- **The event panel** draws a change that is linked to, a hidden one
+  too.
+- **The core decides** which look, how runs fold and what a difference
+  holds (`kyubi_core::changes`,
+  [verification.md §177](verification.md#177-changes-of-the-room)).
+
+### D1031. A change opens to its difference (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The idea is Sable's, the code is not.
+
+- **The difference is a list of values**, one line for each that
+  differs: where it stands in the content, the old value struck through
+  in red, an arrow, the new one in green. Something added or taken away
+  has one side only, with a `+` or a `−` before it, so that no meaning
+  hangs on colour alone. Values that stayed are left out. Lists compare
+  as bags of items: an entry added to a server list is one line, not a
+  shifted list.
+- **Known types in words.** For permissions the lines compare what
+  applies, not what is written: a level that is missing is its default,
+  and a changed default says so. Servers, addresses, pins and the like
+  are named as their panels name them. People are named as in the room.
+- **It never claims what it does not know.** Homeservers may leave out
+  the content before a change. The line then says what the value is now,
+  without "was", and the difference says that the homeserver did not
+  send what it was before, and lists what it is.
+- **Opened by a press on the line** or `timeline::ToggleDetails`
+  (`g d`), the key that opens a message's details. On a folded run both
+  open the run; `timeline::ToggleFold` (`z a`) opens and closes the run
+  from any of its lines. **Proposed:** more than six lines show the
+  first six and "Show all".
+
+### D1032. A map of choices has an editor (accepted)
+
+2026-12-26. `timeline.event_visibility` was a JSON field in the settings
+editor. It gets a list: one row for each type of change Kyubi has words
+for, by those words, with its choice, then the types the user added, and
+a field that adds one by its type. A row that is not set says what holds
+and can be set back to that. The JSON of the whole map stays where the
+editor offers the file.
+
+### D1033. A deleted message can leave a line (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. A deleted message vanished without a trace, also one of the
+user's own that a moderator had deleted, whose reason nobody saw then.
+
+- **`timeline.deleted_messages`** says which leave a line: `all`; `own`,
+  the default, only the user's own that somebody else deleted; `none`.
+  It works per room, as the settings of D1030 do. "Own" means written by
+  the account whose timeline it is, and no other account of the user.
+- **The line stands where the message stood**, under its sender's name
+  and time, muted and with an icon: "Message deleted", "Kenji deleted
+  this message: off topic", "Kenji deleted your message: off topic". The
+  reason is there in full wherever one was given. What the message said
+  is gone, and Kyubi neither keeps nor shows it.
+- **One's own that somebody else deleted has a line by itself**, with
+  `all` too. The others fold together with their neighbours like
+  collapsed changes (D1030): "Mei deleted 12 messages".
+- **It guesses nobody.** The homeserver's copy of the event says who
+  deleted it. Where that copy names nobody, the line says that the
+  message was deleted and no more, and one's own keeps its line. Until
+  the copy is there, nothing counts as deleted by somebody else.
+- **A message that began a thread always leaves its line**, with `none`
+  too, for as long as it has the thread's line under it: that is the way
+  to the thread. **Proposed.**
+- **A deletion that failed deletes nothing**, so its message always has
+  a line that says so, with the ways to send it again or to keep the
+  message (D251). Until now that message vanished as if it were deleted.
+- **It is a change, not a message** (D1030): never new, not announced,
+  and refused to every action that needs what was written. Its menu has
+  its source, its link and who wrote it.
+- **Only what was a message leaves a line.** A reaction, a vote or a
+  call that was deleted leaves none. An edit that was deleted by itself
+  cannot be told from a message, since the homeserver sends the type and
+  not what it belonged to, so it has a line of its own; and in an
+  encrypted room nor can a vote or a call.
+- **Thread panels and event panels follow the setting**, one line for
+  each: they fold nothing. The message an event panel was opened for is
+  drawn there in any case, as D1030 says of a change.
+- **The core decides** which look a deletion has
+  (`kyubi_core::changes::deleted_look`, RC-15).
