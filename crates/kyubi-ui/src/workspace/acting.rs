@@ -36,6 +36,7 @@ use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, Pair, Rights, Stopper, act_name, stopper,
 };
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::{Membership, RoomKey, UserKey};
 
@@ -229,12 +230,26 @@ impl Stage {
 pub(super) struct Listed {
     pub(super) target: Target,
     pub(super) answer: Option<Answer>,
+    /// What the user agreed to about an account of their own, once they
+    /// went on with the question that said so (D821).
+    own: Option<OwnAsked>,
 }
 
 impl Listed {
     /// Whether agreeing sends this one.
     fn goes(&self) -> bool {
-        matches!(self.answer, Some(Answer::Ready | Answer::Asks(_)))
+        matches!(
+            self.answer,
+            Some(Answer::Ready | Answer::Asks(_) | Answer::AsksOwn(_))
+        )
+    }
+
+    /// What there is to ask of an account of the user's own.
+    const fn own_asked(&self) -> Option<OwnAsked> {
+        match self.answer {
+            Some(Answer::AsksOwn(asked)) => Some(asked),
+            _ => None,
+        }
     }
 
     /// Whether another try could do it. Somebody who is invited, if without
@@ -345,6 +360,23 @@ impl Acting {
         said
     }
 
+    /// What there is to ask of the user's own accounts among the listed
+    /// ones: how many they are, the first question, and the user IDs that
+    /// the list has.
+    pub(super) fn own_accounts(&self) -> Option<(usize, OwnAsked, Vec<&str>)> {
+        let own = || {
+            let asked = |l: &'_ Listed| l.own_asked();
+            self.listed.iter().filter_map(move |l| Some((l, asked(l)?)))
+        };
+        let (_first, asked) = own().next()?;
+        let mut seen = BTreeSet::new();
+        let ids = own()
+            .filter(|(l, _)| seen.insert(l.target.user.0))
+            .filter_map(|(l, _)| l.target.id.as_deref())
+            .collect();
+        Some((seen.len(), asked, ids))
+    }
+
     /// The power levels offered by name, highest first.
     pub(super) fn roles(&self) -> Vec<(&'static str, i64)> {
         ROLES
@@ -392,6 +424,7 @@ pub(super) fn answer_text(answer: Answer) -> String {
     use kyubi_core::moderation::Refusal;
     match answer {
         Answer::Ready | Answer::Asks(_) => String::new(),
+        Answer::AsksOwn(_) => "Another account of yours".to_owned(),
         Answer::Done => "Done".to_owned(),
         Answer::Refused(refusal) => match refusal {
             Refusal::NotInRoom => "You are not in this room".to_owned(),
@@ -717,6 +750,15 @@ impl Workspace {
             })
             .map(|(at, _)| at)
             .collect();
+        // Going on agrees to what the question said of an account of the
+        // user's own. What a run only asks starts anew.
+        for listed in &mut question.listed {
+            listed.own = if dry {
+                None
+            } else {
+                listed.own_asked().or(listed.own)
+            };
+        }
         let pairs = places
             .iter()
             .filter_map(|at| question.listed.get(*at))
@@ -727,6 +769,7 @@ impl Workspace {
                     Some(Answer::Asks(asked)) if !dry => Some(asked),
                     _ => None,
                 },
+                own: l.own,
             })
             .collect();
         let reason = typed(&question.reason, cx);
@@ -883,7 +926,7 @@ impl Workspace {
         let asks = question
             .listed
             .iter()
-            .any(|l| matches!(l.answer, Some(Answer::Asks(_))));
+            .any(|l| matches!(l.answer, Some(Answer::Asks(_) | Answer::AsksOwn(_))));
         question.stage = if dry || asks {
             Stage::Asked
         } else {
@@ -1225,6 +1268,7 @@ fn listed(targets: &[Target]) -> Vec<Listed> {
         .map(|target| Listed {
             target: target.clone(),
             answer: None,
+            own: None,
         })
         .collect()
 }

@@ -54,15 +54,20 @@ impl AccountHandle for Following {
                     let answer = if member == UserKey(42) {
                         Ok(RoomKey(7))
                     } else {
-                        Err(ChatError::NoChat)
+                        Err(ChatError::NoChat(None))
                     };
                     let _answered = done.send(answer);
                     format!("chat {}", member.0)
                 }
-                MembersCommand::StartChat { member, done } => {
+                MembersCommand::StartChat {
+                    member,
+                    own: None,
+                    done,
+                } => {
                     let _answered = done.send(Ok(RoomKey(8)));
                     format!("start {}", member.0)
                 }
+                MembersCommand::StartChat { .. } => "not asked".to_owned(),
                 MembersCommand::Mentionable { room, .. } => format!("mentionable {}", room.0),
                 MembersCommand::Everybody { room, .. } => format!("everybody {}", room.0),
             };
@@ -528,7 +533,7 @@ impl AccountHandle for Slow {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         match command {
             Command::Members(MembersCommand::OpenChat { done, .. }) => {
-                let _answered = done.send(Err(ChatError::NoChat));
+                let _answered = done.send(Err(ChatError::NoChat(None)));
             }
             Command::Members(MembersCommand::StartChat { done, .. }) => {
                 if let Ok(mut started) = self.started.lock() {

@@ -64663,3 +64663,82 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: nothing public changed, so the workspace builds as before.
   No Q-number was added: parts 2 to 4 of
   [Q258](open-questions.md#for-the-user) stay open.
+
+### 2026-12-23, Verification actions (an invite between own accounts), verified
+
+- **Component and properties**: KV-23 to KV-25 of
+  [25. Verification actions](verification.md#25-verification-actions),
+  in `kyubi_core::key_verification::own`, against the spec frozen in
+  `a64e0c82` (the entry of this day with the same name). Proved: all
+  three, that is the contracts of `reach` and `ReachPermit::spend` and
+  the four lemmas. Not proved: none. KV-1 to KV-22 are not touched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the frozen spec.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, cloud container), at a reasoning-effort setting of 8.
+    No switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: 35 lines of code in the bodies of `reach`, `spend` and a
+  private `ReachStep::same` with its contract, and one line of proof, a
+  call of the module's `lemma_holds_grows`. Counted by hand from the
+  diff.
+
+- **Effort**: one session. Verus ran in the session's own container, as
+  the launching session asked, and not on CI, two to two and a half
+  minutes a run on the module. The proof went through at the first run.
+  Of three hints written for `lemma_kv23_as_a_verification_is_refused`,
+  each was left out in turn: the one failure, with `lemma_holds_grows`
+  left out, was expected, and the two calls of `lemma_holds_is_contains`
+  are gone. Clippy refused two things. A nested `if` in `reach` is now a
+  `match`. And `ReachModel`, the public ghost type of `ReachQuestion`'s
+  view, could not be named outside its private module
+  (`unnameable_types`), which the frozen commit has too:
+  `key_verification.rs` now exports it with the module's other types.
+  The module alone: 28 verified, 0 errors. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,135 verified, 0 errors, 6 min 56 s. Clippy of `kyubi-core` with all
+  targets and warnings denied, rustdoc with warnings denied and
+  `scripts/verus-api-check.py` (730 files, 0 findings) pass.
+  `cargo test -p kyubi-core` passes and holds no test. The crates that
+  depend on the core were not compiled.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry of the frozen spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry of the frozen spec; the
+  `TODO.md` item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The audit (D89) ran beside the proof, by
+  `claude-fable-5-2` as the verus-auditor: it found no rule wrong. Where
+  §25 speaks of a locked account twice, its readings agree. The second
+  check, by neither role, is since 2026-12-23
+  `own_accounts::an_own_account_is_reached_after_a_yes_to_that_question`.
+  Not read by the owner: the properties are on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the entry of the frozen spec, without the
+  bodies and the lemma.
+
+- **Notes**: `reach` asks `party` once and compares the yes with the
+  question it would ask, field by field. `spend` is
+  `RequestPermit::spend` over the other step type.

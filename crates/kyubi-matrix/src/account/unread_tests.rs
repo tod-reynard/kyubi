@@ -324,13 +324,15 @@ async fn a_reply_leads_to_its_message() {
         .expect("an account");
     let read_only =
         super::super::read_only::ReadOnly::new(client.clone(), keys.clone(), acct, None);
+    let reaches = super::super::reach::Reaches::new(acct, None, keys.clone());
+    let guards = (&read_only, &reaches);
     let mut answers = Vec::new();
     for id in ["$1:hs.test", "$4:hs.test", "$5:hs.test"] {
         let row = row(&timeline, &keys, room, id).await;
         let (done, answer) = place_reply();
         let asked = super::super::links::LinkCommand::Replied { room, row, done };
         let links = &mut links;
-        super::super::links::command(&client, &keys, None, links, &read_only, live, asked).await;
+        super::super::links::command(&client, &keys, None, links, guards, live, asked).await;
         answers.push(answer.await.expect("answered"));
     }
     let to = row(&timeline, &keys, room, "$2:hs.test").await;

@@ -64,6 +64,7 @@ pub mod polls;
 pub mod previews;
 pub mod quiet;
 pub mod quotes;
+pub mod reach;
 pub mod reactions;
 pub mod read_only;
 mod readers;

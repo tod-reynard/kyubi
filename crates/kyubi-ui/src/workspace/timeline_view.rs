@@ -464,7 +464,7 @@ impl Workspace {
                         .children(self.render_acting(p, "timeline", cx))
                         .children(self.render_failed_invites(p, account, room))
                         .children(self.render_report(p, &room_name))
-                        .children(self.render_invite(p, &room_name))
+                        .children(self.render_invite(p, &room_name, cx))
                         .children(self.render_poll_dialog(p))
                         .children(self.render_message_text(p))
                         .children(self.render_who_reacted(panel))

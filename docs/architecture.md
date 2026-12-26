@@ -2061,15 +2061,15 @@ Settled on 2026-12-07 (M6 R7-A), answering
 [Q71 and Q72](open-questions.md#settled-by-a-test-or-prototype). At
 application start the account manager lists every registry entry in
 `order`, each in the state the core's `at_restore` gives it (AS-9), and
-reads the keys of enabled entries only. The accounts the core puts in
-`Starting` get one OS seed each and one `startup_schedule` call (D11,
-TM-1 to TM-5); each then waits its delay before anything of it is built.
-Its client is built by `build_client` with `Versions::Stored`: the
-sliding-sync version comes from the `/versions` answer matrix-sdk keeps
-in the account's state store, and the server is asked only when the
-store holds none, so an account restores and lists its stored rooms
-without the network. `SyncService`'s offline mode is not used. The
-registry gains no field.
+reads the keys of enabled entries only (D793 reads whose the others
+are). The accounts the core puts in `Starting` get one OS seed each and
+one `startup_schedule` call (D11, TM-1 to TM-5); each then waits its
+delay before anything of it is built. Its client is built by
+`build_client` with `Versions::Stored`: the sliding-sync version comes
+from the `/versions` answer matrix-sdk keeps in the account's state
+store, and the server is asked only when the store holds none, so an
+account restores and lists its stored rooms without the network.
+`SyncService`'s offline mode is not used. The registry gains no field.
 
 Reason: the stored answer is the one the SDK itself caches from the
 account's own authenticated request, so nothing new is kept and the
@@ -12899,6 +12899,28 @@ who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
 
+### D793. Kyubi reads whose every account is, also of profiles that are not active (proposed)
+
+D821 counts the accounts of every profile, and no file outside an
+account's sealed session says whose account it is. D73 read the keys of
+enabled entries only, and since D134 those of the activated profile.
+
+- **Before the first account starts**, kyubi reads the session of every
+  other account once: of a paused one and of those in profiles that are
+  not active. It keeps the user ID in memory and drops the rest. It
+  makes no client and no request for them, and logs nothing of them.
+- **An account that moves to another profile** stays on the list.
+- **A locked account** is not on it: its session cannot be read. What
+  follows from that is Q258, part 2, which stays open.
+
+Reason: the shell reviewer found that right after a start the list held
+the activated profile's accounts alone, so that an invite to an account
+of another profile went out unasked, which D821 forbids. To write the
+user IDs into the registry would put them in a second place on disk. To
+ask before every invite until all profiles were active would teach the
+user to say yes unread. The cost is one more read of the keyring for
+each account at a start.
+
 ### D800. Kyubi comes as an installer for Windows and an AppImage for Linux (accepted for the kinds, D826; the tools and details proposed)
 
 The owner chose on 2026-12-23 that a first release is usable and
@@ -13066,12 +13088,12 @@ homeservers that they belong together (D11, D37). The owner decided on
   verification is refused by (KV-13 to KV-16) is the same one.
 - **The cost, accepted.** The question, or the refusal, shows in one
   profile's window that another profile holds that account.
+- **How kyubi knows them** is D793.
 
 Whether to ask is the core's, over the acting account, the user ID typed
 and the accounts held (D15). Parts 2 to 4 of Q258 (a locked account, a
-list that was not read, the spelling of a typed ID) stay open. Not built
-yet: [TODO.md](../TODO.md), "Ask before one of the user's accounts
-reaches another".
+list that was not read, the spelling of a typed ID) stay open. Built
+2026-12-23 (KV-23 to KV-25, `kyubi_matrix::account::reach`).
 
 ### D822. An onion address that ends in a dot is refused (accepted)
 
