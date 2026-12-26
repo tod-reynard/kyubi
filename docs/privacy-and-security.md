@@ -2205,7 +2205,7 @@ it.
 | 58 | `kyubi_matrix::account::deed::send` (the one function that ends a device other than this one, or the account), when the core's `step` answers with a request to send, on the account's own client with the SDK's retries off |
 | 59 | `kyubi_matrix::account::exposure::run` for a check (`Check`), on the account's own client. `Read` reads the crypto store and sends nothing |
 | 60 | `kyubi_matrix::account::exposure::run` for `ClearTimeZone`, from the same place |
-| 61 | `kyubi_matrix::account::actor::rail::send` (the one function that writes a space's order), under the core's `ShareOrderPermit`, for `Command::ArrangeSpace`, on the account's own client |
+| 61 | `kyubi_matrix::account::actor::rail::send` (the one function that writes a space's order), under the core's `ShareOrderPermit`, for the command `ArrangeSpace`, on the account's own client |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 | 27 | `kyubi_platform::received::write_received` (since 2026-12-22: writes a saved file and its mark from the internet, D300; kyubi opens no saved file) |
 
