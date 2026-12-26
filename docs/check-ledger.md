@@ -6929,6 +6929,22 @@ Backfilled on 2026-12-19 (issue 2).
   wrapped.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `an_unused_account_pauses_by_itself`, flake
+
+- **Check**: all of `kyubi-ui`'s unit tests on a merge of the mentions
+  (D236) with the run ahead of them, in the cloud container; then 90
+  runs of the test by itself.
+- **Change under test**: none that reaches it.
+- **What failed**: "nobody asks what waits", in the whole run and in 1
+  of the 90.
+- **Cause**: the account pauses after 8 minutes and a random quarter of
+  them more, at most 10. The test's `wait_for_count` let the last second
+  pass and did not look after it, so it missed a time drawn within that
+  second, one in 120.
+- **Bug**: none in kyubi.
+- **Follow-up**: it looks once more at the end.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, `quiet::rule_sets_are_read_as_what_they_mean`, flake
 
 - **Check**: all of `kyubi-matrix`'s `it` tests on a merge of the
