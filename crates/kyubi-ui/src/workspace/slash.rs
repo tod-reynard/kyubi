@@ -115,7 +115,7 @@ fn message_of(draft: &DraftText) -> Option<DraftText> {
     match command.does {
         Does::Message(make) => Some(make(read()?)),
         Does::File => long_message::as_file(read()?, draft).ok(),
-        Does::Rooms(_) | Does::People(_) => None,
+        Does::Rooms(_) | Does::People(_) | Does::Delete => None,
     }
 }
 
@@ -281,6 +281,11 @@ impl Workspace {
                 // The draft goes once the list of people is made.
                 Does::People(what) => {
                     self.run_people_command(what, name, account, room, &given, body, window, cx);
+                    Composed::Command(false)
+                }
+                // It goes once messages were found.
+                Does::Delete => {
+                    self.run_delete_command(name, (account, room), &given, body, window, cx);
                     Composed::Command(false)
                 }
             },

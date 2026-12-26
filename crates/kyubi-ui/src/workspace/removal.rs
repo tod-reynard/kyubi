@@ -592,6 +592,7 @@ impl Workspace {
         self.forget_verification_account(index);
         self.forget_manager_account(index);
         self.acting.forget_account(index);
+        self.deleting.forget_account(index);
         self.put_out.forget_account(index);
         self.avatars.forget_account(index);
         self.previews.forget_account(index);

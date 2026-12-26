@@ -318,16 +318,9 @@ fn named(
             match command::target(&word) {
                 Target::User if person => Ok(Named::Id(word)),
                 Target::Room if !person => Ok(Named::Id(word)),
-                Target::Pattern if person && !patterns => {
-                    Err(refused(span, "this command takes no pattern"))
-                }
-                Target::Pattern if person && command::names_everybody(word.as_bytes()) => {
-                    Err(refused(
-                        span,
-                        "that pattern is everybody; name a server or a part of the ID",
-                    ))
-                }
-                Target::Pattern if person => Ok(Named::Pattern(word)),
+                Target::Pattern if person && patterns => Ok(Named::Pattern(word)),
+                Target::Pattern if person => Err(refused(span, "this command takes no pattern")),
+                Target::Pattern => Err(refused(span, "a pattern names people, not rooms")),
                 _ => Err(refused(span, bare)),
             }
         }

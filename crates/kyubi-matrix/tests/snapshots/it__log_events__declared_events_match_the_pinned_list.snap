@@ -127,6 +127,8 @@ account.link_chat_started info|warn ok:boolean
 account.room_created info|warn outcome:string,space:boolean
 account.membership_changed info|warn ask:string,outcome:string
 account.person_moderated info|warn act:string,outcome:string
+account.messages_searched info rooms:number,read:number,found:number,missed:number
+account.messages_deleted info|warn asked:number,done:number,failed:number
 account.room_edited info|warn edit:string,outcome:string
 account.room_admin_read debug|warn outcome:string
 account.permalink_written debug 

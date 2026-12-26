@@ -44,6 +44,8 @@ pub struct WorkspaceSnap {
     pub viewer: Option<ViewerSnap>,
     /// The question before people are acted on, while it is open (D470).
     pub acting: Option<crate::workspace::ActingSnap>,
+    /// The question before several messages are deleted.
+    pub deleting: Option<crate::workspace::DeletingSnap>,
 }
 
 /// The open media viewer.

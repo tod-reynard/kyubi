@@ -37,6 +37,8 @@ pub(super) enum Does {
     Rooms(RoomCommand),
     /// Acts on people, in one room or several.
     People(PeopleCommand),
+    /// Deletes messages of people.
+    Delete,
 }
 
 /// A command about rooms.
@@ -61,6 +63,10 @@ pub(super) const VIA: &str = "via";
 pub(super) const IN: &str = "in";
 pub(super) const LEVEL: &str = "level";
 pub(super) const CLEAR: &str = "clear";
+pub(super) const PAST: &str = "past";
+pub(super) const LAST: &str = "last";
+pub(super) const ALL: &str = "all";
+pub(super) const TYPE: &str = "type";
 pub(super) const AS: &str = "as";
 pub(super) const CAPTION: &str = "caption";
 
@@ -98,6 +104,55 @@ const YES_FLAG: FlagSpec = FlagSpec {
     takes: FlagTakes::Nothing,
     help: "Do not ask first",
 };
+
+/// The table of `/delete` (D467). The reason is first, as `with_reason` has
+/// it.
+const DELETE_FLAGS: [FlagSpec; 8] = [
+    REASON_FLAG,
+    FlagSpec {
+        long: PAST,
+        short: Some('p'),
+        takes: FlagTakes::One(
+            ValueKind::Suggested(&[
+                ("5m", "The past 5 minutes"),
+                ("1h", "The past hour"),
+                ("1d", "The past day"),
+                ("1w", "The past week"),
+            ]),
+            "time",
+        ),
+        help: "Those sent in the past 30s, 5m, 2h, 1d or 1w",
+    },
+    FlagSpec {
+        long: LAST,
+        short: Some('l'),
+        takes: FlagTakes::One(ValueKind::Text, "number"),
+        help: "The last so many of them",
+    },
+    FlagSpec {
+        long: ALL,
+        short: Some('a'),
+        takes: FlagTakes::Nothing,
+        help: "All of them, back to the room's beginning",
+    },
+    FlagSpec {
+        long: TYPE,
+        short: Some('t'),
+        takes: FlagTakes::Many(
+            ValueKind::Suggested(&[
+                ("m.room.message", "Text, pictures, files and the like"),
+                ("m.sticker", "Stickers"),
+                ("m.reaction", "Reactions"),
+                ("m.poll.start", "Polls"),
+            ]),
+            "event type",
+        ),
+        help: "Events of this type, and not messages of every kind",
+    },
+    IN_FLAG,
+    DRY_RUN_FLAG,
+    YES_FLAG,
+];
 
 /// A command whose message is all that stands behind it.
 pub(super) const fn message(
@@ -225,7 +280,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 21] = [
+pub(super) static COMMANDS: [OwnCommand; 22] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -391,28 +446,42 @@ pub(super) static COMMANDS: [OwnCommand; 21] = [
         does: Does::People(PeopleCommand::Unban),
     },
     OwnCommand {
-        spec: people(
-            "op",
-            &[],
-            "Make people moderators, or give them a power level",
-            &[
-                FlagSpec {
-                    long: LEVEL,
-                    short: Some('l'),
-                    takes: FlagTakes::One(
-                        ValueKind::Suggested(&[
-                            ("moderator", "Power level 50, if no other is given"),
-                            ("admin", "Power level 100"),
-                        ]),
-                        "level",
-                    ),
-                    help: "The role or the power level they get",
-                },
-                IN_FLAG,
-                DRY_RUN_FLAG,
-                YES_FLAG,
-            ],
-        ),
+        spec: CommandSpec {
+            flags: &DELETE_FLAGS,
+            ..on_members(
+                "delete",
+                &["purge"],
+                "Delete people's messages in this room",
+            )
+        },
+        does: Does::Delete,
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            patterns: true,
+            ..people(
+                "op",
+                &[],
+                "Make people moderators, or give them a power level",
+                &[
+                    FlagSpec {
+                        long: LEVEL,
+                        short: Some('l'),
+                        takes: FlagTakes::One(
+                            ValueKind::Suggested(&[
+                                ("moderator", "Power level 50, if no other is given"),
+                                ("admin", "Power level 100"),
+                            ]),
+                            "level",
+                        ),
+                        help: "The role or the power level they get",
+                    },
+                    IN_FLAG,
+                    DRY_RUN_FLAG,
+                    YES_FLAG,
+                ],
+            )
+        },
         does: Does::People(PeopleCommand::Op),
     },
     OwnCommand {

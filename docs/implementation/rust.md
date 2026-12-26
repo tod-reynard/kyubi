@@ -619,7 +619,7 @@ disallowed-methods = [
   # Room keys never move between accounts (D46); export and import are the user's own, one account at a time.
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own export of one account" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own import into one account" },
-  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690)" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690, D467)" },
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
@@ -665,7 +665,9 @@ Each sanctioned function carries
   and by the requesting account in its own client under an
   `OwnReadPermit` (KS-45, D114), and by an account in its own client for
   a replied-to message it fetched, once a key of its own came
-  (`read_quoted`, D690). `clippy.toml` holds the entry since 2026-12-02
+  (`read_quoted`, D690), or for the type of an event that its search for
+  messages to delete read (`read_type`, D467). `clippy.toml` holds the
+  entry since 2026-12-02
   (path `matrix_sdk::Room::decrypt_event`), with the second use in its
   reason since D114 and the third since D690.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and

@@ -25,6 +25,7 @@ mod counts;
 pub mod crypto;
 mod databases;
 pub mod deed;
+pub mod deleting;
 pub mod device;
 pub mod devices;
 pub mod downloads;

@@ -48,6 +48,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
+use super::deleting;
 use super::members::{self, Member};
 use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
@@ -291,6 +292,25 @@ pub enum ModerationCommand {
         stop: Stop,
         /// Each pair's answer.
         answers: mpsc::UnboundedSender<(usize, Answer)>,
+    },
+    /// Finds the messages a command describes, to delete them (D467). Only
+    /// reads.
+    FindMessages {
+        /// Which messages, in which rooms.
+        search: deleting::Search,
+        /// Ends the reading; what was found until then is the answer.
+        stop: Stop,
+        /// How far it is, and what it found.
+        told: mpsc::UnboundedSender<deleting::Told>,
+    },
+    /// Deletes messages, each one the core allows (D468).
+    DeleteMessages {
+        /// The messages.
+        batch: deleting::Batch,
+        /// Stops the rest.
+        stop: Stop,
+        /// Each message's answer.
+        answers: mpsc::UnboundedSender<(usize, deleting::Answer)>,
     },
     /// What this account may do in a room, as its store has it: for which
     /// acts a menu offers. Asks nobody.
@@ -1261,6 +1281,28 @@ impl Moderation {
                 stop,
                 answers,
             } => self.batch(batch, false, stop, answers),
+            ModerationCommand::FindMessages { search, stop, told } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let gate = self.read_only.clone();
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    deleting::run_search(&client, &keys, &gate, &search, stop, &told).await;
+                });
+            }
+            ModerationCommand::DeleteMessages {
+                batch,
+                stop,
+                answers,
+            } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let gate = self.read_only.clone();
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    deleting::run_batch(&client, &keys, &gate, &batch, stop, &answers).await;
+                });
+            }
             ModerationCommand::Rights { room, done } => {
                 let found = self
                     .keys

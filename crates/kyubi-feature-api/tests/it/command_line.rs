@@ -123,9 +123,9 @@ fn a_refusal_says_what_to_do() {
             "a mention stands alone, with a space on each side",
         ),
         (
-            "@*:*",
-            &[],
-            "that pattern is everybody; name a server or a part of the ID",
+            "{@Carol} --in *",
+            &carol,
+            "a pattern names people, not rooms",
         ),
         (
             "{@Carol} --in lab",
@@ -152,6 +152,7 @@ fn a_refusal_says_what_to_do() {
         wrong(&exact, "@*:spam.example", &[]).text,
         "this command takes no pattern"
     );
+    assert_eq!(wrong(&exact, "*", &[]).text, "this command takes no pattern");
     // What only wants its end is no mistake while it is typed.
     assert!(wrong(&BAR, "", &[]).unfinished);
     assert!(wrong(&BAR, "{@Carol} -r \"it", &carol).unfinished);

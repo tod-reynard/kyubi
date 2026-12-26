@@ -76,6 +76,9 @@ mod acting;
 mod acting_view;
 mod add_account;
 mod add_account_view;
+mod delete_command;
+mod deleting;
+mod deleting_view;
 pub use add_account::AddSnap;
 #[cfg(test)]
 mod add_account_tests;
@@ -151,6 +154,8 @@ pub use invites::{FailedInviteSnap, InviteSnap};
 mod membership;
 pub use acting::ActingSnap;
 pub use acting::actions as acting_actions;
+pub use deleting::actions as deleting_actions;
+pub use deleting::{DeletedSnap, DeletingSnap};
 pub use membership::actions as membership_actions;
 pub use membership::{CommonSnap, InvitationSnap, LeavingSnap};
 pub use put_out::PutOutSnap;
@@ -722,6 +727,8 @@ pub struct Workspace {
     /// The question before people are removed, banned or given another
     /// role (`acting.rs`).
     acting: acting::ActingUi,
+    /// The question before several messages are deleted (`deleting.rs`).
+    deleting: deleting::DeletingUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
     /// The message being sent to several rooms (`broadcast.rs`).
@@ -975,6 +982,7 @@ impl Workspace {
             membership: membership::MembershipUi::default(),
             put_out: put_out::PutOutUi::default(),
             acting: acting::ActingUi::default(),
+            deleting: deleting::DeletingUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
             broadcasts: broadcast::Broadcasts::default(),
             text_dialogs: text_dialog::TextDialogs::default(),
@@ -1311,6 +1319,7 @@ impl Workspace {
             + self.room_commands.pending()
             + self.people_commands.pending()
             + self.acting.pending()
+            + self.deleting.pending()
             + self.manage.pending()
             + self.manager.pending
             + self.broadcast_busy()
@@ -2229,6 +2238,7 @@ impl Workspace {
         self.keep_membership(&live, cx);
         self.room_commands.keep(&live);
         self.acting.keep(&live);
+        self.deleting.keep(&live);
         self.file_facts.keep(&live);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
@@ -2407,6 +2417,7 @@ impl Workspace {
         all.extend(self.membership.panel_keys());
         all.extend(self.room_commands.panel_keys());
         all.extend(self.acting.panel_keys());
+        all.extend(self.deleting.panel_keys());
         all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
@@ -2470,6 +2481,7 @@ impl Workspace {
             || self.membership.question(panel).is_some()
             || self.room_commands.asks(panel)
             || self.acting.question(panel).is_some()
+            || self.deleting.question(panel).is_some()
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -2800,6 +2812,7 @@ impl Workspace {
             announcement: self.announcer.said(),
             viewer: self.viewer_snap(cx),
             acting: self.acting_snap(cx),
+            deleting: self.deleting_snap(cx),
             notifications: {
                 let (delivery, posted, withheld) = crate::notify::counts(cx);
                 crate::snapshot::NotificationsSnap {
@@ -3264,6 +3277,7 @@ impl Workspace {
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
                 _ if self.room_commands.asks(panel.raw()) => "RoomsQuestion",
                 _ if self.acting.question(panel.raw()).is_some() => "Acting",
+                _ if self.deleting.question(panel.raw()).is_some() => "DeletingMessages",
                 PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
                     "Invitation"
                 }
@@ -3628,7 +3642,9 @@ impl Workspace {
             // A timeline draws the question over its composer.
             let acting = match kind {
                 PanelKind::Timeline(..) => None,
-                _ => self.render_acting(panel.raw(), view, cx),
+                _ => self
+                    .render_acting(panel.raw(), view, cx)
+                    .or_else(|| self.render_deleting(panel.raw(), view, cx)),
             };
             group = group.child(body.children(acting).children(self.render_landing(id)));
         }
@@ -5315,6 +5331,7 @@ impl Render for Workspace {
             .map(|d| room_commands::on_actions(d, cx))
             .map(|d| reason_field::on_actions(d, cx))
             .map(|d| acting::on_actions(d, cx))
+            .map(|d| deleting::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::Open, w, cx| {

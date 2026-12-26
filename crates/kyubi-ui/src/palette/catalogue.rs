@@ -96,7 +96,8 @@ const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_TASKS: &str = "BackgroundTasks";
 /// Where a command that goes on has its question or its row.
-const AT_TASK: &str = "BackgroundTasks || Acting || RoomsQuestion || manage_saving";
+const AT_TASK: &str =
+    "BackgroundTasks || Acting || RoomsQuestion || DeletingMessages || manage_saving";
 const IN_PRIVACY: &str = "PrivacyDashboard";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";

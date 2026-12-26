@@ -287,6 +287,8 @@ fn asks(command: &Command) -> Asks<'_> {
             ModerationCommand::Act { .. }
             | ModerationCommand::Plan { .. }
             | ModerationCommand::Edit { .. }
+            | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Person { .. }
             | ModerationCommand::Rights { .. }
             | ModerationCommand::Follow { .. }
