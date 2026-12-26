@@ -88,7 +88,7 @@ as_user() {
 
     home_files >before
     ./old.AppImage --install
-    for library in "$app/kyubi" "$app/kyubi-decoder" "$app/kyubi-tor" "$app"/lib/*; do
+    for library in "$app/kyubi" "$app/kyubi-decoder" "$app/kyubi-player" "$app/kyubi-tor" "$app"/lib/*; do
         ! ldd "$library" | grep 'not found' || fail "$library lacks a library"
     done
     ok "installed, and every library is found"

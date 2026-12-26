@@ -17,6 +17,8 @@
 
 use std::io::{self, Read, Write};
 
+use kyubi_core::playing::Heard;
+
 /// Samples of a sound at one moment: left and right.
 pub const CHANNELS: usize = 2;
 
@@ -282,6 +284,60 @@ impl Reply {
             _ => return Err(io::ErrorKind::InvalidData.into()),
         })
     }
+
+    /// The core's form of it.
+    #[must_use]
+    pub const fn heard(self) -> Heard {
+        match self {
+            Self::Need { len, .. } => Heard::Need { len },
+            Self::Opened(_) => Heard::Opened,
+            Self::Refused => Heard::Refused,
+            Self::Picture { size, .. } => Heard::Picture {
+                width: size.width,
+                height: size.height,
+            },
+            Self::Sound { frames, .. } => Heard::Sound { frames },
+            Self::End => Heard::End,
+            Self::There => Heard::There,
+            Self::Interrupted => Heard::Interrupted,
+        }
+    }
+}
+
+/// What follows an answer: `len` bytes, as many as the core said.
+///
+/// # Errors
+///
+/// When the pipe ends first, or there is no memory for them.
+pub fn body(from: &mut impl Read, len: u64) -> io::Result<Vec<u8>> {
+    let whole = usize::try_from(len).map_err(|_too_long| io::ErrorKind::OutOfMemory)?;
+    let mut body = Vec::new();
+    body.try_reserve_exact(whole)
+        .map_err(|_none| io::ErrorKind::OutOfMemory)?;
+    from.take(len).read_to_end(&mut body)?;
+    if body.len() == whole {
+        Ok(body)
+    } else {
+        Err(io::ErrorKind::UnexpectedEof.into())
+    }
+}
+
+/// The samples in `bytes`, each a number a speaker takes: what is none
+/// becomes silence, and what is too loud as loud as it goes.
+#[must_use]
+pub fn samples(bytes: &[u8]) -> Vec<f32> {
+    const { assert!(CHANNELS == 2) };
+    let samples = bytes.as_chunks::<4>().0.iter();
+    samples
+        .map(|&sample| f32::from_le_bytes(sample))
+        .map(|sample| {
+            if sample.is_nan() {
+                0.0
+            } else {
+                sample.clamp(-1.0, 1.0)
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

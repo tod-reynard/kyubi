@@ -18,7 +18,9 @@ is answered here.
 
 Needs a C compiler, make, nasm, meson and ninja. On Windows it runs in a shell
 of MSYS2 with the compiler's environment (vcvars64.bat) and without MSYS2's own
-`link` (docs/testing-and-automation.md, The player's FFmpeg). Standard library
+`link` (docs/testing-and-automation.md, The player's FFmpeg). There it is built
+for the C runtime that a package links in (D801); a development build takes the
+system's instead, which `crates/kyubi-player/build.rs` sees to. Standard library
 only.
 """
 
@@ -107,6 +109,12 @@ def recipe() -> str:
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
 
 
+def is_built(to: Path) -> bool:
+    """Whether `to` holds what this file builds now."""
+    stamp = to / "recipe"
+    return stamp.exists() and stamp.read_text().strip() == recipe()
+
+
 def run(command: list[str], cwd: Path, log: Path, env: dict[str, str] | None = None) -> None:
     print(f"ffmpeg: {' '.join(command)[:150]}", flush=True)
     with log.open("ab") as out:
@@ -131,14 +139,16 @@ def unpacked(name: str, into: Path) -> Path:
     source = into / name
     shutil.rmtree(source, ignore_errors=True)
     with tarfile.open(archive) as tar:
-        tar.extractall(into, filter="data")
+        # Debian 12's Python has no filters yet; the hash says what it is.
+        safely = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+        tar.extractall(into, **safely)
     return source
 
 
 def zlib(source: Path, to: Path, log: Path) -> None:
     files = [f"{name}.c" for name in ZLIB]
     if WINDOWS:
-        run(["cl", "-nologo", "-c", "-O2", "-MD", "-GS", *files], source, log)
+        run(["cl", "-nologo", "-c", "-O2", "-MT", "-GS", *files], source, log)
         objects = [f"{name}.obj" for name in ZLIB]
         run(["lib", "-nologo", "-out:zlib.lib", *objects], source, log)
         shutil.copy2(source / "zlib.lib", to / "lib" / "zlib.lib")
@@ -152,7 +162,7 @@ def zlib(source: Path, to: Path, log: Path) -> None:
 
 
 def dav1d(source: Path, to: Path, log: Path) -> None:
-    extra = ["-Db_vscrt=md"] if WINDOWS else [f"-Dc_args={HARDENED}"]
+    extra = ["-Db_vscrt=mt"] if WINDOWS else [f"-Dc_args={HARDENED}"]
     build = source / "build"
     run(
         ["meson", "setup", *DAV1D, *extra, f"--prefix={to.as_posix()}", "--libdir=lib", "build"],
@@ -166,7 +176,7 @@ def ffmpeg(source: Path, to: Path, log: Path) -> None:
     include, lib = (to / "include").as_posix(), (to / "lib").as_posix()
     answers = source / "kyubi-pkg-config"
     if WINDOWS:
-        own = ["--toolchain=msvc", f"--extra-cflags=-MD -GS -I{include}", f"--extra-ldflags=-libpath:{lib}"]
+        own = ["--toolchain=msvc", f"--extra-cflags=-MT -GS -I{include}", f"--extra-ldflags=-libpath:{lib}"]
         libs = f"{lib}/libdav1d.a"
     else:
         own = [f"--extra-cflags={HARDENED} -I{include}", f"--extra-ldflags=-L{lib}"]
@@ -198,8 +208,7 @@ def main() -> int:
     if args.to is None:
         ap.error("where to?")
     to = args.to.resolve()
-    stamp = to / "recipe"
-    if stamp.exists() and stamp.read_text().strip() == recipe():
+    if is_built(to):
         print(f"ffmpeg: {to} is up to date")
         return 0
     missing = [tool for tool in ("make", "nasm", "meson", "ninja") if shutil.which(tool) is None]
@@ -217,7 +226,7 @@ def main() -> int:
             if (source / text).exists():
                 shutil.copy2(source / text, to / "licences" / f"{name}-{text}")
     shutil.rmtree(work)
-    stamp.write_text(f"{recipe()}\n")
+    (to / "recipe").write_text(f"{recipe()}\n")
     print(f"ffmpeg: built into {to}")
     return 0
 

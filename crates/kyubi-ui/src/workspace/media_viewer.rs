@@ -222,6 +222,16 @@ pub(super) enum Shown {
 }
 
 impl Shown {
+    /// Whether the message's own picture stands in: until an image or a
+    /// video's first picture is there, or the video is asked for.
+    fn waits(&self) -> bool {
+        match self {
+            Self::Loading | Self::Poster => true,
+            Self::Video(page) => page.waits(),
+            _ => false,
+        }
+    }
+
     /// The state's name in a snapshot.
     fn name(&self) -> &'static str {
         match self {
@@ -1263,7 +1273,7 @@ impl MediaViewer {
         // The image, or what stands in, and the size it is drawn as.
         let (standing, picture) = match &self.shown {
             Shown::Picture(picture) => (false, Some((Rc::clone(picture), picture.dimensions()))),
-            Shown::Loading => {
+            shown if shown.waits() => {
                 let preview = viewed.and_then(|v| Some((v.preview.clone()?, v.declared)));
                 let sized = preview.map(|(preview, declared)| {
                     let size = expected(declared, preview.dimensions());

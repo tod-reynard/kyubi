@@ -20,9 +20,10 @@
 #
 # It writes <target>/kyubi-ctl/bin/dev/: kyubi and its build-ID sidecar
 # kyubi.build-id (the SHA-256 that `kyubi-ctl` compares for `stale_build`),
-# kyubi-decoder, which decodes received pictures, kyubi-ctl, kyubi-e2e-seed
-# (for `just e2e-up --fetched`), each with .exe on Windows, and `fetched`, the commit the files were built from. Run the
-# fetched kyubi-ctl from there. The binaries find the worktree they sit in at
+# kyubi-decoder and kyubi-player, which decode what was received, kyubi-ctl,
+# kyubi-e2e-seed (for `just e2e-up --fetched`), each with .exe on Windows, and
+# `fetched`, the commit the files were built from. Run the fetched kyubi-ctl
+# from there. The binaries find the worktree they sit in at
 # run time, so its harness port and fixture file are theirs. Only builds of
 # this clone's own repository (origin's) are used, never those of a pull
 # request from a fork.
@@ -72,7 +73,7 @@ if [ -z "$from" ]; then
     echo "ctl-fetch: downloaded $name from run $run"
 fi
 
-for f in "kyubi$exe" kyubi.build-id "kyubi-decoder$exe" "kyubi-ctl$exe" "kyubi-e2e-seed$exe" commit; do
+for f in "kyubi$exe" kyubi.build-id "kyubi-decoder$exe" "kyubi-player$exe" "kyubi-ctl$exe" "kyubi-e2e-seed$exe" commit; do
     [ -f "$from/$f" ] || die "$from lacks $f"
 done
 [ "$(tr -d '\r\n' < "$from/commit")" = "$sha" ] ||
@@ -83,7 +84,7 @@ sum=${sum%% *}
     die "kyubi$exe does not match its build-ID sidecar"
 
 mkdir -p "$BIN"
-for f in "kyubi$exe" "kyubi-decoder$exe" "kyubi-ctl$exe" "kyubi-e2e-seed$exe"; do
+for f in "kyubi$exe" "kyubi-decoder$exe" "kyubi-player$exe" "kyubi-ctl$exe" "kyubi-e2e-seed$exe"; do
     # A copy under another name first, then a rename: a half-written
     # binary never sits under the name launch reads.
     cp "$from/$f" "$BIN/$f.part"

@@ -21,6 +21,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.13"
 kyubi-core = { path = "../crates/kyubi-core" }
 kyubi-decoder = { path = "../crates/kyubi-decoder" }
+kyubi-player = { path = "../crates/kyubi-player" }
 kyubi-media = { path = "../crates/kyubi-media" }
 kyubi-platform = { path = "../crates/kyubi-platform" }
 kyubi-settings = { path = "../crates/kyubi-settings" }
@@ -123,6 +124,13 @@ bench = false
 [[bin]]
 name = "decoder_answer"
 path = "fuzz_targets/decoder_answer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "player_answers"
+path = "fuzz_targets/player_answers.rs"
 test = false
 doc = false
 bench = false

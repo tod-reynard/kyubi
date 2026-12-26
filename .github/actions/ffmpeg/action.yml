@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The FFmpeg that kyubi-player links (D851), into target/ffmpeg, for the
+# steps after it: they find it in KYUBI_FFMPEG. It is built by
+# scripts/ffmpeg.py where no cache holds what that script makes now, in about
+# three minutes on Linux and eight on Windows.
+#
+# app.yml saves the caches on master, whose caches every other run can read.
+# Its Linux build runs on Debian 12, and what is built there links on a newer
+# system too, so there is one cache for each system (as in D801).
+name: FFmpeg for kyubi-player
+description: Build scripts/ffmpeg.py's libraries, or take them from the cache
+inputs:
+  save:
+    description: Whether to save the cache
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - id: recipe
+      shell: bash
+      run: |
+        echo "recipe=$(python3 scripts/ffmpeg.py --recipe)" >> "$GITHUB_OUTPUT"
+        python3 -c 'import pathlib; print("KYUBI_FFMPEG=" + (pathlib.Path.cwd() / "target/ffmpeg").as_posix())' \
+          >> "$GITHUB_ENV"
+    - id: cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: target/ffmpeg
+        key: ffmpeg-${{ runner.os }}-${{ steps.recipe.outputs.recipe }}
+    - name: Tools (Linux)
+      if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        command -v sudo >/dev/null || sudo() { "$@"; }
+        sudo apt-get install -y --no-install-recommends make meson nasm ninja-build xz-utils
+    # MSYS2's own `link` hides the linker of the same name.
+    - name: Tools (Windows)
+      if: runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        choco install nasm --no-progress
+        pip install meson==1.13.1 ninja==1.13.2
+        C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed make diffutils"
+        Rename-Item C:\msys64\usr\bin\link.exe msys-link.exe
+    - name: Build (Linux)
+      if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: python3 scripts/ffmpeg.py "$KYUBI_FFMPEG"
+    - name: Build (Windows)
+      if: runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true'
+      shell: cmd
+      run: |
+        for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find VC\Auxiliary\Build\vcvars64.bat`) do call "%%i"
+        set PATH=%PATH%;C:\Program Files\NASM;C:\msys64\usr\bin
+        python scripts\ffmpeg.py "%KYUBI_FFMPEG%"
+    - if: inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: target/ffmpeg
+        key: ffmpeg-${{ runner.os }}-${{ steps.recipe.outputs.recipe }}

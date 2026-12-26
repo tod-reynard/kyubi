@@ -987,6 +987,7 @@ dependencies = [
  "kyubi-decoder",
  "kyubi-media",
  "kyubi-platform",
+ "kyubi-player",
  "kyubi-settings",
  "kyubi-socks",
  "libfuzzer-sys",
@@ -1024,6 +1025,18 @@ dependencies = [
  "objc2-foundation",
  "windows",
  "zeroize",
+]
+
+[[package]]
+name = "kyubi-player"
+version = "0.0.0"
+dependencies = [
+ "cc",
+ "kyubi-core",
+ "kyubi-decoder",
+ "kyubi-platform",
+ "thiserror",
+ "tracing",
 ]
 
 [[package]]

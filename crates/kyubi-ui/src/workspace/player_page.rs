@@ -353,6 +353,11 @@ impl Page {
         self.drawn.failed
     }
 
+    /// Whether it has no picture yet and may still get one.
+    pub(super) const fn waits(&self) -> bool {
+        self.picture.is_none() && self.drawn.failed.is_none()
+    }
+
     /// The state's name in a snapshot.
     pub(super) const fn name(&self) -> &'static str {
         match self.drawn {
