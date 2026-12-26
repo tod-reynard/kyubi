@@ -7700,3 +7700,29 @@ Backfilled on 2026-12-19 (issue 2).
   that opens the store of received files, and that nothing uses the
   SDK's shorter way.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `log_events::declared_events_match_the_pinned_list`, wrong check
+
+- **Check**: `kyubi-matrix`'s integration tests, in a cloud container.
+- **Change under test**: `account.file_saved` has a second field, `code`
+  (D304).
+- **What failed**: the pinned list separates an event's fields by a
+  comma; the line edited by hand had a space.
+- **Cause**: the snapshot was edited without running its test.
+- **Bug**: none.
+- **Follow-up**: the line is as the test writes it, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_message_moves_nothing_in_the_viewer`, wrong check
+
+- **Check**: `kyubi-ui`'s view test, new with D304, run 20 times in a
+  cloud container.
+- **Change under test**: messages in the image viewer lie over the image
+  (D304).
+- **What failed**: the test found no message to look at.
+- **Cause**: its window was never made active.
+- **Bug**: none.
+- **Follow-up**: the test activates its window first, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

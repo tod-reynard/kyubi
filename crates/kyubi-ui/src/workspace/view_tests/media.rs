@@ -28,6 +28,7 @@ use super::super::Workspace;
 use super::super::media::actions::{Open, Save};
 use super::super::media_viewer::actions as viewer;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
+use super::super::status::StatusLine;
 use super::super::{OpenKind, PanelKind, media::SaveFolder};
 use super::rich::{draw, html_row, rich, shown_with, status};
 use crate::actions::palette;
@@ -930,6 +931,43 @@ fn the_viewer_picks_a_reaction(cx: &mut TestAppContext) {
     shown.change(3, |row| row.source = None);
     assert_eq!(shown.viewer(), None);
     assert!(!picks(&mut shown));
+}
+
+/// A message comes, goes by itself and is dismissed over the image, which
+/// stays where it is and as large as it is (B247).
+#[gpui::test]
+fn a_message_moves_nothing_in_the_viewer(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.cx.update(|window, _| window.activate_window());
+    shown.keys("o");
+    shown.image(pixels(800, 600));
+    let stage = |shown: &mut Shown<'_>| shown.cx.debug_bounds("media-viewer-stage");
+    let drawn = |shown: &mut Shown<'_>| shown.cx.debug_bounds("media-viewer-message").is_some();
+    let say = |shown: &mut Shown<'_>, text: &str| {
+        let line = StatusLine::from(text.to_owned());
+        shown.workspace.update(shown.cx, |ws, cx| {
+            ws.notice = None;
+            ws.status = Some(line);
+            cx.notify();
+        });
+        shown.settle();
+    };
+    say(&mut shown, "File saved");
+    assert!(drawn(&mut shown));
+    let with = stage(&mut shown);
+    let wait = std::time::Duration::from_secs(21);
+    shown.cx.executor().advance_clock(wait);
+    shown.settle();
+    assert!(!drawn(&mut shown), "it leaves by itself");
+    let without = stage(&mut shown);
+    assert!(without.is_some());
+    assert_eq!(with, without);
+
+    say(&mut shown, &"a long message ".repeat(40));
+    assert_eq!(stage(&mut shown), without);
+    shown.click("kyubi.status.dismiss");
+    assert!(!drawn(&mut shown), "a click dismisses it");
+    assert!(shown.viewer().is_some(), "and does no more");
 }
 
 /// A reaction that has to be confirmed closes the viewer, so that the
