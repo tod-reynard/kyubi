@@ -32,6 +32,7 @@ use gpui::{
 };
 use gpui_base::input::{InputEditorStyle, TextareaState};
 use kyubi_core::layout::PanelId;
+use kyubi_core::timeline_list::Move;
 use kyubi_core::vim::{Command, Key, Mode, Press, Source, Then};
 use kyubi_matrix::storage::AcctId;
 
@@ -557,7 +558,11 @@ impl Workspace {
             Then::Above | Then::Send if spot.reads => {}
             Then::Send => self.enter_from(panel, true, window, cx),
             Then::Leave => self.escape_from(panel, window, cx),
-            Then::Above => self.sync_focus(window, cx),
+            // As `ctrl-up` does, to the newest message (D863).
+            Then::Above => {
+                self.sync_focus(window, cx);
+                self.select_from_composer(panel, Move::Newest.into(), cx);
+            }
             Then::Palette => {
                 window.dispatch_action(Box::new(crate::actions::palette::Open), cx);
             }

@@ -3021,7 +3021,7 @@ impl Workspace {
             done,
         };
         if model.handle.command(Command::Links(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -3056,7 +3056,9 @@ impl Workspace {
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
                     Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });

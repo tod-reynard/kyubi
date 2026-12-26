@@ -179,7 +179,7 @@ impl Workspace {
             done,
         };
         if model.handle.command(command).is_err() {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         }
         // Sending from a preview keeps it (D99).
         self.keep_used(at.panel.raw(), cx);

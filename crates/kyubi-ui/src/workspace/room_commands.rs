@@ -366,7 +366,7 @@ fn left(outcome: Option<MembershipOutcome>) -> Fate {
         })) => Fate::Warned(warnings(notice, members_known)),
         Some(Ok(_)) => Fate::Done,
         Some(Err(error)) => Fate::Failed(error.to_string()),
-        None => Fate::Failed("the account has stopped".to_owned()),
+        None => Fate::Failed("the account is not connected".to_owned()),
     }
 }
 
@@ -386,7 +386,7 @@ fn changed(answer: Option<&EditAnswer>, agreed: bool) -> Fate {
         Some(EditAnswer::Failed(failure)) => failure.to_string(),
         // The other answers are of other changes.
         Some(_) => "it could not be changed".to_owned(),
-        None => "the account has stopped".to_owned(),
+        None => "the account is not connected".to_owned(),
     };
     Fate::Failed(why)
 }
@@ -516,7 +516,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let Some(mut answers) = self.ask_to_change(account, room, &act, true) else {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         };
         let panel = self.layout.focused_panel().raw();
         self.room_commands.waiting.push(panel);
@@ -659,7 +659,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let Some(answer) = self.follow_link(account, href, true, reason) else {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         };
         self.status = Some("Joining…".into());
         let panel = self.layout.focused_panel().raw();
@@ -686,7 +686,7 @@ impl Workspace {
                     Some(Err(error)) => {
                         this.status = Some(StatusLine::failed(format!("/join: {error}")));
                     }
-                    None => this.status = Some(StatusLine::failed("The account has stopped")),
+                    None => this.status = Some(StatusLine::failed("The account is not connected")),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -939,7 +939,7 @@ impl Workspace {
                             Some(Ok(LinkTarget::Room { .. })) => Fate::Done,
                             Some(Ok(_)) => Fate::Failed("it was not joined".to_owned()),
                             Some(Err(error)) => Fate::Failed(error.to_string()),
-                            None => Fate::Failed("the account has stopped".to_owned()),
+                            None => Fate::Failed("the account is not connected".to_owned()),
                         }
                     }
                 };
@@ -1068,7 +1068,7 @@ impl Workspace {
         };
         let href = address_link(&id);
         let Some(answer) = self.follow_link(account, href.clone(), false, None) else {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         };
         let message = given.rest;
         let panel = self.layout.focused_panel().raw();
@@ -1100,7 +1100,7 @@ impl Workspace {
                     Some(Err(error)) => {
                         this.status = Some(StatusLine::failed(format!("/msg: {error}")));
                     }
-                    None => this.status = Some(StatusLine::failed("The account has stopped")),
+                    None => this.status = Some(StatusLine::failed("The account is not connected")),
                 }
                 this.data_revision += 1;
                 cx.notify();

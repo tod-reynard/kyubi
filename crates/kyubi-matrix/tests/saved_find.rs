@@ -142,6 +142,7 @@ async fn start(
         ipv4_only: false,
         require_tor: false,
         detect_environment: true,
+        key_exchange: kyubi_matrix::account::KeyExchange::default(),
         backup_download: BackupDownload::Once,
         receive_from: ReceiveFrom::CrossSignedOrLegacy,
         send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,

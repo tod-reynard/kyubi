@@ -909,7 +909,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             banner,
             verified,
             membership,
-            role,
             profile,
             profile_name,
             status,
@@ -921,8 +920,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             devices,
             devices_followed,
             devices_asked,
+            names_through,
             rooms,
+            spaces,
             rooms_asked,
+            rooms_note,
             selected,
             chat,
             report,
@@ -938,7 +940,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("banner", banner.clone())
                 .attr_opt("verified", verified.clone())
                 .attr_opt("membership", membership.clone())
-                .attr_opt("role", role.clone())
                 .attr_opt("profile", profile.clone())
                 .attr_opt("profile_name", profile_name.clone())
                 .attr_opt("status", status.clone())
@@ -949,7 +950,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("fields_open", *fields_open)
                 .flag("devices_followed", *devices_followed)
                 .attr_opt("devices_asked", devices_asked.clone())
+                .attr_opt("names_through", names_through.clone())
                 .attr_opt("rooms_asked", rooms_asked.clone())
+                .attr_opt("rooms_note", rooms_note.clone())
                 .attr_opt("selected", selected.clone());
             for (at, device) in devices.iter().enumerate() {
                 let mut item = Node::new("listitem", format!("device {}", at + 1))
@@ -958,9 +961,19 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 item.text.clone_from(&device.name);
                 panel = panel.child(item);
             }
-            for room in rooms {
+            let kinds = rooms
+                .iter()
+                .map(|room| (false, room))
+                .chain(spaces.iter().map(|space| (true, space)));
+            for (space, room) in kinds {
                 let mut item = Node::new("button", room.reference.clone())
                     .with_ref(room.reference.clone())
+                    .flag("space", space)
+                    .attr("account", room.account.clone())
+                    .attr("accounts", room.accounts.join(" "))
+                    .attr_opt("nick", room.nick.clone())
+                    .attr_opt("role", room.role.clone())
+                    .attr_opt("power", room.power.map(|power| power.to_string()))
                     .flag("selected", selected.as_ref() == Some(&room.reference));
                 item.text = Some(room.name.clone());
                 panel = panel.child(item);

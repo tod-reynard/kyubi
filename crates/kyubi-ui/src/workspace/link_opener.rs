@@ -431,7 +431,7 @@ impl Workspace {
         let (done, answer) = permalink_reply();
         let command = LinkCommand::Permalink { room, row, done };
         if model.handle.command(Command::Links(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -444,7 +444,7 @@ impl Workspace {
                         StatusLine::copied("Permalink", clipboard::copy(&link, from.as_ref(), cx))
                     }
                     Ok(Err(e)) => format!("Refused: {e}").into(),
-                    Err(_gone) => "Refused: the account has stopped".into(),
+                    Err(_gone) => "Refused: the account is not connected".into(),
                 });
                 cx.notify();
             });

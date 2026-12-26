@@ -488,7 +488,8 @@ also asked for every *Verified core* item to be closed, which moved to
 1. "kyubi's single-instance lock on `<data>`";
 2. "Ask before one of the user's accounts reaches another";
 3. "Storage and removal, the shell's part", for D-3 (Windows' `<data>`
-   in the roaming profile), and "The Unix startup check of file modes";
+   in the roaming profile), and "The Unix startup check of file modes"
+   (done);
 4. "Attachment review, what the audit found and is left", for AT-3
    (audio files);
 5. "Network decisions not yet made", for onion addresses that end in a
