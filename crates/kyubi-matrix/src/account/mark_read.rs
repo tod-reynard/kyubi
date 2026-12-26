@@ -149,6 +149,7 @@ impl MarkReader {
             return None;
         };
         let whole = self.goes(&room, LookupFor::Room).await;
+        let public = whole == ReceiptGoes::Public;
         let in_threads = self.goes(&room, LookupFor::Thread).await;
         let mut read = Vec::with_capacity(receipts.len());
         for receipt in receipts {
@@ -191,10 +192,7 @@ impl MarkReader {
             }
             read.extend(receipt.part.map(|part| (part, receipt.at)));
         }
-        if whole != ReceiptGoes::Nowhere {
-            let public = whole == ReceiptGoes::Public;
-            tracing::info!(name: log_events::ACCOUNT_ROOM_MARKED_READ, public);
-        }
+        tracing::info!(name: log_events::ACCOUNT_ROOM_MARKED_READ, public);
         Some(read)
     }
 

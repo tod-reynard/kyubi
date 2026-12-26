@@ -1141,21 +1141,25 @@ impl Threads {
         let of = timeline.room();
         let goes = own_reads::goes(&self.client, settings, of, LookupFor::Thread).await;
         let told: Option<ReceiptType> = own_reads::sent_as(goes);
-        if let Some(receipt) = told {
-            let sent = timeline
-                .mark_as_read(receipt)
-                .await
-                .map_err(|e| ThreadError::Request(Box::new(e)))?;
-            let public = goes == ReceiptGoes::Public;
-            tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
-        } else if let Some(event) = timeline.latest_event_id().await {
-            let (_, root) = self.room(room, thread)?;
-            let on = of_thread(root);
-            // Whether threads are apart matters to a room's counts alone.
-            let _news = own_reads::keep(of, true, &on, &event, self.news.as_ref())
-                .await
-                .map_err(|e| ThreadError::Request(Box::new(e)))?;
-        }
+        let Some(receipt) = told else {
+            if let Some(event) = timeline.latest_event_id().await {
+                let (_, root) = self.room(room, thread)?;
+                let on = of_thread(root);
+                // Whether threads are apart matters to a room's counts alone.
+                let _news = own_reads::keep(of, true, &on, &event, self.news.as_ref())
+                    .await
+                    .map_err(|e| ThreadError::Request(Box::new(e)))?;
+            }
+            self.send_info(room, thread).await;
+            return Ok(());
+        };
+        let public = goes == ReceiptGoes::Public;
+        let sent = open
+            .timeline
+            .mark_as_read(receipt)
+            .await
+            .map_err(|e| ThreadError::Request(Box::new(e)))?;
+        tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
         self.send_info(room, thread).await;
         Ok(())
     }

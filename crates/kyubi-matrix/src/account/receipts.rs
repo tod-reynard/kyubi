@@ -248,6 +248,8 @@ impl Receipts {
             }
         };
         match &result {
+            // `own_reads::keep` said so.
+            Ok(Done::Kept { news: true }) => {}
             Ok(done) => {
                 let (kind, thread, public) = match *done {
                     Done::Read { public, .. } => (kind, on_thread, public),
@@ -255,9 +257,7 @@ impl Receipts {
                     Done::TypingOff { ended: true } => ("typing_stop", false, false),
                     _ => (kind, false, false),
                 };
-                if matches!(done, Done::Kept { news: true }) {
-                    // `own_reads::keep` said so.
-                } else if done.sent() {
+                if done.sent() {
                     tracing::info!(name: log_events::ACCOUNT_RECEIPT_SENT, kind, thread, public);
                 } else {
                     tracing::debug!(name: log_events::ACCOUNT_RECEIPT_NOT_NEEDED, kind, thread);

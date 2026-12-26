@@ -319,7 +319,7 @@ pub const ACCOUNT_ACT_HELD_BACK: &str = "account.act_held_back";
 /// account; `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 /// A room was marked read from a list, its threads too (D431); `public` as
-/// for `account.receipt_sent`.
+/// for `account.receipt_sent`, and `false` where none went out for the room.
 pub const ACCOUNT_ROOM_MARKED_READ: &str = "account.room_marked_read";
 /// Marking a room read failed; `reason` is `request`, or `no_event` where
 /// the account holds no event of the room to name.
@@ -1018,11 +1018,6 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("kind", "string"), ("thread", "boolean")],
     },
     EventDecl {
-        name: ACCOUNT_RECEIPT_KEPT,
-        level: "info",
-        fields: &[("thread", "boolean")],
-    },
-    EventDecl {
         name: ACCOUNT_ROOM_MARKED_READ,
         level: "info",
         fields: &[("public", "boolean")],
@@ -1031,6 +1026,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_MARK_FAILED,
         level: "warn",
         fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_RECEIPT_KEPT,
+        level: "debug",
+        fields: &[("thread", "boolean")],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,

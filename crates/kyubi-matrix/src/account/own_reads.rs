@@ -167,7 +167,7 @@ pub(super) async fn keep(
             ReceiptEventContent(BTreeMap::from([(event.to_owned(), types)])),
         );
         room.client().state_store().save_changes(&changes).await?;
-        tracing::info!(name: log_events::ACCOUNT_RECEIPT_KEPT, thread = in_thread);
+        tracing::debug!(name: log_events::ACCOUNT_RECEIPT_KEPT, thread = in_thread);
         if let Some(told) = told {
             let _sent = told
                 .tell
