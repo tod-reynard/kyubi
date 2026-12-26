@@ -45,7 +45,7 @@ use super::media::file_of;
 use super::page_turns::AskedBy;
 use super::saved_layouts::PanelAt;
 use super::staged::InPlace as _;
-use super::{PanelKind, Workspace, labels};
+use super::{OpenKind, PanelKind, Workspace, labels};
 use crate::assets::{Icon, icon};
 use crate::snapshot::MetadataSnap;
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -1337,7 +1337,7 @@ impl Workspace {
             );
         };
         self.status = None;
-        self.show_room(account, room, window, cx);
+        self.open_room(account, room, OpenKind::Target, window, cx);
         let panel = self.layout.focused_panel();
         if self.panel_kind(panel) != PanelKind::Timeline(account, room)
             || !self.select_key(panel, row, AskedBy::Press, cx)
