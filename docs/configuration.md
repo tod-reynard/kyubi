@@ -1252,6 +1252,7 @@ security-ordered, with the safe end first.
 | `timeline.unsupported_events` | **`show`**, `stub`, `hide` | room | replace | the generic fallback renderer of [features-and-mscs.md](features-and-mscs.md) |
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
+| `composer.silly_commands` | `true`, **`false`** | account | replace | offers `/shrug`, `/tableflip`, `/unflip` and `/lenny` ([D469](architecture.md#decision-records)); built 2026-12-26 |
 | `composer.markdown` | **`true`**, `false` | room | replace | |
 | `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
 | `composer.read_only` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; nothing others would see is done there as this account ([D350](architecture.md#decision-records)) |

@@ -7397,6 +7397,35 @@ Backfilled on 2026-12-19 (issue 2).
   every contract stay as they were.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `names_and_fields_have_the_required_form` found a type that is none
+
+- **Check**: `kyubi-matrix`'s tests of its declared log events, in a
+  cloud container.
+- **Change under test**: `/myroomnick` and `/myroomavatar` (D469), which
+  log `account.own_member_changed`.
+- **What failed**: "accounts has a JSON type": the field was declared as
+  `bool`.
+- **Cause**: the declaration names JSON types, where it is `boolean`.
+- **Bug**: none that landed.
+- **Follow-up**: declared as `boolean`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, view tests of the older commands after D466, wrong checks
+
+- **Check**: `kyubi-ui`'s view tests of the slash commands.
+- **Change under test**: `--yes` answers for patterns and spaces too,
+  and `/lenny` and its like are off by default.
+- **What failed**: nothing by surprise in the program: the tests' fake
+  account still asked for a pattern in spite of `--yes`, `/ta` matched
+  the new `/myroomavatar`, and `/pr` matched an alias `/profile` that
+  `/whois` had for an hour.
+- **Cause**: the tests held the rule from before, and prefixes that were
+  unique by chance.
+- **Bug**: none. The alias went, since a profile is a set of accounts in
+  Kyubi.
+- **Follow-up**: the tests follow the rule and type longer prefixes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `jumps::back_and_forward_follow_the_rooms_looked_at`, wrong check
 
 - **Check**: the property test of `kyubi-ui`'s `layout_props`, in a

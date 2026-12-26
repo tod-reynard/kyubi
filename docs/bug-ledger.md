@@ -10154,6 +10154,21 @@ found is answered under I or V, which would have come before it.
   `lemma_su2_inches_by_example`, and `sums::tests::a_sum_is_worked_out`.
 - **Fixed by**: the amended spec, frozen and proved the same day.
 
+### B483. 2026-12-26, an old refusal stays beside the messages it was about
+
+- **Found by**: a view test of `/delete`, before it landed.
+- **Where**: `kyubi-ui`'s `workspace/deleting.rs`, unverified shell.
+- **What goes wrong**: a `y` pressed while the rooms are still read is
+  refused in the status bar. The refusal stayed there once the list had
+  come and the messages were deleted, in place of what was done.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: A walk over a question's stages, each
+  key at each stage: the status bar never holds a refusal the stage no
+  longer gives. ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**: `the_question_says_whose_messages_go`.
+- **Fixed by**: the commit of `/delete`: a new stage of the question
+  clears the status bar.
+
 ### B690. 2026-12-25, `/join` on several addresses leaves an invitation's history behind
 
 - **Found by**: an agent, merging the background tasks (D680) with

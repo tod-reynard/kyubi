@@ -10555,6 +10555,40 @@ found again.
 
 Reason: as D470 for people.
 
+### D469. `/whois`, one's own name and picture in one room, and silly commands on request (accepted; the choices listed as proposed are proposed)
+
+The owner asked for these on 2026-12-26.
+
+- **`/whois`** takes one person, a mention or a whole user ID, and opens
+  the profile view, as a click on their name does. What that view asks a
+  homeserver is its own rule (D440).
+- **`/myroomnick <name>` and `/myroomavatar`** change the name and the
+  picture the user is shown with in the room they are typed in. Both
+  live in the account's own `m.room.member` event there, which everyone
+  in the room reads, and the commands' help says so. `--clear` goes back
+  to what the account has everywhere. No other room and not the
+  account's profile is touched.
+- **Only that field, and only as a member.** The same event is what
+  joins a room. So it is read from the homeserver right before it is
+  written, in one turn of the account, and `kyubi_core::own_member`
+  (component 182) says whether it is written and which fields it keeps:
+  never for an account that is invited, removed or banned, and all but
+  the changed field as they were.
+- **A picture goes out clean.** It is chosen in the system's file
+  dialog. Everybody can fetch it from the homeserver, without a key, so
+  it is cleaned and made at most 1024 pixels wide or high as an
+  attachment is by default, whatever `privacy.attachments.*` lets a file
+  in a message keep (**proposed**), and what cannot be cleaned is
+  refused without a question. That the room would take it is asked
+  before the upload.
+- **The silly commands** (`/shrug`, `/tableflip`, `/unflip`, `/lenny`)
+  are offered only where `composer.silly_commands` is on, which it is
+  not by default. Off, they stand in no list, and one that is typed is
+  refused with the setting's name, not sent as text.
+
+Reason: a name for one room is common in Matrix, and had no way in here;
+a list of commands is shorter without those most people never want.
+
 ### D470. One checked path for moderation, in the core, one act or many (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for an interface for the administrators

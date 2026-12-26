@@ -685,8 +685,9 @@ Rules. Status: **proposed**.
 ### Composer slash commands
 
 The composer has commands of its own, and a feature module adds more
-([D460 to D465](architecture.md#decision-records); built 2026-12-23, the
-last two rows 2026-12-25):
+([D460 to D469](architecture.md#decision-records); built 2026-12-23,
+`/calculate` and `/convert` 2026-12-25, `/delete`, `/whois`,
+`/myroomnick` and `/myroomavatar` 2026-12-26):
 
 | Command | What it does | Flags |
 |---|---|---|
@@ -694,18 +695,22 @@ last two rows 2026-12-25):
 | `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
 | `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
 | `/paste` | send the text behind it as a file, or the clipboard's once it was looked at ([Long messages](ui-and-keyboard.md#long-messages)) | `-a`, `--as` (`md`, `txt` or another extension), `-c`, `--caption` |
-| `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
+| `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone; only where `composer.silly_commands` is on (D469) | |
 | `/join` | join rooms by address, and open the room where there is one | `-r`, `--reason`, `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
+| `/whois` | open a person's profile | |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
+| `/delete`, `/purge` | delete people's messages in the room | `-p`, `--past` (`30s`, `5m`, `2h`, `1d`), `-l`, `--last` (a number), `-a`, `--all`, `-t`, `--type`, and those of `/kick` |
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/topic`, `/roomname` | change what the room is about, or its name | `--clear`, `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/myroomnick` | change one's own name in this room, for everyone in it | `--clear` (back to the account's own) |
+| `/myroomavatar` | choose one's own picture in this room, the same way | `--clear` |
 | `/calculate`, `/calc` | work out a sum, with units if there are any, and put the answer in the composer | |
 | `/convert` | convert an amount to another unit, the same way: `/convert 5 ft to m` | |
 
@@ -730,21 +735,36 @@ alone offers the units people convert miles to. Neither knows
 currencies, whose rates a server would have to give.
 
 The commands about people take any number of them, each a mention or a
-whole user ID, and all but `/invite` and `/op` take patterns such as
-`@*:spam.example`. `--in`, any number of times, names the rooms to act
-in instead of this one; a space there stands for itself and the joined
-rooms in it, nested ones too. A pattern is held against the members of
-each room, read anew from the homeserver, and means those there is
-something to do to: not the account itself, nor for `/ban` whoever is
-banned already. The list then goes to the moderation question
-([D470](architecture.md#decision-records)), which decides what is asked
-and what `--yes` skips. `/deop` is refused where everyone's level
-differs between the rooms named. Whom the menu offers follows the
-command too: the banned for `/unban`, and the people of the room `--in`
-named last. `/topic` and `/roomname` change one room at once and list
-several first; there `--in` with a space means that space alone, since
-one name for all of its rooms is never meant. The draft of a command
-that could not be carried out stays in the composer.
+whole user ID, and all but `/invite` take patterns such as
+`@*:spam.example`, and `*` for everybody (D466). `--in`, any number of
+times, names the rooms to act in instead of this one; a space there
+stands for itself and the joined rooms in it, nested ones too. A pattern
+is held against the members of each room, read anew from the homeserver,
+and means those there is something to do to: not the account itself, nor
+for `/ban` whoever is banned already. The list then goes to the
+moderation question ([D470](architecture.md#decision-records)), which
+lists whom it is about and which `--yes` skips, for a pattern and a
+space as well; only what cannot be taken back is asked about all the
+same. `/deop` is refused where everyone's level differs between the
+rooms named. Whom the menu offers follows the command too: the banned
+for `/unban`, and the people of the room `--in` named last. `/topic` and
+`/roomname` change one room at once and list several first; there `--in`
+with a space means that space alone, since one name for all of its rooms
+is never meant. The draft of a command that could not be carried out
+stays in the composer.
+
+`/delete` (since 2026-12-26,
+[D467, D468](architecture.md#decision-records)) wants people and how far
+back: `/delete @spammer:example.org --past 2h`, `/delete * --last 20`.
+It reads the room back, counting along in the question, which then says
+whose messages go, how many and from when. `s` ends the reading early,
+`y` deletes, `b` puts the work in the background tasks, where it can be
+paused, cancelled and tried again. `--dry-run` only shows the list.
+
+`/myroomnick` and `/myroomavatar` (since 2026-12-26,
+[D469](architecture.md#decision-records)) write the account's own member
+event of the room and nothing else. The picture comes from the file
+dialog and is cleaned before it is uploaded.
 
 A command is described by its table, which the core's reader
 ([verification.md §114](verification.md#114-the-command-language)), the

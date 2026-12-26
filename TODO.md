@@ -1336,6 +1336,22 @@ What M6 built is under Done. What is left of the rules in
       0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
       where the client holds no create event.
 
+- [ ] The tests of deleting many messages (DL-1 to DL-10, component 176)
+      and of how a sum is spelled (SU-1 to SU-7, component 164), by
+      neither Verus role and by somebody who has not read their
+      specification functions (D77), each with a mutation pass over the
+      component. Done when both pass, and a mutant of each property
+      fails one of them.
+
+- [ ] A message that is deleted one at a time leaves the text of its
+      edits on the homeserver: each edit is an event of its own, and
+      only `/delete` takes them along
+      ([D467](docs/architecture.md#decision-records)). The menu's
+      "Delete" should go the same way (`workspace/deleting.rs`), with
+      the edits named in its question. Done when a deleted message that
+      was edited leaves no event with its text, tested against the mock
+      homeserver.
+
 - [ ] The test of the account's own name and picture in one room (OM-1
       to OM-6, component 182;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

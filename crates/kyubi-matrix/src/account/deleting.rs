@@ -589,7 +589,7 @@ impl Reading<'_> {
 }
 
 /// Finds the messages of `search`, one room after the other. Every request
-/// only reads (inventory row 66). Stopping it ends the reading, and what was
+/// only reads (inventory row 68). Stopping it ends the reading, and what was
 /// found until then is the answer.
 pub async fn run_search(
     client: &Client,
@@ -706,7 +706,7 @@ impl Run<'_> {
         }
     }
 
-    /// Sends one deletion (inventory row 67).
+    /// Sends one deletion (inventory row 69).
     async fn redact(
         &self,
         room: &Room,
