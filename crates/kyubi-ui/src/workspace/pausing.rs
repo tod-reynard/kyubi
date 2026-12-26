@@ -86,9 +86,6 @@ pub(super) struct Rests {
     /// What the account manager was asked for, which no view test has.
     #[cfg(test)]
     pub(super) asked: Vec<(usize, For)>,
-    /// What a test draws the waits after a sleep from, in place of the OS.
-    #[cfg(test)]
-    pub(super) wake_draw: Option<u64>,
 }
 
 /// The last use of an account.
@@ -408,20 +405,6 @@ impl Workspace {
         }
     }
 
-    /// What draws the wait after a sleep; nothing where the OS gives no
-    /// randomness.
-    #[cfg_attr(
-        not(test),
-        expect(clippy::unused_self, reason = "a test puts its own draw there")
-    )]
-    fn wake_seed(&self) -> Option<u64> {
-        #[cfg(test)]
-        if let Some(draw) = self.rests.wake_draw {
-            return Some(draw);
-        }
-        random_seed().ok()
-    }
-
     /// Asks the core whether account `index` was unused for long enough to
     /// pause, or when to look again (CW-6).
     ///
@@ -433,7 +416,7 @@ impl Workspace {
         match self.rests.looks.get(&index).map(|look| look.asked(now)) {
             Some(Asked::Waits) => return,
             Some(Asked::HeldUp) => {
-                if let Some(seed) = self.wake_seed() {
+                if let Ok(seed) = random_seed() {
                     return self.look_in(index, after_waking(seed), true, cx);
                 }
             }
