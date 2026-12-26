@@ -10137,6 +10137,8 @@ debug_variants!(crate::ticks::Takes {
     Nobody
 });
 
+debug_variants!(crate::ticks::MenuBy { Pointer, Key });
+
 debug_variants!(crate::ticks::AllBox {
     Empty,
     Partial,
@@ -10162,7 +10164,6 @@ impl fmt::Debug for crate::ticks::Step {
             Self::Move(at) => f.debug_tuple("Move").field(at).finish(),
             Self::All => f.write_str("All"),
             Self::Clear => f.write_str("Clear"),
-            Self::Menu(at) => f.debug_tuple("Menu").field(at).finish(),
         }
     }
 }
@@ -10180,7 +10181,8 @@ impl fmt::Debug for crate::ticks::Counts {
 impl fmt::Debug for crate::ticks::Reactable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Reactable")
-            .field("can", &self.can)
+            .field("may_add", &self.may_add)
+            .field("may_take_back", &self.may_take_back)
             .field("own", &self.own)
             .finish()
     }

@@ -281,7 +281,7 @@ attempt, successful or not, is recorded in
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
-| 174 | Ticks | `kyubi-core::ticks` | TK-1 to TK-15 | Several things of a list are ticked beside the selection, which the keys and a plain click move without touching a tick; a tick turns one thing over, in every row it has; a range ticks its rows, or takes their ticks off, beside what was ticked when it was started, and gives back what it no longer covers; *all* leaves what a filter hides; only what is gone from the list loses its tick; an act takes what is ticked, in the order of the list and each once, else the selected row, and nobody once everything ticked has left the list; one reaction to several messages is added to those that lack it, or taken back where none does ([D1010, D1011](architecture.md#decision-records)); specified 2026-12-26, not proved yet |
+| 174 | Ticks | `kyubi-core::ticks` | TK-1 to TK-15 | Several things of a list are ticked beside the selection, which the keys and a plain click move without touching a tick; a tick turns one thing over, in every row it has; a range ticks its rows, or takes their ticks off, beside what was ticked when it was started, gives back what it no longer covers and leaves what has no row; a menu opened with the pointer is about the ticked ones or its row alone, and changes no tick; *all* leaves what a filter hides; only what is gone from the list loses its tick; an act takes what is ticked, in the order of the list and each once, else the selected row, and nobody once everything ticked has left the list; one reaction to several messages is added to those that lack it, or taken back where none does ([D1010, D1011](architecture.md#decision-records)); specified and audited 2026-12-26, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -40175,14 +40175,16 @@ shell's `mark_member`, `mark_members_to`, `mark_all_members`,
 log's table the selection itself is what is chosen, and here ticks stand
 beside it.
 
-**Status.** Specified 2026-12-26 by the verus-specifier and frozen with
-stub bodies (ledger entry "Ticks, not verified"). Not proved and not
-audited yet.
+**Status.** Specified 2026-12-26 by the verus-specifier, audited the
+same day by the verus-auditor, changed after its findings and frozen
+again with stub bodies (ledger entry "Ticks, not verified"). Not proved
+yet.
 
 *Sketch (as frozen):*
 
 ```rust
-pub enum Step { Tick(usize), Draw(usize), Move(usize), All, Clear, Menu(usize) }
+pub enum Step { Tick(usize), Draw(usize), Move(usize), All, Clear }
+pub enum MenuBy { Pointer, Key }
 pub enum Takes { Ticked, Selected, Nobody }
 pub enum AllBox { Empty, Partial, Full }
 pub struct Counts { pub ticked: usize, pub hidden: usize, pub all: AllBox }
@@ -40196,10 +40198,11 @@ impl Ticks {
     pub fn step(&mut self, rows: &[u64], selection: Option<usize>, step: Step) -> Option<usize>;
     pub fn relist(&mut self, still: &[u64], start: Option<usize>);
     pub fn takes(&self, rows: &[u64], selection: Option<usize>) -> Takes;
+    pub fn menu(&self, rows: &[u64], at: usize, by: MenuBy) -> Takes;
     pub fn taken(&self, rows: &[u64], selection: Option<usize>, all: &[u64]) -> Vec<u64>;
     pub fn counts(&self, rows: &[u64]) -> Counts;
 }
-pub struct Reactable { pub can: bool, pub own: bool }
+pub struct Reactable { pub may_add: bool, pub may_take_back: bool, pub own: bool }
 pub enum React { Add, TakeBack, Leave }
 pub fn react_all(chosen: &[Reactable]) -> Vec<React>;
 ```
@@ -40217,50 +40220,72 @@ the navigator.
   it is drawn. A row that has no thing, such as a heading, has no place.
 - **`selection`** is the place of the selected row, or none. The caller
   keeps it, by the thing or the row, and puts it where `step` answers.
-  Whatever else moves it by the user's doing is a `Move`.
+  Whatever else moves it by the user's doing is a `Move`, a menu opened
+  with the pointer included.
 - **After every change of `rows`**, a filter's included, `relist` comes
-  before the next `step`. `still` is all that exists, whether a filter
-  hides it or not: the members of the membership shown, or the messages
-  that are loaded and not deleted. Before it changes its rows, the
-  caller notes which row stands at `range_start`; `start` is where that
-  row is now, or none where it is not shown. Of a thing with two rows it
-  is the same one of them, not merely one with the same key.
+  before the next step or question. `still` is all that exists, whether
+  a filter hides it or not: the members of the membership shown, or the
+  messages that are loaded and not deleted. Before it changes its rows,
+  the caller notes which row stands at `range_start`; `start` is where
+  that row is now, or none where it is not shown. Of a thing with two
+  rows it is the same one of them, not merely one with the same key.
+- **A row whose thing is not in `still`** must have no place in `rows`,
+  as a heading has none. Otherwise a click, a range or *all* ticks it
+  and the next `relist` takes the tick off again, and where nothing else
+  was ticked, an act is refused as if somebody had left the list.
+- **When a menu opens**, `menu` says what it is about, and the caller
+  keeps that until it closes. For `Ticked`, the act takes what `taken`
+  says at the click. For `Selected`, it takes the one key that the row
+  had when the menu opened, noted then, if that still exists: never what
+  `taken` says, which is the ticked ones wherever there are any, and not
+  the row at the same place later. The menu's names and counts follow
+  the same rule.
 - **After an act that takes its things off the list**, or whenever the
   ticks have served, the caller gives `Clear`. Otherwise the members it
   has just removed count as lost.
 - **`all`** has every key that exists, in the order that the list has
   without its filter.
-- **`Reactable`**: `can` says that the account may react to the message
-  and take a reaction back, and `own` that it has this reaction of the
-  account's.
+- **`Reactable`**: `may_add` says that the account may add a reaction to
+  the message, `may_take_back` that it may take one of its own back, and
+  `own` that the message has this reaction of the account's. The first
+  two are apart because a room asks a power level for `m.reaction` and
+  another for `m.room.redaction`.
 
 **Properties.**
 
 - TK-1. A tick. `Tick` turns the thing of its row over: ticked if it was
   not, and not if it was. No other changes. What is ticked is a thing
   and not a row, so it is ticked in every row of it, or in none. The
-  selection goes to the row, and a range starts there: one that takes
-  ticks off if the tick was taken off.
+  selection goes to the row, and a range starts there.
 - TK-2. A range. `Draw` draws the open range to its row. Of the rows
   from its start to that one, both included, in either direction, every
-  thing is ticked, or none if the range takes ticks off. Everything else
-  is as it was *beside* the range, that is when the range was started:
-  so drawing it shorter gives back what only the range had changed. The
-  selection goes to the row.
+  thing is ticked, or none if the range takes ticks off. Every other
+  thing that has a row is as it was *beside* the range, that is when the
+  range was started: so drawing it shorter gives back what only the
+  range had changed. A thing that has no row now, as under a filter, is
+  as it was before the step. The selection goes to the row.
 - TK-3. Where a range starts and what it does. The open one goes on,
-  from its start. With none open, a draw opens one that ticks: from the
-  selected row, else from its own. What is beside it is what is ticked
-  then, and stays the same however often it is drawn.
+  from its start. The one that a tick starts takes ticks off where that
+  tick was taken off and, right after that, some row shown still has
+  one; otherwise it ticks. With none open, a draw opens one that ticks:
+  from the selected row, else from its own. What is beside a range is
+  what is ticked when it starts, and stays the same however often it is
+  drawn.
 - TK-4. The selection moves. `Move` leaves every tick as it is, ends the
-  range and puts the selection on its row.
+  range and puts the selection on its row. A menu opened with the
+  pointer is a move to its row.
 - TK-5. All. `All` ticks every row shown; where each is ticked already,
   it takes these ticks off. What is not shown keeps its tick in both
   cases. The range ends, and the selection stays.
 - TK-6. Clear. Nothing is ticked and no range is open; the selection
   stays.
-- TK-7. A menu. `Menu` on a row that is not ticked takes every tick off,
-  so that the act is about that row alone; on one that is ticked the
-  ticks stay. The selection goes to the row, and the range ends.
+- TK-7. A menu. One opened with the pointer on a row whose thing is
+  ticked is about all the ticked ones; on any other row it is about that
+  row alone, whatever is ticked and whether or not ticks were lost; and
+  on a place that is no row's about nobody. One opened with a key is
+  about what TK-11 says with its row selected: whatever is ticked, and
+  else the row, or nobody where the ticks are lost. Asking changes
+  nothing.
 - TK-8. A new listing. Exactly the things that exist no more lose their
   tick, also beside the range, and none gains one. The range goes on
   from the new place of its start, and ends where that is not shown.
@@ -40282,10 +40307,11 @@ the navigator.
   full where there are rows and each is ticked, empty where none is, and
   partial otherwise.
 - TK-14. Totality. No function has a precondition, and none panics.
-- TK-15. One reaction to several messages. Where one that can take it
-  lacks it, it is added to exactly those that can take it and lack it,
-  and nothing is taken back. Where none lacks it, it is taken back from
-  every one that can take it. A message that cannot is left.
+- TK-15. One reaction to several messages. Where one that may take it
+  lacks it, it is added to exactly those that may take it and lack it,
+  and nothing is taken back. Where there is none, it is taken back from
+  exactly those that have it and from which it may be taken back. Every
+  other message is left.
 
 **Second statements** ([D77](architecture.md#decision-records)). The
 first clause of each contract names a specification function; these say
@@ -40293,27 +40319,33 @@ the rule again without it.
 
 - TK-1: the clause of `step` on `Tick`, `lemma_tk1_twice_is_nothing`,
   and `lemma_tk1_a_thing_in_two_rows`.
-- TK-2: the clause of `step` on a drawn range, row by row;
-  `lemma_tk2_a_range_is_drawn_anew`; `lemma_tk2_clicks_in_values` with
-  the mouse and `lemma_tk2_keys_in_values` with the keys.
-- TK-3: the clause of `step` on which range it is,
-  `lemma_tk3_a_range_takes_off_in_values` and
+- TK-2: the clause of `step` on a drawn range, row by row, and the one
+  on what has no row; `lemma_tk2_a_range_is_drawn_anew`;
+  `lemma_tk2_clicks_in_values` with the mouse and
+  `lemma_tk2_keys_in_values` with the keys; and under a filter
+  `lemma_tk2_a_range_ticks_nothing_hidden_in_values` and
+  `lemma_tk2_a_range_unticks_nothing_hidden_in_values`.
+- TK-3: the clauses of `step` on the range a tick starts and on which
+  range is drawn, `lemma_tk3_a_range_takes_off_in_values`,
+  `lemma_tk3_the_last_tick_off_in_values` and
   `lemma_tk3_where_it_starts_in_values`.
-- TK-4: the clause of `step` on `Move`, and
-  `lemma_tk2_clicks_in_values`.
+- TK-4: the clause of `step` on `Move`, `lemma_tk2_clicks_in_values` and
+  `lemma_tk7_a_menu_ends_the_range`.
 - TK-5: the clauses of `step` on `All`, `lemma_tk5_all_in_values` and
   `lemma_tk13_the_box_is_what_all_does`.
 - TK-6: the clause of `step` on `Clear`, and
+  `lemma_tk6_clear_in_values`.
+- TK-7: the clauses of `menu` on the pointer and on a key, and
   `lemma_tk7_menus_in_values`.
-- TK-7: the clause of `step` on `Menu`, `lemma_tk7_menus_in_values` and
-  `lemma_tk7_a_menu_ends_the_range`.
-- TK-8: the clauses of `relist` on the ticks and the range, and
-  `lemma_tk8_a_new_list_in_values`.
+- TK-8: the clauses of `relist` on the ticks and the range,
+  `lemma_tk8_a_new_list_in_values` and
+  `lemma_tk8_none_comes_back_in_values`.
 - TK-9: the clause of `relist` on what is lost, that of `step`, the
   clause of `is_lost`, `lemma_tk9_lost_in_values` and
   `lemma_tk9_the_user_chooses_again`.
 - TK-10: the last clause of `step`.
-- TK-11: the clauses of `takes`, and `lemma_tk9_lost_in_values`.
+- TK-11: the clauses of `takes`, `lemma_tk6_clear_in_values` and
+  `lemma_tk9_lost_in_values`.
 - TK-12: the clauses of `taken`, which say the order over the rows with
   `all` behind them, and `lemma_tk12_order_in_values`.
 - TK-13: the clauses of `counts` on none, all and the box,
@@ -40325,40 +40357,47 @@ the rule again without it.
 
 **Readings chosen**, where D1010 and D1011 are silent or say two things:
 
-1. **A menu on a ticked row ends the range.** The task said of it that
-   nothing changes, and also that whatever else moves the selection ends
-   the range, and D1010 has a range go on "until something else is
-   done". No tick changes, but `shift` and a click after the menu starts
-   at the row it was opened on. Were the old range still open, that
-   click would take ticks off.
-2. **"The last one ticked" holds until the selection moves.** D1010 says
-   that `shift` and a click takes in every row from the last one ticked,
-   or else from the selected one. A tick puts the selection on its row,
-   so the two differ only once the selection has moved, which ends the
-   range: then it is the selected one.
+1. **A menu opened with a key is no step.** D1010 says what it is about,
+   and nothing of the range. The selection does not move, so the range
+   goes on under it, and lost ticks stay lost: such a menu is then about
+   nobody. One opened with the pointer is a `Move`: the user has pointed
+   at a row, so nothing is lost any more, and `shift` and a click after
+   it starts at that row.
+2. **An open range starts where it did.** `shift` and a click takes in
+   the rows "from the selected one", and a second one draws the range
+   "anew from the same start", though the selection has gone to the row
+   clicked first. So the selected row is the start only where no range
+   is open.
 3. **All and clear end the range**, as something else that was done.
    `shift` and a click after either starts at the selected row.
 4. **A step that changes nothing is no step.** After one on a place that
    is no row's, or `All` on an empty list, lost ticks are still lost: an
    act is refused rather than done to somebody who was not chosen.
    `Clear` always counts, on an empty list too.
-5. **The row a range starts at is in it**, also where `shift-j` opened
-   the range at the selected row and nothing was ticked: two rows are
-   ticked then, as D1010's "every row from ... the selected one" has it.
+5. **Whether a range takes ticks off is settled at the tick.** "Unless
+   no row shown has a tick left" is judged over the rows shown right
+   after the tick was taken off. What a filter shows or hides before the
+   range is drawn does not change it, nor does a tick on what is hidden.
 6. **The rows of a range are those of now.** A row that has come between
    the ends gets its tick when the range is drawn again, not when the
    list is made anew. A list that is sorted another way does not end the
    range, as it does in component 59.
 7. **A range that takes ticks off gives them back** when it is drawn
-   shorter, as one that ticks takes them off again.
-8. **Of the ticks that are lost, none comes back** when its thing does.
+   shorter, as one that ticks takes them off again. It does neither to
+   what has no row at the time; once that is shown again and the range
+   is drawn, the range says what it is, as of every row.
+8. **Of the ticks that are gone or lost, none comes back** when its
+   thing does. Lost ticks stay lost over any number of refused acts, as
+   D1010 has it, until the user's next step.
 9. **A thing in two rows** of which only one is in a range has both rows
    ticked, or neither, since a row has no tick of its own.
 10. **A ticked key that neither `rows` nor `all` has** is not taken. It
     counts as ticked and hidden until `relist` hears that it is gone.
-11. **A message that cannot take the reaction has no say**: it does not
-    count as lacking it, and its own reaction is not taken back, also
-    where all the others lose theirs.
+11. **A message that may not take the reaction has no say**: it does not
+    count as lacking it. D1011 takes the reaction back only where "every
+    one of them has it already"; that is read of those it could be added
+    to, as "an act takes the messages it can be done to". A message that
+    has it and may take no new one still gives it back with the others.
 12. **The box is about the rows shown.** It is empty where only hidden
     things are ticked, and over an empty list.
 
@@ -40374,13 +40413,16 @@ rows, so no body may search a `Vec` for each row. `step`, `relist`,
 `taken` and `counts` can each be a pass over their lists with one look
 in a set for each row, so O(n log n). `is_ticked`, which is asked for
 each row drawn, is O(log n), and `any`, `takes` and `range_start` take
-no time that depends on the list. `counts` allocates a set of the ticked
-rows, so the shell asks it once a change and not once a frame.
+no time that depends on the list; `menu` takes one look in the set. A
+tick that is taken off needs one pass over `rows`, which can stop at the
+first row still ticked. `counts` allocates a set of the ticked rows, so
+the shell asks it once a change and not once a frame.
 
 **Not proved.** That the shell gives the rows as they are drawn, calls
 `relist` after every change and gives the right step for each click and
-key; that a hidden thing is said to be hidden; what is drawn; and how
-long the functions take.
+key; that an act chosen in a menu takes what `menu` said; that a hidden
+thing is said to be hidden; what is drawn; and how long the functions
+take.
 
 **Effort.** The ledger entry gives it.
 

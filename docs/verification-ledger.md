@@ -66551,13 +66551,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**: [174. Ticks](verification.md#174-ticks),
   TK-1 to TK-15, in a new module, `kyubi-core::ticks`, for
-  [D1010 and D1011](architecture.md#decision-records). Specified and
-  frozen with stub bodies. Not proved: the ten functions `is_ticked`,
-  `any`, `is_lost`, `range_start`, `step`, `relist`, `takes`, `taken`,
-  `counts` and `react_all`, and the 13 lemmas that fail with an empty
-  body. `new`, `default`, `lemma_tk1_twice_is_nothing`,
-  `lemma_tk2_a_range_is_drawn_anew`, `lemma_tk9_the_user_chooses_again`
-  and `lemma_tk15_reactions_in_values` verify as they stand.
+  [D1010 and D1011](architecture.md#decision-records). Specified,
+  audited, changed and frozen again with stub bodies. Not proved: the
+  eleven functions `is_ticked`, `any`, `is_lost`, `range_start`, `step`,
+  `relist`, `takes`, `menu`, `taken`, `counts` and `react_all`, and the
+  17 lemmas that fail with an empty body. `new`, `default`,
+  `lemma_tk1_twice_is_nothing`, `lemma_tk2_a_range_is_drawn_anew`,
+  `lemma_tk7_menus_in_values`, `lemma_tk9_the_user_chooses_again` and
+  `lemma_tk15_reactions_in_values` verify as they stand.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -66565,22 +66566,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
 
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds D1010 (Claude
-  Code harness, cloud container), at a reasoning-effort setting of 8. No
-  switch of model. The proof: not made yet.
+  verus-specifier, and its change after the audit, the same model in the
+  same role, each a subagent of the session that builds D1010 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+  The audit, Claude Fable 5.2 at high effort, as the verus-auditor. The
+  proof: not made yet.
 
-- **Size**: `ticks.rs` has 1,039 lines, by `wc`, documentation included.
-  With the bodies and proofs of the trial it has some 1,500.
+- **Size**: `ticks.rs` has 1,212 lines, by `wc`, documentation included.
+  With the bodies and proofs of the second trial, which are not trimmed,
+  it has some 2,000.
 
-- **Effort**: one session. The frozen text, `cargo verus focus` on
-  `ticks` without `--no-cheating`: 13 verified and 23 errors, the ten
-  stubs and the 13 lemmas. The same with a trial's bodies and proofs,
-  outside the repository and in a crate root that declares this module
-  alone: 54 verified, 0 errors, in 5 s. The trial's first run failed at
-  the clause of `relist` on what is lost, at that of `counts` on a full
-  box, and at seven lemmas, for want of hints; no clause was changed for
-  it. The API scan: 0 findings. The gate over the whole crate has not
-  been run on this text.
+- **Effort**: one session each for the specification, the audit and the
+  change. The frozen text, `cargo verus focus` on `ticks` without
+  `--no-cheating`: 15 verified and 28 errors, the eleven stubs and the
+  17 lemmas. The same with a second trial's bodies and proofs, outside
+  the repository and with the `verus` binary on this module alone: 61
+  verified, 0 errors. The values under a filter stood in one lemma at
+  first, which went over the resource limit with some mutants that do
+  not concern it, so they are two. The API scan: 0 findings. The gate
+  over the whole crate has not been run on this text.
 
 - **Exec bugs a failed proof exposed**: none.
 
@@ -66591,7 +66595,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - (1) TK-1, a tick on a ticked row leaves it ticked;
   - (2) TK-2, a range is drawn onto what is ticked now, not onto what
     was beside it;
-  - (3) TK-3, a range from a row whose tick was taken off ticks;
+  - (3) TK-3, a range from a row whose tick was taken off always ticks;
   - (4) TK-3 and TK-4, a move leaves the range open, so that the next
     one starts at the row ticked last;
   - (5) TK-3, without a selection a range starts at the first row, as
@@ -66600,34 +66604,48 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - (7) TK-5, taking all off takes the hidden ticks too, as the member
     list did; (8) all takes off where any row shown is ticked; (9) all
     leaves the range open;
-  - (10) TK-7, a menu on a row that is not ticked leaves the ticks; (11)
-    it ticks that row;
-  - (12) TK-8, what is gone stays beside the range; (13) the range goes
+  - (10) TK-7, a menu of the pointer on a row that is not ticked is
+    about the ticked ones, as an act is; (11) a key's menu on such a row
+    is about the row alone; (12) a menu of the pointer is always about
+    its row alone; (13) with the ticks lost it is about nobody;
+  - (14) TK-8, what is gone stays beside the range; (15) the range goes
     on from its old place where its start is not shown;
-  - (14) TK-9, a second listing forgets that the ticks were lost; (15)
+  - (16) TK-9, a second listing forgets that the ticks were lost; (17)
     ticks count as lost where nothing was ticked;
-  - (16) TK-11, with the ticks lost, the selected row is taken;
-  - (17) TK-12, everything in the order of `all`; (18) what is hidden is
+  - (18) TK-11, with the ticks lost, the selected row is taken;
+  - (19) TK-12, everything in the order of `all`; (20) what is hidden is
     not taken;
-  - (19) TK-13, the box is full over no row;
-  - (20) TK-15, a message that cannot take the reaction counts as
-    lacking it; (21) each message is turned over by itself; (22) a
-    reaction on a message that cannot take it is taken back;
-  - (23) TK-2, the selection stays where it was; (24) TK-6, clear leaves
-    the ticks lost; (25) TK-10, all on an empty list ends the range.
+  - (21) TK-13, the box is full over no row;
+  - (22) TK-15, a message that may not take the reaction counts as
+    lacking it; (23) each message is turned over by itself; (24) a
+    reaction is taken back where it may not be; (25) it is taken back
+    only where a new one may be added too;
+  - (26) TK-2, the selection stays where it was; (27) TK-6, clear leaves
+    the ticks lost; (28) TK-10, all on an empty list ends the range;
+  - (29) TK-2, a range says what hidden things are too, as the first
+    frozen text did; (30) a range takes the tick off whatever has no
+    row;
+  - (31) TK-3, a range takes ticks off wherever it starts at a row whose
+    tick was taken off, as the first frozen text did; (32) a hidden tick
+    counts as one that is left.
 
-  Slips, the body alone: (26) `Tick` answers the old selection; (27) the
-  row a range is drawn to is left out; (28) what is beside the range is
-  replaced by what is ticked with it; (29) `hidden` counts those shown;
-  (30) what is hidden is taken a second time in the order of `all`.
+  Slips, the body alone: (33) `Tick` answers the old selection; (34) the
+  row a range is drawn to is left out; (35) what is beside the range is
+  replaced by what is ticked with it; (36) `hidden` counts those shown;
+  (37) what is hidden is taken a second time in the order of `all`; (38)
+  whether a tick is left is asked before the tick is taken off; (39) a
+  key's menu asks with nothing selected.
 
-  The specifier ran all 30 on the trial's bodies and Verus refused each.
-  (1) to (8), (10) to (16), (19) to (24): by a literal clause of the
-  function and by a lemma; (9) and (25): by one literal clause alone;
-  (17), (18): by `lemma_tk12_order_in_values`, while in `taken` the
-  trial's own assertion failed before a clause was asked; (26) to (30):
-  in the function that was changed. They are to be run again on the
-  prover's bodies.
+  The specifier ran all 39 on the trial's bodies and Verus refused each.
+  (1), (3) to (6), (10) to (18), (21) to (27), (29) to (32): by a
+  literal clause of the function and by a lemma; (9) and (28): by
+  literal clauses alone; (2), (7), (8), (19), (20): by a lemma, while in
+  the function the trial's own assertion failed before a clause was
+  asked; (33) to (39): in the function that was changed. (14) was at
+  first refused by one clause alone, since the change for the first
+  finding hid it from `lemma_tk8_a_new_list_in_values`;
+  `lemma_tk8_none_comes_back_in_values` was added for it. They are to be
+  run again on the prover's bodies.
 
 - **Second check**: the row "Ticks" of *Property tests in the shell*:
   not built. Its `TODO.md` item is "The property test of ticks".
@@ -66647,24 +66665,61 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   steps the session gave with the task, and, once the properties were
   written, the shell's code that this replaces (`members.rs`). It
   differs from that code in what D1010 changes: a range is drawn anew
-  and starts at the row ticked last, a tick moves the selection, *all*
+  and starts at the selected row, a tick moves the selection, *all*
   leaves the hidden ticks when it takes ticks off, and lost ticks stay
   lost after a refused act until the user's next step, where the old
   code told it once. Each stub fails its contract, so a function that
   changes nothing, or that always answers nobody, does not pass. The
-  readings are listed in the section. Not audited yet (D89), and not
-  read by the owner. The component is not on the high-stakes list; it
-  decides whom a removal or a ban of several is about, which the
-  question then names.
+  readings are listed in the section. Not read by the owner. The
+  component is not on the high-stakes list; it decides whom a removal or
+  a ban of several is about, which the question then names.
+
+  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor
+  (Claude Fable 5.2, high), on the text of commit 5c27e147. The session
+  that builds D1010 decided what the design says of each finding and
+  amended D1010; the specifier checked that the decisions agree with
+  each other, and answered:
+  - (1) Wrong: a range drawn again after a filter changed the rows
+    ticked or unticked things that had no row any more, 12 and 13 in
+    both of the auditor's examples. Changed: a draw leaves the tick of
+    every key without a row as it is (TK-2, `spec_with`), with a literal
+    clause, both examples as lemmas and mutants (29) and (30).
+  - (2) `x`, `x` and `shift-j` took ticks off where none was left to
+    see. Changed: the range that a tick starts takes ticks off only
+    where some row shown still has one right after the tick was taken
+    off (TK-3), with a literal clause, a lemma and mutants (31), (32)
+    and (38).
+  - (3) A right click beside the ticked rows lost every tick. Changed,
+    as D1010 now has it: `Step::Menu` is gone, a menu opened with the
+    pointer is a `Move`, and the new question `menu` says what a menu is
+    about (TK-7), with mutants (10) to (13) and (39). Found while the
+    change was made: `taken` would still answer the ticked ones for a
+    menu that is about its row alone, so *What a caller must give* says
+    what the caller takes then.
+  - (4) Where a range starts, at the row ticked last or at the selected
+    one: at the selected one. The specification holds and D1010 now says
+    it; the second reading was rewritten.
+  - (5) `shift-j` with nothing ticked ticks two rows. The specification
+    holds and D1010 now says it, so it is no reading any more.
+  - (6) `Reactable` had one fact for two rights that a room grants
+    apart. Changed: `may_add`, `may_take_back` and `own` (TK-15), with
+    the clause on taking back as "exactly when" and mutants (24) and
+    (25).
+  - (7) A row whose thing is not in `still` could be ticked, and was
+    then lost. *What a caller must give* now says that it has no place
+    in `rows`.
+  - (8) Lost ticks stay lost over several refused acts. Kept: D1010 says
+    "until the user chooses again". The eighth reading says so.
 
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: what section 174 lists under *Not proved*, and
-  until the proof is made the 23 items named above.
+  until the proof is made the 28 items named above.
 
 - **Notes**: every public function has a planned caller, in the member
   list first. The stubs must not land without the proof: nothing could
-  be ticked. The trial is thrown away and not to be read by the prover.
-  A field of a type with an invariant takes no `insert` in place; the
-  trial built new sets and assigned the whole `Ticks`. Clippy warns of
-  the stubs alone: the fields of `Range` are not read yet.
+  be ticked. The trials' bodies are thrown away and not to be read by
+  the prover, who may read the hints that proved the lemmas in the
+  second. A field of a type with an invariant takes no `insert` in
+  place; the trial built new sets and assigned the whole `Ticks`. Clippy
+  warns of the stubs alone: the fields of `Range` are not read yet.
