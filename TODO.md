@@ -3182,13 +3182,14 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The rooms of a space that is kept out of messages to several rooms
       (BR-21, component 49,
-      [D237](docs/architecture.md#decision-records)). Specified in
-      `kyubi-core::broadcast_spaces`, with a stub for a body; until it
-      is proved and `kyubi-matrix`'s `account/read_only.rs` asks it, a
-      room that does not name the space as its parent still gets such a
-      message. Done when it is proved, the picker's list and the actor's
-      check before each message both ask it, and a read of the spaces
-      that failed keeps the room out.
+      [D237](docs/architecture.md#decision-records)). Proved in
+      `kyubi-core::broadcast_spaces` on 2026-12-26 (ledger entry
+      "Sending to several rooms (rooms of a space kept out), verified").
+      What remains is the shell: until `kyubi-matrix`'s
+      `account/read_only.rs` asks it, a room that does not name the
+      space as its parent still gets such a message. Done when the
+      picker's list and the actor's check before each message both ask
+      it, and a read of the spaces that failed keeps the room out.
 
 - [ ] The second check of the rooms a space keeps out of messages to
       several rooms (BR-21, component 49;
