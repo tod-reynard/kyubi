@@ -215,7 +215,7 @@ pub struct Turn {
 
 impl Turns {
     /// The turn after all those given out so far.
-    pub fn next(&mut self) -> Turn {
+    pub fn give(&mut self) -> Turn {
         let (over, ends) = oneshot::channel();
         Turn {
             before: self.last.replace(ends),

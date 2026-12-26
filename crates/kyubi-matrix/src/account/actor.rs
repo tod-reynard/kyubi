@@ -3473,7 +3473,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Exposure(command) => actor.exposure(command),
             Command::RenameDevice(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
-                let (acct, turn) = (actor.acct, actor.naming.next());
+                let (acct, turn) = (actor.acct, actor.naming.give());
                 actor.start(async move {
                     let _over = turn.come().await;
                     device::rename(&client, acct, &keys, command, device::local_names()).await;
@@ -3481,7 +3481,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::RemoveDeviceName(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
-                let (acct, turn) = (actor.acct, actor.naming.next());
+                let (acct, turn) = (actor.acct, actor.naming.give());
                 actor.start(async move {
                     let _over = turn.come().await;
                     device::remove_name(&client, acct, &keys, command).await;
