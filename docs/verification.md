@@ -158,6 +158,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [154. Key badges](#154-key-badges)
   - [156. Theme lookup](#156-theme-lookup)
   - [157. The message index](#157-the-message-index)
+  - [161. Received drawings](#161-received-drawings)
   - [164. How a sum is spelled](#164-how-a-sum-is-spelled)
   - [167. What an address says](#167-what-an-address-says)
   - [172. Strengthened colour schemes](#172-strengthened-colour-schemes)
@@ -244,7 +245,7 @@ attempt, successful or not, is recorded in
 | 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-9 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22. The line of a room's latest message has its sender's name before the message, in every room alike; an emote and a happening begin with the name, and an invitation names nobody ([D452](architecture.md#decision-records)); specified 2026-12-23, changed, audited and verified the same day |
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
-| 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
+| 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-10 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed, frozen again and proved 2026-12-22. An SVG picture is fetched itself, whole, up to 1 MiB, encrypted or not, and neither a thumbnail nor a click changes anything about it ([D931](architecture.md#decision-records)); specified, audited, changed and proved 2026-12-26 |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 97 | Received files | `kyubi-core::received` | RF-1 to RF-17 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image or its text file, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22; RF-7 amended for text files ([D570](architecture.md#decision-records)) and proved again on 2026-12-23. The bytes of a received file are kept, saved, opened in another program or sent on only under a `FilePermit`, given for one file and one use: the file is whole and, where it has a hash, was compared with it; a mismatch refuses everything; and the store is encrypted, or the user asked ([D841](architecture.md#decision-records)); RF-12 to RF-17 specified and proved 2026-12-25 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
@@ -300,6 +301,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 156 | Theme lookup | `kyubi-core::theme_lookup` | TV-1 to TV-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
+| 161 | Received drawings | `kyubi-core::decoding::drawing`, `decoding::code_block` | DS-1 to DS-13 | A message declares a drawing exactly when its type is `image/svg+xml`, in any ASCII case and without its parameters; a file is drawn exactly when it is no homeserver's thumbnail and its first byte after a byte order mark and white space is `<`; a request to draw one is made only under a permit of component 153, for a file of at most 1 MiB and for at most 8192 pixels a side; an answer is believed only when its longer side is just what was asked for; the process has two seconds; and nothing follows a request but its answer: there is no second one ([D930, D931](architecture.md#decision-records)); specified, audited, changed and proved 2026-12-26. A message's code block is drawn exactly when its language is `svg`, its text is one that would be drawn as a file, and fewer than eight before it are; the drawing, or a tile until it is here, stands in its place exactly when it neither waits for a press nor failed, no spoiler masks it and the code was not asked for, and nothing of a masked one is asked for; each is asked for once, and once more for other colours of the theme; a press shows the other of the two, or asks for what is held or failed; a drawing that names no colour of the theme stands on white in a dark one; `body` reads as itself with the word `Drawing` for each fence tagged `svg`; and a drawing is in the timeline as large as it says, within 600 by 400 pixels, whole where it is at most 600 high at that width, and else its upper part at two thirds ([D932, D933](architecture.md#decision-records), DS-8 to DS-13); specified, audited and revised 2026-12-26, not proved |
 | 164 | How a sum is spelled | `kyubi-core::sums` | SU-1 to SU-7 | Before the calculator reads a sum, a comma between two digits separates thousands in strict groups of three or refuses the text; the edits written into it are exactly the `in` that are the inch and the `fl oz`, in order, and nothing else changes; the last separator with something before it splits an amount from its target; and no offset cuts a character ([D464, D465](architecture.md#decision-records)); specified and proved 2026-12-25 |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
@@ -633,7 +635,9 @@ existing one:
 | What colours a high-contrast scheme has that is made from an ordinary one | [172. Strengthened colour schemes](#172-strengthened-colour-schemes) | [D1003](architecture.md#decision-records) |
 | Whether the files a theme brings may be one font, what is done about it before and after the user was asked, and whether a font's name means a theme's folder, Kyubi's own font or the system's | [173. Fonts a theme brings](#173-fonts-a-theme-brings) | [D1006, D1005, D888](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#fonts-from-a-theme) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
-| Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
+| Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user), [D931](architecture.md#decision-records) |
+| Which type declares an SVG picture, which received file is drawn as one, whether it is handed to a decoding process, how long that may take over it, and which answer is believed | [161. Received drawings](#161-received-drawings) | [D930, D931](architecture.md#decision-records) |
+| Which code block of a message is drawn as an SVG, what stands in its place and is offered with it, what a press or the key does, when a drawing stands on white, how large a drawing is in the timeline and how much of it is shown there, and what a message's `body` reads as without its drawings | [161. Received drawings](#161-received-drawings) | [D932, D933](architecture.md#decision-records) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
 | What `enter` or `o` does on a message: the viewer, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
@@ -27845,8 +27849,12 @@ previews, not verified"), and proved on 2026-12-22 (ledger entry "Image
 previews, verified"). The rule for a sender's thumbnail over the auto
 limit was changed after two more audits, frozen again, audited and
 proved later that day (ledger entry "Image previews, a large thumbnail
-comes first on a click, verified"). The missing numbers below 82 belong
-to other branches.
+comes first on a click, verified"). PI-10, the rule for an SVG picture
+([D931](architecture.md#decision-records)), was specified on 2026-12-26,
+audited, made simpler and proved the same day (ledger entries "Image
+previews, drawings, not verified" and "Received drawings and their
+previews, verified"). The missing numbers below 82 belong to other
+branches.
 
 It does not decide whether a preview loads without a click. That stays
 `media_loads`'s decision ([Previews and media](#previews-and-media),
@@ -27863,10 +27871,10 @@ length says what the preview then is. For an upload still being sent
 
 ```rust
 pub enum SenderThumbnail { Absent, Plain, Encrypted { size: Option<u64> } }
-pub struct PreviewImage { pub pending: bool, pub encrypted: bool,
+pub struct PreviewImage { pub pending: bool, pub encrypted: bool, pub drawing: bool,
                           pub thumbnail: SenderThumbnail,
                           pub size: Option<u64>, pub clicked: bool }
-pub enum PreviewFile { ServerThumbnail, SenderThumbnail, Image }
+pub enum PreviewFile { ServerThumbnail, SenderThumbnail, Image, Drawing }
 pub enum PreviewFetch { Fetch(PreviewFile), Stored, NeedsClick, TooLarge }
 pub enum PreviewOver { NeedsClick, TooLarge }
 pub const PREVIEW_AUTO_BYTES: u64 = 8 * 1024 * 1024;    // proposed, Q355
@@ -27905,6 +27913,13 @@ constants and the three lemmas in values, and no rule.
   `MediaSource` (`content.source`, `info.thumbnail_source`). When an
   event has both `file` and `url`, or both `thumbnail_file` and
   `thumbnail_url`, ruma takes the encrypted one.
+- `drawing` is what `declares_drawing` of
+  [component 161](#161-received-drawings) (DS-7) says of the type the
+  image message or the sticker declares: `info.mimetype`, an
+  `Option<String>` that ruma hands on as it was sent, or the empty text
+  where there is none. It is the sender's statement, and what the bytes
+  prove to be is looked at only once they are there (DS-6). It is false
+  for an avatar, a custom emoji and a pack's picture.
 - The sizes are `info.size` and `info.thumbnail_info.size`, each an
   `Option<UInt>` from 0 to 2^53 - 1. They are the sender's statements
   and can be false, which is why `preview_limit` exists. The core
@@ -27947,8 +27962,9 @@ constants and the three lemmas in values, and no rule.
 
 **Properties.**
 
-PI-1 to PI-4 are about an image that is not a pending upload; PI-8 is
-about one that is.
+PI-1 to PI-4 are about an image that is neither a pending upload nor a
+drawing; PI-8 is about a pending upload, and PI-10 about a drawing that
+is none. PI-5 to PI-7 and PI-9 are about all of them.
 
 - PI-1. An image that is not encrypted. Its preview is always the
   homeserver's thumbnail of it, never the whole file, whatever thumbnail
@@ -28006,17 +28022,18 @@ about one that is.
   also always satisfies `media_loads` (EG-24), a click on a preview that
   is not `TooLarge` always leads to a fetch or a read. The property is a
   relation: `lemma_pi5_a_click_only_adds`.
-- PI-6. The limits. No encrypted image and no sender's thumbnail
-  *declared* above the click limit is fetched, nor one declared above
-  the auto limit without a click (PI-2 to PI-4). A file of undeclared or
-  falsely declared size is downloaded whole, and refused before it is
-  kept or decoded when its body is over its limit. That limit,
-  `preview_limit`, is the click limit for the sender's thumbnail and the
-  image itself on a click, and for a pending upload always; the auto
-  limit for those two without a click, and for the homeserver's
-  thumbnail always; and 0 for the two answers that fetch nothing. A body
-  of exactly the limit is accepted. Second statements: the literal
-  clauses; `lemma_pi6_limits_in_values`, the limits as numbers; and
+- PI-6. The limits, but for that of a drawing itself, which is PI-10's.
+  No encrypted image and no sender's thumbnail *declared* above the
+  click limit is fetched, nor one declared above the auto limit without
+  a click (PI-2 to PI-4). A file of undeclared or falsely declared size
+  is downloaded whole, and refused before it is kept or decoded when its
+  body is over its limit. That limit, `preview_limit`, is the click
+  limit for the sender's thumbnail and the image itself on a click, and
+  for a pending upload always; the auto limit for those two without a
+  click, and for the homeserver's thumbnail always; and 0 for the two
+  answers that fetch nothing. A body of exactly the limit is accepted.
+  Second statements: the literal clauses; `lemma_pi6_limits_in_values`,
+  the limits as numbers; and
   `lemma_pi6_a_declared_size_is_within_the_limit`, the relation that a
   file chosen by a true declared size is never refused after its fetch,
   and that a click never lowers a limit.
@@ -28028,9 +28045,9 @@ about one that is.
   pending upload, whatever its source, thumbnail and declared size are
   and clicked or not: the image is read from the account's own store, no
   request goes out, and the body is held to the click limit. Every other
-  image is answered by PI-1 to PI-4 as if the fact did not exist. Second
-  statements: the literal clause on `Stored`, and `!image.pending` in
-  each other answer's clause;
+  image is answered by PI-1 to PI-4, or by PI-10, as if the fact did not
+  exist. Second statements: the literal clause on `Stored`, and
+  `!image.pending` in each other answer's clause;
   `lemma_pi8_a_pending_upload_is_read_from_the_store`, the relation that
   any two pending uploads have one answer, one limit and one refusal,
   and that no other image shares the answer; and the last cases of
@@ -28053,6 +28070,25 @@ about one that is.
   reading on a falsely declared image below, which the lemma states; and
   `lemma_pi6_limits_in_values`, with the lengths on either side of the
   click limit.
+- PI-10. A drawing: an SVG picture, by what the message declares, that
+  is no pending upload ([D931](architecture.md#decision-records)). Its
+  preview is the drawing itself, whole, exactly when its size is not
+  known or at most 1 MiB (1,048,576 bytes, component 161's
+  `MOST_DRAWING_BYTES`), and otherwise it is `TooLarge`. Nothing else
+  counts: not whether it is encrypted, not the homeserver's thumbnail,
+  which most homeservers do not make, not the sender's, whatever its
+  kind and size, and not a click. So it never answers `NeedsClick`. The
+  body of the drawing is held to 1 MiB, clicked or not, and one over it
+  is too large. Second statements: the literal clauses of
+  `preview_fetch` on `Drawing` and on `TooLarge` for a drawing, and
+  `!image.drawing` in those on the answers that no drawing gets; the
+  literal clauses of `preview_limit` and `preview_over` on `Drawing`;
+  `lemma_pi10_only_the_size_of_a_drawing_counts`, the relation that two
+  drawings of one size have one answer, the drawing itself or
+  `TooLarge`; `lemma_pi10_a_refused_body_is_answered_as_if_declared`,
+  the relation that a refused body is too large, and so is the drawing
+  once its length is known; and `lemma_pi10_drawings_in_values`, with
+  the sizes on either side of the limit and each kind of thumbnail.
 
 **Readings**, where the design is silent:
 
@@ -28127,6 +28163,15 @@ about one that is.
   thumbnail, since only the image itself is too large.
 - A size of exactly a limit is within it, and a declared size of 0 is a
   known size.
+- **Drawings** (PI-10). A drawing over 1 MiB has no preview, also where
+  its sender attached a thumbnail that could be shown: D931 has one rule
+  for every drawing. The media viewer, which fetches what the user opens
+  by component 97's rule, does not draw it either, and offers to save
+  it.
+- A pending drawing is held to the click limit by PI-6, since it is read
+  from the store and not fetched. DS-1 then draws none over 1 MiB. So
+  the user's own drawing over 1 MiB is not drawn while it is being sent,
+  and is too large after that.
 - When a fetch fails, no other file takes its place: `preview_fetch` is
   not told of it. An image whose encrypted thumbnail is broken has no
   preview, also on a click. The media viewer, which fetches the image
@@ -28137,12 +28182,14 @@ server and with the same `clicked`, refuses a body over the limit, and
 calls `preview_limit` and `preview_over` with the answer, the click and
 the body of the same preview. That a fetch succeeds: on a slow route it
 times out. That it sets `pending` for nothing but the account's own
-local echo. That it passes as `size` the length it measured of a refused
-image body in place of `info.size`, as the thumbnail's `size` that of a
-refused thumbnail, and never the one for the other or another image's.
-That the declared sizes are true. That the download stops at the limit:
-it does not, see *What the shell supplies*. What the decoder does with a
-body within the limit (`image::Limits`, Q355).
+local echo. That it sets `drawing` to what `declares_drawing` says of
+the type of an image message or a sticker, and for nothing else. That it
+passes as `size` the length it measured of a refused image body in place
+of `info.size`, as the thumbnail's `size` that of a refused thumbnail,
+and never the one for the other or another image's. That the declared
+sizes are true. That the download stops at the limit: it does not, see
+*What the shell supplies*. What the decoder does with a body within the
+limit (`image::Limits`, Q355).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -42387,13 +42434,14 @@ over plain data, so under D15 the core makes them:
 audited and revised the same day, revised on 2026-12-25, when every file
 got a process of its own, and proved the same day. On 2026-12-26 the
 verus-specifier added answers that are files (DC-11 to DC-13), which are
-**not proved yet**. Streaming a video is not covered; its rules get
-properties of their own.
+**not proved yet**. `PROTOCOL` went from 1 to 2 for them, and to 3 for
+the drawings of [component 161](#161-received-drawings). Streaming a
+video is not covered; its rules get properties of their own.
 
 *Sketch (as specified):*
 
 ```rust
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 pub const MOST_FILE_BYTES: u64 = 536_870_912;
 pub const MOST_LONGER_SIDE: u32 = 8_192;
 pub const MOST_SHORTER_SIDE: u32 = 2_896;
@@ -43200,6 +43248,434 @@ implements every method of the trait by hand, and one that a later
 version adds without a default does not compile until it is looked at.
 What a kyubi from before the index stores, when it runs on the data of a
 later one, the index does not learn.
+
+### 161. Received drawings
+
+**Purpose.** Kyubi draws the SVG pictures people send, each in a
+decoding process of its own
+([D930, D931](architecture.md#decision-records)). Which message declares
+such a *drawing*, which file is drawn as one, when it may be handed
+over, how long the process may take, and which answer is believed are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::decoding::drawing`, specified on 2026-12-26 by the
+verus-specifier, audited by the verus-auditor and changed the same day
+(ledger entry "Received drawings, not verified"), and proved that day
+(ledger entry "Received drawings and their previews, verified"). It
+stands on [component 153](#153-the-decoding-process), whose rules for
+pictures are as they were, but for the number of the version, which went
+to 3 for the new question and its answer: a drawing takes one of its
+permits, and gets a request that is no picture's. Which file a drawing's
+preview is fetched from is [component 82](#82-image-previews), PI-10.
+
+A code block tagged `svg` is drawn too
+([D932, D933](architecture.md#decision-records)). Which block is, what
+stands in its place and what is offered, what a press does, on which
+ground a drawing stands, how large it is in the timeline, and what a
+message reads as without its markup are the core's as well:
+`kyubi-core::decoding::code_block`, DS-8 to DS-13, specified on
+2026-12-26 by the verus-specifier and revised the same day, when the
+owner asked for a limit on the size (ledger entries "Drawings in code
+blocks, not verified" and "The size of drawings, not verified"), and not
+proved yet. DS-1 to DS-7 are unchanged.
+
+*Sketch (as frozen):*
+
+```rust
+pub const MOST_DRAWING_BYTES: u64 = 1_048_576;
+pub const DRAWING_LIMIT_MS: u64 = 2_000;
+pub fn declares_drawing(declared: &str) -> (r: bool);
+pub fn is_drawing(fetch: PreviewFetch, file: &[u8]) -> (r: bool);
+pub struct DrawingRequest { /* private */ }
+pub fn request_drawing(permit: DecodePermit, side: u32, bytes: u64) -> (r: Option<DrawingRequest>);
+impl DrawingRequest {
+    pub fn side(&self) -> (side: u32);
+    pub fn bytes(&self) -> (bytes: u64);
+    pub fn limit_ms(&self) -> (limit: u64);
+    pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>);
+}
+```
+
+`DrawingRequest` is a token: it has private fields and no `Clone`.
+
+*Sketch of `code_block` (as frozen):*
+
+```rust
+pub const MOST_DRAWN_BLOCKS: u32 = 8;
+pub const MOST_DRAWING_WIDTH: u32 = 600;
+pub const MOST_DRAWING_HEIGHT: u32 = 400;
+pub const MOST_WHOLE_HEIGHT: u32 = 600;
+pub const MOST_OWN_SIDE: u32 = 3_840;
+pub enum BlockState { Waiting, Ready, Held, Failed }
+pub struct BlockFacts { pub masked: bool, pub state: BlockState, pub code_asked: bool }
+pub enum Stands { Drawing, Code }
+pub enum Offer { Nothing, ShowCode, ShowDrawing, Draw, DrawAgain }
+pub struct BlockShown { pub stands: Stands, pub offer: Offer }
+pub struct Pressed { pub code_asked: bool, pub draws: bool }
+pub enum KeyPress { Drawings, Code, Again, Nothing }
+pub struct DrawingPlace { pub width: u32, pub height: u32, pub rows: u32 }
+pub fn draws_block(language: &str, text: &[u8], before: u32) -> (r: bool);
+pub fn block_shown(facts: BlockFacts) -> (r: BlockShown);
+pub fn asks_by_itself(facts: BlockFacts) -> (r: bool);
+pub fn asks_for_colours(facts: BlockFacts, asked_in_these: bool) -> (r: bool);
+pub fn pressed(facts: BlockFacts) -> (r: Pressed);
+pub fn key_press(blocks: &[BlockFacts]) -> (r: KeyPress);
+pub fn pressed_by_key(facts: BlockFacts, press: KeyPress) -> (r: Pressed);
+pub fn on_white(follows_theme: bool, dark: bool) -> (r: bool);
+pub fn drawing_place(pixels: (u32, u32), own: u32) -> (r: DrawingPlace);
+pub fn without_drawings(body: &str) -> (r: String);
+```
+
+**The callers** are the account's actor in `kyubi-matrix`, for the first
+two, and `kyubi_decoder::client` for the rest, in the same feature. What
+the shell is to do, beside what section 153 says of every request:
+
+- **It asks `declares_drawing`** of `info.mimetype` of an image message
+  or a sticker, with the empty text where there is none, and gives the
+  answer to component 82 as `PreviewImage::drawing`. An SVG sent as a
+  file is not asked about and keeps its file card.
+- **It asks `is_drawing` of every file** that a message's picture is to
+  be made from, once its bytes are there and accepted, and then
+  `request_drawing` for a drawing and `request` for everything else.
+  `fetch` is the answer of `preview_fetch` that the bytes came of, also
+  where the account's media store had kept them. The media viewer
+  fetches the image itself and passes `Fetch(Image)`. Bytes that a
+  homeserver sent as its thumbnail are `Fetch(ServerThumbnail)`,
+  whatever they are of, so an avatar, a custom emoji and a pack's
+  picture are asked for as pictures without a question.
+- **`side`** is 2,560, for the viewer and for a message alike (D932), of
+  which a message shows a smaller copy.
+- **`limit_ms` runs from the moment the file is handed over** to the
+  last byte of the pixels. The start of a process does not count.
+- **A request that got no whole answer ends the matter.** The drawing is
+  shown as a file, and is not asked for again by itself: the shell
+  remembers it as it does a refused picture. Kyubi's own lack, of a
+  process or of memory, is no such end, as in section 153.
+
+**The callers of `code_block`** are written in the same feature: in
+`kyubi-ui` the message's rich text (`workspace/rich_rows.rs`), what
+holds its pictures, and whatever shows a message as a line of text; and
+`kyubi-matrix`'s loader of previews (`account/previews.rs`). What the
+shell is to do:
+
+- **It asks `draws_block` of each code block** of a parsed formatted
+  body, in document order and once for a body, with the language and the
+  text the sanitizer kept, and counts the yeses for `before`. A masked
+  block is asked about and counted like any other, so that unmasking one
+  changes nothing for those behind it.
+- **It asks the account where `asks_by_itself` says so**, and sets the
+  block `Asked` in the same step, so that it is asked for once. `state`
+  is kept by account, room, event and the block's text, as a picture's
+  is, and not by row or panel: a row that is built anew, or a second
+  panel of the room, asks nothing again. An edit gives new text and so a
+  new block.
+- **The account answers `Held` by `media_loads`** of component 13, with
+  the room's settings as for any picture there, `kind` as `Media`,
+  `own_server` as true, since no server is asked, and `clicked` as
+  `Pressed::draws`. It asks that before it takes a process, so the
+  answer is there at once. Leaving the question out because nothing is
+  fetched would draw in a room whose media waits.
+- **Kyubi's own lack**, of a process or of memory, leaves the block
+  `Asked`, and the account goes on with it as section 153 says of every
+  request. It is never `Failed` for that.
+- **A change of the theme leaves `state` as it is.** A `Ready` block
+  keeps its old drawing and stays `Ready` until the answer in the new
+  colours is there. The shell notes for which colours it asked last, and
+  asks where `asks_for_colours` says so: when the theme changes, when a
+  spoiler is unmasked, and when an answer has come. That question says
+  that it is one for a drawing that was shown, and is not held. One that
+  `Failed` stays so.
+- **A tile stands for the drawing while the block waits**, where
+  `block_shown` says `Drawing`. How large the tile of a code block is,
+  is the shell's, since nothing says its size before it is drawn.
+- **It does what `pressed` says** for one block's button, and for the
+  key asks `key_press` once, with the facts of every drawn block of the
+  message, and then `pressed_by_key` of each with that one answer.
+- **It asks `on_white`** of the drawing of an image message too, with
+  what the answer said of the file.
+- **It asks `drawing_place`** wherever a drawing stands in the timeline,
+  with the pixels of the answer and the longer side that the answer says
+  the file gives itself. For an image message it asks before that too,
+  with the width and height its event declares as `pixels` and the
+  larger of the two as `own`; after it, `own` is the smaller of that and
+  of what the answer says, since a message shows it no larger than its
+  event says (D931). One that declares none gets a tile of the shell's,
+  and then what the answer says. It cuts the answer to the `rows` from
+  the top, shrinks them to twice the place, and shows an edge where they
+  are not all. Where the message is narrower than the place, it shrinks
+  width and height alike, and shows the same rows.
+- **The words "Some text may be missing"** stand beside a drawing whose
+  answer says so. The decoding process reads the file, and the shell
+  shows what it says.
+- **It gives `without_drawings` the `body`** wherever a message is a
+  line or a label. The message itself, what is copied, quoted, edited or
+  searched keeps the body as it is.
+
+**Properties.** DS-1, DS-2, DS-3 and DS-6 are the ones for the owner to
+read: a wrong DS-1 hands a hostile file to a decoder that can reach the
+user's data, a wrong DS-2 believes a process that was taken over, a
+wrong DS-3 lets a tiny file hold up the pictures that wait, and a wrong
+DS-6 lets a homeserver have its own drawing read.
+
+- DS-1. What may be asked. For a file of at most 1 MiB (1,048,576
+  bytes), a drawing with neither side over a bound of at most 8192
+  pixels; for nothing beyond either limit; with the side and the length
+  that were given; and only under a permit, so only of a process that
+  DC-1 lets through. What is beyond them is not drawn at all. Second
+  statements: the literal clauses of `request_drawing`, on when there is
+  a request, on what it asks and on the permit's report;
+  `DrawingRequest::side` and `DrawingRequest::bytes`, which say for
+  every request that it is within the limits;
+  `lemma_ds1_what_may_be_asked_in_values`; and
+  `lemma_ds1_a_drawing_is_a_small_picture`, the relation to what may be
+  asked for as a picture.
+- DS-2. Which answers fit, and how many bytes follow. Exactly those
+  whose longer side is the side that was asked for, where 0 counts as 1,
+  and whose shorter side is at least 1. Four bytes follow for each
+  pixel, never more than 256 MiB. Second statements: the two literal
+  clauses of `DrawingRequest::answer_bytes`;
+  `lemma_ds2_answers_in_values`; and
+  `lemma_ds2_a_drawing_reaches_its_bound`, the relation to component
+  153: they are those of the answers to a picture asked for under
+  `Longer` of the same side that reach it, with as many bytes.
+- DS-3. How long it may take: two seconds, the same for every drawing.
+  Second statement: the literal clause of `DrawingRequest::limit_ms`.
+- DS-4. A drawing is asked for once. Nothing takes a `DrawingRequest` by
+  value: there is no `Again` for it, `after_unanswered` and
+  `request_again` refuse it, it cannot be copied, and it becomes no
+  picture's request. The permit is spent on it, so the process gets no
+  second file. The types hold this, checked by the Rust compiler and not
+  by the prover, as in DC-10. Second statement: the eight doctests on
+  `DrawingRequest`. One uses every function that the others name, and
+  seven must not compile: two drawings under one permit, a picture after
+  a drawing, a copy, `after_unanswered` and `request_again` with a
+  drawing, and a drawing made a `Request` or an `Again`.
+- DS-5. Totality. No function has a precondition, none panics or
+  overflows, and each depends on its arguments alone.
+- DS-6. Which file is drawn. Never a homeserver's thumbnail. Any other
+  file, that is the image or the drawing itself, a sender's thumbnail or
+  an upload in the account's own store, exactly when its first byte is
+  `<` (3C), after a UTF-8 byte order mark (EF BB BF) if it begins with
+  one and then any number of spaces, tabs, line feeds and carriage
+  returns (20, 09, 0A, 0D). What the message declared does not count,
+  nor how long the file is, nor anything behind that byte. Stated by a
+  walk (`spec_is_drawing`). Second statements: the clause of
+  `is_drawing` that names the sources, and by `spec_opens_at` the place
+  of the `<` and what stands before it, with quantifiers; and
+  `lemma_ds6_files_in_values`, each source and 25 beginnings of a file,
+  among them those of six picture formats.
+- DS-7. Which declared type is a drawing's. Exactly `image/svg+xml`,
+  without its parameters and the spaces about it, in any ASCII case,
+  which is how component 124 reads a declared type (TF-3). An event
+  without a type is asked about with the empty text, which is none.
+  Stated with the functions of TF-3 (`spec_declares_drawing`). Second
+  statements: the clause of `declares_drawing` on `spec_svg_at`, by
+  places and with none of them, and `lemma_ds7_types_in_values`, with 19
+  types.
+- DS-8. Which code block is drawn. Exactly one whose language is `svg`
+  in any ASCII case, with nothing before, behind or in it, whose text
+  has at most 1 MiB and begins as DS-6 has a drawing begin, and which
+  has fewer than eight drawn blocks before it in its message. Second
+  statements: the literal clause of `draws_block`, letter by letter and
+  with the place of the `<`; and `lemma_ds8_blocks_in_values`.
+- DS-9. What stands in the block's place, what is offered, and what is
+  asked for unasked. The drawing stands there exactly when it is here or
+  waited for, nothing of the block is in a masked spoiler and the reader
+  did not ask for the code. While it is waited for, a tile stands for
+  it, and all is as when it is here. With the drawing or its tile the
+  code is offered. With the code is offered: to show a drawing that is
+  here or waited for, to draw one that waits for a press, to try again
+  one that failed. Of a masked block alone nothing is offered. The
+  account is asked by itself exactly for a block that it was not asked
+  for yet and that is not masked, whether or not the code was asked for;
+  and for one that is here once more exactly when it was not asked for
+  in the colours of the theme and is not masked. Second statements: the
+  clauses of `block_shown` with the condition of the drawing and of each
+  offer, those of `asks_by_itself` and `asks_for_colours`, and
+  `lemma_ds9_what_is_not_there_yet`, three relations: two masked blocks
+  are shown alike, whatever else is known, a block that is asked for is
+  not asked for again, and it is shown as it will be when its drawing is
+  here.
+- DS-10. What a press does. Taking an offer: "show code" asks for the
+  code; "show drawing" no longer does; to draw and to try again ask the
+  account as the reader's own wish, and no longer ask for the code; with
+  no offer nothing changes. The key takes the offers of all blocks of a
+  message that are of one kind, and that is the first of these that any
+  block has: to show or draw a drawing, to show the code, to try again.
+  The other blocks stay as they are. Second statements: the clauses of
+  `pressed`, `key_press` and `pressed_by_key` in terms of the facts,
+  with no offer named; `lemma_ds10_a_press_and_what_follows`, that a
+  press changes the place of a drawing that is here or waited for and
+  not masked, that a second takes it back, and that a drawing asked for
+  has its tile there at once and stands there when it comes;
+  `lemma_ds10_the_key_moves_all_one_way`, that after the key all of a
+  message's blocks that are not masked and did not fail stand alike; and
+  `lemma_ds10_the_key_in_values`, 16 messages.
+- DS-11. The ground. White exactly for a drawing that uses none of the
+  theme's names, in a dark theme. Second statements: the three clauses
+  of `on_white`, case by case, and `lemma_ds11_the_ground_in_values`.
+- DS-12. What a `body` reads as in a line of text. Lines end at a line
+  feed. A line opens a fence when it has at most three spaces, then
+  three or more backticks, and no backtick behind them; the fence is
+  tagged with the first word there. It goes on to the first line that
+  has at most three spaces, at least as many backticks, and only blanks
+  behind them, or else to the end of the message. Blanks are the space,
+  the tab and the carriage return. A fence tagged `svg`, in any ASCII
+  case, reads `Drawing`, without the line break behind it, which stays.
+  Any other fence stays whole, so nothing in it opens one. All else
+  stays, and so does a body without such a fence. The result is at most
+  one character longer than the body. Stated by a walk over the text
+  (`spec_without_drawings`). Second statements: the clause of
+  `without_drawings` on a body in which, by places, no line opens a
+  drawing's fence, and the one on its length;
+  `lemma_ds12_a_fence_among_its_neighbours`, the rule by a message's
+  parts, with the fence's lines by places; and
+  `lemma_ds12_bodies_in_values`, 16 bodies.
+- DS-13. How large a drawing is in the timeline, and how much of it is
+  shown, from its shape and the longer side it gives itself or its event
+  declares, in logical pixels. Of that side at most 3840 count, a side
+  of 0 is 1, and the other side is in proportion. A drawing wider than
+  600 is shrunk to that width. If it is then at most 400 high, it stands
+  so; if at most 600, it is shrunk whole to a height of 400; and if
+  higher, its upper part stands there at two thirds of that size, 400
+  high. That is the upper 600 of its height, and the same share of its
+  pixel rows. All numbers are rounded down and are at least 1. So for
+  any numbers at all a place is 1 to 600 wide and 1 to 400 high, neither
+  side is longer than the drawing says its longer side is, and it has
+  all rows exactly when it is at most 600 high at a width of at most
+  600, or has a single row. The shape: of a whole drawing one side is
+  less than a pixel from what the other asks for. Of a cut one the width
+  is less than a pixel over what the shown rows ask for, but where only
+  one row is shown, and less than two under what one row more would.
+  Stated by the steps above (`spec_drawing_place`). Second statements:
+  the clauses of `drawing_place` on the bounds, and `spec_well_placed`
+  in it, which says by products alone when a drawing is cut, how large
+  it is, that a cut one has two thirds of its size and no less, and that
+  it keeps its shape, and which `lemma_ds13_every_drawing` shows to hold
+  of the steps; `lemma_ds13_drawings_in_values`, 18 drawings;
+  `lemma_ds13_no_square_is_cut`, for all that is no higher than wide;
+  and `lemma_ds13_the_shape_alone`, a relation: drawings of one shape
+  and one size of their own get one place, however many pixels they
+  have.
+
+**Readings chosen**, where D930 and D931 are silent or leave room:
+
+- **The side may be as large as a picture's**, 8192, and not only the
+  2,560 of the viewer, since D930 has a larger view drawn anew. How long
+  a drawing of that size takes was not measured; what is too slow has no
+  answer after two seconds.
+- **A sender's thumbnail is drawn like any other file.** None is fetched
+  for a message that declares a drawing (PI-10). One of another image
+  whose bytes are an SVG is drawn, since D931 excepts the homeserver's
+  thumbnail alone, and the sender could have sent it as the image.
+- **An upload in the account's own store is drawn** by its bytes, as it
+  will be once it has been sent.
+- **Where nothing is fetched, nothing is drawn.** `NeedsClick` and
+  `TooLarge` have no bytes, so `is_drawing` says no for them.
+- **White space may stand behind the byte order mark and not before it**,
+  and there is at most one mark, as in XML. Vertical tab, form feed and
+  a no-break space are none.
+- **UTF-16 is not looked for.** A file that begins with its mark goes
+  the way of pictures, which refuses it. One without a mark in
+  little-endian order begins with the byte 3C and is asked for as a
+  drawing.
+- **Only the space (U+0020) is taken off a declared type**, not a tab,
+  and only ASCII letters have a case, both as in TF-3.
+- **A larger side is refused, not lowered, an empty file may be asked
+  for, a side of 0 counts as 1, and a permit is spent also where there
+  is no request**, all as for a picture.
+- **Exactly 1 MiB is not too large**, and `is_drawing` does not look at
+  the length: a larger drawing is still one, and DS-1 then gives no
+  request for it, so it is shown as a file.
+- **The two seconds are the whole exchange**, from the first byte of the
+  question to the last pixel. A picture's limit is counted so too.
+- **The limits bind what is drawn, not what was declared.** A file that
+  no message calls a drawing is one by its bytes, and has 1 MiB and two
+  seconds like any other.
+
+**Readings chosen for DS-8 to DS-13**, where D932 and D933 are silent or
+leave room:
+
+- **The most a block's text may have is DS-1's**, though D932 names no
+  number and an event has no room for so much. A byte order mark before
+  the `<` is passed over, as in a file.
+- **The first eight are those that are drawable**, in document order. A
+  block that gets no does not count, and one in a masked spoiler does.
+- **A block that failed offers to be tried again.** D932 names only the
+  button of a block that waits for a click. Without a press it is never
+  tried twice (D930).
+- **What is masked says nothing**, not even that it could be drawn. The
+  code that stands there is masked as before.
+- **A block is asked for also while its code is wanted.** To show the
+  drawing is offered then, and it would never come otherwise.
+- **The key counts a tile as a drawing.** So it shows the code of one
+  that is waited for, and tries a failed block again only where nothing
+  in the message is here, waited for or held.
+- **A new theme's drawing that fails is a failed one.** The old one does
+  not stay in colours that may not be read on the new ground.
+- **The key leaves failed blocks alone while it has anything else to
+  do**, so going to and fro never runs a file again that did not finish.
+  Beside a drawing the button "try again" is reached from the keyboard
+  as every button is, by `tab` or a hint.
+- **In a message narrower than the place the same part is shown**,
+  smaller. A drawing that would fit whole at that width is still cut
+  where it is cut in a wide one, so that a panel's width changes nothing
+  of what a message shows.
+- **An unclosed fence hides what follows it from a label**, also words
+  that its author meant to stand behind it. The message itself shows
+  them.
+- **A tag is a fence's first word.** `svg` with more behind it is drawn
+  in a message of a client that names the language so, as the Markdown
+  libraries do. Kyubi's own composer takes only a lone word for a
+  language.
+- **Tabs count as blanks behind the backticks**, as in CommonMark, and
+  so does a carriage return anywhere there, not only one at the end. A
+  tab before the backticks makes no fence.
+- **`body` is read by itself.** The word stands for every fence tagged
+  `svg`, also for a ninth, and for one whose text is no drawing, and
+  what `formatted_body` holds does not count.
+- **Fences of tildes are not looked for**, nor those in a quotation
+  (`>`) or indented in a list. Such a drawing's markup is read as it is.
+- **A fence that nothing closes takes the rest of the message**, as in
+  CommonMark.
+- **The height decides after the width.** A drawing is first shrunk to a
+  width of 600, in whole pixels, and its height is then held against 400
+  and 600. The greatest width is the greatest height that is shrunk
+  whole, so a square, as many icons are, is never cut
+  (`lemma_ds13_no_square_is_cut`).
+- **From 600 to 601 a drawing gets no smaller.** Up to there it shrinks
+  to 400 high, which at 600 is two thirds, and from there it is cut at
+  two thirds.
+- **A single row of pixels is never cut.** Only a size that nothing true
+  declares has one and is over 600 high.
+- **A narrow drawing keeps a width of 1**, though its share is less, so
+  it can be up to a pixel wider than its shape asks for.
+
+**Not proved.**
+
+- What section 153 lists there of the permit, the report and the
+  process.
+- That the shell asks `declares_drawing` and `is_drawing`, gives the
+  second the answer that the bytes came of, and does as they say:
+  `request_drawing` is not told where a file is from.
+- That the shell ends the process after `limit_ms`, and that it asks for
+  a drawing no second time. DS-4 leaves it no value to do so with, but a
+  new permit and the same bytes would be a new question.
+- That the process reaches nothing that the drawing names, draws what
+  the file says, and draws it at the size asked for.
+- That the shell keeps `state` as said above, asks for a block once, and
+  tells the account of a press exactly when `Pressed::draws` says so.
+- That the process says truly whether a drawing uses a name of the
+  theme, what size the file gives itself, and whether some of its text
+  may be missing (D932, D933). The process reads the file, so these are
+  three statements of a process that is not trusted. They harm nothing
+  if they are lies: the ground is the wrong one, the place another
+  within 600 by 400, the words are missing or say too much.
+- That the colours the process was given are the theme's.
+- That the shell gives `drawing_place` the numbers said above, and draws
+  the rows and the size it answers. How large a tile is before anything
+  says a size.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 164. How a sum is spelled
 
@@ -44901,6 +45377,8 @@ island lands.
 | The lock | `kyubi` | Built 2026-12-25 by neither Verus role ([D77](architecture.md#decision-records)), in `core_rules_tests`, by an agent that read no specification function, written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
 | Log files | `kyubi` | Built 2026-12-25 by neither Verus role ([D77](architecture.md#decision-records)), in `core_rules_tests`, by an agent that read no specification function, written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Asking to join (KN-1 to KN-14) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of asking to join"), by neither Verus role ([D77](architecture.md#decision-records)), from D740 to D742: the way in for every rule and an unknown one, every membership and an unknown room, before and after a refused join, and what became of a request for every pair of memberships, made by the account, by somebody else and by nobody knows whom, as `match`es with no wildcard arm; the step for every membership, reasons around the limit, blanks of every kind and both answers to the question, with the room and the reason of its permit; whom a request is listed for and who is told, against `act_step`'s own answers, in a read-only room and outside one; which requests are listed, against a stable sort by time cut at 500, over random times with many ties; the wait before a list is read again, at the edges of the ten seconds and with a clock that went back; the watch against a naive model that remembers everybody it was handed, over random runs of lists, quiet, starts and looks by up to 2000 people, and at that limit; what is drawn of random texts, by code point; and against the mock homeserver, that nothing is sent without a permit and that the reason goes out as it is |
+| Received drawings | `kyubi-matrix`, and `kyubi-decoder` for what a process does | Built 2026-12-26 by the shell's author, neither Verus role ([D77](architecture.md#decision-records)), who had read the contracts and none of the specification functions or bodies, from D930 and D931. `tests/drawing_rules.rs`: `request_drawing` over lengths and sides at and around each limit; the size of answers at and around each edge, smaller ones among them; the limit in time; `is_drawing` for each kind of fetch over files of each picture format and over every first byte, with and without a byte order mark and white space; `declares_drawing` over the types clients send and near ones; and `preview_fetch`, `preview_limit` and `preview_over` for drawings with every kind of thumbnail and sizes either side of 1 MiB. All eight fail on the frozen spec's stubs. `kyubi-decoder`'s `tests/it/drawings.rs` and `client.rs`: drawings at 640 and 2,560 pixels through the process, files that hold it up, and stand-ins that answer another size, never answer or end at once, each asked once |
+| Drawings in code blocks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of drawings in code blocks"), by neither Verus role and by somebody who has not read `decoding::code_block`'s specification functions ([D77](architecture.md#decision-records)), from D932, D933 and the prose of DS-8 to DS-13: `draws_block` over languages in every case and near ones, texts at and around 1 MiB and with each first byte, and counts at and around eight; `block_shown`, `asks_by_itself`, `pressed` and `pressed_by_key` over all 16 facts and every press, built through a `match` with no wildcard arm; `key_press` over every message of up to three such blocks; `on_white` over all four; `drawing_place` over written drawings and over random ones, each side small, around 400, 600, 601, 640 and 3840 and up to the greatest number, against the steps of D932 in fractions with every place within a pixel or a row of them, cut exactly when they say so, and the same for the declared size and for the 2,560 pixels of a drawing in one shape; and `without_drawings` over written messages, and over random ones put together from lines, against a comparison that goes line by line with a state, among them fences of other languages, with other numbers of backticks, that nothing closes, and with line breaks of Windows |
 | The decoding process | `kyubi-media` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the decoding process's decisions"), by neither Verus role and by somebody who has not read `decoding`'s specification functions ([D77](architecture.md#decision-records)), from D841, D850, D888 and the prose of DC-1 to DC-13: `started` with no report and with all 64 reports of kyubi's version and of others, built through a `match` with no wildcard arm; `request` over lengths and sides at and around each limit; `Request::answer_bytes` over sizes at and around each edge against a comparison in 128-bit numbers written from the two sentences on the bound, and over what `kyubi-media`'s own shrinking gives for random pictures and the sides kyubi asks for, all of which must fit; `request` for a file and `Request::file_fits` over lengths at and around 0, the bound, 32 MiB and 64 MiB, and each sort of answer against each sort of request; `after_unanswered` over every end of a first and of a second request; and random runs of starts and times against the waits of D850 written out as a table, among them starts that overlap, counted in the order they end. The doctests of DC-10 stand in `decoding` itself |
 | Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |

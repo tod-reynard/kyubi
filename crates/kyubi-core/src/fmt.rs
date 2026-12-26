@@ -1624,12 +1624,13 @@ impl fmt::Debug for crate::egress::MediaItem {
     }
 }
 
-// An image's preview (PI-1 to PI-9): kinds and declared sizes, which name
+// An image's preview (PI-1 to PI-10): kinds and declared sizes, which name
 // nothing.
 debug_variants!(crate::egress::PreviewFile {
     ServerThumbnail,
     SenderThumbnail,
-    Image
+    Image,
+    Drawing
 });
 debug_variants!(crate::egress::PreviewOver {
     NeedsClick,
@@ -1651,6 +1652,7 @@ impl fmt::Debug for crate::egress::PreviewImage {
         f.debug_struct("PreviewImage")
             .field("pending", &self.pending)
             .field("encrypted", &self.encrypted)
+            .field("drawing", &self.drawing)
             .field("thumbnail", &self.thumbnail)
             .field("size", &self.size)
             .field("clicked", &self.clicked)
@@ -10884,6 +10886,16 @@ impl fmt::Debug for crate::decoding::Request {
             .field("bound", &self.bound())
             .field("bytes", &self.bytes())
             .field("again", &self.again())
+            .finish()
+    }
+}
+
+// A received drawing (DS-1 to DS-7): a size and a length.
+impl fmt::Debug for crate::decoding::drawing::DrawingRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DrawingRequest")
+            .field("side", &self.side())
+            .field("bytes", &self.bytes())
             .finish()
     }
 }

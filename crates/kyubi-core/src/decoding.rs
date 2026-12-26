@@ -30,13 +30,20 @@
 //!
 //! A [`Bound`] is a value of its own, so that one frame of an animation can be
 //! asked for under the same rule as a picture.
+//!
+//! An SVG picture is asked for apart, once and with less time: [`drawing`],
+//! component 161. [`code_block`] has the rules for one in a message's code, and
+//! for how large any is in the timeline.
 use vstd::prelude::*;
+
+pub mod code_block;
+pub mod drawing;
 
 verus! {
 
 /// DC-1. The version of the messages between kyubi and the decoding process.
 /// Both programs read it here, and a change of the messages raises it.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// DC-3. The most bytes of a file that are handed over: 512 MiB.
 pub const MOST_FILE_BYTES: u64 = 512 * 1024 * 1024;
@@ -888,12 +895,12 @@ pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64)
 /// DC-1, DC-2. Reports, in values: a process that could do nothing is fit, each
 /// thing alone makes it unfit, any other version, older or newer, is named
 /// before anything else, and one that said nothing is not fit. kyubi's version is
-/// the second: the first knew of pictures only.
+/// the third: the first knew of pictures only, and the second of no drawings.
 pub proof fn lemma_dc1_each_report_in_values(other: u32)
     requires
         other != PROTOCOL,
     ensures
-        PROTOCOL == 2,
+        PROTOCOL == 3,
         ({
             let good = ProcessReport {
                 protocol: PROTOCOL,

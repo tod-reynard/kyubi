@@ -180,7 +180,8 @@
 //!
 //! For received pictures and video, which a confined process of its own
 //! decodes: when it may be given a file, which of its answers are believed,
-//! and when it is asked or started again ([`decoding`]).
+//! and when it is asked or started again ([`decoding`]). An SVG picture has
+//! limits of its own there ([`decoding::drawing`]).
 //!
 //! For the fonts a theme brings: which files may be one font, when the user is
 //! asked about it, when it is cleaned and drawn in, and which font a name means
