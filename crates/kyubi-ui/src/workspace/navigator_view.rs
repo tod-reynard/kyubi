@@ -259,7 +259,7 @@ impl Workspace {
 
     /// `ground` as a navigator is painted in it, which something may show
     /// through (D884).
-    fn navigator_ground(&self, panel: PanelId, ground: Hsla) -> Hsla {
+    pub(super) fn navigator_ground(&self, panel: PanelId, ground: Hsla) -> Hsla {
         if self.shows_through(panel) {
             self.tokens.through(ground)
         } else {

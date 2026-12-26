@@ -100,6 +100,7 @@ account.receipt_not_needed debug kind:string,thread:boolean
 account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string
 ui.fonts_not_loaded warn count:number
+ui.backdrop_refused warn 
 account.avatar debug outcome:string
 account.preview debug outcome:string
 account.text_preview debug outcome:string

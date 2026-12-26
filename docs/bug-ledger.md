@@ -10527,3 +10527,41 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the library's ground is clear while
   the window is see-through, and the window without a profile paints its
   own.
+
+### B914. 2026-12-26, a line around the navigator that nothing covers
+
+- **Found by**: a black line one pixel wide in a screenshot taken on
+  Windows. It had not landed.
+- **Where**: `kyubi-ui`'s `workspace/chrome.rs`, `group_frame`,
+  unverified shell.
+- **What goes wrong**: the frame of a tab group without the focus is
+  clear, and no panel paints under a frame. In a see-through window what
+  is behind it shows there bare, at every group's edge.
+- **Since**: the repair of B913, which took away the colour below.
+- **Would have caught it first**: B913's test with every pixel of two
+  lines across the window in it, not one point in seven.
+- **Regression test**: that test,
+  `what_is_behind_shows_where_it_should_and_nowhere_else`, which now
+  does so and counts painted borders. It fails without the repair.
+- **Fixed by**: this entry's commit: such a frame has the panel's own
+  ground.
+
+### B915. 2026-12-26, Mica and Acrylic are black
+
+- **Found by**: the same screenshots, and a small window of its own on
+  the same machine, which drew Mica only with the call that was missing.
+  It had not landed.
+- **Where**: GPUI 0.3.0's `set_background_appearance` on Windows, and
+  `kyubi-ui`'s use of it.
+- **What goes wrong**: GPUI asks for the backdrop with
+  `DWMWA_SYSTEMBACKDROP_TYPE`, and Windows draws one only where the
+  window's frame reaches, which is nowhere until
+  `DwmExtendFrameIntoClientArea` is called. The bars darken instead.
+- **Since**: see-through windows (D1000), on the same branch.
+- **Would have caught it first**: a run in the real window on Windows
+  that compares a pixel of a bar with the solid window's, before the
+  feature counted as built.
+- **Regression test**: none that runs by itself: view tests have no
+  Windows window. The screenshots are taken with `on-ci.yml`.
+- **Fixed by**: this entry's commit: `kyubi_platform::draw_behind` makes
+  both calls, and asks for Acrylic the documented way too.
