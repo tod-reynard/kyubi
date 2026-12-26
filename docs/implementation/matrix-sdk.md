@@ -354,7 +354,7 @@ order below is proposed.
 | SDK call | kyubi rule | Setting (scope, default) |
 |---|---|---|
 | `client.set_presence(PresenceState::Offline, None, false)` | after every `build()`, before `SyncService::start`, unless the setting is on | `privacy.presence.publish` (account, `false`) |
-| `mark_as_read` / `send_single_receipt` | `ReceiptType::ReadPrivate` unless the setting resolves true for (account, room); sent only under a `ReceiptPermit` for the focused panel's account ([D11][dr], proposed). `kyubi-ui` passes focus, composer and tail state to the core and sends only what it allows ([Focus rules](../ui-and-keyboard.md#focus-rules)); the actor never compares focus itself | `privacy.receipts.public` (room, `false`) |
+| `mark_as_read` / `send_single_receipt` | `ReceiptType::ReadPrivate`, `Read` where the setting resolves to `public` for (account, room), and no call at all where it is `none` or cannot be read ([D522][dr]): `account/own_reads.rs` keeps the read then; sent only under a `ReceiptPermit` for the focused panel's account ([D11][dr], proposed). `kyubi-ui` passes focus, composer and tail state to the core and sends only what it allows ([Focus rules](../ui-and-keyboard.md#focus-rules)); the actor never compares focus itself | `privacy.receipts.send` (room, `private`) |
 | `typing_notice` | only when the setting is on, and then only under a `ReceiptPermit` | `privacy.typing.send` (room, `false`) |
 | `Media::get_media_preview` | one call site, the gated server-preview path; never in encrypted rooms, whatever the setting | `privacy.url_previews.server` (room, `false`) |
 | media and avatars | only through the account's own `Client`, on authenticated endpoints, never `?access_token=`; bytes reach GPUI as `ImageSource::Image` or `Render`, never a URL; GPUI's HTTP client stays `NullHttpClient` | `privacy.media.autoload` (room, `joined`) |
@@ -827,10 +827,11 @@ decision in an `async fn` ([D15][dr], [D18][dr]). Design:
    ([Focus rules](../ui-and-keyboard.md#focus-rules)). The core returns
    a `ReceiptPermit` for A, or nothing.
 3. With the permit, the UI sends the receipt command through A's
-   `AccountHandle`. A's actor takes `privacy.receipts.public` as
-   resolved for (A, R) and calls the SDK with
-   `ReceiptType::ReadPrivate`, or `Read` only when the setting resolves
-   true, consuming the permit.
+   `AccountHandle`. A's actor takes `privacy.receipts.send` as resolved
+   for (A, R) and calls the SDK with `ReceiptType::ReadPrivate`, or
+   `Read` only when the setting resolves to `public`, consuming the
+   permit. Where it is `none`, the actor keeps the read in the account's
+   store instead ([D522][dr]).
 4. B, which shares R, sends nothing
    ([No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts)).
 
@@ -918,10 +919,10 @@ takes no permit.
    a name: Synapse stores `""` and returns it to key queries, and no
    rename returns a device to none. Do not write the OAuth clearing call
    until [Q12][qt] is answered.
-4. **A public receipt still needs the permit.**
-   `privacy.receipts.public` resolving true chooses the receipt type,
-   not the account. Without a `ReceiptPermit` for the focused panel's
-   account, nothing is sent.
+4. **A public receipt still needs the permit.** `privacy.receipts.send`
+   chooses the receipt type, or that none is sent, not the account.
+   Without a `ReceiptPermit` for the focused panel's account, nothing is
+   sent.
 5. **`MockClientBuilder` proves nothing about kyubi's construction.** It
    skips discovery, `kyubi-net` and `build_client`, even with kyubi's
    settings passed through `on_builder`. Header, User-Agent, proxy and

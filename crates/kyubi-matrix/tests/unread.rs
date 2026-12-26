@@ -17,7 +17,9 @@ use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{PanelContext, ReceiptKind, receipt_permit};
 use kyubi_matrix::account::actor::{self, AccountEvent, AccountHandle as _, Command, Options};
 use kyubi_matrix::account::filter::TimelineClaims;
+use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::receipts::ReceiptCommand;
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand, receipt_reply};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType as SendAs;
@@ -142,7 +144,25 @@ async fn a_room_from_the_last_run_is_answered_for_as_it_is_now() {
         .await
         .expect("it is not encrypted");
 
-    let (handle, mut events) = actor::start_with(writer.acct, client, writer, Options::default())
+    // Read receipts are private and no room is read-only.
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            if let Some(lookup) = request.into_lookup() {
+                let answer = lookup.keys.iter().map(|key| match key.as_str() {
+                    READ_ONLY => Some(json!(false)),
+                    "privacy.receipts.send" => Some(json!("private")),
+                    _ => None,
+                });
+                let _answered = lookup.reply.send(answer.collect());
+            }
+        }
+    });
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
+    };
+    let (handle, mut events) = actor::start_with(writer.acct, client, writer, options)
         .await
         .expect("the actor starts");
     let answered = tokio::time::timeout(STEP, async {

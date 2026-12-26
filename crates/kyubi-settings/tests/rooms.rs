@@ -28,7 +28,7 @@ const SPACE: &str = "!s:example.org";
 const SUBSPACE: &str = "!inside:example.org";
 const OTHER: &str = "!other:example.org";
 const AUTOLOAD: &str = "privacy.media.autoload";
-const RECEIPTS: &str = "privacy.receipts.public";
+const TYPING: &str = "privacy.typing.send";
 const SORT: &str = "navigator.sort";
 
 /// The store over an account file with `account`, and nothing else.
@@ -155,7 +155,7 @@ fn an_edit_holds_once_its_text_is_given_back() {
             ACCT,
             &[
                 edit(room(), AUTOLOAD, EditOp::Set(json!("all"))),
-                edit(room(), RECEIPTS, EditOp::Set(json!(true))),
+                edit(room(), TYPING, EditOp::Set(json!(true))),
                 edit(space(), AUTOLOAD, EditOp::Set(json!("never"))),
             ],
         )
@@ -167,9 +167,9 @@ fn an_edit_holds_once_its_text_is_given_back() {
     );
     give(&mut settings, RoomsText::Text(text));
     assert_eq!(at(&settings, AUTOLOAD), Some(json!("all")));
-    assert_eq!(at(&settings, RECEIPTS), Some(json!(true)));
+    assert_eq!(at(&settings, TYPING), Some(json!(true)));
     assert_eq!(
-        settings.occurrences(RECEIPTS).len(),
+        settings.occurrences(TYPING).len(),
         1,
         "the editor's \"also set in\" finds it"
     );
@@ -183,7 +183,7 @@ fn an_edit_holds_once_its_text_is_given_back() {
         Some(json!("never")),
         "the space's value shows through"
     );
-    assert_eq!(at(&settings, RECEIPTS), Some(json!(true)));
+    assert_eq!(at(&settings, TYPING), Some(json!(true)));
     let held = settings.rooms(ACCT).expect("given");
     assert!(held.diagnostics.is_empty(), "{:?}", held.diagnostics);
 }
@@ -194,7 +194,7 @@ fn an_edit_holds_once_its_text_is_given_back() {
 #[test]
 fn room_settings_that_cannot_be_read_count_as_the_safest() {
     let mut settings = load("unread", r#"{ "privacy.media.autoload": "all" }"#);
-    let set = edit(room(), RECEIPTS, EditOp::Set(json!(true)));
+    let set = edit(room(), TYPING, EditOp::Set(json!(true)));
     assert_eq!(at(&settings, AUTOLOAD), None);
     assert!(matches!(
         settings.edit_rooms(ACCT, std::slice::from_ref(&set)),
@@ -408,7 +408,7 @@ fn report(settings: &Settings, space: bool) -> RoomReport {
 fn a_report_says_where_a_rooms_values_come_from() {
     let mut settings = load("report", "{}");
     let text = json!({
-        "spaces": { SPACE: { AUTOLOAD: "never", RECEIPTS: true } },
+        "spaces": { SPACE: { AUTOLOAD: "never", TYPING: true } },
         "rooms": { ROOM: { AUTOLOAD: "all" } },
     });
     give(&mut settings, RoomsText::Text(text.to_string()));
@@ -421,7 +421,7 @@ fn a_report_says_where_a_rooms_values_come_from() {
     assert_eq!(autoload.own, Some(json!("all")));
     let own = &autoload.inspection.layers[autoload.layer.expect("its own layer")];
     assert_eq!(own.role, Role::Winner);
-    let receipts = &room.settings[RECEIPTS];
+    let receipts = &room.settings[TYPING];
     assert_eq!((receipts.layer, &receipts.own), (None, &None));
     let from: Vec<&Origin> = receipts
         .inspection
@@ -456,8 +456,8 @@ fn clearing_a_room_leaves_the_others() {
   // Kept.
   "spaces": {{ "{SPACE}": {{ "{AUTOLOAD}": "never" }} }},
   "rooms": {{
-    "{ROOM}": {{ "{AUTOLOAD}": "all", "{RECEIPTS}": 3, "[encrypted]": {{ "{AUTOLOAD}": "all" }} }},
-    "{OTHER}": {{ "{RECEIPTS}": true }},
+    "{ROOM}": {{ "{AUTOLOAD}": "all", "{TYPING}": 3, "[encrypted]": {{ "{AUTOLOAD}": "all" }} }},
+    "{OTHER}": {{ "{TYPING}": true }},
   }},
 }}
 "#

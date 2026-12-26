@@ -398,6 +398,10 @@ pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 /// room, or none was on to end. `kind` and `thread` as for
 /// `account.receipt_sent`.
 pub const ACCOUNT_RECEIPT_NOT_NEEDED: &str = "account.receipt_not_needed";
+/// How far the account has read a room, or a thread of it where `thread`
+/// says so, was kept on this computer: `privacy.receipts.send` lets no
+/// receipt go out (D522).
+pub const ACCOUNT_RECEIPT_KEPT: &str = "account.receipt_kept";
 /// A command was refused because its room or account is read-only
 /// (`composer.read_only`, D350); `act` names what it would have done and
 /// `reason` is `read_only` or `setting_unread`.
@@ -407,7 +411,7 @@ pub const ACCOUNT_ACT_HELD_BACK: &str = "account.act_held_back";
 /// account; `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 /// A room was marked read from a list, its threads too (D431); `public` as
-/// for `account.receipt_sent`.
+/// for `account.receipt_sent`, and `false` where none went out for the room.
 pub const ACCOUNT_ROOM_MARKED_READ: &str = "account.room_marked_read";
 /// Marking a room read failed; `reason` is `request`, or `no_event` where
 /// the account holds no event of the room to name.
@@ -1234,6 +1238,11 @@ pub const EVENTS: &[EventDecl] = &[
             ("thread", "boolean"),
             ("public", "boolean"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_RECEIPT_KEPT,
+        level: "debug",
+        fields: &[("thread", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_RECEIPT_NOT_NEEDED,

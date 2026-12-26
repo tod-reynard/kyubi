@@ -2411,7 +2411,7 @@ impl Workspace {
     }
 
     /// Sends a threaded read receipt for the thread (MSC3771), public or
-    /// private as `privacy.receipts.public` resolves for the thread's room:
+    /// private as `privacy.receipts.send` resolves for the thread's room:
     /// the actor reads it, as it does for an automatic receipt (D54). The
     /// handler that asks runs on the focused thread panel, whose account is
     /// the one that sends (D11).

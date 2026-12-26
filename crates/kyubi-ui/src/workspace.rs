@@ -5431,6 +5431,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::ReturnToRow, _, cx| {
                 this.return_to_row(cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::MarkRead, _, cx| {
+                this.mark_focused_read(cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::GoToNextMention, _, cx| {
                 this.go_to_next_mention(cx);
             }))

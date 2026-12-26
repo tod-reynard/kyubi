@@ -53,8 +53,9 @@ pub enum KeptRead {
     /// None of the events held is one the account is known to have read, and
     /// this much is among them all. Take it for what is unread among them only
     /// where the account is known to have read an event that is not held, one
-    /// kept here or one a receipt names: the function is not told whether
-    /// there is one. Events between that one and those held are not counted.
+    /// kept here or one a receipt names, and that one stands before all of
+    /// them, as it does where those held are the newest: the function is told
+    /// neither. Events between that one and those held are not counted.
     NotHeld(UnreadAfter),
 }
 
@@ -163,9 +164,24 @@ pub fn kept_read(events: &[HeldEvent]) -> (r: KeptRead)
     let mut kept: Option<bool> = None;
     let mut i: usize = 0;
     while i < events.len()
+        invariant
+            i <= events.len(),
+            none == (UnreadAfter { messages: 0, notifications: 0, mentions: 0 }),
+            unread.messages <= i,
+            unread.notifications <= i,
+            unread.mentions <= i,
+            spec_kept_read(events@.take(i as int)) == match kept {
+                Some(true) => KeptRead::Latest(unread),
+                Some(false) => KeptRead::Passed,
+                None => KeptRead::NotHeld(unread),
+            },
         decreases events.len() - i,
     {
         let event = events[i];
+        proof {
+            lemma_rr15_an_arrival_counts_once(events@.take(i as int), event);
+            assert(events@.take(i as int).push(event) =~= events@.take(i + 1));
+        }
         if event.kept || event.known || event.own {
             kept = Some(event.kept);
             unread = none;
@@ -182,10 +198,56 @@ pub fn kept_read(events: &[HeldEvent]) -> (r: KeptRead)
         }
         i += 1;
     }
+    proof {
+        assert(events@.take(i as int) =~= events@);
+        lemma_deciding(events@);
+        let at = match spec_deciding(events@) {
+            Some(at) => at,
+            None => -1,
+        };
+        lemma_counts(events@, at, |event: HeldEvent| event.message);
+        lemma_counts(events@, at, |event: HeldEvent| event.notifies);
+        lemma_counts(events@, at, |event: HeldEvent| event.mentions);
+    }
     match kept {
         Some(true) => KeptRead::Latest(unread),
         Some(false) => KeptRead::Passed,
         None => KeptRead::NotHeld(unread),
+    }
+}
+
+/// The search from the newest back finds the one place the literal RR-14
+/// describes, and none exactly where no event held is read.
+proof fn lemma_deciding(events: Seq<HeldEvent>)
+    ensures
+        spec_deciding(events) matches Some(at) ==> spec_none_later(events, at),
+        forall|at: int| #[trigger]
+            spec_none_later(events, at) ==> spec_deciding(events) == Some(at),
+        spec_deciding(events) is None <==> forall|i: int|
+            0 <= i < events.len() ==> !spec_reads(#[trigger] events[i]),
+    decreases events.len(),
+{
+    if events.len() > 0 && !spec_reads(events.last()) {
+        let older = events.drop_last();
+        lemma_deciding(older);
+        assert forall|i: int| 0 <= i < older.len() implies #[trigger] events[i] == older[i] by {}
+    }
+}
+
+/// The length of the filtered list is the literal count of RR-15.
+proof fn lemma_counts(events: Seq<HeldEvent>, at: int, counts: spec_fn(HeldEvent) -> bool)
+    requires
+        -1 <= at < events.len() <= u64::MAX,
+    ensures
+        spec_counts(events.skip(at + 1).filter(counts).len() as u64, events, at, counts),
+    decreases events.len(),
+{
+    reveal(Seq::filter);
+    if at + 1 < events.len() {
+        let older = events.drop_last();
+        lemma_counts(older, at, counts);
+        assert(events.skip(at + 1).drop_last() =~= older.skip(at + 1));
+        assert forall|i: int| 0 <= i < older.len() implies #[trigger] events[i] == older[i] by {}
     }
 }
 
@@ -210,6 +272,13 @@ pub proof fn lemma_rr14_of_the_two_the_later_one_counts(
         spec_kept_read(events) is Latest <==> known <= kept,
         spec_kept_read(events) is Passed <==> kept < known,
 {
+    lemma_deciding(events);
+    let later = if known <= kept {
+        kept
+    } else {
+        known
+    };
+    assert(spec_none_later(events, later));
 }
 
 /// RR-14, RR-15. Once one of the events held is known to be read, what is
@@ -221,6 +290,12 @@ pub proof fn lemma_rr14_what_is_older_changes_nothing(older: Seq<HeldEvent>, eve
     ensures
         spec_kept_read(older + events) == spec_kept_read(events),
 {
+    let all = older + events;
+    lemma_deciding(events);
+    lemma_deciding(all);
+    let at = spec_deciding(events)->0;
+    assert(spec_none_later(all, older.len() + at));
+    assert(all.skip(older.len() + at + 1) =~= events.skip(at + 1));
 }
 
 /// RR-15. An event that arrives and is not read is counted once, in each
@@ -257,6 +332,18 @@ pub proof fn lemma_rr15_an_arrival_counts_once(events: Seq<HeldEvent>, event: He
             }
         }),
 {
+    broadcast use Seq::lemma_filter_len, Seq::lemma_filter_len_push;
+
+    lemma_deciding(events);
+    let all = events.push(event);
+    assert(all.drop_last() =~= events);
+    if !spec_reads(event) {
+        let at = match spec_deciding(events) {
+            Some(at) => at,
+            None => -1,
+        };
+        assert(all.skip(at + 1) =~= events.skip(at + 1).push(event));
+    }
 }
 
 /// RR-15, the case the numbers of [`KeptRead::NotHeld`] are for: the events
@@ -275,6 +362,11 @@ pub proof fn lemma_rr15_a_kept_event_that_is_dropped_keeps_its_numbers(
             spec_kept_read(events)->NotHeld_0,
         ),
 {
+    let all = older.push(kept) + events;
+    lemma_deciding(events);
+    lemma_deciding(all);
+    assert(spec_none_later(all, older.len() as int));
+    assert(all.skip(older.len() as int + 1) =~= events.skip(0));
 }
 
 /// RR-14, RR-15, in values: rooms of up to six events.
@@ -343,6 +435,8 @@ pub proof fn lemma_rr14_rr15_in_values()
             &&& spec_kept_read(seq![]) == not_held(0, 0, 0)
         }),
 {
+    reveal_with_fuel(spec_deciding, 7);
+    reveal_with_fuel(Seq::filter, 7);
 }
 
 } // verus!

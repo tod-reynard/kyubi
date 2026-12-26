@@ -30,7 +30,7 @@ const ROOM: &str = "!r:example.org";
 const TOR: &str = "network.require_tor";
 const CAPTURE: &str = "privacy.screen_capture.exclude";
 const AUTOLOAD: &str = "privacy.media.autoload";
-const RECEIPTS: &str = "privacy.receipts.public";
+const TYPING: &str = "privacy.typing.send";
 const SPACE: &str = "!s:example.org";
 
 fn config(test: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -278,12 +278,12 @@ fn a_key_that_cannot_be_read_counts_as_the_safest() {
             test,
             &[(
                 "profiles/work/settings.jsonc",
-                &format!(r#"{{ {tor}, "privacy.receipts.public": true }}"#),
+                &format!(r#"{{ {tor}, "privacy.typing.send": true }}"#),
             )],
         );
         let settings = load(&dir);
         assert_eq!(value(&settings, TOR), json!(true), "{test}");
-        assert_eq!(value(&settings, RECEIPTS), json!(true), "{test}");
+        assert_eq!(value(&settings, TYPING), json!(true), "{test}");
     }
     // An account may not require Tor, so what its file says of it was never
     // in force; nor was a setting no kyubi has.
@@ -422,18 +422,14 @@ fn a_lost_base_profile_counts_as_the_safest() {
         write(
             &dir,
             &format!("profiles/{name}/settings.jsonc"),
-            &format!(r#"{{ "extends": "{base}", "privacy.receipts.public": true }}"#),
+            &format!(r#"{{ "extends": "{base}", "privacy.typing.send": true }}"#),
         );
     }
     write(&dir, "profiles/i/settings.jsonc", "{}");
     let settings = load(&dir);
     assert_eq!(settings.profile_chain("work").len(), 8);
     assert_eq!(value(&settings, TOR), json!(true));
-    assert_eq!(
-        value(&settings, RECEIPTS),
-        json!(true),
-        "above the lost base"
-    );
+    assert_eq!(value(&settings, TYPING), json!(true), "above the lost base");
     let eight = Context::Window { profile: "b" };
     assert_eq!(inspect(&settings, &eight, TOR).value, json!(false));
 }
@@ -443,15 +439,12 @@ fn a_lost_base_profile_counts_as_the_safest() {
 #[test]
 fn a_file_that_stops_parsing_keeps_its_last_good_values() {
     let file = "profiles/work/settings.jsonc";
-    let dir = config(
-        "reload",
-        &[(file, r#"{ "privacy.receipts.public": true }"#)],
-    );
+    let dir = config("reload", &[(file, r#"{ "privacy.typing.send": true }"#)]);
     let mut settings = load(&dir);
     for broken in ["{", "{ \"privacy"] {
         write(&dir, file, broken);
         settings.reload().expect("reloads");
-        assert_eq!(value(&settings, RECEIPTS), json!(true));
+        assert_eq!(value(&settings, TYPING), json!(true));
         assert_eq!(value(&settings, TOR), json!(false));
         assert_eq!(settings.unread_files().count(), 0);
     }
@@ -704,13 +697,13 @@ fn a_name_that_leads_to_no_file_counts_as_the_safest() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
-        let tor = r#"{ "network.require_tor": true, "privacy.receipts.public": true }"#;
+        let tor = r#"{ "network.require_tor": true, "privacy.typing.send": true }"#;
         let dir = config("links", &[("elsewhere/settings.jsonc", tor)]);
         std::fs::create_dir_all(dir.join("profiles")).expect("a directory");
         symlink(dir.join("elsewhere"), dir.join("profiles/work")).expect("a link");
         let settings = load(&dir);
         assert_eq!(value(&settings, TOR), json!(true));
-        assert_eq!(value(&settings, RECEIPTS), json!(true), "it is read");
+        assert_eq!(value(&settings, TYPING), json!(true), "it is read");
         assert_eq!(settings.unread_files().count(), 0);
 
         let dir = config("link-gone", &[("settings.jsonc", "{}")]);
@@ -777,7 +770,7 @@ fn a_setting_that_is_gone_leaves_its_file_readable() {
     // As where no file holds the key: the defaults, not the safest values.
     let without = load(&config("gone-without", &[("settings.toml", "")]));
     assert_eq!(value(&settings, TOR), json!(false));
-    for key in [TOR, CAPTURE, AUTOLOAD, RECEIPTS] {
+    for key in [TOR, CAPTURE, AUTOLOAD, "privacy.receipts.send"] {
         assert_eq!(value(&settings, key), value(&without, key), "{key}");
         for direct in [false, true] {
             let here = in_room(&settings, key, direct);

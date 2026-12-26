@@ -1142,13 +1142,6 @@ What M6 built is under Done. What is left of the rules in
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
 
-- [ ] The mutation pass of component 119 (verification.md section 119,
-      [D84](docs/architecture.md#decision-records)), by neither Verus
-      role. The independent test caught 32 planted faults of the code
-      (2026-12-23); whether the proof catches each of the specifier's
-      planned mutants has not been run. Done when each is killed or
-      explained.
-
 - [ ] The independent test of sealed settings (SD-1 to SD-7, component
       129;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -6619,6 +6612,12 @@ to a verified rule begins with the verus-specifier.
       (servers with and without the hybrid, P-256 alone, TLS 1.2 alone)
       and `kyubi-e2e`'s `tls` tests, which read the ClientHello of
       `direct`, `proxy` and `tor-external` clients.
+
+- [x] The mutation pass of component 119 (verification.md section 119,
+      [D84](docs/architecture.md#decision-records)), by neither Verus
+      role (2026-12-25). Evidence: the ledger entry "Reading a room, the
+      mutation pass": the 25 mutants that nobody had run are rejected,
+      and the entry says which of them only break the proof.
 
 - [x] The Unix startup check of file modes. *Done 2026-12-23* by the
       check of the data folders
