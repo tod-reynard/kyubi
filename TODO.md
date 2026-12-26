@@ -3963,16 +3963,11 @@ What M6 built is under Done. What is left of the rules in
       seeded bytes, and that the frame's data is its header plus the
       kept chunk exactly. Done when the test passes on CI.
 
-- [ ] Mock servers dropped in a fresh poll. An async test that drops a
-      `MatrixMockServer` when tokio's budget for the current poll is
-      used up spins for ever ([check-ledger.md](docs/check-ledger.md),
-      2026-12-22 and 2026-12-23). Three tests did and are mended; the 40
-      or so other files of `kyubi-matrix` tests that start one are not
-      looked at. The helper is `tests/mock_server.rs` (2026-12-23),
-      which `notify`, `mark_read` and `downloads` use: a server dropped
-      on a thread of its own. Remaining: the other files. Done when no
-      test drops a mock server by itself and a loop of the suite shows
-      no hang.
+- [ ] Leave the patched wiremock (D337). The tests use a copy in
+      `crates/wiremock` whose drop cannot hang; it waits for a release
+      that needs no copy (upstream wait `wiremock-drop`). Done when the
+      copy and its `[patch.crates-io]` entry are gone and
+      `mock_server::a_drop_needs_no_budget` passes with the release.
 
 ## Feature modules
 
@@ -6185,6 +6180,15 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Mock servers dropped in a fresh poll (2026-12-26). An async test
+      that drops a `MatrixMockServer`, or the mock of one sync, when
+      tokio's budget for the current poll is used up spun for ever
+      ([check-ledger.md](docs/check-ledger.md), 2026-12-22 to
+      2026-12-26). A patched wiremock
+      ([D337](docs/architecture.md#decision-records)) waits without a
+      budget, for every test and for matrix-sdk's own helpers.
+      `mock_server::a_drop_needs_no_budget` holds it to that.
 
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts

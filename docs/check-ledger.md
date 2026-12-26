@@ -7246,6 +7246,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test runs unconstrained: 300 runs, none hung.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, `polls`, `threads` and `notify` tests that never end, flake
+
+- **Check**: all of `kyubi-matrix`'s `it` tests in one process, on a
+  merge of several waiting changes, in the cloud container.
+- **Change under test**: none that reaches them.
+- **What failed**: `sync_adds_responses_and_redactions_drop_them` used a
+  core without end once. With three such processes at once
+  `a_threads_receipt_follows_the_rooms_setting` did in 6 of 6 runs, and
+  `a_message_that_came_encrypted_counts_as_one_in_every_room` in 2 of
+  120 runs with eight at a time.
+- **Cause**: that of the two entries above. The mock of one sync, which
+  matrix-sdk's `sync_room` drops, waits for a lock with `block_on` in a
+  poll that has used tokio's budget up.
+- **Bug**: none in kyubi.
+- **Follow-up**: a wiremock of kyubi's own for the tests, which waits
+  without a budget (D337). The item in `TODO.md` is done.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `just deny` on the patched mock server, slip
+
+- **Check**: `just deny` in CI's `clippy` job of a shared landing, job
+  of run 51945309336.
+- **Change under test**: `crates/wiremock`, the copy of D337.
+- **What failed**: `replaced-in-std` for `once_cell` 1.21.4, which the
+  copy's manifest named as upstream's does.
+- **Cause**: `deny.toml` holds the crates of the workspace to std's own
+  types, and a vendored crate is one of them. The cloud container has no
+  `cargo-deny`, so it was not run before the landing was asked for.
+- **Bug**: none.
+- **Follow-up**: the copy uses `std::sync::LazyLock`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `check.yml` on the taskbar's badge, slip
 
 - **Check**: the `lint` and `clippy` jobs of `check.yml` (runs
