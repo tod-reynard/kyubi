@@ -40977,7 +40977,8 @@ choices over plain data, so under D15 the core makes them:
 
 **Status.** Specified and proved on 2026-12-26 with no assumption
 (ledger entry "Emoji that are found, verified"), by the session that
-wrote D517, and audited (D89). Its mutants have not run (D84).
+wrote D517, and audited before its last change (D89). The independent
+mutants have not run (D84).
 
 *Sketch:*
 

@@ -30294,6 +30294,111 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: what the run found about Verus is in
   [implementation/verus.md](implementation/verus.md#findings-of-2026-12-25-quick-reactions).
 
+### 2026-12-26, Emoji that are found, not verified
+
+- **Component and properties**:
+  [183. Emoji that are found](verification.md#183-emoji-that-are-found),
+  a new component, ES-1 to ES-8, in a new module,
+  `kyubi-core::emoji_search` (`emoji_found`), for D517
+  ([decision records](architecture.md#decision-records)). This is the
+  specification with stub bodies, as it stands on master before the
+  proof. It was not frozen before its proof was written: one session
+  wrote both, and took the stubs from the proved module afterwards.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container), in the session that builds D517, not as the
+  verus-specifier. The audit: the verus-auditor, on the model its
+  definition sets (Fable 5.2, `high`), once.
+
+- **Size**: `emoji_search.rs` with stubs: 23 specification functions,
+  six lemmas and one exec function.
+
+- **Effort**: the rule was first tried as a Python script on all 1,913
+  short codes with some fifty words. The specification was then changed
+  twice after its first proof, as *Spec review* says.
+
+- **Second statements**: ES-1 and ES-7: `lemma_es7_in_other_words`, by
+  places in the text. ES-2 and ES-5: `lemma_es5_in_values`, and for ES-5
+  the clause that beside a piece there are only near ones. ES-3:
+  `lemma_es3_in_other_words` and `lemma_es3_in_values`. ES-4:
+  `lemma_es4_in_values`. ES-6: `lemma_es6_the_answer_is_the_only_one`.
+  ES-8: the signature.
+
+- **Spec review**: the auditor raised three findings. (1) A slip is
+  looked for in the first letters of a word, where D517 spoke of a word:
+  the reading stays, since the menu is to help before a word is typed to
+  its end, and D517 now says so. (2) Near matches stood by how close
+  their letters are, before what is used most: changed, near ones are
+  equals. (3) One separator typed for another counted as a wrong letter:
+  the shell now gives a space for each `-` inside a name as for each
+  `_`. The first tests of the menu then showed `:wave` with "wales" and
+  six more behind the waving hand; since then the steps from 10 on are
+  listed only where nothing has the query in one piece. That last change
+  has not been audited.
+
+- **Second check**: missing. An item of [TODO.md](../TODO.md), "The
+  property test of emoji that are found", asks for it.
+
+### 2026-12-26, Emoji that are found, verified
+
+- **Component and properties**:
+  [183. Emoji that are found](verification.md#183-emoji-that-are-found),
+  ES-1 to ES-8, all proved, in `kyubi-core::emoji_search`, against the
+  specification of the entry "Emoji that are found, not verified" of the
+  same day. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container), in the session that wrote the specification, with no human
+  help and no switch of model.
+
+- **Size**: `emoji_search.rs` 1,357 lines, 1,165 without blank and
+  comment lines: one public exec function and 10 private ones.
+
+- **Effort**: runs of `cargo verus focus` on the module until 45 were
+  verified and none failed. What failed on the way: facts lost inside
+  loops (`query.len() >= 3`, the length of the text), a trigger that the
+  switched letters did not give, `spec_separates` that cannot be
+  computed in the examples, and an `exists` over places that needed a
+  predicate of its own for its trigger. The rule changed after the audit
+  and again after the first look at the menu; the second change failed
+  once at the call of `lemma_the_answer`, though each clause held by
+  itself, until the clause on what was taken over so far became a
+  predicate (`spec_taken_over`).
+
+  The gate, in the container and not on CI:
+  `cargo verus verify -p kyubi-core` with
+  `--fwd-verus-args-to roots --check-toolchain -- --no-cheating`, 10,162
+  verified, 0 errors, in about 9 minutes. verusfmt 0.7.4 and clippy
+  passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 17, by the session that wrote the proof, so this is no
+  part of the independent pass (D84). Slips in the body alone: all
+  entries but the far ones listed beside a piece; near up to step 10;
+  two letters scattered; a slip in three letters; three others between
+  near ones; a spread kept for near ones; a wrong first letter; a wrong
+  letter for a space; any place taken for a word's start; the farthest
+  place instead of the nearest; steps 15 and 16 mixed up. Misreadings,
+  in the body and the specification together: near up to 10; slips from
+  three letters; letters left out of two; three others between; a wrong
+  letter for a space; steps 10 to 14 always listed. Verus rejected 16.
+  "Near up to 10" passed, because the bound stood as a number in two
+  places; it is now `spec_near`, which `lemma_es7_in_other_words` states
+  by places in the text, and the mutant is rejected.
+
+- **Second check**: missing, as the earlier entry says.
+
 ### 2026-12-15, Announcements (AN-10 on four more inputs), not verified
 
 - **Component and properties**:

@@ -199,6 +199,12 @@ pub open spec fn spec_step(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>) -> 
     }
 }
 
+/// ES-7. Whether an entry is near what is typed: it is in one of the first nine
+/// steps.
+pub open spec fn spec_near(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>) -> bool {
+    spec_step(query, name, other) <= 9
+}
+
 /// ES-6. How far the letters stand apart in the text an entry has its step by,
 /// where the step is one of letters left out behind the near ones, and 0 in the
 /// others.
@@ -219,7 +225,7 @@ pub open spec fn spec_spread(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>) -
 pub open spec fn spec_listed(query: Seq<u32>, texts: Seq<(Seq<u32>, Seq<u32>)>, i: int) -> bool {
     &&& 0 <= i < texts.len()
     &&& {
-        ||| spec_step(query, texts[i].0, texts[i].1) <= 9
+        ||| spec_near(query, texts[i].0, texts[i].1)
         ||| spec_step(query, texts[i].0, texts[i].1) <= 14 && forall|j: int|
             0 <= j < texts.len() ==> spec_step(query, (#[trigger] texts[j]).0, texts[j].1) > 8
         ||| spec_step(query, texts[i].0, texts[i].1) <= 16 && forall|j: int|
@@ -243,7 +249,7 @@ pub open spec fn spec_before(
 
 /// ES-5 to ES-7. Whether `found` is the answer: it holds exactly the entries
 /// that are listed, each once and before those that it stands before, and says
-/// of each whether it is in one of the first nine steps.
+/// of each whether it is near.
 pub open spec fn spec_found(
     query: Seq<u32>,
     texts: Seq<(Seq<u32>, Seq<u32>)>,
@@ -260,11 +266,11 @@ pub open spec fn spec_found(
             (#[trigger] found[b]).entry as int,
         )
     &&& forall|a: int|
-        0 <= a < found.len() ==> ((#[trigger] found[a]).near <==> spec_step(
+        0 <= a < found.len() ==> ((#[trigger] found[a]).near <==> spec_near(
             query,
             texts[found[a].entry as int].0,
             texts[found[a].entry as int].1,
-        ) <= 9)
+        ))
 }
 
 /// ES-3 in other words: whether the letters of `query` stand in `text` in their
@@ -522,11 +528,11 @@ proof fn lemma_the_answer(
         assert(spec_stands(query, entries, one, sorted[a] as int));
         assert(spec_stands(query, entries, other, sorted[b] as int));
     }
-    assert forall|a: int| 0 <= a < found.len() implies ((#[trigger] found[a]).near <==> spec_step(
+    assert forall|a: int| 0 <= a < found.len() implies ((#[trigger] found[a]).near <==> spec_near(
         query,
         texts[found[a].entry as int].0,
         texts[found[a].entry as int].1,
-    ) <= 9) by {
+    )) by {
         assert(spec_stands(query, entries, stands[sorted[a] as int], sorted[a] as int));
     }
     assert forall|j: int| 0 <= j < texts.len() implies spec_step(
@@ -1097,7 +1103,7 @@ pub proof fn lemma_es7_in_other_words(query: Seq<u32>, name: Seq<u32>, other: Se
             query,
             other,
         ),
-        spec_step(query, name, other) <= 9 <==> {
+        spec_near(query, name, other) <==> {
             ||| spec_has_piece(query, name)
             ||| spec_has_piece(query, other)
             ||| spec_scatters(query) && name.len() > 0 && spec_stand_within(
