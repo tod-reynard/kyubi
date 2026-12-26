@@ -66444,7 +66444,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   functions. 17 of these are stubs; the others hand out what they hold
   or call one that is. In `fmt.rs` 240 lines of `Debug`. The proof
   brought `several_rooms.rs` from 2,192 lines without blank and comment
-  lines to 6,794, with 27 private exec functions, 94 private lemmas and
+  lines to 6,743, with 27 private exec functions, 94 private lemmas and
   35 private specification functions. In `moderation.rs`, `same_join`
   and `same_history` are now `pub(crate)`, so that they are used here
   and not written twice.
@@ -66493,9 +66493,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   The module takes 33 million rlimit units in all, some 12 s of the
   solver on CI's runner. The most one function takes is 4.5 million of
   30, `lemma_mr9_in_values`. It verifies with four other seeds of the
-  solver too (51960906378). These runs are of the module alone; the gate
-  over the whole crate with `--no-cheating` runs on the push of the
-  commit that brings the proof.
+  solver too (51960906378). These runs are of the module alone. The gate
+  over the whole crate with `--no-cheating`, `check-verus` 51962205010
+  on `a2bc3f08`, has 10,014 verified and 0 errors. The commit after it
+  changes only the layout, which is verusfmt's, taken from CI's format
+  check.
 
 - **What changed**, and why:
   - `Change` is gone, and with it a check of one line at a time.

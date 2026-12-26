@@ -2249,8 +2249,7 @@ fn is_first_room(rooms: &[RoomFacts], at: usize) -> (first: bool)
 /// Whether these say of each room if it is not named before.
 spec fn spec_flags(first: Seq<bool>, rooms: Seq<RoomModel>) -> bool {
     &&& first.len() == rooms.len()
-    &&& forall|i: int|
-        0 <= i < first.len() ==> #[trigger] first[i] == spec_first_room(rooms, i)
+    &&& forall|i: int| 0 <= i < first.len() ==> #[trigger] first[i] == spec_first_room(rooms, i)
 }
 
 /// Which rooms are not named before, so that no line of the page asks again.
@@ -2309,12 +2308,7 @@ fn edited_at(rows: &[Row], at: usize) -> (edited: Option<&Edited>)
 }
 
 /// Whether a group is what [`spec_state`] says of a value.
-spec fn spec_is_group(
-    group: Group,
-    rooms: Seq<RoomModel>,
-    subject: Subject,
-    value: Value,
-) -> bool {
+spec fn spec_is_group(group: Group, rooms: Seq<RoomModel>, subject: Subject, value: Value) -> bool {
     &&& group.value == value
     &&& group.rooms@ == spec_rooms_with(rooms, subject, Held::Is(value))
 }
@@ -2634,7 +2628,8 @@ proof fn lemma_sort_in(
     ensures
         spec_sorted(after, rooms, changes.push(line)),
 {
-    assert forall|i: int| 0 <= i < after.len() && spec_first_room(rooms, i) implies spec_sorted_room(
+    assert forall|i: int|
+        0 <= i < after.len() && spec_first_room(rooms, i) implies spec_sorted_room(
         #[trigger] after[i],
         changes.push(line),
         rooms[i].room,
@@ -2721,7 +2716,11 @@ fn add_row(
             if let Some(line) = line_of(pair) {
                 let ghost start_sorted = sorted@;
                 proof {
-                    assert(spec_sorted_room(start_sorted[at as int], spec_changes(before), line.room));
+                    assert(spec_sorted_room(
+                        start_sorted[at as int],
+                        spec_changes(before),
+                        line.room,
+                    ));
                 }
                 sort_in(&mut sorted[at], line, Ghost(spec_changes(before)));
                 proof {
@@ -2869,7 +2868,8 @@ pub fn settable(setting: Setting, value: Value) -> (is_settable: bool)
         setting is DefaultLevel || setting is Level ==> (is_settable <==> value is Level),
         setting is Topic || setting is Own ==> (is_settable <==> value is Other),
 {
-    is_known(setting, value) && !matches!(
+    is_known(setting, value)
+        && !matches!(
         (setting, value),
         (Setting::Encryption, Value::On(false)) | (Setting::Join, Value::Join(JoinRule::Private))
     )
@@ -3067,7 +3067,8 @@ pub fn plan(rooms: &[RoomFacts], rows: &[Row]) -> (plan: Plan)
             lemma_one_more_row(facts.rows, at as int);
         }
         if let Some(edited) = edited_at(rows, at) {
-            changes = add_row(
+            changes =
+            add_row(
                 rooms,
                 first.as_slice(),
                 rows[at].subject,
@@ -3463,14 +3464,14 @@ proof fn lemma_first_rooms_before(rooms: Seq<RoomModel>)
         if 0 <= i {
             assert(rest[i] == rooms[i]);
             if spec_first_room(rest, i) {
-                assert forall|before: int| 0 <= before < i implies (
-                #[trigger] rooms[before]).room != rooms[i].room by {
+                assert forall|before: int| 0 <= before < i implies (#[trigger] rooms[before]).room
+                    != rooms[i].room by {
                     assert(rest[before] == rooms[before]);
                 }
             }
             if spec_first_room(rooms, i) {
-                assert forall|before: int| 0 <= before < i implies (
-                #[trigger] rest[before]).room != rest[i].room by {
+                assert forall|before: int| 0 <= before < i implies (#[trigger] rest[before]).room
+                    != rest[i].room by {
                     assert(rest[before] == rooms[before]);
                 }
             }
@@ -3680,9 +3681,8 @@ proof fn lemma_where_names(rooms: Seq<RoomModel>, keep: spec_fn(RoomModel) -> bo
         assert(spec_first_room(rooms, places[l]));
         assert(rooms[places[k]].room != rooms[places[l]].room);
     }
-    assert forall|i: int| #[trigger] spec_first_room(rooms, i) implies (list.contains(
-        rooms[i].room,
-    ) <==> keep(rooms[i])) by {
+    assert forall|i: int| #[trigger] spec_first_room(rooms, i) implies (list.contains(rooms[i].room)
+        <==> keep(rooms[i])) by {
         if list.contains(rooms[i].room) {
             let k = choose|k: int| 0 <= k < list.len() && list[k] == rooms[i].room;
             assert(spec_first_room(rooms, places[k]));
@@ -3877,16 +3877,12 @@ proof fn lemma_agreement(rooms: Seq<RoomModel>, subject: Subject)
     // Of an unread room the list says so, and it has one where it has any.
     if unread.len() > 0 {
         assert(spec_names_room(rooms, unread[0]));
-        let i = choose|i: int| #[trigger]
-            spec_first_room(rooms, i) && rooms[i].room == unread[0];
+        let i = choose|i: int| #[trigger] spec_first_room(rooms, i) && rooms[i].room == unread[0];
         assert(unread.contains(rooms[i].room));
         assert(spec_first_room(rooms, i) && spec_held(rooms[i], subject) == Held::Unread);
     }
-    assert forall|i: int| #[trigger]
-        spec_first_room(rooms, i) && unread.len() == 0 implies !(spec_held(
-        rooms[i],
-        subject,
-    ) is Unread) by {
+    assert forall|i: int| #[trigger] spec_first_room(rooms, i) && unread.len() == 0 implies !(
+    spec_held(rooms[i], subject) is Unread) by {
         assert(!unread.contains(rooms[i].room));
     }
     if values.len() > 0 {
@@ -3985,12 +3981,7 @@ proof fn lemma_state(rooms: Seq<RoomModel>, subject: Subject)
     lemma_values(rooms, subject);
     assert(groups.len() == values.len());
     assert forall|g: int| 0 <= g < groups.len() implies (#[trigger] groups[g]).rooms.len() > 0
-        && spec_lists_rooms(
-        groups[g].rooms,
-        rooms,
-        subject,
-        Held::Is(groups[g].value),
-    ) by {
+        && spec_lists_rooms(groups[g].rooms, rooms, subject, Held::Is(groups[g].value)) by {
         lemma_lists_rooms(rooms, subject, Held::Is(values[g]));
         assert(groups[g].value == values[g]);
         assert(spec_some_has(rooms, subject, values[g]));
@@ -4084,11 +4075,7 @@ spec fn spec_is_from(
     &&& spec_first_room(rooms, source.0)
     &&& spec_first_row(rows, source.1)
     &&& rows[source.1].edited is Some
-    &&& pair == spec_pair(
-        rooms[source.0],
-        rows[source.1].subject,
-        rows[source.1].edited->0,
-    )
+    &&& pair == spec_pair(rooms[source.0], rows[source.1].subject, rows[source.1].edited->0)
 }
 
 /// Whether one source comes before another in the list.
@@ -4302,7 +4289,8 @@ proof fn lemma_a_change_was_read(rooms: Seq<RoomModel>, rows: Seq<RowModel>)
     let pairs = spec_pairs(rooms, rows);
     lemma_sources(rooms, rows);
     assert forall|k: int|
-        0 <= k < pairs.len() && (#[trigger] pairs[k]).fate is Change implies pairs[k].old is Some by {
+        0 <= k < pairs.len() && (
+        #[trigger] pairs[k]).fate is Change implies pairs[k].old is Some by {
         assert(spec_is_from(rooms, rows, pairs[k], spec_sources(rooms, rows)[k]));
     }
 }
@@ -4340,10 +4328,8 @@ proof fn lemma_changes(pairs: Seq<Pair>)
         lemma_changes(rest);
         assert(rest.push(pairs.last()) =~= pairs);
         lemma_changes_push(rest, pairs.last());
-        assert forall|line: Line| #[trigger] changes.contains(line) <==> spec_gives(
-            pairs,
-            line,
-        ) by {
+        assert forall|line: Line| #[trigger]
+            changes.contains(line) <==> spec_gives(pairs, line) by {
             if spec_gives(pairs, line) {
                 let k = choose|k: int|
                     0 <= k < pairs.len() && spec_line(#[trigger] pairs[k]) == Some(line);
@@ -4364,10 +4350,8 @@ proof fn lemma_changes(pairs: Seq<Pair>)
             }
         }
     } else {
-        assert forall|line: Line| #[trigger] changes.contains(line) <==> spec_gives(
-            pairs,
-            line,
-        ) by {}
+        assert forall|line: Line| #[trigger]
+            changes.contains(line) <==> spec_gives(pairs, line) by {}
     }
 }
 
@@ -4595,18 +4579,18 @@ proof fn lemma_filter_is<A>(s: Seq<A>, keep: spec_fn(A) -> bool, places: Seq<int
             0 <= k < l < some.len() implies some[k] < some[l] by {
             assert(places[k] < places[l]);
         }
-        assert forall|i: int| 0 <= i < rest.len() && keep(
-            #[trigger] rest[i],
-        ) implies some.contains(i) by {
+        assert forall|i: int| 0 <= i < rest.len() && keep(#[trigger] rest[i]) implies some.contains(
+            i,
+        ) by {
             assert(rest[i] == s[i]);
             assert(places.contains(i));
             let k = choose|k: int| 0 <= k < places.len() && places[k] == i;
             assert(some[k] == i);
         }
         lemma_filter_is(rest, keep, some);
-        assert forall|k: int|
-            #![trigger s.filter(keep)[k]]
-            0 <= k < places.len() implies s.filter(keep)[k] == s[places[k]] by {
+        assert forall|k: int| #![trigger s.filter(keep)[k]] 0 <= k < places.len() implies s.filter(
+            keep,
+        )[k] == s[places[k]] by {
             if k < some.len() {
                 assert(s.filter(keep)[k] == rest.filter(keep)[k]);
                 assert(some[k] == places[k]);
@@ -4670,8 +4654,8 @@ proof fn lemma_ranked_push(changes: Seq<Line>, line: Line, room: u64, rank: int)
 proof fn lemma_ranked(changes: Seq<Line>, room: u64, rank: int)
     ensures
         forall|line: Line| #[trigger]
-            spec_ranked(changes, room, rank).contains(line) <==> changes.contains(line)
-                && line.room == room && spec_rank(line.setting) == rank,
+            spec_ranked(changes, room, rank).contains(line) <==> changes.contains(line) && line.room
+                == room && spec_rank(line.setting) == rank,
         spec_apart(changes) ==> forall|k: int, l: int|
             #![trigger spec_ranked(changes, room, rank)[k], spec_ranked(changes, room, rank)[l]]
             0 <= k < l < spec_ranked(changes, room, rank).len() ==> spec_ranked(
@@ -4712,8 +4696,8 @@ proof fn lemma_room_lines(changes: Seq<Line>, room: u64)
     let others = spec_ranked(changes, room, 0);
     let default = spec_ranked(changes, room, 1);
     let levels = spec_ranked(changes, room, 2);
-    assert forall|line: Line| #[trigger] lines.contains(line) <==> changes.contains(line)
-        && line.room == room by {
+    assert forall|line: Line| #[trigger]
+        lines.contains(line) <==> changes.contains(line) && line.room == room by {
         assert(lines.contains(line) <==> (others + default).contains(line) || levels.contains(
             line,
         ));
@@ -4754,9 +4738,7 @@ proof fn lemma_room_lines_in_order(changes: Seq<Line>, room: u64)
             assert(levels.contains(levels[k - b]));
         }
     }
-    assert forall|k: int, l: int|
-        #![trigger lines[k], lines[l]]
-        0 <= k < l < lines.len() implies {
+    assert forall|k: int, l: int| #![trigger lines[k], lines[l]] 0 <= k < l < lines.len() implies {
         &&& lines[k].setting != lines[l].setting
         &&& spec_is_level(lines[k].setting) ==> spec_is_level(lines[l].setting)
         &&& !(lines[l].setting is DefaultLevel && spec_is_level(lines[k].setting))
@@ -4835,9 +4817,7 @@ spec fn spec_group_at(rooms: Seq<RoomModel>, changes: Seq<Line>, at: int) -> Roo
 /// MR-8, in the terms of the lines.
 proof fn lemma_by_room(facts: PlanFacts)
     ensures
-        spec_by_room(
-            spec_groups(facts.rooms, spec_changes(spec_pairs(facts.rooms, facts.rows))),
-        ),
+        spec_by_room(spec_groups(facts.rooms, spec_changes(spec_pairs(facts.rooms, facts.rows)))),
 {
     let changes = spec_changes(spec_pairs(facts.rooms, facts.rows));
     let groups = spec_groups(facts.rooms, changes);
@@ -4852,8 +4832,7 @@ proof fn lemma_by_room(facts: PlanFacts)
         assert(spec_has_lines(changes)(facts.rooms[places[g]]));
         lemma_group_is_left(facts, facts.rooms[places[g]].room);
     }
-    assert forall|g: int, k: int|
-        0 <= g < groups.len() && 0 <= k < groups[g].lines.len() implies (
+    assert forall|g: int, k: int| 0 <= g < groups.len() && 0 <= k < groups[g].lines.len() implies (
     #[trigger] groups[g].lines[k]).room == groups[g].room by {
         assert(spec_left(facts, groups[g]));
     }
@@ -4874,8 +4853,7 @@ proof fn lemma_groups_show(facts: PlanFacts)
         ({
             let pairs = spec_pairs(facts.rooms, facts.rows);
             let groups = spec_groups(facts.rooms, spec_changes(pairs));
-            forall|line: Line| #[trigger]
-                spec_shows(pairs, line) <==> spec_in_a_group(groups, line)
+            forall|line: Line| #[trigger] spec_shows(pairs, line) <==> spec_in_a_group(groups, line)
         }),
 {
     let pairs = spec_pairs(facts.rooms, facts.rows);
@@ -4887,14 +4865,11 @@ proof fn lemma_groups_show(facts: PlanFacts)
     lemma_changes(pairs);
     lemma_groups(facts.rooms, changes);
     lemma_places(facts.rooms, keep);
-    assert forall|line: Line| #[trigger] spec_shows(pairs, line) <==> spec_in_a_group(
-        groups,
-        line,
-    ) by {
+    assert forall|line: Line| #[trigger]
+        spec_shows(pairs, line) <==> spec_in_a_group(groups, line) by {
         lemma_room_lines(changes, line.room);
         if spec_shows(pairs, line) {
-            let k = choose|k: int|
-                0 <= k < pairs.len() && spec_is_shown(#[trigger] pairs[k], line);
+            let k = choose|k: int| 0 <= k < pairs.len() && spec_is_shown(#[trigger] pairs[k], line);
             assert(spec_line(pairs[k]) == Some(line));
             assert(spec_gives(pairs, line));
             assert(changes.contains(line));
@@ -4982,9 +4957,10 @@ proof fn lemma_changed(facts: PlanFacts, space: bool)
     lemma_where(facts.rooms, keep);
     lemma_where_names(facts.rooms, keep);
     lemma_places(facts.rooms, keep);
-    assert forall|room: u64| #[trigger] list.contains(room) <==> exists|k: int|
-        0 <= k < pairs.len() && (#[trigger] pairs[k]).room == room && pairs[k].space == space
-            && pairs[k].fate is Change by {
+    assert forall|room: u64| #[trigger]
+        list.contains(room) <==> exists|k: int|
+            0 <= k < pairs.len() && (#[trigger] pairs[k]).room == room && pairs[k].space == space
+                && pairs[k].fate is Change by {
         lemma_room_lines(changes, room);
         let lines = spec_room_lines(changes, room);
         if list.contains(room) {
@@ -5123,8 +5099,7 @@ proof fn lemma_first_stop(lines: Seq<Line>, now: RoomModel) -> (at: int)
             &&& 0 <= at < lines.len()
             &&& stop.0 == lines[at]
             &&& spec_standing(lines[at], now) == Standing::Stopped(stop.1)
-            &&& forall|k: int|
-                0 <= k < at ==> !(spec_standing(#[trigger] lines[k], now) is Stopped)
+            &&& forall|k: int| 0 <= k < at ==> !(spec_standing(#[trigger] lines[k], now) is Stopped)
         },
     decreases lines.len(),
 {
@@ -5234,11 +5209,8 @@ proof fn lemma_checked(facts: PlanFacts, group: RoomLines, now: RoomModel)
     assert forall|k: int| 0 <= k < lines.len() implies {
         &&& (#[trigger] lines[k]).room == group.room
         &&& spec_standing(lines[k], now) is Stopped <==> spec_in_the_way(lines[k], now)
-        &&& spec_standing(lines[k], now) is Done <==> spec_now(
-            group.room,
-            lines[k].setting,
-            now,
-        ) == Held::Is(lines[k].new) && spec_same_spaces(lines[k], now)
+        &&& spec_standing(lines[k], now) is Done <==> spec_now(group.room, lines[k].setting, now)
+            == Held::Is(lines[k].new) && spec_same_spaces(lines[k], now)
     } by {
         lemma_stands(facts, lines[k], now);
     }
@@ -5288,12 +5260,12 @@ proof fn lemma_checked_line(facts: PlanFacts, group: RoomLines, now: RoomModel)
     assert(spec_undone(lines, now) == lines.filter(undone));
     lemma_filter_has(lines, is_done);
     lemma_filter_has(lines, undone);
-    assert forall|line: Line| #[trigger] spec_done(lines, now).contains(line) <==> lines.contains(
-        line,
-    ) && spec_now(group.room, line.setting, now) == Held::Is(line.new) && spec_same_spaces(
-        line,
-        now,
-    ) by {
+    assert forall|line: Line| #[trigger]
+        spec_done(lines, now).contains(line) <==> lines.contains(line) && spec_now(
+            group.room,
+            line.setting,
+            now,
+        ) == Held::Is(line.new) && spec_same_spaces(line, now) by {
         if lines.contains(line) {
             lemma_left_line(facts, group, line);
             lemma_stands(facts, line, now);
@@ -5317,9 +5289,7 @@ proof fn lemma_undone_is_left(facts: PlanFacts, group: RoomLines, now: RoomModel
         && spec_listed(facts, left[k]) by {
         assert(lines[places[k]] == left[k]);
     }
-    assert forall|k: int, l: int|
-        #![trigger left[k], left[l]]
-        0 <= k < l < left.len() implies {
+    assert forall|k: int, l: int| #![trigger left[k], left[l]] 0 <= k < l < left.len() implies {
         &&& left[k].setting != left[l].setting
         &&& spec_is_level(left[k].setting) ==> spec_is_level(left[l].setting)
         &&& !(left[l].setting is DefaultLevel && spec_is_level(left[k].setting))
@@ -5367,11 +5337,9 @@ proof fn lemma_next_request(facts: PlanFacts, group: RoomLines, now: RoomModel)
     lemma_undone_is_left(facts, group, now);
     assert(first + rest =~= left);
     let none = lemma_first_stop(lines, now);
-    assert forall|line: Line| #[trigger] left.contains(line) <==> lines.contains(line) && spec_now(
-        group.room,
-        line.setting,
-        now,
-    ) == Held::Is(line.old) by {
+    assert forall|line: Line| #[trigger]
+        left.contains(line) <==> lines.contains(line) && spec_now(group.room, line.setting, now)
+            == Held::Is(line.old) by {
         if lines.contains(line) {
             let k = choose|k: int| 0 <= k < lines.len() && lines[k] == line;
             assert(!(spec_standing(lines[k], now) is Stopped));
@@ -5427,9 +5395,7 @@ proof fn lemma_rest_is_left(facts: PlanFacts, room: u64, lines: Seq<Line>, rest:
         && spec_listed(facts, rest[k]) by {
         assert(all[n + k] == rest[k]);
     }
-    assert forall|k: int, l: int|
-        #![trigger rest[k], rest[l]]
-        0 <= k < l < rest.len() implies {
+    assert forall|k: int, l: int| #![trigger rest[k], rest[l]] 0 <= k < l < rest.len() implies {
         &&& rest[k].setting != rest[l].setting
         &&& spec_is_level(rest[k].setting) ==> spec_is_level(rest[l].setting)
         &&& !(rest[l].setting is DefaultLevel && spec_is_level(rest[k].setting))
@@ -5439,8 +5405,7 @@ proof fn lemma_rest_is_left(facts: PlanFacts, room: u64, lines: Seq<Line>, rest:
     }
     assert forall|k: int, l: int|
         #![trigger rest[k], lines[l]]
-        0 <= k < rest.len() && 0 <= l < lines.len() implies rest[k].setting
-        != lines[l].setting by {
+        0 <= k < rest.len() && 0 <= l < lines.len() implies rest[k].setting != lines[l].setting by {
         assert(all[n + k] == rest[k]);
         assert(all[l] == lines[l]);
     }
@@ -5643,13 +5608,8 @@ proof fn lemma_in_groups(
 {
     if groups.len() > 0 {
         let some = groups.drop_last();
-        assert forall|g: int|
-            #![trigger some[g]]
-            0 <= g < some.len() implies some[g].rooms == spec_rooms_with(
-            rooms,
-            subject,
-            Held::Is(values.drop_last()[g]),
-        ) by {
+        assert forall|g: int| #![trigger some[g]] 0 <= g < some.len() implies some[g].rooms
+            == spec_rooms_with(rooms, subject, Held::Is(values.drop_last()[g])) by {
             assert(some[g] == groups[g]);
         }
         lemma_in_groups(some, rooms, subject, values.drop_last());
@@ -5808,8 +5768,9 @@ proof fn lemma_in_rooms(rooms: Seq<RoomModel>, changes: Seq<Line>)
         let before = spec_groups(rest, changes);
         lemma_in_rooms(rest, changes);
         lemma_first_rooms_before(rooms);
-        assert forall|x: u64| #[trigger] spec_names_room(rooms, x) == (spec_names_room(rest, x) || (
-        spec_first_room(rooms, last) && x == room)) by {
+        assert forall|x: u64| #[trigger]
+            spec_names_room(rooms, x) == (spec_names_room(rest, x) || (spec_first_room(rooms, last)
+                && x == room)) by {
             if spec_names_room(rooms, x) {
                 let i = choose|i: int| #[trigger] spec_first_room(rooms, i) && rooms[i].room == x;
                 if i < last {
@@ -5835,12 +5796,7 @@ proof fn lemma_in_rooms(rooms: Seq<RoomModel>, changes: Seq<Line>)
                     assert(rooms[i].room != rooms[last].room);
                 }
             }
-            lemma_filter_or(
-                changes,
-                spec_of_rooms(rest),
-                spec_of_room(room),
-                spec_of_rooms(rooms),
-            );
+            lemma_filter_or(changes, spec_of_rooms(rest), spec_of_room(room), spec_of_rooms(rooms));
             lemma_room_lines_len(changes, room);
             let group = RoomLines { room, lines: spec_room_lines(changes, room) };
             assert(before.push(group).drop_last() =~= before);
@@ -6036,8 +5992,8 @@ proof fn lemma_all_as_shown(group: RoomLines, now: RoomModel)
         #[trigger] lines[k],
         now,
     ) is AsShown by {
-        assert forall|before: int| 0 <= before < k implies (
-        #[trigger] now.fields[before]).setting != lines[k].setting by {
+        assert forall|before: int| 0 <= before < k implies (#[trigger] now.fields[before]).setting
+            != lines[k].setting by {
             assert(lines[before].setting != lines[k].setting);
         }
         assert(now.fields[k].setting == lines[k].setting);
@@ -6211,8 +6167,8 @@ proof fn lemma_row_of_all(rooms: Seq<RoomModel>, subject: Subject, edited: Edite
         }
         lemma_row_of_all(rest, subject, edited);
         assert(spec_first_room(rooms, last)) by {
-            assert forall|before: int| 0 <= before < last implies (
-            #[trigger] rooms[before]).room != rooms[last].room by {}
+            assert forall|before: int| 0 <= before < last implies (#[trigger] rooms[before]).room
+                != rooms[last].room by {}
         }
         assert forall|k: int| 0 <= k < rooms.len() implies #[trigger] spec_row_pairs(
             rooms,
@@ -6419,10 +6375,7 @@ proof fn lemma_design_pairs(space: bool)
         assert(allowed.contains(rooms[k].room) == (k != 4));
         assert(!to_fifty.left_out.contains(rooms[k].room));
     }
-    assert forall|k: int| 0 <= k < 12 implies #[trigger] pairs[k] == spec_design_pair(
-        space,
-        k,
-    ) by {
+    assert forall|k: int| 0 <= k < 12 implies #[trigger] pairs[k] == spec_design_pair(space, k) by {
         if k < 6 {
             assert(pairs[k] == joins[k]);
         } else {
@@ -6497,8 +6450,8 @@ proof fn lemma_design_changed(space: bool, pairs: Seq<Pair>)
     } else {
         Seq::empty()
     };
-    assert forall|room: u64| #[trigger] rooms.contains(room) <==> room == 2 || room == 3 || room
-        == 4 || !space && room == 6 by {
+    assert forall|room: u64| #[trigger]
+        rooms.contains(room) <==> room == 2 || room == 3 || room == 4 || !space && room == 6 by {
         assert(rooms[0] == 2 && rooms[1] == 3 && rooms[2] == 4);
         assert(!space ==> rooms[3] == 6);
     }
@@ -6576,14 +6529,9 @@ proof fn lemma_six_lines(lines: Seq<Line>)
     assert(spec_ranked(lines, 1, 0) =~= seq![lines[1], lines[5]]);
     assert(spec_ranked(lines, 1, 1) =~= seq![lines[3]]);
     assert(spec_ranked(lines, 1, 2) =~= seq![lines[0], lines[4]]);
-    assert(spec_room_lines(lines, 1) =~= seq![
-        lines[1],
-        lines[5],
-        lines[3],
-        lines[0],
-        lines[4],
-    ]);
+    assert(spec_room_lines(lines, 1) =~= seq![lines[1], lines[5], lines[3], lines[0], lines[4]]);
 }
+
 /// A line of the page of a setting that rooms and spaces have.
 pub open spec fn spec_both(setting: Setting) -> Subject {
     Subject { setting, only_rooms: false }
@@ -6662,8 +6610,7 @@ pub proof fn lemma_mr2_in_values()
     let off = |room: u64| spec_with(room, Setting::Listed, Held::Is(Value::On(false)));
     let space = spec_with(8, Setting::Listed, Held::Without);
     let unread = spec_with(9, Setting::Listed, Held::Unread);
-    let agreement = |rooms: Seq<RoomModel>|
-        spec_state(rooms, spec_both(Setting::Listed)).agreement;
+    let agreement = |rooms: Seq<RoomModel>| spec_state(rooms, spec_both(Setting::Listed)).agreement;
     let subject = spec_both(Setting::Listed);
     lemma_one_field(Setting::Listed, Held::Is(Value::On(true)));
     lemma_one_field(Setting::Listed, Held::Is(Value::On(false)));
@@ -7074,11 +7021,7 @@ pub proof fn lemma_mr7_a_page_with_a_space()
         }),
 {
     let rooms = spec_page_rooms().update(5, RoomModel { space: true, ..spec_page_rooms()[5] });
-    let edited = EditedModel {
-        new: Value::On(true),
-        allowed: seq![6u64],
-        left_out: Seq::empty(),
-    };
+    let edited = EditedModel { new: Value::On(true), allowed: seq![6u64], left_out: Seq::empty() };
     let encrypt = RowModel { subject: spec_both(Setting::Encryption), edited: Some(edited) };
     let before = spec_page_rows();
     let rows = before.push(encrypt);
@@ -7099,8 +7042,7 @@ pub proof fn lemma_mr7_a_page_with_a_space()
     assert forall|k: int| 0 <= k < 12 implies #[trigger] pairs[k] == spec_design_pair(true, k) by {
         assert(pairs[k] == some[k]);
     }
-    assert forall|k: int| 12 <= k < pairs.len() implies !((
-    #[trigger] pairs[k]).fate is Change) by {
+    assert forall|k: int| 12 <= k < pairs.len() implies !((#[trigger] pairs[k]).fate is Change) by {
         assert(pairs[k] == row[k - 12]);
         assert(pairs[k] == spec_pair(rooms[k - 12], spec_both(Setting::Encryption), edited));
     }
@@ -7487,7 +7429,10 @@ pub proof fn lemma_mr9_in_values()
         lemma_three_read(now(1, JoinRule::Invite, off, 0), JoinRule::Invite, off, 0);
         lemma_three_checked(three, now(1, JoinRule::Invite, off, 0));
     }
-    assert(check(1, JoinRule::Invite, off, 50) =~~= (CheckedModel { done: l, next: NextModel::Over })) by {
+    assert(check(1, JoinRule::Invite, off, 50) =~~= (CheckedModel {
+        done: l,
+        next: NextModel::Over,
+    })) by {
         lemma_three_read(now(1, JoinRule::Invite, off, 50), JoinRule::Invite, off, 50);
         lemma_three_checked(three, now(1, JoinRule::Invite, off, 50));
     }
@@ -7495,7 +7440,12 @@ pub proof fn lemma_mr9_in_values()
         done: seq![l[0]],
         next: NextModel::Stop { line: l[1], why: Stop::Unread, left: seq![l[1], l[2]] },
     })) by {
-        lemma_three_read(now(1, JoinRule::Invite, Held::Unread, 100), JoinRule::Invite, Held::Unread, 100);
+        lemma_three_read(
+            now(1, JoinRule::Invite, Held::Unread, 100),
+            JoinRule::Invite,
+            Held::Unread,
+            100,
+        );
         lemma_three_checked(three, now(1, JoinRule::Invite, Held::Unread, 100));
     }
     assert(check(1, JoinRule::Other, on, 0) =~~= (CheckedModel {
