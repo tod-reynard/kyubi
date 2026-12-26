@@ -88,7 +88,7 @@ fn avatar_png() -> AvatarImage {
     AvatarImage(Arc::from(png.into_inner()))
 }
 
-fn take(heard: &Heard) -> Vec<Said> {
+pub(super) fn take(heard: &Heard) -> Vec<Said> {
     heard
         .lock()
         .map_or_else(|_| Vec::new(), |mut h| std::mem::take(&mut *h))
@@ -134,7 +134,7 @@ fn rooms() -> Vec<RoomEntry> {
 
 /// Gives account 0 those rooms and answers the tab it browses, as its
 /// actor would.
-fn fill(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+pub(super) fn fill(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     workspace.update(cx, |ws, cx| {
         let tab = ws.nav.tab;
         if let Some(model) = ws.accounts.get_mut(0) {
@@ -157,6 +157,10 @@ fn fill(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
             .collect();
             model.spaces = spaces.clone();
             model.strip = spaces;
+            model.told = crate::accounts::Told {
+                spaces: true,
+                children: true,
+            };
             let shown: &[u64] = match tab {
                 Tab::Outside => &[2],
                 Tab::Direct => &[],
@@ -190,7 +194,10 @@ pub(super) fn browsing(
 
 /// The navigator's rows, each as its name under its indentation, `>` for a
 /// folded space and `v` for an unfolded one, and the selected row's place.
-fn tree(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (Vec<String>, Option<usize>) {
+pub(super) fn tree(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (Vec<String>, Option<usize>) {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let navigator = ws

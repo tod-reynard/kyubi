@@ -34,6 +34,7 @@ use kyubi_core::levels::everyone::{RoomMentions, own_mentions};
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
+use matrix_sdk::event_cache::ThreadEventCache;
 use matrix_sdk::room::reply::{EnforceThread, Reply};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::Mentions;
@@ -59,10 +60,10 @@ use matrix_sdk_ui::timeline::{
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, mpsc, oneshot};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
-use super::actor::{AccountEvent, SendError};
+use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer, SendError};
 use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
 use super::everyone::{self, Part, ToEveryone};
@@ -89,6 +90,9 @@ pub struct ThreadKey(pub u64);
 /// matrix-sdk-ui numbers each timeline's items from 0, so a thread
 /// timeline's items would otherwise share keys with its room's.
 const THREAD_ROW_SPACE: u64 = 1 << 40;
+
+/// How many of a thread's newest messages its opening loads.
+const FIRST_PAGE: u16 = 30;
 
 /// The generation the row keys of the `opened`th thread timeline are made
 /// with, in the thread timelines' own key space. No two have the same, nor
@@ -439,6 +443,16 @@ pub enum ThreadCommand {
         /// The thread.
         thread: ThreadKey,
     },
+    /// Load one page of an open thread's older messages. The actor answers
+    /// it through `Threads::page`, on a task of its own.
+    Page {
+        /// The room.
+        room: RoomKey,
+        /// The thread.
+        thread: ThreadKey,
+        /// Answered when the page is loaded, or could not be.
+        done: oneshot::Sender<PageAnswer>,
+    },
     /// Send a plain-text reply in an open thread: the SDK adds the
     /// `m.thread` relation and the fallback for unthreaded clients. The
     /// actor asks the send-as check first (`super::send_as`), with the
@@ -737,6 +751,8 @@ pub struct Threads {
     /// `hide`, shared with the notification task (`super::notify`).
     active: super::notify::ThreadsActive,
     timelines: HashMap<(RoomKey, ThreadKey), OpenThread>,
+    /// The pages of older messages being loaded.
+    pages: JoinSet<()>,
     /// How many thread timelines were built.
     opened: u64,
     lists: HashMap<RoomKey, OpenList>,
@@ -772,6 +788,7 @@ impl Threads {
             hide: false,
             active: super::notify::ThreadsActive::default(),
             timelines: HashMap::new(),
+            pages: JoinSet::new(),
             opened: 0,
             lists: HashMap::new(),
             polls: None,
@@ -881,6 +898,7 @@ impl Threads {
                     open.forward.abort();
                 }
             }
+            ThreadCommand::Page { room, thread, done } => self.page(room, thread, done, None),
             ThreadCommand::Send {
                 thread,
                 confirmed,
@@ -971,6 +989,7 @@ impl Threads {
 
     /// Stops every thread task, when the actor stops.
     pub fn stop(&mut self) {
+        self.pages.abort_all();
         for (_, open) in self.timelines.drain() {
             open.forward.abort();
         }
@@ -1032,23 +1051,8 @@ impl Threads {
             everyone: ToEveryone::default(),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
-        // Up to 30 events of the thread's history, through the thread's
-        // event cache, which the timeline reads. The thread timeline's own
-        // `paginate_backwards` runs one round of it (matrix-sdk-ui 0.20.0):
-        // after a limited sync the cache holds only its last chunk, and a
-        // round that fills the gap before it with events the store holds
-        // already adds none, so the root stayed out of a reopened thread
-        // (TODO.md, "Threads: the rest of the module"). `run_backwards_until`
-        // runs rounds until the start of the thread or 30 events.
-        let thread_cache = match self.client.event_cache() {
-            Some(event_cache) => event_cache.thread(sdk_room.room_id(), &root).await.ok(),
-            None => None,
-        };
-        if let Some((cache, _handles)) = thread_cache {
-            let _filled = cache.pagination().run_backwards_until(30).await;
-        } else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_page");
-        }
+        // The newest messages; `page` loads the older ones.
+        let _filled = load_older(&sdk_room, &root, Older::Fill(FIRST_PAGE)).await;
         self.timelines.insert(
             (room, thread),
             OpenThread {
@@ -1056,6 +1060,44 @@ impl Threads {
                 generation,
                 forward: task,
             },
+        );
+    }
+
+    /// Loads up to [`PAGE`] more of thread `thread`'s older messages on a task
+    /// of its own, and answers how it went: a thread that is not open, and a
+    /// failed request, answer [`PageAnswer::Failed`], logged by the command's
+    /// name alone. `busy` is held until it ends.
+    ///
+    /// The page goes through the thread's event cache, as the first one does
+    /// (`open`), and its rows reach the UI as the timeline's own diffs.
+    pub fn page(
+        &mut self,
+        room: RoomKey,
+        thread: ThreadKey,
+        done: oneshot::Sender<PageAnswer>,
+        busy: Option<BusyGuard>,
+    ) {
+        let found = self
+            .timelines
+            .contains_key(&(room, thread))
+            .then(|| self.room(room, thread).ok())
+            .flatten();
+        let Some((sdk_room, root)) = found else {
+            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_page");
+            let _answered = done.send(PageAnswer::Failed);
+            return;
+        };
+        while self.pages.try_join_next().is_some() {}
+        self.pages.spawn(
+            async move {
+                let loaded = load_older(&sdk_room, &root, Older::Round(PAGE)).await;
+                let answer = loaded.map_or(PageAnswer::Failed, |reached_start| {
+                    PageAnswer::Loaded { reached_start }
+                });
+                drop(busy);
+                let _answered = done.send(answer);
+            }
+            .in_current_span(),
         );
     }
 
@@ -1515,6 +1557,90 @@ async fn newest_in(timeline: &Timeline) -> Option<OwnedEventId> {
         .rev()
         .filter_map(|item| item.as_event())
         .find_map(|event| event.event_id().map(ToOwned::to_owned))
+}
+
+/// How much [`load_older`] loads.
+#[derive(Clone, Copy, Debug)]
+enum Older {
+    /// So many messages, over as many rounds as that takes, for a thread
+    /// that is being opened: after a limited sync the cache holds only its
+    /// last chunk, and a round that fills the gap before it with events the
+    /// store holds already adds none, so the root stayed out of a reopened
+    /// thread (TODO.md, "Threads: the rest of the module").
+    Fill(u16),
+    /// One round of so many messages, for one turn of the account's: each
+    /// reply that a sync brought with a token leaves a gap in the thread's
+    /// cache, and filling them all under one turn would ask the server once
+    /// for each of them in a row (D11). A round that adds nothing answers
+    /// that the start is not reached, and the panel asks for another turn.
+    Round(u16),
+}
+
+/// Loads messages before the oldest loaded one of the thread of `root`,
+/// through the thread's event cache, which the thread's timeline reads.
+/// Says whether the thread's root is reached, or `None` for a failure,
+/// which is logged by the command's name alone.
+async fn load_older(room: &Room, root: &EventId, older: Older) -> Option<bool> {
+    let loaded = older_loaded(room, root, older).await;
+    if loaded.is_none() {
+        tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_page");
+    }
+    loaded
+}
+
+/// The work of [`load_older`], without its log line.
+async fn older_loaded(room: &Room, root: &EventId, older: Older) -> Option<bool> {
+    let client = room.client();
+    let (cache, _handles) = client
+        .event_cache()?
+        .thread(room.room_id(), root)
+        .await
+        .ok()?;
+    let pages = cache.pagination();
+    let (count, page) = match older {
+        Older::Fill(count) => (count, pages.run_backwards_until(count).await),
+        Older::Round(count) => (count, pages.run_backwards_once(count).await),
+    };
+    if !page.ok()?.reached_start {
+        return Some(false);
+    }
+    // The SDK takes a thread for complete when the server's answer held
+    // nothing new and no gap is left (matrix-sdk 0.20.1,
+    // `push_backwards_pagination_events`). So it does where the newest
+    // replies all came by sync, without a token, and the older ones were
+    // never loaded. The root is what a complete thread starts with, so
+    // without it one more request goes past the replies that are held.
+    let Some(held) = held_without_root(&cache, root).await? else {
+        return Some(true);
+    };
+    let past = u16::try_from(held).unwrap_or(u16::MAX);
+    // A pagination of its own: `pages` has noted that start and would ask
+    // nothing more.
+    let page = cache
+        .pagination()
+        .run_backwards_once(past.saturating_add(count))
+        .await;
+    if !page.ok()?.reached_start {
+        return Some(false);
+    }
+    // A server that gives fewer than it was asked for may have added
+    // nothing again. That is a failure, which no step repeats by itself.
+    held_without_root(&cache, root)
+        .await?
+        .is_none()
+        .then_some(true)
+}
+
+/// How many messages the thread's cache holds in memory, where the thread's
+/// `root` is not among them; the inner `None` where it is. The outer one is
+/// a failure of the store.
+///
+/// The cache is shrunk when its last subscriber goes, so this is for a
+/// thread whose timeline is open.
+async fn held_without_root(cache: &ThreadEventCache, root: &EventId) -> Option<Option<usize>> {
+    let (events, _updates) = cache.subscribe().await.ok()?;
+    let has_root = events.iter().any(|event| event.event_id() == Some(root));
+    Some((!has_root).then_some(events.len()))
 }
 
 /// The relation of a file sent in a thread: what the thread's timeline gives

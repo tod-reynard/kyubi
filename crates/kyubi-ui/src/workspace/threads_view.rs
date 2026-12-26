@@ -182,14 +182,15 @@ impl Workspace {
             list(
                 state,
                 cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
-                    this.render_thread_row(
+                    let row = this.render_thread_row(
                         panel,
                         (account, room, thread),
                         ix,
                         &modules,
                         (&positions, &runs),
                         cx,
-                    )
+                    );
+                    this.threads.drawn_row(p, ix, row)
                 }),
             )
             // The feed's column gives the list the height left over.
