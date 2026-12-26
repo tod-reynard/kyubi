@@ -3450,7 +3450,7 @@ hosted by `kyubi-ui`.
 
 | Keys | Action | Not in text |
 |---|---|---|
-| `g r` | select the thread root | yes |
+| `g r` | select the thread root; in a long thread the oldest message loaded so far, which has the panel load the ones before it | yes |
 | `g p` | focus the parent room's timeline panel, opening it if closed | yes |
 | `q` | close the thread panel and focus the parent timeline | yes |
 | `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
@@ -5157,6 +5157,16 @@ C-1 and C-2, which had "within 10 items of the oldest loaded item" stop
 on them). The trigger (the rows, the first row on screen, the selected
 row and the in-flight flag in, paginate or not out) is a `kyubi-core`
 decision.
+
+A thread panel does the same for its thread (built 2026-12-25, B616): it
+opens with the thread's 30 newest messages and asks for 20 more each
+time, until the thread's first message is there
+(`workspace/thread_paging.rs`, `ThreadCommand::Page`). A request for a
+thread takes its account's turn in the same queue as a room's, and is
+one request to the server, or two where the replies held came by sync
+and the server's newest page adds nothing to them. A thread's start is
+taken from its first message being loaded, not from the SDK's word,
+which calls such a thread complete (matrix-sdk 0.20.1).
 
 *Specified and verified, 2026-12-07:* the mapping, the selection's moves
 and its place after a batch, and the trigger are
