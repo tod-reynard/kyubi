@@ -9704,6 +9704,115 @@ impl fmt::Debug for crate::long_message::Step {
     }
 }
 
+// Changes of the room (RC-1 to RC-14): the shell's own numbers and places,
+// never a name, a path or a value of a content.
+debug_variants!(crate::changes::Look {
+    Shown,
+    Collapsed,
+    Hidden
+});
+
+debug_model!(
+    crate::changes::ToggledModel => "ToggledModel",
+    crate::changes::ToldModel => "ToldModel",
+);
+
+impl fmt::Debug for crate::changes::LookRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookRead")
+            .field("membership", &self.membership)
+            .field("look", &self.look)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::changes::Stands {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Change(look) => f.debug_tuple("Change").field(look).finish(),
+            Self::Drawn => f.write_str("Drawn"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::changes::RunRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunRow")
+            .field("key", &self.key)
+            .field("stands", &self.stands)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::changes::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut run = |name: &str, last: &usize, changes: &usize| {
+            f.debug_struct(name)
+                .field("last", last)
+                .field("changes", changes)
+                .finish()
+        };
+        match self {
+            Self::Closed { last, changes } => run("Closed", last, changes),
+            Self::Opened { last, changes } => run("Opened", last, changes),
+            Self::Absent => f.write_str("Absent"),
+            Self::Apart => f.write_str("Apart"),
+            Self::Within { head } => f.debug_struct("Within").field("head", head).finish(),
+            Self::Below { head } => f.debug_struct("Below").field("head", head).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::changes::Toggled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Toggled")
+            .field("open", &self.open)
+            .field("head", &self.head)
+            .field("opened", &self.opened)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::changes::Deed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Deed")
+            .field("deed", &self.deed)
+            .field("who", &self.who)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::changes::Told {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Told")
+            .field("deed", &self.deed)
+            .field("named", &self.named)
+            .field("others", &self.others)
+            .field("times", &self.times)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::changes::Leaf {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Leaf")
+            .field("path", &self.path)
+            .field("item", &self.item)
+            .field("value", &self.value)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::changes::Differs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Differs")
+            .field("before", &self.before)
+            .field("after", &self.after)
+            .finish()
+    }
+}
+
 // Reactions (RX-1 to RX-7): the shell's own numbers and places, never a key or
 // a user ID.
 impl fmt::Debug for crate::reactions::SentKey {
@@ -10127,115 +10236,6 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HomeNetworks")
             .field("count", &self.numbers().len())
-            .finish()
-    }
-}
-
-// Changes of the room (RC-1 to RC-14): the shell's own numbers and places,
-// never a name, a path or a value of a content.
-debug_variants!(crate::changes::Look {
-    Shown,
-    Collapsed,
-    Hidden
-});
-
-debug_model!(
-    crate::changes::ToggledModel => "ToggledModel",
-    crate::changes::ToldModel => "ToldModel",
-);
-
-impl fmt::Debug for crate::changes::LookRead {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LookRead")
-            .field("membership", &self.membership)
-            .field("look", &self.look)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::changes::Stands {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Nothing => f.write_str("Nothing"),
-            Self::Change(look) => f.debug_tuple("Change").field(look).finish(),
-            Self::Drawn => f.write_str("Drawn"),
-        }
-    }
-}
-
-impl fmt::Debug for crate::changes::RunRow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RunRow")
-            .field("key", &self.key)
-            .field("stands", &self.stands)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::changes::Place {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut run = |name: &str, last: &usize, changes: &usize| {
-            f.debug_struct(name)
-                .field("last", last)
-                .field("changes", changes)
-                .finish()
-        };
-        match self {
-            Self::Closed { last, changes } => run("Closed", last, changes),
-            Self::Opened { last, changes } => run("Opened", last, changes),
-            Self::Absent => f.write_str("Absent"),
-            Self::Apart => f.write_str("Apart"),
-            Self::Within { head } => f.debug_struct("Within").field("head", head).finish(),
-            Self::Below { head } => f.debug_struct("Below").field("head", head).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::changes::Toggled {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Toggled")
-            .field("open", &self.open)
-            .field("head", &self.head)
-            .field("opened", &self.opened)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::changes::Deed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Deed")
-            .field("deed", &self.deed)
-            .field("who", &self.who)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::changes::Told {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Told")
-            .field("deed", &self.deed)
-            .field("named", &self.named)
-            .field("others", &self.others)
-            .field("times", &self.times)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::changes::Leaf {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Leaf")
-            .field("path", &self.path)
-            .field("item", &self.item)
-            .field("value", &self.value)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::changes::Differs {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Differs")
-            .field("before", &self.before)
-            .field("after", &self.after)
             .finish()
     }
 }

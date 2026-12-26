@@ -1022,13 +1022,13 @@ What M6 built is under Done. What is left of the rules in
   - Component 112, "Message text" and "Message text, typed Matrix
     names".
   - Component 114, the command language.
+  - Component 177, "Changes of the room, verified", and with it the
+    clauses that took in a change of the room in component 119 (RR-1,
+    RR-7, RR-9) and in KS-35.
   - Component 122, "The palette's order, verified"; its slips on the
     second pass concern `keys::highest_first`.
   - Component 128, "The room's sidebar, verified" and "The width of a
     thread's split, verified".
-  - Component 177, "Changes of the room, verified", and with it the
-    clauses that took in a change of the room in component 119 (RR-1,
-    RR-7, RR-9) and in KS-35.
 
 - [ ] The tests of when an account is connected (CW-1 to CW-18,
       component 146, and PD-15 and PD-16, component 126;
