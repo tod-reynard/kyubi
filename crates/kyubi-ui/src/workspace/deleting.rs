@@ -716,6 +716,7 @@ impl Workspace {
         };
         question.stage = Stage::Asked;
         let goes = question.yes && question.offers();
+        self.status = None;
         // A dry run stays in its composer, to be run without the flag.
         if !question.dry
             && let Some(typed) = question.typed.take()
@@ -772,6 +773,7 @@ impl Workspace {
             }
         }
         question.regroup();
+        self.status = None;
         let before = question.task.take();
         let (id, account, events) = (question.id, question.account, question.events);
         let mut ways = stopper.ways();

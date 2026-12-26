@@ -30,20 +30,21 @@ use kyubi_automation_proto::{
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
     BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
     CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot,
-    CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletionSnapshot, DeviceSnapshot,
-    DevicesSnapshot, Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode,
-    FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
-    HintSnapshot, InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot,
-    LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
-    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
-    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
-    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
-    ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
-    TaskSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
+    CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletedSnapshot, DeletingSnapshot,
+    DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery, EmojiPickerSnapshot,
+    EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot,
+    FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot, InboxRowSnapshot,
+    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
+    LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot, PrivacyFindingSnapshot,
+    ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response,
+    RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
+    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, TaskSnapshot, ThreadEntrySnapshot,
+    UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1380,7 +1381,35 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             space_rooms: q.space_rooms,
             reason_chars: q.reason_chars,
         }),
+        deleting: snap.deleting.as_ref().map(convert_deleting),
         broadcast: snap.broadcast.as_ref().map(convert_broadcast),
+    }
+}
+
+/// The question before several messages are deleted.
+fn convert_deleting(q: &kyubi_ui::workspace::DeletingSnap) -> DeletingSnapshot {
+    DeletingSnapshot {
+        panel: q.panel,
+        stage: q.stage.to_owned(),
+        read: q.read,
+        messages: q.messages,
+        edits: q.edits,
+        going: q.going,
+        people: q
+            .people
+            .iter()
+            .map(|person| DeletedSnapshot {
+                room: format!("room:{}", person.room),
+                user: format!("user:{}", person.user),
+                listed: person.listed,
+                refused: person.refused,
+                done: person.done,
+                failed: person.failed,
+            })
+            .collect(),
+        missed_rooms: q.missed_rooms,
+        dry_run: q.dry_run,
+        reason_chars: q.reason_chars,
     }
 }
 

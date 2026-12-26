@@ -107,6 +107,29 @@ pub struct Found {
     event: OwnedEventId,
 }
 
+impl Found {
+    /// A message or an edit of somebody else's that may be deleted, by its
+    /// event. The event does not come out again.
+    #[must_use]
+    pub const fn new(
+        room: RoomKey,
+        by: UserKey,
+        at_ms: u64,
+        edit: bool,
+        event: OwnedEventId,
+    ) -> Self {
+        Self {
+            room,
+            by,
+            at_ms,
+            edit,
+            refused: None,
+            own: false,
+            event,
+        }
+    }
+}
+
 impl std::fmt::Debug for Found {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Found")
