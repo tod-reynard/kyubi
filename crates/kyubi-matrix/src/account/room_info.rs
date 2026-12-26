@@ -25,7 +25,7 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
 use super::avatars::Face;
-use super::encrypted_state::{StateMarks, room_name};
+use super::encrypted_state::{StateMarks, room_avatar, room_name, room_topic};
 use super::members::{self, Power, Role};
 use super::rows::{self, Keys, RoomKey};
 use super::spaces::JoinRule;
@@ -246,13 +246,11 @@ async fn read(keys: &Keys, room: &Room) -> RoomDetails {
         });
     let info = room.clone_info();
     let direct = room.direct_targets_length();
-    let avatar = room
-        .avatar_url()
-        .or_else(|| rows::others_avatar(direct, info.heroes()));
+    let avatar = room_avatar(keys, room).or_else(|| rows::others_avatar(direct, info.heroes()));
     let encryption = room.encryption_state();
     RoomDetails {
         name: room_name(keys, room).unwrap_or_default(),
-        topic: room.topic().filter(|topic| !topic.trim().is_empty()),
+        topic: room_topic(keys, room).filter(|topic| !topic.trim().is_empty()),
         face: keys.room_face(room.room_id(), avatar.as_deref()),
         address: room.canonical_alias().map(|alias| alias.to_string()),
         id: room.room_id().to_string(),

@@ -19,6 +19,10 @@
 //! names the followed rooms, carries no extension and says "offline".
 //! Changes that come with a sync are in the SDK's store already.
 //!
+//! What was inside an event is stored under an event ID of its own
+//! ([`inside_id`]): the SDK's store fails, and with it the whole sync, when
+//! an event is deleted that it has twice.
+//!
 //! What a room is called is a stranger's text. Nothing of it, and no
 //! identifier, goes into a log.
 
@@ -26,8 +30,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures_util::StreamExt as _;
+use futures_util::future::BoxFuture;
 use futures_util::stream::{self, BoxStream};
+use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::encrypted_state::{
     Plain, Reading, Sealed, Sending, Shown, reading, sending, shown, turned_on, wait_to_ask,
 };
@@ -38,21 +43,23 @@ use matrix_sdk::deserialized_responses::{
 };
 use matrix_sdk::ruma::api::client::sync::sync_events::msc4186;
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
-use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
+use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent, StateEventType};
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, RoomId};
+use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, RoomId};
 use matrix_sdk::sync::{JoinedRoomUpdate, RoomUpdates, State};
 use matrix_sdk::{Client, Room, StateChanges};
-use matrix_sdk_base::{RawStateEventWithKeys, RoomInfoNotableUpdateReasons};
+use matrix_sdk_base::{RawStateEventWithKeys, RoomInfo, RoomInfoNotableUpdateReasons};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::time::Instant;
+use tracing::Instrument as _;
 
 use super::actor::Busy;
 use super::previews::locked;
 use super::rows::Keys;
+use crate::key_pool::read_own_state;
 use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::keys::random_seed;
@@ -80,6 +87,8 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest random wait before a request, in milliseconds, so that two
 /// accounts in one room don't ask in one moment.
 const SPREAD_MS: u32 = 1000;
+/// What the event ID of an encrypted event's inside starts with.
+const INSIDE: &str = "$inside.";
 /// Where the account's store keeps what [`Kept`] holds.
 const KEPT_KEY: &[u8] = b"kyubi.encrypted_state";
 
@@ -101,11 +110,21 @@ pub(super) struct SealedState {
     rooms: Arc<Mutex<HashMap<OwnedRoomId, Told>>>,
 }
 
+/// What an encrypted state says, or that it says nothing.
+#[derive(Clone, PartialEq)]
+struct Text(Option<String>);
+
+/// What a room shows of itself. A sync can put a plain value in the SDK's
+/// `RoomInfo` at any time, so the encrypted ones are held here too.
 #[derive(Clone, PartialEq)]
 struct Told {
     marks: StateMarks,
-    /// The name, where the SDK's own may be an older one.
-    name: Option<Arc<str>>,
+    /// The encrypted name, where that is what counts and it isn't empty.
+    name: Option<String>,
+    /// The encrypted topic, or that there is none, where that counts.
+    topic: Option<Text>,
+    /// The same of its picture.
+    avatar: Option<Text>,
 }
 
 impl SealedState {
@@ -115,35 +134,61 @@ impl SealedState {
         locked(&self.rooms).get(room).map(|told| told.marks)
     }
 
-    /// The name `room` goes by, where the SDK's own doesn't count.
-    fn name(&self, room: &RoomId) -> Option<Arc<str>> {
-        locked(&self.rooms).get(room)?.name.clone()
+    fn told<T>(&self, room: &RoomId, pick: impl FnOnce(&Told) -> T) -> Option<T> {
+        locked(&self.rooms).get(room).map(pick)
     }
 }
 
-/// What `room` is called. The SDK works out a name again only with the next
-/// sync of the room, and a sync can bring an older plain one, so the
-/// encrypted one goes first.
+/// What `room` is called: by its encrypted name, if that is what counts.
 pub(super) fn room_name(keys: &Keys, room: &Room) -> Option<String> {
-    let sealed = keys.sealed_state().name(room.room_id());
+    let sealed = keys.sealed_state();
+    let sealed = sealed.told(room.room_id(), |told| told.name.clone());
     sealed
-        .map(|name| name.to_string())
+        .flatten()
         .or_else(|| Some(room.cached_display_name()?.to_string()))
 }
 
-/// The name `room` was given, if it was: the encrypted one first, as in
-/// [`room_name`].
+/// The name `room` was given, if it was: the encrypted one first.
 pub(super) fn set_name(keys: &Keys, room: &Room) -> Option<String> {
-    let sealed = keys.sealed_state().name(room.room_id());
-    sealed.map(|name| name.to_string()).or_else(|| room.name())
+    let sealed = keys.sealed_state();
+    let sealed = sealed.told(room.room_id(), |told| told.name.clone());
+    sealed.flatten().or_else(|| room.name())
 }
 
-/// What is kept of the followed rooms from one run to the next.
+/// The topic of `room`: the encrypted one first.
+pub(super) fn room_topic(keys: &Keys, room: &Room) -> Option<String> {
+    let sealed = keys.sealed_state();
+    let sealed = sealed.told(room.room_id(), |told| told.topic.clone());
+    sealed
+        .flatten()
+        .map_or_else(|| room.topic(), |topic| topic.0)
+}
+
+/// The picture of `room`: the encrypted one first.
+pub(super) fn room_avatar(keys: &Keys, room: &Room) -> Option<OwnedMxcUri> {
+    let sealed = keys.sealed_state();
+    let sealed = sealed.told(room.room_id(), |told| told.avatar.clone());
+    sealed
+        .flatten()
+        .map_or_else(|| room.avatar_url(), |url| Some(OwnedMxcUri::from(url.0?)))
+}
+
+/// What is kept of the followed rooms from one run to the next, sealed.
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
-    /// By room, the encrypted events whose inside was put in the store: the
-    /// event's ID by its packed key. A room stays here for good (ES-3).
-    rooms: BTreeMap<OwnedRoomId, BTreeMap<String, String>>,
+    /// By room, its encrypted states, by packed key. A room stays here for
+    /// good (ES-3).
+    rooms: BTreeMap<OwnedRoomId, BTreeMap<String, Place>>,
+}
+
+/// The place in the SDK's store where a room has one of its states.
+#[derive(Default, Serialize, Deserialize)]
+struct Place {
+    /// The event ID of what was put there from an encrypted event, if that is
+    /// what stands there.
+    put: Option<String>,
+    /// The plain event of that state, which had the place before.
+    plain: Option<Raw<AnySyncStateEvent>>,
 }
 
 /// The fields of a state event that are read here.
@@ -173,6 +218,8 @@ impl Head {
 #[derive(Clone)]
 struct Opened {
     event_id: String,
+    /// When it was sent.
+    at: u64,
     sealed: Sealed,
     /// What was inside, where it counts.
     inner: Option<Raw<AnySyncStateEvent>>,
@@ -186,13 +233,15 @@ struct Followed {
     asked: Option<u64>,
     /// Whether it is to be asked for.
     due: bool,
+    /// Whether the homeserver's last answer left it out: it is asked for
+    /// again once a sync has something of it.
+    left_out: bool,
+    /// What syncs brought since it was last asked for, by type and state key,
+    /// and the events they deleted: the answer may be older.
+    since: BTreeSet<(String, String)>,
+    deleted: BTreeSet<String>,
     /// Its encrypted events, by packed key.
     opened: BTreeMap<String, Opened>,
-    /// Its plain values of the same states, by packed key.
-    plain: BTreeMap<String, Raw<AnySyncStateEvent>>,
-    /// Whether an encrypted name was taken back since the SDK last worked out
-    /// what the room is called, which it does with each sync of the room.
-    name_taken_back: bool,
 }
 
 impl Followed {
@@ -246,8 +295,10 @@ impl Reader {
     /// the account syncs.
     pub(super) async fn run(mut self, mut updates: broadcast::Receiver<RoomUpdates>) {
         let mut keys = came(&self.parts.client).await;
+        let mut asking: Option<BoxFuture<'static, Answer>> = None;
         loop {
-            let at = self.ask_at;
+            // One request at a time; a sync isn't kept waiting for it.
+            let at = self.ask_at.filter(|_| asking.is_none());
             tokio::select! {
                 update = updates.recv() => match update {
                     Ok(update) => self.synced(&update).await,
@@ -258,7 +309,13 @@ impl Reader {
                 Some(rooms) = keys.next() => self.keys_came(rooms).await,
                 () = tokio::time::sleep_until(at.unwrap_or_else(Instant::now)), if at.is_some() => {
                     self.ask_at = None;
-                    self.ask().await;
+                    asking = self.ask();
+                }
+                answer = async { Some(asking.as_mut()?.await) }, if asking.is_some() => {
+                    asking = None;
+                    if let Some(answer) = answer {
+                        self.answered(answer).await;
+                    }
                 }
             }
         }
@@ -295,36 +352,50 @@ impl Reader {
     async fn synced(&mut self, updates: &RoomUpdates) {
         let _busy = self.parts.busy.raise();
         for (id, update) in &updates.joined {
-            let events = state_of(update);
-            let kinds: BTreeSet<_> = events.iter().filter_map(kind_of).collect();
-            let sealed = kinds.contains(ENCRYPTED);
-            let follows = self.rooms.contains_key(id);
             let Some(room) = self.parts.client.get_room(id) else {
                 continue;
             };
-            if follows && sealed {
-                save(
-                    &self.parts.client,
-                    id,
-                    events.iter().filter(|raw| is(raw, ENCRYPTED)),
-                )
-                .await;
-            }
-            if !follows && (kinds.contains(ENCRYPTION) || self.kept.rooms.contains_key(id)) {
-                self.look(&room).await;
+            let events = state_of(update);
+            let deleted = deleted_by(update);
+            let of = |kind| events.iter().any(|raw| is(raw, kind));
+            if !self.rooms.contains_key(id) {
+                if of(ENCRYPTION) || self.kept.rooms.contains_key(id) {
+                    self.look(&room).await;
+                }
                 continue;
             }
-            let taken_back = self
-                .rooms
-                .get_mut(id)
-                .is_some_and(|followed| std::mem::take(&mut followed.name_taken_back));
-            if follows && (taken_back || !kinds.is_empty()) {
-                self.read(&room).await;
+            if of(ENCRYPTED) {
+                // The SDK has the deleted ones without their content.
+                let there =
+                    |raw: &Raw<_>| Head::of(raw).is_some_and(|h| !deleted.contains(&h.event_id));
+                let sealed = events.iter().filter(|raw| is(raw, ENCRYPTED) && there(raw));
+                save(&self.parts.client, id, sealed).await;
             }
-            if update.timeline.limited
-                && let Some(followed) = self.rooms.get_mut(id)
+            if let (Some(followed), Some(places)) =
+                (self.rooms.get_mut(id), self.kept.rooms.get_mut(id))
             {
-                followed.due = true;
+                followed.due |= update.timeline.limited || followed.left_out;
+                for raw in &events {
+                    let (Some(kind), Some(head)) = (kind_of(raw), Head::of(raw)) else {
+                        continue;
+                    };
+                    // What stands in the store may have been put there since.
+                    if let Some(place) = places.get_mut(&format!("{kind}:{}", head.state_key)) {
+                        place.plain = Some(raw.clone());
+                    }
+                    followed.since.insert((kind, head.state_key));
+                }
+                for place in places.values_mut() {
+                    let plain = place.plain.as_ref().and_then(Head::of);
+                    if plain.is_some_and(|plain| deleted.contains(&plain.event_id)) {
+                        place.plain = None;
+                    }
+                }
+                followed.deleted.extend(deleted.iter().cloned());
+            }
+            if !events.is_empty() || !deleted.is_empty() {
+                self.keep().await;
+                self.read(&room).await;
             }
         }
         for id in updates.left.keys() {
@@ -380,48 +451,74 @@ impl Reader {
         }
     }
 
-    /// Asks the homeserver for the state of the rooms that are due. Without
-    /// an answer they stay so, and the next sync plans it again.
-    async fn ask(&mut self) {
-        let _busy = self.parts.busy.raise();
+    /// The request for the state of the rooms that are due, if any is.
+    fn ask(&mut self) -> Option<BoxFuture<'static, Answer>> {
         let now = self.now();
-        let mut due = Vec::new();
+        let mut rooms = Vec::new();
         for (id, followed) in &mut self.rooms {
             if followed.due && wait_to_ask(followed.asked, now) == 0 {
                 followed.asked = Some(now);
-                due.push(id.clone());
+                followed.since.clear();
+                followed.deleted.clear();
+                rooms.push(id.clone());
             }
         }
-        if due.is_empty() {
+        if rooms.is_empty() {
             self.plan();
-            return;
+            return None;
         }
-        let config = RequestConfig::short_retry().timeout(TIMEOUT);
-        let client = &self.parts.client;
-        let answer = client.send(request(&due)).with_request_config(config).await;
-        tracing::debug!(
-            name: log_events::ACCOUNT_ENCRYPTED_STATE_ASKED,
-            rooms = due.len(),
-            ok = answer.is_ok()
-        );
-        let Ok(answer) = answer else {
+        let client = self.parts.client.clone();
+        let busy = self.parts.busy.raise();
+        let request = async move {
+            let _busy = busy;
+            let config = RequestConfig::short_retry().timeout(TIMEOUT);
+            let answer = client.send(request(&rooms)).with_request_config(config);
+            let answer = answer.await.ok();
+            tracing::debug!(
+                name: log_events::ACCOUNT_ENCRYPTED_STATE_ASKED,
+                rooms = rooms.len(),
+                ok = answer.is_some()
+            );
+            Answer { rooms, answer }
+        };
+        Some(request.in_current_span().boxed())
+    }
+
+    /// Takes in what the homeserver answered. Without an answer the rooms
+    /// stay due, and the next sync plans it again.
+    async fn answered(&mut self, Answer { rooms, answer }: Answer) {
+        let _busy = self.parts.busy.raise();
+        let Some(answer) = answer else {
             return;
         };
-        for id in due {
-            let events = answer.rooms.get(&id).map(|room| &room.required_state[..]);
-            let events = events.unwrap_or_default();
-            let (sealed, plain): (Vec<_>, Vec<_>) =
-                events.iter().partition(|raw| is(raw, ENCRYPTED));
-            save(&self.parts.client, &id, sealed.into_iter()).await;
-            if let Some(followed) = self.rooms.get_mut(&id) {
-                followed.due = false;
-                for raw in plain {
-                    if let (Some(kind), Some(head)) = (kind_of(raw), Head::of(raw)) {
-                        let packed = format!("{kind}:{}", head.state_key);
-                        followed.plain.insert(packed, raw.clone());
-                    }
+        for id in rooms {
+            let (Some(followed), Some(places)) =
+                (self.rooms.get_mut(&id), self.kept.rooms.get_mut(&id))
+            else {
+                continue;
+            };
+            followed.due = false;
+            let told = answer.rooms.get(&id);
+            followed.left_out = told.is_none();
+            let mut sealed = Vec::new();
+            for raw in told.map_or(&[][..], |room| &room.required_state) {
+                let (Some(kind), Some(head)) = (kind_of(raw), Head::of(raw)) else {
+                    continue;
+                };
+                let packed = format!("{kind}:{}", head.state_key);
+                if followed.since.contains(&(kind.clone(), head.state_key))
+                    || followed.deleted.contains(&head.event_id)
+                {
+                    continue;
+                }
+                if kind == ENCRYPTED {
+                    sealed.push(raw);
+                } else {
+                    places.entry(packed).or_default().plain = Some(raw.clone());
                 }
             }
+            save(&self.parts.client, &id, sealed.into_iter()).await;
+            self.keep().await;
             if let Some(room) = self.parts.client.get_room(&id) {
                 self.read(&room).await;
             }
@@ -433,7 +530,7 @@ impl Reader {
     /// has state, and tells how the room has its name, topic and picture.
     async fn read(&mut self, room: &Room) {
         let id = room.room_id();
-        let (Some(followed), Some(put)) = (self.rooms.get_mut(id), self.kept.rooms.get_mut(id))
+        let (Some(followed), Some(places)) = (self.rooms.get_mut(id), self.kept.rooms.get_mut(id))
         else {
             return;
         };
@@ -452,60 +549,61 @@ impl Reader {
             let Some((kind, key)) = head.state_key.split_once(':') else {
                 continue;
             };
-            if !matches!(sending(kind, Some(true), true), Sending::Sealed) {
-                continue;
-            }
-            let opened = match followed.opened.get(&head.state_key) {
-                Some(opened)
-                    if opened.event_id == head.event_id
-                        && !matches!(opened.sealed, Sealed::Locked)
-                        && head.has_content() =>
-                {
-                    opened.clone()
-                }
-                _ => open_event(room, raw, &head, (kind, key)).await,
+            let known = followed.opened.get(&head.state_key).filter(|opened| {
+                opened.event_id == head.event_id
+                    && !matches!(opened.sealed, Sealed::Locked)
+                    && head.has_content()
+            });
+            let opened = match known {
+                Some(opened) => opened.clone(),
+                None => open_event(room, raw, &head, (kind, key)).await,
             };
             match opened.sealed {
                 Sealed::Open => taken += 1,
                 Sealed::Locked => waiting += 1,
                 Sealed::Absent | Sealed::Void => refused += 1,
             }
-            // What the store has of it is either what was put there or the
-            // plain one.
-            let held = held(room, kind, key).await;
-            let ours = held.as_ref().is_some_and(|(held, _)| {
-                held.event_id == head.event_id || put.get(&head.state_key) == Some(&held.event_id)
-            });
-            if let (false, Some((_, raw))) = (ours, &held) {
-                followed.plain.insert(head.state_key.clone(), raw.clone());
+            followed
+                .opened
+                .insert(head.state_key.clone(), opened.clone());
+            if !is_sealed(kind) {
+                continue;
             }
+            let place = places.entry(head.state_key.clone()).or_default();
+            let held = held(room, kind, key).await;
+            let ours = held
+                .as_ref()
+                .is_some_and(|(held, _)| place.put.as_ref() == Some(&held.event_id));
+            if let (false, Some((held, raw))) = (ours, &held) {
+                let plain = place.plain.as_ref().and_then(Head::of);
+                if plain.is_none_or(|plain| plain.event_id != held.event_id) {
+                    place.plain = Some(raw.clone());
+                    kept_more = true;
+                }
+            }
+            // An encrypted value that can't be read, or no longer counts,
+            // leaves its place to the plain one: what an earlier encrypted
+            // event said is over (ES-4).
             let belongs = match (&opened.inner, ours) {
                 (Some(inner), _) => Some(inner.clone()),
-                // Its value was taken back, so the plain one counts again.
-                (None, true) if matches!(opened.sealed, Sealed::Void) => {
-                    let plain = followed.plain.get(&head.state_key).cloned();
-                    plain.or_else(|| nothing(raw, (kind, key)))
-                }
-                (None, _) => None,
+                (None, true) => place.plain.clone().or_else(|| nothing(raw, (kind, key))),
+                (None, false) => None,
             };
-            // What a deleted event leaves has its ID, but not its content.
             let which = |head: Head| (head.event_id, head.content);
             let wanted = belongs.as_ref().and_then(Head::of).map(which);
-            if let (Some(belongs), true) = (belongs, wanted != held.map(|(held, _)| which(held))) {
-                puts.push(belongs);
-                followed.name_taken_back |= kind == NAME && opened.inner.is_none();
-            }
-            if matches!(opened.sealed, Sealed::Open)
-                && put.get(&head.state_key) != Some(&head.event_id)
+            if let (Some(belongs), Some((wanted, content))) = (belongs, wanted)
+                && held.map(|(held, _)| which(held)) != Some((wanted.clone(), content))
             {
-                put.insert(head.state_key.clone(), head.event_id.clone());
+                puts.push(belongs);
+                place.put = Some(wanted).filter(|id| is_inside_id(id));
                 kept_more = true;
             }
-            followed.opened.insert(head.state_key.clone(), opened);
         }
-        let told = told(room, followed).await;
+        let told = told(room, followed, places).await;
         let sealed_state = self.parts.keys.sealed_state();
         let news = locked(&sealed_state.rooms).insert(id.to_owned(), told.clone()) != Some(told);
+        // Before the store has it: after a crash between the two, what was put
+        // there would count as a plain value.
         if kept_more {
             self.keep().await;
         }
@@ -529,6 +627,30 @@ impl Reader {
             let _kept = store.set_custom_value(KEPT_KEY, bytes).await;
         }
     }
+}
+
+/// What came of a request for the state of `rooms`.
+struct Answer {
+    rooms: Vec<OwnedRoomId>,
+    /// The homeserver's answer, if it gave one.
+    answer: Option<msc4186::Response>,
+}
+
+/// Whether Kyubi reads a state of type `kind` from an encrypted event: not
+/// those that it sends in the clear itself, which a homeserver acts on or
+/// knows anyway (D1092). The plain value is the one that is in force there.
+fn is_sealed(kind: &str) -> bool {
+    matches!(sending(kind, Some(true), true), Sending::Sealed)
+}
+
+/// The event ID that what is inside the event `outer` is stored under. No
+/// homeserver gives one like it.
+fn inside_id(outer: &str) -> String {
+    format!("{INSIDE}{}", outer.trim_start_matches('$'))
+}
+
+fn is_inside_id(id: &str) -> bool {
+    id.starts_with(INSIDE)
 }
 
 /// What the last run kept. What can't be read is as if there was nothing:
@@ -572,6 +694,20 @@ fn state_of(update: &JoinedRoomUpdate) -> Vec<Raw<AnySyncStateEvent>> {
     state.iter().cloned().chain(timeline).collect()
 }
 
+/// The IDs of the events that a sync says were deleted.
+fn deleted_by(update: &JoinedRoomUpdate) -> BTreeSet<String> {
+    let deletion = |raw: &Raw<AnySyncTimelineEvent>| {
+        let kind: Option<String> = raw.get_field("type").ok().flatten();
+        kind.filter(|kind| kind == "m.room.redaction")?;
+        // Where the event says it depends on the room's version.
+        let content: Option<Value> = raw.get_field("content").ok().flatten();
+        let inside = content.and_then(|content| Some(content.get("redacts")?.as_str()?.to_owned()));
+        inside.or_else(|| raw.get_field("redacts").ok().flatten())
+    };
+    let events = update.timeline.events.iter();
+    events.filter_map(|event| deletion(event.raw())).collect()
+}
+
 fn kind_of(raw: &Raw<AnySyncStateEvent>) -> Option<String> {
     raw.get_field("type").ok().flatten()
 }
@@ -613,6 +749,8 @@ async fn held(room: &Room, kind: &str, key: &str) -> Option<(Head, Raw<AnySyncSt
 /// `RoomInfo`, at once, and has whoever shows the room read it again.
 async fn put_in_place(room: &Room, events: &[Raw<AnySyncStateEvent>]) {
     save(&room.client(), room.room_id(), events.iter()).await;
+    let named = events.iter().any(|raw| is(raw, NAME));
+    let shown_again = RoomInfoNotableUpdateReasons::DISPLAY_NAME;
     let _kept = room
         .update_and_save_room_info(|mut info| {
             for event in events {
@@ -621,13 +759,38 @@ async fn put_in_place(room: &Room, events: &[Raw<AnySyncStateEvent>]) {
                     info.handle_state_event(&mut with_keys);
                 }
             }
-            (info, RoomInfoNotableUpdateReasons::DISPLAY_NAME)
+            let info = if named {
+                without_display_name(info)
+            } else {
+                info
+            };
+            (info, shown_again)
         })
         .await;
+    if named {
+        // Without a cached one it is worked out from the new name, or from
+        // the members where there is none.
+        let _name = room.display_name().await;
+        let _kept = room
+            .update_and_save_room_info(|info| (info, shown_again))
+            .await;
+    }
+}
+
+/// `info` without what the SDK worked out that the room is called, which it
+/// otherwise does again only with the next sync of the room, and which can
+/// only be taken out of its saved form.
+fn without_display_name(info: RoomInfo) -> RoomInfo {
+    let saved = serde_json::to_value(&info).ok();
+    let without = saved.and_then(|mut saved| {
+        saved.as_object_mut()?.remove("cached_display_name")?;
+        serde_json::from_value(saved).ok()
+    });
+    without.unwrap_or(info)
 }
 
 /// The state `(kind, key)` with nothing in it, as the encrypted event `raw`
-/// that no longer has a value leaves it.
+/// that has no value to read leaves it.
 fn nothing(
     raw: &Raw<AnySyncStateEvent>,
     (kind, key): (&str, &str),
@@ -639,6 +802,8 @@ fn nothing(
         TOPIC => json!({ "topic": "" }),
         _ => json!({}),
     };
+    let id = inside_id(event.get("event_id")?.as_str()?);
+    event.insert("event_id".to_owned(), id.into());
     event.insert("type".to_owned(), kind.into());
     event.insert("state_key".to_owned(), key.into());
     event.insert("content".to_owned(), content);
@@ -646,10 +811,6 @@ fn nothing(
 }
 
 /// Decrypts an encrypted state event, whose packed key names `named`.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the account's own encrypted state (D1090)"
-)]
 async fn open_event(
     room: &Room,
     raw: &Raw<AnySyncStateEvent>,
@@ -658,15 +819,28 @@ async fn open_event(
 ) -> Opened {
     let without = |sealed| Opened {
         event_id: head.event_id.clone(),
+        at: head.origin_server_ts,
         sealed,
         inner: None,
+    };
+    let refused = |read| {
+        tracing::warn!(
+            name: log_events::ACCOUNT_ENCRYPTED_STATE_REFUSED,
+            reason = refusal(read)
+        );
+        without(Sealed::Void)
     };
     if !head.has_content() {
         return without(Sealed::Void);
     }
+    if !is_sealed(named.0) {
+        return refused(Reading::StaysPlain);
+    }
     let event = raw.cast_ref_unchecked::<OriginalSyncRoomEncryptedEvent>();
-    let Ok(event) = room.decrypt_event(event, None).await else {
-        return without(Sealed::Void);
+    // Without an answer it is the account's database that failed, not the
+    // event.
+    let Some(event) = read_own_state(room, event).await else {
+        return without(Sealed::Locked);
     };
     let Some(info) = event.encryption_info() else {
         return without(Sealed::Locked);
@@ -675,23 +849,28 @@ async fn open_event(
         info.verification_state,
         VerificationState::Unverified(VerificationLevel::MismatchedSender)
     );
-    let inner = event.raw().clone().cast_unchecked::<AnySyncStateEvent>();
-    let kind = kind_of(&inner);
+    let inner = event.raw().cast_ref_unchecked::<AnySyncStateEvent>();
+    let kind = kind_of(inner);
     let key: Option<String> = inner.get_field("state_key").ok().flatten();
     let inside = kind.as_deref().zip(key.as_deref());
     let read = reading(by_sender, Some(named), inside);
-    if matches!(read, Reading::Taken) {
-        Opened {
+    if !matches!(read, Reading::Taken) {
+        return refused(read);
+    }
+    match under_own_id(inner, &head.event_id) {
+        Some(inner) => Opened {
             inner: Some(inner),
             ..without(Sealed::Open)
-        }
-    } else {
-        tracing::warn!(
-            name: log_events::ACCOUNT_ENCRYPTED_STATE_REFUSED,
-            reason = refusal(read)
-        );
-        without(Sealed::Void)
+        },
+        None => without(Sealed::Void),
     }
+}
+
+/// `inner`, which was inside the event `outer`, under its own event ID.
+fn under_own_id(inner: &Raw<AnySyncStateEvent>, outer: &str) -> Option<Raw<AnySyncStateEvent>> {
+    let mut event: Map<String, Value> = serde_json::from_str(inner.json().get()).ok()?;
+    event.insert("event_id".to_owned(), inside_id(outer).into());
+    Some(Raw::new(&event).ok()?.cast_unchecked())
 }
 
 /// Why an event wasn't taken, for the log.
@@ -705,59 +884,49 @@ fn refusal(read: Reading) -> &'static str {
     }
 }
 
-/// How `room` has its name, topic and picture, and what it is called where
-/// the SDK's name for it doesn't count.
-async fn told(room: &Room, followed: &Followed) -> Told {
+/// How `room` has its name, topic and picture, and what they are where the
+/// encrypted ones count.
+async fn told(room: &Room, followed: &Followed, places: &BTreeMap<String, Place>) -> Told {
     let mut marks = [Shown::Nothing; 3];
-    for (mark, kind) in marks.iter_mut().zip([NAME, TOPIC, AVATAR]) {
+    let mut values = [None, None, None];
+    let states = [(NAME, "name"), (TOPIC, "topic"), (AVATAR, "url")];
+    let shown_of = marks.iter_mut().zip(values.iter_mut());
+    for ((mark, value), (kind, field)) in shown_of.zip(states) {
         let packed = format!("{kind}:");
         let opened = followed.opened.get(&packed);
         let sealed = opened.map_or(Sealed::Absent, |opened| opened.sealed);
         let plain = match opened {
-            Some(_) => followed.plain.get(&packed).and_then(Head::of),
+            Some(_) => places
+                .get(&packed)
+                .and_then(|place| Head::of(place.plain.as_ref()?)),
             None => held(room, kind, "").await.map(|(head, _)| head),
         };
-        let plain = plain.filter(Head::has_content);
-        let since = match opened {
-            Some(opened) => held_time(room, &packed, &opened.event_id).await,
-            None => None,
-        };
-        let plain = match (plain, since) {
-            (None, _) => Plain::Absent,
-            (Some(plain), Some(since)) if plain.origin_server_ts > since => Plain::Newer,
-            (Some(_), _) => Plain::Older,
+        let plain = match plain.filter(Head::has_content) {
+            None => Plain::Absent,
+            Some(plain) if opened.is_some_and(|opened| plain.origin_server_ts > opened.at) => {
+                Plain::Newer
+            }
+            Some(_) => Plain::Older,
         };
         *mark = shown(true, sealed, plain);
+        if matches!(*mark, Shown::Sealed | Shown::SealedDespitePlain) {
+            let inner = opened.and_then(|opened| Head::of(opened.inner.as_ref()?));
+            let text = inner.and_then(|head| Some(head.content.get(field)?.as_str()?.to_owned()));
+            *value = Some(Text(text.filter(|text| !text.trim().is_empty())));
+        }
     }
     let [name, topic, avatar] = marks;
-    let packed = format!("{NAME}:");
-    let counts = match name {
-        Shown::Sealed | Shown::SealedDespitePlain => {
-            let opened = followed.opened.get(&packed);
-            opened.and_then(|opened| opened.inner.as_ref())
-        }
-        _ if followed.name_taken_back => followed.plain.get(&packed),
-        _ => None,
-    };
-    let words = counts.and_then(Head::of);
-    let words = words.and_then(|head| Some(head.content.get("name")?.as_str()?.to_owned()));
-    let words = words.filter(|words| !words.trim().is_empty());
-    // A name that was deleted isn't shown until the SDK has another.
-    let words = words.or_else(|| followed.name_taken_back.then(String::new));
+    let [name_is, topic_is, avatar_is] = values;
     Told {
         marks: StateMarks {
             name,
             topic,
             avatar,
         },
-        name: words.map(|words| Arc::from(words.trim())),
+        name: name_is.and_then(|name| Some(name.0?.trim().to_owned())),
+        topic: topic_is,
+        avatar: avatar_is,
     }
-}
-
-/// When the encrypted event `event_id` under a packed key was sent.
-async fn held_time(room: &Room, packed: &str, event_id: &str) -> Option<u64> {
-    let (head, _) = held(room, ENCRYPTED, packed).await?;
-    (head.event_id == event_id && head.origin_server_ts > 0).then_some(head.origin_server_ts)
 }
 
 /// The one request (D1090).

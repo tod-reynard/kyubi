@@ -260,6 +260,16 @@ pub(crate) async fn client_and_writer(
     (client, dir, writer)
 }
 
+/// A session writer like `writer`.
+fn same_writer(writer: &SessionWriter) -> SessionWriter {
+    SessionWriter {
+        store: Arc::clone(&writer.store),
+        data: writer.data.clone(),
+        acct: writer.acct,
+        key: Arc::clone(&writer.key),
+    }
+}
+
 /// A started actor whose account has joined [`ROOM`], and what the test
 /// has seen of the room's live timeline.
 pub(crate) struct Account {
@@ -269,6 +279,8 @@ pub(crate) struct Account {
     pub(crate) client: Client,
     events: Events,
     dir: std::path::PathBuf,
+    /// The session writer, for another start.
+    writer: SessionWriter,
     pub(crate) room: RoomKey,
     /// The room's rows, as the actor's diffs built them.
     pub(crate) rows: Vector<TimelineRow>,
@@ -337,6 +349,33 @@ impl Account {
             .await;
         let (client, dir, writer) = client_and_writer(&server, name).await;
         earlier(&client).await;
+        Self::run(server, client, dir, writer, options).await
+    }
+
+    /// Stops the actor and starts one again on what the first left on disk.
+    pub(crate) async fn start_again(self, options: Options) -> Self {
+        let (done, stopped) = oneshot::channel();
+        self.command(Command::Stop { done });
+        let stopped = tokio::time::timeout(STEP, stopped).await;
+        stopped
+            .expect("the actor stops in time")
+            .expect("it stopped");
+        drop(self.events);
+        // The actor closed the client's stores.
+        self.client.resume().await.expect("the stores open again");
+        let writer = same_writer(&self.writer);
+        Self::run(self.server, self.client, self.dir, writer, options).await
+    }
+
+    /// Starts the actor and waits until it lists the room.
+    async fn run(
+        server: MatrixMockServer,
+        client: Client,
+        dir: std::path::PathBuf,
+        writer: SessionWriter,
+        options: Options,
+    ) -> Self {
+        let kept = same_writer(&writer);
         let (handle, mut events) = actor::start_with(writer.acct, client.clone(), writer, options)
             .await
             .expect("the actor starts");
@@ -361,6 +400,7 @@ impl Account {
             client,
             events,
             dir,
+            writer: kept,
             room,
             rows: Vector::new(),
             thread_rows: Vector::new(),

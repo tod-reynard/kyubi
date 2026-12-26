@@ -1861,6 +1861,21 @@ pub(crate) async fn read_quoted(
     room.decrypt_event(raw, None).await.ok()
 }
 
+/// A state event of a room, decrypted by the account that has it, in its own
+/// client (D1090). As for [`read_quoted`], no other account has a part in it.
+/// `None` if the account's store failed; without the key the answer is the
+/// event as it was.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an account's own encrypted state in its own client, the fourth sanctioned use of Room::decrypt_event (D1090)"
+)]
+pub(crate) async fn read_own_state(
+    room: &matrix_sdk::Room,
+    raw: &Raw<OriginalSyncRoomEncryptedEvent>,
+) -> Option<TimelineEvent> {
+    room.decrypt_event(raw, None).await.ok()
+}
+
 /// Asks for one waiting row, of every candidate or only `only`, as the
 /// core's `RowAsk` says (KS-37): it begins from facts built now, and before
 /// each account `RowAsk::next`, given what the row holds then, names the

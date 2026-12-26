@@ -14935,7 +14935,9 @@ and chose to build all of it, off by default. Plan:
 - **Kyubi does it itself**, not through matrix-sdk's
   `experimental-encrypted-state-events`: the SDK's room list never asks
   for such state, a value whose key is missing isn't looked at again,
-  and the core decides what is taken from inside an event (ES-2).
+  and the core decides what is taken from inside an event (ES-2). It is
+  the fourth sanctioned use of `Room::decrypt_event`, in `key_pool.rs`,
+  in the account's own client alone.
 - **The one request** is a sliding sync of its own, like that for image
   packs (D511): it names the rooms whose `m.room.encryption` has the
   flag, asks for `m.room.encrypted` state and the plain name, topic and
@@ -14946,11 +14948,16 @@ and chose to build all of it, off by default. Plan:
   (D630). So is what is read from it, in the place of the plain event of
   the same state: every part of Kyubi that reads a room's state then
   finds the encrypted value, pins and image packs too. A sealed record
-  says which events were put there, so that a plain one is told from
-  them, and comes back if the encrypted one is deleted.
+  keeps the plain event that had the place. It comes back when the
+  encrypted one is deleted, or gives way to one that can't be read.
+- **What was inside has an event ID of its own** in that database.
+  matrix-sdk's store fails when an event is deleted that it has twice,
+  and the account would stop syncing, also after a restart (B1230).
 - **Only from its sender, only for the state it names.** An event whose
   inside names another state, or one of the eight types that are never
-  encrypted, is not taken.
+  encrypted, is not taken. Nor are the six types more that Kyubi itself
+  sends in the clear (D1092): what is in force there is the plain value,
+  by which homeservers act (**proposed**).
 - **Once on it stays on** (ES-3), whatever a later `m.room.encryption`
   says. Kyubi keeps that with the account.
 

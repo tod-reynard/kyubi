@@ -134,6 +134,13 @@ until there is a form others read
 - **State and messages share a key.** Who gets the key of the name can
   read the messages encrypted with it, and the other way round. So Kyubi
   never hands on a key for a name alone. It sends the value again.
+- **Who may change a name is checked more loosely.** Homeservers check
+  the level that `m.room.encrypted` takes, not that of the type inside.
+  Where a room asks more for its name than for other state, a member
+  between the two levels can set an encrypted name that counts over the
+  plain one. The same holds for a state key that is somebody else's user
+  ID, which homeservers refuse in plain state. Kyubi's settings for a
+  room should ask as much for `m.room.encrypted` as for the name.
 - **An old value can come back.** A homeserver can present an earlier
   encrypted name as the present one, as it can with plain state.
 

@@ -69,7 +69,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
 use super::downloads::{FileKey, SentFile};
-use super::encrypted_state::room_name;
+use super::encrypted_state::{room_avatar, room_name};
 use super::members::{self, Membership, Power, Role};
 use super::previews::{PreviewFiles, PreviewKey};
 use super::rows::{self, Keys, RoomKey, UserKey};
@@ -1287,7 +1287,7 @@ async fn seen_rooms(
         } else {
             None
         };
-        let avatar = room.avatar_url().or_else(|| {
+        let avatar = room_avatar(keys, room).or_else(|| {
             rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
         });
         listed.push(SeenRoom {

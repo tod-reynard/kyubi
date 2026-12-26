@@ -52,7 +52,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
-use super::encrypted_state::{StateMarks, set_name};
+use super::encrypted_state::{StateMarks, room_topic, set_name};
 use super::moderation::{
     Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, once, patiently,
     room_of, state, stopper, write_state,
@@ -890,7 +890,7 @@ async fn read(client: &Client, keys: &Keys, room: &Room) -> Result<Box<RoomAdmin
     Ok(Box::new(RoomAdmin {
         space: room.is_space(),
         name: set_name(keys, room).filter(|name| !name.is_empty()),
-        topic: room.topic().filter(|topic| !topic.is_empty()),
+        topic: room_topic(keys, room).filter(|topic| !topic.is_empty()),
         sealed: keys.sealed_state().marks(room.room_id()),
         now: now(room, public.unwrap_or(false)),
         listed: public,

@@ -41389,9 +41389,9 @@ pub fn after_invite(on: bool, keys_sent: bool, history: History, joined: bool, a
   says nothing of its owner, and is taken, as it is for a message.
 - `Open` means that the event could be decrypted *and* was `Taken`. One
   that was decrypted and not taken counts as `Void`, as does one that
-  was deleted; one that could not be decrypted counts as `Locked`, and
-  as `Absent` where its packed key names a type that stays plain, or no
-  state.
+  was deleted, and one whose packed key names a type that Kyubi sends in
+  the clear, or no state; one that could not be decrypted counts as
+  `Locked`, also where the account's database failed.
 - `Newer` goes by the server's time of both events. Where one has none,
   the plain one counts as older. It changes a mark only.
 - `before` is remembered by the account over restarts. `on` is `None`

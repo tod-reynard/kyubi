@@ -51,7 +51,7 @@ use super::avatars::{AvatarKey, Face, seed};
 use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::edits::{Replaces, Unsent};
-use super::encrypted_state::{SealedState, room_name};
+use super::encrypted_state::{SealedState, room_avatar, room_name, room_topic};
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
@@ -1471,8 +1471,7 @@ pub(super) async fn entries(
 /// one other person and no avatar of its own has theirs, as its name is
 /// theirs.
 fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry {
-    let avatar = item
-        .avatar_url()
+    let avatar = room_avatar(keys, item)
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
     let room = keys.room(item.room_id());
     let direct = item.direct_targets_length() != 0;
@@ -1488,7 +1487,7 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry 
         membership,
         space: facts.is_space,
         encrypted: item.encryption_state().is_encrypted(),
-        topic: item.topic().filter(|topic| !topic.trim().is_empty()),
+        topic: room_topic(keys, item).filter(|topic| !topic.trim().is_empty()),
         face: keys.room_face(item.room_id(), avatar.as_deref()),
         address: item
             .canonical_alias()

@@ -148,14 +148,19 @@ impl Server {
         }
     }
 
-    /// Has the next sync bring `events` of the room.
+    /// Has the next sync bring `events` as state of the room.
     fn tell(&self, events: &[Value]) {
+        self.tell_room(&json!({ "required_state": events }));
+    }
+
+    /// Has the next sync say `room` of the room.
+    fn tell_room(&self, room: &Value) {
         let mut told = self.told.lock().expect("no test panicked");
         let pos = told.len() + 1;
         told.push(json!({
             "pos": pos.to_string(),
             "lists": { "all_rooms": { "count": 1 } },
-            "rooms": { ROOM: { "required_state": events } },
+            "rooms": { ROOM: room },
         }));
     }
 }
@@ -169,8 +174,14 @@ impl Respond for Server {
         let answer = match body["conn_id"].as_str() {
             Some("room-list") => self.told.lock().ok().and_then(|told| told.get(at).cloned()),
             Some("encrypted-state") => {
+                // With nothing to say it leaves the room out.
                 let has = self.has.lock().expect("no test panicked").clone();
-                Some(json!({ "pos": "1", "rooms": { ROOM: { "required_state": has } } }))
+                let rooms = if has.is_empty() {
+                    json!({})
+                } else {
+                    json!({ ROOM: { "required_state": has } })
+                };
+                Some(json!({ "pos": "1", "rooms": rooms }))
             }
             _ => None,
         };
@@ -192,10 +203,39 @@ async fn start(name: &str, server: &Server, keys: &[&Session]) -> Account {
         }
     })
     .await;
+    follow(&account);
+    account
+}
+
+/// Has the account say what the room is, whenever that changes.
+fn follow(account: &Account) {
     account.command(Command::RoomInfo(RoomInfoCommand::Open {
         room: account.room,
     }));
-    account
+}
+
+/// An encrypted name.
+fn name(session: &mut Session, id: &str, at: u64, name: &str) -> Value {
+    let inner = ("m.room.name", Some(""), json!({ "name": name }));
+    session.seal(id, at, "m.room.name:", inner)
+}
+
+/// The deletion of the event `id`.
+fn deletion(id: &str) -> Value {
+    json!({
+        "type": "m.room.redaction",
+        "event_id": format!("$gone{}", id.trim_start_matches('$')),
+        "sender": SENDER,
+        "origin_server_ts": 100,
+        "content": { "redacts": id },
+    })
+}
+
+/// How the room is shown: its name in the list and in its info, and the
+/// name's mark.
+fn named(account: &Account) -> Option<(&str, &str, Shown)> {
+    let room = details(account)?;
+    Some((listed(account)?, &room.name, room.sealed?.name))
 }
 
 fn listed(account: &Account) -> Option<&str> {
@@ -323,7 +363,7 @@ async fn a_name_whose_key_comes_late_is_read_then() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_deleted_name_gives_way_to_the_plain_one_and_a_deleted_topic_to_none() {
+async fn a_deletion_gives_way_to_the_plain_value_and_stops_no_sync() {
     let mut session = Session::new();
     let topic = json!({ "topic": "Beans" });
     let server = Server::new(
@@ -350,34 +390,127 @@ async fn a_deleted_name_gives_way_to_the_plain_one_and_a_deleted_topic_to_none()
                 && details(account).is_some_and(|room| room.topic.is_some())
         })
         .await;
-    // A homeserver keeps a deleted state event, without its content.
-    let empty = json!({});
-    server.tell(&[
-        state(
-            "m.room.encrypted",
-            "m.room.name:",
-            "$name:hs.test",
-            10,
-            &empty,
-        ),
-        state(
-            "m.room.encrypted",
-            "m.room.topic:",
-            "$topic:hs.test",
-            11,
-            &empty,
-        ),
-    ]);
+    // Of a deletion a sync has only the event that did it.
+    server.tell_room(&json!({
+        "timeline": [deletion("$name:hs.test"), deletion("$topic:hs.test")],
+    }));
     account
         .until(|account| {
-            listed(account) == Some("Plain")
+            named(account) == Some(("Plain", "Plain", Shown::PlainMarked))
                 && details(account).is_some_and(|room| room.topic.is_none())
         })
         .await;
     assert_eq!(
-        marks(&account).map(|marks| (marks.name, marks.topic)),
-        Some((Shown::PlainMarked, Shown::Nothing))
+        marks(&account).map(|marks| marks.topic),
+        Some(Shown::Nothing)
     );
+    // The account goes on syncing: the SDK's store has no event twice.
+    server.tell(&[name(&mut session, "$name2:hs.test", 30, "Orchard")]);
+    account
+        .until(|account| named(account) == Some(("Orchard", "Orchard", Shown::Sealed)))
+        .await;
+    account.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_name_without_its_key_ends_the_older_encrypted_one() {
+    let (mut known, mut unknown) = (Session::new(), Session::new());
+    let first_name = name(&mut known, "$name:hs.test", 10, "Garden");
+    let server = Server::new(first(true), vec![first_name]);
+    let mut account = start("sealed-newer", &server, &[&known]).await;
+    account
+        .until(|account| named(account) == Some(("Garden", "Garden", Shown::Sealed)))
+        .await;
+    // It comes with the timeline, as most do.
+    let newer = name(&mut unknown, "$name2:hs.test", 20, "Orchard");
+    server.tell_room(&json!({ "timeline": [newer] }));
+    account
+        .until(|account| named(account) == Some(("Plain", "Plain", Shown::PlainWhileLocked)))
+        .await;
+    unknown.give_to(&account.client).await;
+    account
+        .until(|account| named(account) == Some(("Orchard", "Orchard", Shown::Sealed)))
+        .await;
+    account.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_encrypted_name_counts_over_a_plain_one() {
+    let mut session = Session::new();
+    let empty = name(&mut session, "$name:hs.test", 10, "");
+    let server = Server::new(first(true), vec![empty]);
+    let mut account = start("sealed-empty", &server, &[&session]).await;
+    let unnamed = |account: &Account, mark| {
+        named(account).is_some_and(|(listed, info, shown)| {
+            shown == mark && listed == info && !["Plain", "Loud"].contains(&listed)
+        })
+    };
+    account
+        .until(|account| unnamed(account, Shown::Sealed))
+        .await;
+    server.tell(&[plain_name("Loud", "$loud:hs.test", 20)]);
+    account
+        .until(|account| unnamed(account, Shown::SealedDespitePlain))
+        .await;
+    account.settle().await;
+    assert!(unnamed(&account, Shown::SealedDespitePlain));
+    account.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_encrypted_picture_stays_when_a_sync_names_another() {
+    let mut session = Session::new();
+    let tree = json!({ "url": "mxc://hs.test/tree" });
+    let picture = session.seal(
+        "$avatar:hs.test",
+        14,
+        "m.room.avatar:",
+        ("m.room.avatar", Some(""), tree),
+    );
+    let server = Server::new(first(true), vec![picture]);
+    let mut account = start("sealed-picture", &server, &[&session]).await;
+    let sealed =
+        |account: &Account| marks(account).is_some_and(|marks| marks.avatar == Shown::Sealed);
+    account.until(sealed).await;
+    account.settle().await;
+    let face = |account: &Account| details(account).map(|room| room.face);
+    let listed_face = |account: &Account| account.listed.iter().next().map(|entry| entry.face);
+    let before = (face(&account), listed_face(&account));
+    assert!(before.0.is_some_and(|face| face.avatar.is_some()));
+    // The homeserver knows no picture, and says so with each message.
+    for avatar in [json!(null), json!("mxc://hs.test/other")] {
+        server.tell_room(&json!({ "avatar": avatar, "joined_count": 3 }));
+        account.settle().await;
+        assert_eq!((face(&account), listed_face(&account)), before);
+    }
+    account.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_knows_the_encrypted_name_and_the_plain_one_before_it() {
+    let mut session = Session::new();
+    let garden = name(&mut session, "$name:hs.test", 10, "Garden");
+    let server = Server::new(first(true), vec![garden]);
+    let mut account = start("sealed-restart", &server, &[&session]).await;
+    server.tell(&[plain_name("Loud", "$loud:hs.test", 20)]);
+    account
+        .until(|account| named(account) == Some(("Garden", "Garden", Shown::SealedDespitePlain)))
+        .await;
+    account.settle().await;
+
+    // The homeserver leaves the room out of its answer this time.
+    server.has.lock().expect("no test panicked").clear();
+    let mut account = account.start_again(Options::default()).await;
+    assert_eq!(listed(&account), Some("Garden"));
+    follow(&account);
+    account
+        .until(|account| named(account) == Some(("Garden", "Garden", Shown::SealedDespitePlain)))
+        .await;
+    account.settle().await;
+    server.tell_room(&json!({ "timeline": [deletion("$name:hs.test")] }));
+    account
+        .until(|account| named(account) == Some(("Loud", "Loud", Shown::PlainMarked)))
+        .await;
     account.stop().await;
 }
 
