@@ -109,9 +109,9 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
-The decoding process (component 153) is `kyubi-core`'s `decoding`.
-
-Text files (component 124) are `text_file`'s.
+The decoding process (component 153) is `kyubi-core`'s `decoding`. Text
+files (component 124) are `text_file`'s. How the rails are arranged
+(component 162) is `rail_order`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -295,6 +295,7 @@ From
 - **`MI-`** is the prefix of the message index (component 157).
 - **`DC-`** is the prefix of the decoding process (component 153).
 - **`TF-`** is the prefix of text files (component 124).
+- **`RA-`** is the prefix of how the rails are arranged (component 162).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -347,8 +348,9 @@ connect gate), `EgressPermit` (a route off the machine),
 `AttachmentPermit` (an upload), `FilePermit` (one use of a received
 file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 `HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
-edit of a space's children), `LeavePermit` (leaving one room, one way),
-`KnockPermit` (asking to join one room, with one reason or none),
+edit of a space's children), `ShareOrderPermit` (one space's order,
+written into its account data), `LeavePermit` (leaving one room, one
+way), `KnockPermit` (asking to join one room, with one reason or none),
 `ActPermit` (one act on one person in one room), `EditPermit` (one edit
 of a room's settings), `LevelsPermit` (one edit of its power levels),
 `AclPermit` (one server access list for one room), `RevealPermit`
@@ -1883,10 +1885,11 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
-
 Component 153 (the decoding process) is on it too: DC-1, which process
 may be given a received file, DC-3, what may be asked of it, and DC-4
-and DC-5, which of its answers are believed.
+and DC-5, which of its answers are believed. So is component 162 (how
+the rails are arranged): RA-12, when a space's order is sent to the
+homeserver.
 
 ### Checking a spec by mutating it
 
