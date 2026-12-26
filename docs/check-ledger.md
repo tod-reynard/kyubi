@@ -7052,6 +7052,22 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `the_viewer_is_worked_from_the_windows_edges` beside the quick reactions, slip
+
+- **Check**: `kyubi-ui`'s view tests on two features that waited for one
+  landing, put together by another thread.
+- **Change under test**: the quick reactions (D515), with the clicks at
+  the window's edge (D812).
+- **What failed**: a click at the bottom edge under *Reply* in the image
+  viewer did not press it.
+- **Cause**: the quick reactions are drawn at 16 px, the emoji they
+  replace at 14, and with the same padding they made the row 3 px
+  higher. *Reply*, in its middle, ended above the band at the edge.
+- **Bug**: none on master; found before either landed.
+- **Follow-up**: they have a height that is no larger than that of
+  *Reply*, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, the quick reactions do not say whether they identify someone, slip
 
 - **Check**: `kyubi-settings`'

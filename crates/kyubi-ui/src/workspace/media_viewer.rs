@@ -1336,7 +1336,9 @@ impl MediaViewer {
                     window.dispatch_action(Box::new(quick.action()), cx);
                 })
                 .px(scaled(7.))
-                .py(scaled(3.))
+                // As high as the menu has it, which is no higher than
+                // "Reply": the row under the image grows for neither.
+                .h(scaled(28.))
                 .rounded_full()
                 .hover(move |d| d.bg(hover))
         });
