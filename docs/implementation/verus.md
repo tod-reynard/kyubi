@@ -269,11 +269,11 @@ From
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`BO-`** is the prefix of bot commands (component 160).
+- **`BB-`** is the prefix of bot buttons (component 170).
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
-- **`BO-`** is the prefix of bot commands (component 160).
-- **`BB-`** is the prefix of bot buttons (component 170).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
@@ -1795,15 +1795,6 @@ it, and MX-9, which kind a tag is.
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
 
-Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
-when the homeserver is asked for it, and RP-9, what a quote may show.
-Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
-without a click, and TF-12, which characters cannot hide. So is
-component 123 (Vim keys): VI-17, what reaches the clipboard. Component
-135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
-text goes, and that a file which would show what a spoiler hides is
-never sent unasked; and of LM-12 that such a text gives no caption.
-
 Component 160 (bot commands) is on it too: BO-10, which command a name
 runs, BO-3 to BO-5, which values it is sent with and what the hint says
 of them, BO-7 and BO-15, what a word is read as, BO-12, what the menu
@@ -1813,6 +1804,15 @@ Component 170 (bot buttons) is on it too: BB-4 to BB-6, when a press
 sends something, BB-8, which addresses a button opens, and BB-9 and
 BB-10, what a form sends; and BB-12, when what it sent stands in the way
 of the next no more.
+
+Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
+when the homeserver is asked for it, and RP-9, what a quote may show.
+Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
+without a click, and TF-12, which characters cannot hide. So is
+component 123 (Vim keys): VI-17, what reaches the clipboard. Component
+135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
+text goes, and that a file which would show what a spoiler hides is
+never sent unasked; and of LM-12 that such a text gives no caption.
 
 ### Checking a spec by mutating it
 
