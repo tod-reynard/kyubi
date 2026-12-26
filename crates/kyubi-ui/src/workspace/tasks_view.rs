@@ -290,16 +290,15 @@ impl Workspace {
         if self.live_accounts().len() > 1
             && let Some((at, model)) = account
         {
+            let whom = Self::marker_text(Reader::Eye, model);
+            let whom = Words::naming(&whom, model.user_id.as_deref().as_slice());
             body.push(
                 self.account_avatar(at, 14., Element::TabAccountAvatar)
                     .id(SharedString::from(format!(
                         "tasks-{p}-account-{}",
                         row.task
                     )))
-                    .tooltip(super::navigator_view::id_tip(
-                        Self::marker_text(Reader::Eye, model),
-                        model.user_id.as_deref().as_slice(),
-                    ))
+                    .tooltip(self.key_tip_for(whom, None, |_| Vec::new()))
                     .into_any_element(),
             );
         }
