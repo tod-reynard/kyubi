@@ -1242,9 +1242,7 @@ impl Workspace {
         self.mode = look.mode;
         // Windows forgets the dark or light form when the system's changes.
         if tokens.made.is_through() || self.tokens.made.is_through() {
-            tokens
-                .made
-                .draw(window, look.mode == kyubi_core::appearance::ThemeMode::Dark);
+            tokens.made.draw(window, look.mode == ThemeMode::Dark);
         }
         self.tokens = tokens;
         self.tell_theme_faults(faults);

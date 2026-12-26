@@ -104,7 +104,7 @@ mod backdrop {
         if let Some(RawWindowHandle::Win32(raw)) = handle.map(|handle| handle.as_raw())
             && kyubi_platform::draw_behind(raw.hwnd.get(), behind, dark).is_err()
         {
-            tracing::warn!(name: log_events::UI_BACKDROP_REFUSED,);
+            tracing::warn!(name: log_events::UI_BACKDROP_REFUSED, "nothing is drawn behind the window");
         }
     }
 }
