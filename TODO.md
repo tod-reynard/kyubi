@@ -1011,6 +1011,7 @@ What M6 built is under Done. What is left of the rules in
     second pass concern `keys::highest_first`.
   - Component 128, "The room's sidebar, verified" and "The width of a
     thread's split, verified".
+  - Component 144, "Asking to join, not verified", which holds the plan.
 
 - [ ] The tests of when an account is connected (CW-1 to CW-18,
       component 146, and PD-15 and PD-16, component 126;
@@ -3307,6 +3308,15 @@ What M6 built is under Done. What is left of the rules in
       every input, and moves of real files stopped after each step. Done
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
+
+- [ ] The tests of asking to join (KN-1 to KN-14, component 144;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::knocking`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D740 to D742](docs/architecture.md#decision-records). What they
+      cover is in the row "Asking to join". Done when they fail on the
+      frozen spec's stub bodies and pass on the proved ones.
 
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
