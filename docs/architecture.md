@@ -10476,8 +10476,11 @@ and D470 say of patterns and `--yes`; the rest of both stands.
   (D467) take patterns. `/invite` does not: there is no list of the
   people of a server who are not in the room.
 - **Everybody.** A pattern that every user ID matches is taken, and `*`
-  alone is one. For the acts on people it still never means the account
-  itself, nor those there is nothing to do to.
+  alone is one, as the first of the people named: `/delete * --all`.
+  Behind somebody it is text as before, so that the reason of
+  `/kick @carol:example.org * again *` does not name the whole room. For
+  the acts on people a pattern still never means the account itself, nor
+  those there is nothing to do to.
 - **`--yes`** answers the question for a pattern, for a space behind
   `--in` and for many, as it does for one person. The list is drawn and
   the run goes on at once, so that it can be seen, paused and cancelled.
@@ -10517,9 +10520,10 @@ number of messages, with all of them, and with `*` for everybody.
   the reading; only 200 events in a row before the span do. What was
   dated back is found with `--last`. The question shows the times.
 - **Edits go too.** An edit is an event of its own and keeps its text
-  when the message is deleted. An edit goes with its message, and with
-  `--past` one of an older message goes alone, which brings back what
-  the message said before.
+  when the message is deleted. An edit goes with its message, whatever
+  time it bears, and with `--past` one of an older message goes alone,
+  which brings back what the message said before. Messages go before
+  their edits, so that an earlier wording never comes back on the way.
 - **The question** shows whom the messages are by, with a number for
   each, from when to when, and how many are left out because the account
   may not delete them. The reading can be stopped there, and what was
@@ -10542,8 +10546,9 @@ one place in the interface (`workspace/deleting.rs`), which asks one
 question and starts one background task (D680) with a step for each
 message. `kyubi_matrix::account::deleting` alone sends the requests:
 each message is judged by the core right before its own, by who sent it,
-the room's power levels then and whether the user keeps the room
-read-only (D350); each request goes once, waits as long as the
+the room's power levels then and whether it is on the list that was
+agreed to; a room the user keeps read-only is held back by the guard of
+all sends (D350); each request goes once, waits as long as the
 homeserver says, and can be paused and cancelled between two. A task
 that a quit cuts off is not kept: the messages that are left can be
 found again.
