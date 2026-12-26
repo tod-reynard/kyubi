@@ -23,7 +23,8 @@ use vstd::prelude::*;
 use vstd::utf8::encode_utf8;
 
 #[cfg(verus_only)]
-use crate::message_edit::{Deletion, Standing, spec_deletion};
+use crate::message_edit::spec_deletion;
+use crate::message_edit::{Deletion, Standing, deletion};
 
 verus! {
 
@@ -514,6 +515,81 @@ pub fn span_ms(text: &str) -> (span: Option<u64>)
     None
 }
 
+/// Reads the digits from a place of a text on (DL-1, DL-2): the number they
+/// write and the place behind them, or `None` where a `u64` does not hold it.
+fn number_at(text: &[u8], from: usize) -> (read: Option<(u64, usize)>)
+    requires
+        from <= text@.len(),
+    ensures
+        read matches Some((number, end)) ==> {
+            let rest = text@.skip(from as int);
+            &&& from <= end <= text@.len()
+            &&& end - from == spec_digits(rest)
+            &&& number == spec_number(rest.take(end - from))
+        },
+        read is None ==> {
+            let rest = text@.skip(from as int);
+            spec_number(rest.take(spec_digits(rest) as int)) > u64::MAX
+        },
+{
+    let ghost rest = text@.skip(from as int);
+    let ghost digits = rest.take(spec_digits(rest) as int);
+    let mut number: u64 = 0;
+    let mut at = from;
+    proof {
+        lemma_counted_digits(rest);
+        assert(rest.skip(0) =~= rest);
+    }
+    while at < text.len() && matches!(text[at], b'0'..=b'9')
+        invariant
+            from <= at <= text@.len(),
+            rest == text@.skip(from as int),
+            digits == rest.take(spec_digits(rest) as int),
+            spec_digits(rest) <= rest.len(),
+            spec_digits(rest) == at - from + spec_digits(rest.skip(at - from)),
+            number == spec_number(rest.take(at - from)),
+        ensures
+            at - from == spec_digits(rest),
+        decreases text@.len() - at,
+    {
+        let ghost read = at - from;
+        proof {
+            assert(rest.skip(read).drop_first() =~= rest.skip(read + 1));
+            assert(rest.take(read + 1).drop_last() =~= rest.take(read));
+            assert(digits.take(read + 1) =~= rest.take(read + 1));
+            lemma_number_grows(digits, read + 1);
+        }
+        number = number.checked_mul(10)?.checked_add(u64::from(text[at] - b'0'))?;
+        at += 1;
+    }
+    Some((number, at))
+}
+
+/// Reads the number behind `--last` (DL-2); `None` where the text is none, or
+/// 0, or more than a `u64` holds.
+fn last_count(text: &str) -> (count: Option<u64>)
+    ensures
+        count == spec_last(encode_utf8(text@)),
+{
+    let bytes = text.as_bytes();
+    proof {
+        let nothing = Seq::<u8>::empty();
+        assert(bytes@.skip(0) =~= bytes@);
+        assert(bytes@.take(bytes@.len() as int) =~= bytes@);
+        assert(bytes@ + nothing =~= bytes@);
+        lemma_counted_digits(bytes@);
+        if spec_all_digits(bytes@) {
+            lemma_digits_lead(bytes@, nothing);
+        }
+    }
+    let (number, end) = number_at(bytes, 0)?;
+    if end == bytes.len() && number > 0 {
+        Some(number)
+    } else {
+        None
+    }
+}
+
 /// Reads how far back a sweep goes from the values of `--past` and `--last`,
 /// whether `--all` was given, and the time now.
 ///
@@ -555,8 +631,31 @@ pub fn range(past: Option<&str>, last: Option<&str>, all: bool, now_ms: u64) -> 
         range matches Ok(range) ==> range@.last != Some(0u64),
         range matches Ok(range) ==> (range@.since matches Some(since) ==> since <= now_ms),
 {
-    let _ = (past, last, all, now_ms);
-    Err(RangeProblem::Missing)
+    if past.is_none() && last.is_none() {
+        return if all {
+            Ok(Range { since: None, last: None })
+        } else {
+            Err(RangeProblem::Missing)
+        };
+    }
+    if all {
+        return Err(RangeProblem::Both);
+    }
+    let since = match past {
+        Some(text) => match span_ms(text) {
+            Some(ms) => Some(now_ms.saturating_sub(ms)),
+            None => return Err(RangeProblem::BadPast),
+        },
+        None => None,
+    };
+    let last = match last {
+        Some(text) => match last_count(text) {
+            Some(count) => Some(count),
+            None => return Err(RangeProblem::BadLast),
+        },
+        None => None,
+    };
+    Ok(Range { since, last })
 }
 
 impl View for Sweep {
@@ -588,7 +687,10 @@ impl Sweep {
             sweep@ == (SweepModel { range: range@, left: range@.last, old: 0 }),
             !spec_over(sweep@),
     {
-        Sweep { range, left: Some(0), old: 0 }
+        proof {
+            use_type_invariant(range);
+        }
+        Sweep { range, left: range.last, old: 0 }
     }
 
     /// Says what becomes of the next event. The events come from the newest to
@@ -636,8 +738,40 @@ impl Sweep {
             ),
             old(self)@.left is None ==> final(self)@.left is None,
     {
-        let _ = (self.old, fact);
-        Look::Skip
+        proof {
+            use_type_invariant(&*self);
+        }
+        if self.over() {
+            return Look::Skip;
+        }
+        let older = match self.range.since {
+            Some(since) => fact.at_ms < since,
+            None => false,
+        };
+        let wanted = match fact.typed {
+            Some(wanted) => wanted,
+            None => !matches!(fact.sort, Sort::Other),
+        };
+        let look = if !fact.named || fact.state || fact.deleted || older || !wanted {
+            Look::Skip
+        } else if !matches!(fact.sort, Sort::Edit) {
+            Look::Take
+        } else if self.range.last.is_none() {
+            Look::Alone
+        } else {
+            Look::WithItsMessage
+        };
+        let left = match (self.left, look) {
+            (Some(left), Look::Take) => Some(left - 1),
+            (left, _) => left,
+        };
+        let old = if older {
+            self.old + 1
+        } else {
+            0
+        };
+        *self = Sweep { range: self.range, left, old };
+        look
     }
 
     /// Whether the sweep has read enough.
@@ -653,8 +787,11 @@ impl Sweep {
             // DL-6. The whole history has no end but its own.
             self@.range.since is None && self@.range.last is None ==> !over,
     {
-        let _ = (self.range, self.left, self.old);
-        false
+        proof {
+            use_type_invariant(self);
+            use_type_invariant(self.range);
+        }
+        matches!(self.left, Some(0)) || self.old >= OLD_IN_A_ROW
     }
 }
 
@@ -760,8 +897,28 @@ pub fn delete_step(
         step matches DeleteStep::Do(permit) ==> permit@ == at && permit.issued_under() == (
         DeleteFacts { own, deletable, may_redact_own, may_redact_others, agreed, yes }),
 {
-    let _ = (at, own, deletable, may_redact_own, may_redact_others, agreed, yes);
-    DeleteStep::Refuse(DeleteRefusal::Gone)
+    match deletion(own, deletable, Standing::Held, may_redact_own, may_redact_others) {
+        Deletion::Redact => if agreed || yes {
+            let ghost facts = DeleteFacts {
+                own,
+                deletable,
+                may_redact_own,
+                may_redact_others,
+                agreed,
+                yes,
+            };
+            DeleteStep::Do(DeletePermit { at, _issued: Ghost(facts) })
+        } else {
+            DeleteStep::Ask
+        },
+        Deletion::Discard | Deletion::No => DeleteStep::Refuse(
+            if deletable {
+                DeleteRefusal::NotAllowed
+            } else {
+                DeleteRefusal::Gone
+            },
+        ),
+    }
 }
 
 /// A number and its unit as they are typed; nothing where the unit is left out.
@@ -942,6 +1099,22 @@ proof fn lemma_counted_digits(text: Seq<u8>)
                 assert(text.drop_first().take(count - 1)[i - 1] == text[i]);
             }
         }
+    }
+}
+
+/// DL-1 and DL-2. What the first digits write is no more than all of them do.
+proof fn lemma_number_grows(digits: Seq<u8>, n: int)
+    requires
+        0 <= n <= digits.len(),
+    ensures
+        spec_number(digits.take(n)) <= spec_number(digits),
+    decreases digits.len(),
+{
+    if n == digits.len() {
+        assert(digits.take(n) =~= digits);
+    } else {
+        lemma_number_grows(digits.drop_last(), n);
+        assert(digits.drop_last().take(n) =~= digits.take(n));
     }
 }
 
