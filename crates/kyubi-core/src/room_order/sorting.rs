@@ -9,7 +9,6 @@
 //! itself, and an item that is ahead of another is ahead of every third or
 //! has that third ahead of the other. Both orders have it, by name and by
 //! place.
-
 use super::NamedRoom;
 #[cfg(verus_only)]
 use super::{

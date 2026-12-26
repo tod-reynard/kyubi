@@ -1244,7 +1244,9 @@ pub fn choice_for(top_level: bool, on_rail: bool) -> (choice: SpaceTab)
 /// panics.
 pub fn echo_of(accepted: &[Vec<u8>], synced: &[u8]) -> (at: Option<usize>)
     ensures
-        at matches Some(i) ==> i < accepted@.len() && accepted@[i as int]@ == synced@ && forall|j: int|
+        at matches Some(i) ==> i < accepted@.len() && accepted@[i as int]@ == synced@ && forall|
+            j: int,
+        |
             0 <= j < i ==> (#[trigger] accepted@[j])@ != synced@,
         at is None ==> forall|j: int|
             0 <= j < accepted@.len() ==> (#[trigger] accepted@[j])@ != synced@,

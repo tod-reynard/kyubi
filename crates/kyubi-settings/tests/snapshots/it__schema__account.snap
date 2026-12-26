@@ -332,6 +332,20 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "navigator.share_space_order": {
+      "type": "boolean",
+      "title": "Keep the order of spaces on the homeserver",
+      "description": "When you move a space in the space rail, save the order in your\naccount, where Element and other clients read it too. Your homeserver\nthen learns that order and when you change it. Turning this on sends\nnothing yet: the next move does. Off, the order stays on this\ncomputer. Which spaces you pin or take off the rail always does.",
+      "markdownDescription": "When you move a space in the space rail, save the order in your\naccount, where Element and other clients read it too. Your homeserver\nthen learns that order and when you change it. Turning this on sends\nnothing yet: the next move does. Off, the order stays on this\ncomputer. Which spaces you pin or take off the rail always does.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "homeserver"
+      ]
+    },
     "navigator.sort": {
       "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
       "type": "string",
@@ -353,6 +367,41 @@ expression: s
       "title": "Room order",
       "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
       "default": "recent",
+      "x-kyubi-max-scope": "space",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "navigator.space_place": {
+      "type": "string",
+      "title": "Place in the space rail",
+      "description": "Where a space you moved stands among the others: the rail sorts them\nby this text. Moving a space writes it for that space; set anywhere\nelse it does nothing.",
+      "markdownDescription": "Where a space you moved stands among the others: the rail sorts them\nby this text. Moving a space writes it for that space; set anywhere\nelse it does nothing.",
+      "default": "",
+      "x-kyubi-max-scope": "space",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "navigator.space_tab": {
+      "description": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
+      "type": "string",
+      "enum": [
+        "automatic",
+        "shown",
+        "hidden"
+      ],
+      "enumDescriptions": [
+        "A tab unless the space is in another one.",
+        "A tab, also when the space is in another one.",
+        "No tab. A space that is in no other one is then listed with the rooms\noutside spaces."
+      ],
+      "markdownEnumDescriptions": [
+        "A tab unless the space is in another one.",
+        "A tab, also when the space is in another one.",
+        "No tab. A space that is in no other one is then listed with the rooms\noutside spaces."
+      ],
+      "title": "Tab in the space rail",
+      "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
+      "default": "automatic",
       "x-kyubi-max-scope": "space",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1537,6 +1586,20 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "share_space_order": {
+          "type": "boolean",
+          "title": "Keep the order of spaces on the homeserver",
+          "description": "When you move a space in the space rail, save the order in your\naccount, where Element and other clients read it too. Your homeserver\nthen learns that order and when you change it. Turning this on sends\nnothing yet: the next move does. Off, the order stays on this\ncomputer. Which spaces you pin or take off the rail always does.",
+          "markdownDescription": "When you move a space in the space rail, save the order in your\naccount, where Element and other clients read it too. Your homeserver\nthen learns that order and when you change it. Turning this on sends\nnothing yet: the next move does. Off, the order stays on this\ncomputer. Which spaces you pin or take off the rail always does.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "homeserver"
+          ]
+        },
         "sort": {
           "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
           "type": "string",
@@ -1558,6 +1621,41 @@ expression: s
           "title": "Room order",
           "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
           "default": "recent",
+          "x-kyubi-max-scope": "space",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "space_place": {
+          "type": "string",
+          "title": "Place in the space rail",
+          "description": "Where a space you moved stands among the others: the rail sorts them\nby this text. Moving a space writes it for that space; set anywhere\nelse it does nothing.",
+          "markdownDescription": "Where a space you moved stands among the others: the rail sorts them\nby this text. Moving a space writes it for that space; set anywhere\nelse it does nothing.",
+          "default": "",
+          "x-kyubi-max-scope": "space",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "space_tab": {
+          "description": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
+          "type": "string",
+          "enum": [
+            "automatic",
+            "shown",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "A tab unless the space is in another one.",
+            "A tab, also when the space is in another one.",
+            "No tab. A space that is in no other one is then listed with the rooms\noutside spaces."
+          ],
+          "markdownEnumDescriptions": [
+            "A tab unless the space is in another one.",
+            "A tab, also when the space is in another one.",
+            "No tab. A space that is in no other one is then listed with the rooms\noutside spaces."
+          ],
+          "title": "Tab in the space rail",
+          "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
+          "default": "automatic",
           "x-kyubi-max-scope": "space",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -9043,6 +9141,41 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "navigator.space_place": {
+          "type": "string",
+          "title": "Place in the space rail",
+          "description": "Where a space you moved stands among the others: the rail sorts them\nby this text. Moving a space writes it for that space; set anywhere\nelse it does nothing.",
+          "markdownDescription": "Where a space you moved stands among the others: the rail sorts them\nby this text. Moving a space writes it for that space; set anywhere\nelse it does nothing.",
+          "default": "",
+          "x-kyubi-max-scope": "space",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "navigator.space_tab": {
+          "description": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
+          "type": "string",
+          "enum": [
+            "automatic",
+            "shown",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "A tab unless the space is in another one.",
+            "A tab, also when the space is in another one.",
+            "No tab. A space that is in no other one is then listed with the rooms\noutside spaces."
+          ],
+          "markdownEnumDescriptions": [
+            "A tab unless the space is in another one.",
+            "A tab, also when the space is in another one.",
+            "No tab. A space that is in no other one is then listed with the rooms\noutside spaces."
+          ],
+          "title": "Tab in the space rail",
+          "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
+          "default": "automatic",
+          "x-kyubi-max-scope": "space",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.content": {
           "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "type": "string",
@@ -9934,6 +10067,41 @@ expression: s
               "title": "Room order",
               "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
               "default": "recent",
+              "x-kyubi-max-scope": "space",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "space_place": {
+              "type": "string",
+              "title": "Place in the space rail",
+              "description": "Where a space you moved stands among the others: the rail sorts them\nby this text. Moving a space writes it for that space; set anywhere\nelse it does nothing.",
+              "markdownDescription": "Where a space you moved stands among the others: the rail sorts them\nby this text. Moving a space writes it for that space; set anywhere\nelse it does nothing.",
+              "default": "",
+              "x-kyubi-max-scope": "space",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "space_tab": {
+              "description": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
+              "type": "string",
+              "enum": [
+                "automatic",
+                "shown",
+                "hidden"
+              ],
+              "enumDescriptions": [
+                "A tab unless the space is in another one.",
+                "A tab, also when the space is in another one.",
+                "No tab. A space that is in no other one is then listed with the rooms\noutside spaces."
+              ],
+              "markdownEnumDescriptions": [
+                "A tab unless the space is in another one.",
+                "A tab, also when the space is in another one.",
+                "No tab. A space that is in no other one is then listed with the rooms\noutside spaces."
+              ],
+              "title": "Tab in the space rail",
+              "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
+              "default": "automatic",
               "x-kyubi-max-scope": "space",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"

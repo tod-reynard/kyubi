@@ -123,14 +123,11 @@ impl State {
             let accepted = accepted.as_deref()?;
             rail_order::echo_of(accepted, order)
         });
-        match (accepted, echo) {
-            (Some(accepted), Some(at)) => {
-                accepted.drain(..=at);
-            }
-            _ => {
-                self.accepted.remove(space);
-                *self.heard.entry(space.to_owned()).or_default() += 1;
-            }
+        if let (Some(accepted), Some(at)) = (accepted, echo) {
+            accepted.drain(..=at);
+        } else {
+            self.accepted.remove(space);
+            *self.heard.entry(space.to_owned()).or_default() += 1;
         }
     }
 
