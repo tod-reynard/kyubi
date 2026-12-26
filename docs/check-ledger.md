@@ -6933,3 +6933,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the list of permitted system calls with the themes' folder, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, run
+  in a cloud container before landing.
+- **Change under test**: the first step of themes (D880 to D885).
+- **What failed**: the command that shows the folder of the user's
+  themes calls `App::open_with_system` under an `#[expect]`, which was
+  in `rust.md` and not in the test's list.
+- **Cause**: the list was not known to the author. The call opens a
+  local folder that Kyubi made and no address, so it cannot leave Tor.
+- **Bug**: none.
+- **Follow-up**: the site is listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
