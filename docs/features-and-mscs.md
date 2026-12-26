@@ -809,6 +809,47 @@ are `kyubi-matrix`'s (`account/bots.rs`), and the composer's part is
 commands are offered, which one a name means, which parameter a word is
 for and which kind of value it is.
 
+### Buttons of bots
+
+A message may carry buttons
+([D921](architecture.md#decision-records),
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604);
+built 2026-12-26). They stand under the message where `features.bots` is
+on. Reading them and answering a press are `kyubi-matrix`'s
+(`account/buttons.rs`); drawing them is `kyubi-ui`'s
+(`workspace/buttons.rs`), and so is the form for values
+(`workspace/button_form.rs`).
+
+- **Where.** In the timeline of a room and of a thread, under anybody's
+  message, up to 50 of them, in the bot's rows. A bot picks one of five
+  styles, which take their colours from the theme.
+- **What a button does** is in its tooltip and its label for screen
+  readers: "Sends /deploy to Helper as a message", the whole address, or
+  that it copies a text. One that does nothing is drawn as disabled, and
+  its tooltip says why: it is for other people, the room is read-only,
+  the last press is still on its way.
+- **A command** goes to whoever wrote the message, as a typed one does,
+  with a message that says which button was pressed. A bot may ask to
+  have it without one; then the status line says that an event was sent.
+  A message that is in a thread, or is shown in one, is answered in the
+  thread, whose settings then hold.
+- **A form** comes first where the command takes values, one field for
+  each. What the bot proposes stands in the fields. The form stays open
+  with what was typed if the command is refused.
+- **A link** is asked about as one in a message is, and only `https`,
+  `http` and Matrix links open. **A text to copy** is shown whole first,
+  each character that is not seen by its name.
+- **What was seen is what is pressed.** If the bot edited the message
+  since it was drawn, or since a menu with its buttons was opened, the
+  press is refused.
+- **Not built:** pictures on buttons, for which a sign stands (TODO.md,
+  "Pictures on the buttons of bots").
+
+`kyubi-core::bot_button`
+([verification.md §170](verification.md#170-bot-buttons)) decides which
+buttons are drawn and where, what a press does, which addresses open and
+what a form sends.
+
 ### Account lifecycle hooks
 
 ```rust
@@ -1056,7 +1097,7 @@ What off means for each module, as built 2026-12-23:
 | `polls` | per room | a poll is its question and answers as text, tagged "Polls are off here"; none is begun, answered or ended |
 | `pins` | per room | no list, no button and no mark on a message; the room's notice that somebody changed the pinned messages stays |
 | `reporting` | per account | nothing offers to report, and an open report closes unsent |
-| `bots` | per room | the bots' commands are not read, not listed in the menu and not sent; a command without a message is a line that says they are off here |
+| `bots` | per room | the bots' commands are not read, not listed in the menu and not sent, and no buttons stand under messages; a command without a message is a line that says they are off here |
 | `broadcast` | per room | nothing in the room begins such a message; the room can be chosen from another, and a message under way goes on |
 
 Each module that has a switch declares it with `kyubi-feature-api`'s
@@ -2679,7 +2720,7 @@ with what each one reveals and how each network policy routes it.
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms`, `m.sticker`, `data-mx-emoticon` / `im.ponies.room_emotes`, `im.ponies.emote_rooms`, `im.ponies.user_emotes` | `matrix_sdk_ui::image_packs::image_packs`; `Timeline::send` for a sticker | core | core | Built 2026-12-23: custom emoji and stickers are shown and sent, and both forms of the names are read ([D510 to D512](architecture.md#decision-records)). kyubi writes no pack. v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
 | 4027 | Custom images in reactions | open (2026-12-23, [PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)) | an `mxc://` address as the `key` of an `m.annotation`; its `shortcode` / `com.beeper.reaction.shortcode` | `Timeline::toggle_reaction`, which takes the key alone | core | core | Built 2026-12-23: shown and sent, by the address alone. The shortcode is neither sent nor read: the SDK's timeline does not give it out |
 | 4391 | Commands of bots | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4391), its diff read 2026-12-25) | `m.bot.command_description` / `org.matrix.msc4391.command_description` (state), `org.matrix.msc4391.command` (in a message), `org.matrix.msc4391.command_invocation` | none | `bots` | first release, off by default | Built 2026-12-25: a room's commands are in the `/` menu, and sent under the unstable names ([Commands of bots](#commands-of-bots), [D920](architecture.md#decision-records)). |
-| 4604 | Buttons in messages | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4604), its diff read 2026-12-25) | `com.beeper.msc4604.*` | none | `bots` | later | The [plan](plans/bots.md#buttons), on top of MSC4391 |
+| 4604 | Buttons in messages | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4604), its diff read 2026-12-25) | `com.beeper.msc4604.*` | none | `bots` | first release, off by default | Built 2026-12-26: buttons stand under their message and a press sends MSC4391's command with `com.beeper.msc4604.button_press` ([Buttons of bots](#buttons-of-bots), [D921](architecture.md#decision-records)); pictures are not fetched |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | v1.20 | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |

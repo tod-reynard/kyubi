@@ -6958,3 +6958,43 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the `TODO.md` item "Second statements for the
   misreadings of bot commands that Verus accepted".
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, tests of the buttons of bots, wrong check
+
+- **Check**: the view tests and the tests against a mock homeserver,
+  while they were written, in the cloud container.
+- **Change under test**: the buttons under a bot's message (D921).
+- **What failed**: a test of a press in a thread looked for its row in
+  the room's timeline; one gave a parameter's default another key than
+  MSC4391's; one sent power levels as a timeline event, which count only
+  as state there; one counted rows from 0.
+- **Cause**: the tests.
+- **Bug**: none.
+- **Follow-up**: the four are written another way.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, lists that name every action, slip
+
+- **Check**: `which_key_tests`, `drift_tests` and `palette_tests` of
+  `kyubi-ui`, in the cloud container.
+- **Change under test**: the same.
+- **What failed**: 3 of 1,761: the actions of the form for a button's
+  values, and the palette's title for a press, were on no list.
+- **Cause**: only the tests of the change itself had been run.
+- **Bug**: none.
+- **Follow-up**: the lists name them.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, mutation pass over bot buttons, wrong check
+
+- **Check**: the independent mutation pass (D84) over component 170.
+- **Change under test**: its second freeze, proved.
+- **What failed**: 2 of 129 mutants were accepted that are misreadings,
+  each once the literal second statement is misread in the same way: a
+  button with a picture alone that holds no ID, and a later button with
+  a used ID that does not count for the rule of the rows.
+- **Cause**: no statement in values had either case.
+- **Bug**: none: the code has neither.
+- **Follow-up**: `lemma_bb1_drawn_in_values` and
+  `lemma_bb3_rows_in_values` have them.
+- **Model**: `claude-opus-5-6`, in Claude Code.

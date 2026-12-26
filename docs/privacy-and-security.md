@@ -2876,6 +2876,16 @@ message (`org.matrix.msc4391.command_invocation`). The values name
 people, rooms and events only as the user gave them; a room also gets
 the servers it can be joined through, as a link to it does.
 
+Buttons under a message (D921) cause no request when they are drawn: a
+picture on one is not fetched, and a sign stands for it. A press sends
+the command that the button holds, with the button's and the message's
+IDs (`com.beeper.msc4604.button_press`), to the room or thread of the
+message, encrypted where the room is. It tells the bot and everybody in
+the room that the user pressed that button. The tooltip names the
+command and the bot before, and a form shows the values that the bot
+filled in. A link of a button is asked about like any other link. A row
+that another account's keys opened has no buttons (D46).
+
 Location sharing has its own leak: the precision of the `geo:` URI, and
 for live location the cadence of the beacon updates. Whether kyubi
 rounds the coordinates by default, and to what, needs a Q-number; the

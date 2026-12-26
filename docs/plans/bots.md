@@ -1,7 +1,8 @@
 # Plan: bots' commands, buttons and marks
 
-Status: **proposed** (written 2026-12-25). The commands are being built
-as D920; the buttons and marks follow. Mockup: the "Bots" scene of
+Status: **steps 1 and 2 are built** (written 2026-12-25): the commands
+as D920 and the buttons as D921, 2026-12-26. The marks and the typing
+line are proposed. Mockup: the "Bots" scene of
 [workspace.html](../design/mockups/workspace.html) (`?scene=bots`, with
 `&bots=menu`, `buttons` or `form`), rendered in
 [design/README.md](../design/README.md#rendered-frameless-pngs-1440--900).
@@ -92,7 +93,7 @@ and Kyubi's theme says how each looks.
 - **Guards.** A read-only room refuses command buttons as it refuses a
   message ([D350](../architecture.md#decision-records)), and the check
   of the sending account applies. A button's picture follows the room's
-  setting for previews.
+  setting for previews. (Until that is built a sign stands for it.)
 - **By keyboard,** the message's actions list the buttons.
 
 ## Marks

@@ -13311,6 +13311,13 @@ rules are component 170's (BB-1 to BB-12).
   again just before it sends, and sends nothing if the bot edited it
   meanwhile. A form asks only that its own button is still the same, so
   that a bot may go on editing its text while somebody fills it.
+- **A press answers where it was made.** The message of a thread is
+  answered in the thread, wherever it is shown, and the first message of
+  a thread in the place where its button was pressed. The settings of
+  that place decide whether it may be written to.
+- **A menu presses what it named.** The palette and a message's menu
+  hold the revision they were opened on, and an entry of an older one is
+  refused.
 - **A row that another account's keys opened has no buttons**
   (**proposed**). A press would tell the bot that this account read the
   message (D46).

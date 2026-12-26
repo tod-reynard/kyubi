@@ -3059,12 +3059,41 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g shift-m` | hide the warning about a file of the user's own until kyubi quits (`media::HideWarning`, D581) | yes |
 | `g w` | with the details open, write to the sender about them: a draft in the direct chat (`media::TellSender`, D581) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
+| `b 1` … `b 9` | press the nth button that a bot put under the message (`timeline::PressButton` with `nth`, D921; [Buttons of bots](#buttons-of-bots)); further ones are in the message's menu and the palette. In a thread panel too | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
 | `space i u` | invite a user to the room through the panel's account, sharing the room's history (`invite::Open`; in the dialog `tab` goes to the field for a reason and back, `enter` invites, `escape` cancels) | yes |
 | `space i r` / `space i w` | for the room's failed invite: retry, sharing the history again / invite without history (`invite::RetryWithHistory` / `SendWithoutHistory`; [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)) | yes |
 | `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
+
+##### Buttons of bots
+
+*Built 2026-12-26 ([D921](architecture.md#decision-records);
+[what they do](features-and-mscs.md#buttons-of-bots)), where
+`features.bots` is on.* The buttons stand under the text of their
+message (`kyubi.panel.<view>.<p>.row.<key>.button.<n>`, counted from 1).
+A click presses one, and so do `b` and its number on the selected row,
+the row's menu and the palette. An entry of a menu or of the palette
+that was opened before the bot edited its message is refused. A label
+ends in "…" where a form comes first. The label for screen readers says
+what the button does and whom it is for, or why it is off, and no label
+or snapshot has a user ID.
+
+The form stands over the composer (`kyubi.panel.<view>.<p>.button_form`,
+context `ButtonForm`), and takes the focus when it opens.
+
+| Keys | Action |
+|---|---|
+| `enter`, `tab` | the next field; `enter` in the last one sends (`button_form::Next`) |
+| `shift-tab` | the field before (`button_form::Previous`) |
+| `alt-down`, `alt-up` | the next or the previous of a field's fixed values, which are buttons too (`button_form::NextChoice`, `PreviousChoice`) |
+| `secondary-enter` | send from any field (`button_form::Send`) |
+| `escape` | close the form and send nothing (`button_form::Cancel`) |
+
+A value that is missing or does not fit is named under its field, which
+gets the focus. A form or question that is taller than its panel
+scrolls, so its answers and the composer stay in reach.
 
 *Built (2026-12-22, [D250](architecture.md#decision-records)):* editing
 and deleting (`workspace/message_edit.rs`). `e` opens the selected

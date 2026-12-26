@@ -5,7 +5,10 @@
 //! ([features-and-mscs.md, Commands of bots](../../docs/features-and-mscs.md#commands-of-bots),
 //! [D920](../../docs/architecture.md#decision-records)): the commands that
 //! bots describe in a room
-//! ([MSC4391](https://github.com/matrix-org/matrix-spec-proposals/pull/4391)).
+//! ([MSC4391](https://github.com/matrix-org/matrix-spec-proposals/pull/4391)),
+//! and the buttons under their messages
+//! ([Buttons of bots](../../docs/features-and-mscs.md#buttons-of-bots), D921,
+//! [MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604)).
 //!
 //! The module declares its flag and its gate, and draws the line that stands
 //! for a command sent without a message. The commands are a part of the
@@ -14,13 +17,15 @@
 //! `kyubi-matrix` asks for them and sends them (`account/bots.rs`); and which
 //! command a name means and which parameter a word is for are the core's
 //! (`kyubi_core::bot_command`). They are no commands of the module's own,
-//! since they differ from room to room.
+//! since they differ from room to room. The buttons are `kyubi-ui`'s
+//! (`workspace/buttons.rs`) and `kyubi-matrix`'s (`account/buttons.rs`) in the
+//! same way, and the rules are `kyubi_core::bot_button`'s.
 //!
 //! **Egress.** One request to the account's own homeserver asks for a room's
 //! descriptions, when a command is typed there: egress inventory row 1 of
 //! [privacy-and-security.md](../../docs/privacy-and-security.md#the-inventory).
-//! A command goes to the room as a message does. The module reaches no third
-//! party.
+//! A command goes to the room as a message does, a button's too. The module
+//! reaches no third party.
 
 #![forbid(unsafe_code)]
 
@@ -44,12 +49,12 @@ pub const ID: ModuleId = ModuleId::new("bots");
 #[derive(Clone, Copy, Debug)]
 pub struct Bots;
 
-// `features.bots`: off by default, as MSC4391 is in review (Maturity
+// `features.bots`: off by default, as both proposals are in review (Maturity
 // `Experimental`, RG-10).
 feature_flag! {
     pub static BOTS_FLAG: bots {
-        title: "Commands of bots",
-        description: "List the commands that a room's bots offer when you type a slash, complete what they take, and send them (MSC4391, a proposal that may still change). When off, only Kyubi's own commands are listed and run, the homeserver is not asked for others, and messages to and from bots stay as they are.",
+        title: "Commands and buttons of bots",
+        description: "List the commands that a room's bots offer when you type a slash, complete what they take, and send them; and show the buttons that bots put under their messages (MSC4391 and MSC4604, proposals that may still change). When off, only Kyubi's own commands are listed and run, the homeserver is not asked for others, and messages with buttons show their text alone.",
         default: false,
         merge: Replace,
         restricted: false,
@@ -58,9 +63,9 @@ feature_flag! {
 }
 
 static INFO: ModuleInfo = ModuleInfo {
-    title: "Commands of bots",
-    description: "Use the commands that the bots of a room offer, from the composer's slash menu.",
-    mscs: &[4391],
+    title: "Commands and buttons of bots",
+    description: "Use the commands that the bots of a room offer, from the composer's slash menu, and the buttons under their messages.",
+    mscs: &[4391, 4604],
     docs: "commands-of-bots",
 };
 

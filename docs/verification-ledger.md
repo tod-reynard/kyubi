@@ -64594,3 +64594,40 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 170 lists under *Not proved*.
 - **Notes**: none.
+
+### 2026-12-26, Bot buttons, the mutation pass, verified
+
+- **Component and properties**:
+  [170. Bot buttons](verification.md#170-bot-buttons), BB-1 and BB-3. A
+  case more in `lemma_bb1_drawn_in_values` and one in
+  `lemma_bb3_rows_in_values`. No specification function, contract or
+  body changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the pass by a subagent of `claude-opus-5-6` that
+  was neither specifier nor prover and had read the proofs too; the two
+  cases by the session that builds the shell.
+- **Size**: 36 lines, all proof.
+- **Effort**: 15 runs that verify for the pass, and one for the two
+  cases: 60 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: the two cases are.
+- **Mutants**: 129, the planned ones among them, each a misreading of
+  one rule in the specification functions. 127 were rejected. Two were
+  accepted once the literal second statement was misread too: a button
+  with a picture alone that holds no ID against a later one (BB-1), and
+  a later button with a used ID that does not count for the rule of the
+  rows (BB-3). Both cases were tried by the pass and fail the two.
+  `spec_kept` and `spec_act_answer`, which are other components', were
+  not changed.
+- **Second check**: `kyubi-matrix`'s
+  `account/buttons_property_tests.rs`, built the same day: 11 tests, by
+  neither Verus role. It found nothing.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none beyond the pass.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 170 lists under *Not proved*.
+- **Notes**: none.

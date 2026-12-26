@@ -1426,7 +1426,10 @@ pub proof fn lemma_bb1_drawn_in_values()
                 0int,
             )
             // Two without an ID are not alike.
-            &&& spec_placed(seq![nameless, nameless]) == (Seq::<Place>::empty(), 0int)
+            &&& spec_placed(seq![nameless, nameless]) == (
+                Seq::<Place>::empty(),
+                0int,
+            )
             // One with a picture alone holds its ID against a later one too.
             &&& spec_placed(seq![ButtonFacts { id: Some(1), ..picture }, one]) == (
                 seq![Place { at: 0, row: 0 }],
@@ -1453,12 +1456,15 @@ pub proof fn lemma_bb1_drawn_in_values()
             0int,
         )
         &&& spec_placed(seq![bare, one]) == (seq![Place { at: 1, row: 0 }], 0int)
-        &&& spec_placed(seq![nameless, nameless]) == (Seq::<Place>::empty(), 0int)
-            // One with a picture alone holds its ID against a later one too.
-            &&& spec_placed(seq![ButtonFacts { id: Some(1), ..picture }, one]) == (
-                seq![Place { at: 0, row: 0 }],
-                0int,
-            )
+        &&& spec_placed(seq![nameless, nameless]) == (
+            Seq::<Place>::empty(),
+            0int,
+        )
+        // One with a picture alone holds its ID against a later one too.
+        &&& spec_placed(seq![ButtonFacts { id: Some(1), ..picture }, one]) == (
+            seq![Place { at: 0, row: 0 }],
+            0int,
+        )
     })) by (compute_only);
 }
 
