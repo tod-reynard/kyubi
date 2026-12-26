@@ -109,6 +109,7 @@ pub(super) fn facts(
         draft_nonempty,
         at_tail: focused.is_some_and(|f| f.at_tail),
         window_active,
+        covered: false,
     }
 }
 

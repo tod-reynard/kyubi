@@ -1052,6 +1052,24 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-ui` holds the six functions to the cases in the row "The
       status bar" of that table, and the row says so.
 
+- [ ] The test of read receipts under an overlay, which does not come
+      from the specification (SA-2 as changed and SA-18, component 9;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row "Sending-account checks"), by neither Verus role and by
+      somebody who has not read the specification functions of
+      `kyubi-core::send` (D77), written from
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#focus-rules)'s focus
+      rules. In `kyubi-matrix`'s `tests/send.rs`, `focus_states` and
+      `focus_rules_allow` take the fifth flag, which they now set to
+      `false`; and random runs of the watch, with an overlay that opens
+      and closes, against a list of the rows the user could have seen.
+      In `kyubi-ui`, once the shell reports the flag: for each overlay,
+      built through a `match` with no wildcard, a row that arrives under
+      it asks for no receipt until it closes, and marking a room read
+      from the palette still sends one. Done when the first fails on the
+      frozen spec's body and passes on the proved one, and the second
+      passes.
+
 - [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
       and QT-12, component 101;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

@@ -4692,13 +4692,16 @@ selected in the navigator.
 - **Proposed (D11).** Read receipts and typing notices go only from the
   focused panel's account. A typing notice is sent only while that
   panel's composer has focus and a non-empty draft. A read receipt is
-  sent only when the focused panel's timeline is at its tail and the
-  window is active, and not while the room still looks for its first
-  unread message (D520). Moving focus between panels of different
-  accounts is therefore a privacy-relevant act, and the focus frame
-  makes it visible. Whether a receipt or notice may be sent, and from
-  which account, is a `kyubi-core` decision (D15). `kyubi-ui` passes it
-  the focus, composer and tail state and sends only what it allows.
+  sent only when the focused panel's timeline is at its tail, the window
+  is active, and not while the room still looks for its first unread
+  message (D520) and nothing lies over the panels: no overlay (below)
+  and no menu that has the keys ([Q383](open-questions.md#for-the-user),
+  part (b); specified 2026-12-23, not built yet). Moving focus between
+  panels of different accounts is therefore a privacy-relevant act, and
+  the focus frame makes it visible. Whether a receipt or notice may be
+  sent, and from which account, is a `kyubi-core` decision (D15).
+  `kyubi-ui` passes it the focus, composer and tail state and sends only
+  what it allows.
 - **Panels without one account.** A focused navigator in its
   all-accounts view, notifications view or any panel whose context spans
   accounts sends no receipts and no typing notices. Explicit commands on
