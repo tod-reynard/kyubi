@@ -98,20 +98,21 @@ impl Workspace {
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let bytes = cx.background_spawn(async move { read(&path) }).await;
-            let _asked = this.in_place(cx, |this, window, cx| {
-                if let Some(bytes) = bytes {
-                    this.change_own(ask, OwnChange::Picture(bytes), window, cx);
-                } else {
-                    let why = format!("/{}: the file could not be read, or is too large", ask.name);
-                    this.say(StatusLine::failed(why), cx);
+            let picture = match chosen.await {
+                Ok(Ok(Some(paths))) => {
+                    let Some(path) = paths.into_iter().next() else {
+                        return;
+                    };
+                    let bytes = cx.background_spawn(async move { read(&path) }).await;
+                    bytes.ok_or("the file could not be read, or is too large")
                 }
+                // Closed without a choice.
+                Ok(Ok(None)) | Err(_) => return,
+                Ok(Err(_no_dialog)) => Err("the system's file dialog did not open"),
+            };
+            let _asked = this.in_place(cx, |this, window, cx| match picture {
+                Ok(bytes) => this.change_own(ask, OwnChange::Picture(bytes), window, cx),
+                Err(why) => this.say(StatusLine::failed(format!("/{}: {why}", ask.name)), cx),
             });
         })
         .detach();

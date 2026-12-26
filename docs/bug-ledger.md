@@ -10222,6 +10222,22 @@ found is answered under I or V, which would have come before it.
   counts as missing, and an encrypted event that refers to another is
   decrypted to see what it is.
 
+### B487. 2026-12-26, nothing is said where the system has no file dialog
+
+- **Found by**: a look at `/myroomavatar` in the running app, on a Linux
+  system without a desktop portal.
+- **Where**: `kyubi-ui`'s `workspace/own_member.rs` and
+  `workspace/attachment_review.rs`, unverified shell.
+- **What goes wrong**: the command, and the button that attaches a file,
+  did nothing and said nothing when the dialog could not open.
+- **Since**: the button since 2026-12-22; the command never landed so.
+- **Would have caught it first**: A lint for `let Ok(Ok(..)) = .. else`
+  that drops an error of the system without a word.
+  ([L](#checks-the-entries-call-for)); not built.
+- **Regression test**: none: the test platform's dialog cannot fail.
+- **Fixed by**: the commit that adds this entry: both say so in the
+  status bar.
+
 ### B690. 2026-12-25, `/join` on several addresses leaves an invitation's history behind
 
 - **Found by**: an agent, merging the background tasks (D680) with
