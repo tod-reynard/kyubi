@@ -143,7 +143,12 @@ draws a neutral tile with the file's type and size, and asks
    click too, except that an image known to be within 8 MiB is fetched
    in place of a thumbnail that is not
    ([verification.md §82](../verification.md#82-image-previews));
-3. the full file only for the media viewer.
+3. the full file only for the media viewer;
+4. for a drawing, that is an image that says it is `image/svg+xml`, the
+   sender's `thumbnail_file` where there is one that loads without a
+   click, else the drawing itself, encrypted or not, up to 1 MiB, and
+   nothing above that, clicked or not
+   ([D931](../architecture.md#decision-records)).
 
 The actor decodes in `kyubi-media` on tokio's blocking pool (as
 `avatar_png` does for avatars), under `image::Limits` (maximum width,

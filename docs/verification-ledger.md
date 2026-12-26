@@ -65431,6 +65431,196 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-26, Received drawings, not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-1
+  to DS-5, in the new module `kyubi-core::decoding::drawing`, for
+  [D930 and D931](architecture.md#decision-records). Specified; the
+  frozen spec is the commit that adds this entry. `request_drawing`,
+  `limit_ms` and `answer_bytes` have stub bodies, which ask for nothing,
+  give no time and let no answer fit. Component 153 is unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model and no subagent.
+
+- **Size**: one token with a type invariant, two constants, five exec
+  functions, two of them written out since they only read a field, four
+  specification functions with the invariant, and three lemmas with
+  empty bodies.
+
+- **Effort**: one session, together with the next entry. The modules in
+  the crate
+  (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module decoding::drawing --verify-module egress::preview --verify-module decoding`)
+  are well formed: 71 verified and 5 errors in 2 minutes 37 s with the
+  build. The five are the stubs, three here and two in the next entry;
+  every lemma verifies as it stands. The doctests of `decoding` pass
+  (14). Clippy finds one thing, an import in `egress::preview` that no
+  stub uses yet. verusfmt 0.7.4 laid the files out. The whole crate's
+  gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DS-1: the literal clauses of `request_drawing`,
+  `DrawingRequest::side` and `DrawingRequest::bytes`,
+  `lemma_ds1_what_may_be_asked_in_values` and
+  `lemma_ds1_a_drawing_is_a_small_picture`. DS-2: the clauses of
+  `answer_bytes` on `Some` and on the number, and
+  `lemma_ds2_answers_in_values`. DS-3: the clause of `limit_ms` with the
+  number. DS-4: the doctests on `DrawingRequest`. DS-5 is the
+  signatures, which have no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. DS-1: (1) a drawing has to be under 1 MiB; (2) the limit is
+  1,000,000 bytes, in the constant; (3) the side has the limit of a
+  shorter one, 2896; (4) or that of the viewer, 2,560; (5) a drawing may
+  be as large as a picture's file. DS-2: (6) only one side is held to
+  the bound; (7) one side has to be just the bound; (8) a side of 0 lets
+  nothing through. These three change the body alone, since the contract
+  names component 153's function. DS-3: (9) 15 seconds, a preview's
+  limit, in the constant. Slips, the body alone: (10) a larger side
+  lowered to 8192; (11) a request always for 640 pixels; (12) three
+  bytes for a pixel; (13) the limit given in seconds. DS-4, each a slip
+  that Verus accepts and a doctest is to catch: (14) `DrawingRequest` is
+  `Clone`; (15) `request_drawing` borrows the permit; (16)
+  `From<DrawingRequest>` for `Request`; (17) the same for `Again`. The
+  specifier tried each on a copy outside the tree, with bodies thrown
+  away since: Verus rejected (1) to (13), each by a literal clause or a
+  lemma, and the doctests caught (14) to (17), applied together. That is
+  the specifier's own check and no independent one.
+
+- **Second check**: none yet: the row "Received drawings" of
+  *Property tests in the shell* and the `TODO.md` item "The tests of
+  received drawings", for somebody who has not read the specification
+  functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D930, D931 and
+  component 153, and against `ask` and `within` of
+  `kyubi_decoder::client`, whose time runs from the handing over of the
+  file. On a copy outside the tree all of it verified with
+  straightforward bodies, one of them with a nonlinear step (78 verified
+  and 0 errors with component 153 and `egress::preview`), so the spec
+  can be met. Each stub fails its contract. Not audited yet (D89). The
+  component is on the high-stakes list; the owner has not read the
+  clauses of DS-1, DS-2 and DS-3.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies, the verus-prover's; what
+  section 161 lists under *Not proved*.
+
+- **Notes**: until the proof lands no drawing is handed to a decoding
+  process.
+
+### 2026-12-26, Image previews, drawings, not verified
+
+- **Component and properties**:
+  [82. Image previews](verification.md#82-image-previews), for
+  [D931](architecture.md#decision-records). New: PI-10, what the preview
+  of a drawing is made from. Reworded, since they now speak of images
+  that are no drawings: PI-1 to PI-4 and PI-6. PI-5, PI-7, PI-8 and PI-9
+  hold for drawings as they stand. Specified and frozen for the fifth
+  time, not proved. The entry before is
+  ["Image previews, a large thumbnail comes first on a click, verified"](#2026-12-22-image-previews-a-large-thumbnail-comes-first-on-a-click-verified).
+
+  What changed: `PreviewImage::drawing`, `PreviewFile::Drawing`, and
+  `spec_drawing_fetch` beside the old rule, which is now
+  `spec_picture_fetch` and has no other change.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, in the session of the entry above, at a
+  reasoning-effort setting of 8. No switch of model and no subagent.
+
+- **Size**: three exec functions, seven specification functions, two of
+  them new, and fourteen lemmas with empty bodies, three of them new.
+
+- **Effort**: the run of the entry above. `preview_fetch` and
+  `preview_limit` fail their contracts: the first has its old body,
+  which answers a drawing as any other image, and the second a stub for
+  the new file, which accepts nothing. `preview_over` and all fourteen
+  lemmas verify as they stand.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: PI-10: the clause of `preview_fetch` on
+  `Drawing`, `!image.drawing` in those on `ServerThumbnail`, `Image` and
+  `NeedsClick` and in the clicked part of that on `SenderThumbnail`, and
+  the second clause on `TooLarge`; the clauses of `preview_limit` and
+  `preview_over` on a drawing;
+  `lemma_pi10_a_click_changes_nothing_about_a_drawing`,
+  `lemma_pi10_a_refused_body_is_answered_as_if_declared` and
+  `lemma_pi10_drawings_in_values`. That other images are answered as
+  before: their values lemmas, with `drawing: false` and no value
+  changed. The rest as in the earlier entries.
+
+- **Mutants**: planned for the independent mutation pass (D84), beside
+  the earlier ones. Misreadings of PI-10, applied to the specification
+  function and the body together: (42) a drawing that is not encrypted
+  is the homeserver's thumbnail; (43) a small drawing comes before its
+  thumbnail; (44) a thumbnail over 8 MiB is fetched on a click; (45) a
+  drawing over 1 MiB waits for a click; (46) a click fetches one; (47) a
+  drawing has to be under 1 MiB; (48) it may have 8 MiB; (49) one of
+  undeclared size waits for a click; (50) one of undeclared size is too
+  large; (51) a plain thumbnail of a drawing is used; (52) an encrypted
+  thumbnail is used for a drawing that is not encrypted; (53) the
+  thumbnail is held to 1 MiB; (54) a drawing that is being sent is
+  fetched; (55) one over 1 MiB is too large before its thumbnail is
+  looked at; (56) the drawing itself is answered as `Image`; (57) its
+  body may have 8 MiB; (58) its limit rises on a click. Slips, the body
+  alone: (59) `preview_over` lets a drawing's body wait for a click;
+  (60) every image that is not encrypted is answered as a drawing; (61)
+  a click lets any thumbnail of a drawing through. The specifier tried
+  each on a copy outside the tree: Verus rejected each slip in the
+  function it changed, and each misreading by a literal clause and by at
+  least one lemma.
+
+- **Second check**: partial. `kyubi-matrix`'s `tests/preview_rules.rs`
+  covers every image that is no drawing, and does not build until it
+  names the new field and the new file. It has nothing of PI-10: the
+  `TODO.md` item "The tests of received drawings".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D931 and
+  `kyubi-matrix`'s `account/previews.rs`. It found that a refused
+  thumbnail can have a drawing wait for a click, once, although no click
+  is needed; the section says when, under *Readings*. On a copy outside
+  the tree all of it verified with a straightforward body and no proof
+  step. Not audited yet (D89). The component is on the high-stakes list;
+  the owner has not read the clauses of PI-10.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies of `preview_fetch` and `preview_limit`
+  for a drawing, the verus-prover's; the shell's calls.
+
+- **Notes**: `kyubi-matrix` does not compile at this commit, since it
+  builds a `PreviewImage` and matches on `PreviewFile`. The session that
+  builds the shell changes it.
+
 ### 2026-12-25, Quick reactions, not verified
 
 - **Component and properties**:

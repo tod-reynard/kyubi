@@ -3332,6 +3332,18 @@ What M6 built is under Done. What is left of the rules in
       core accepts. Done when they fail on bodies that refuse everything
       and pass on the proved ones.
 
+- [ ] The tests of received drawings (DS-1 to DS-5, component 161, and
+      PI-10 of component 82;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by somebody who has not read the specification functions of
+      `kyubi-core::decoding::drawing` and `kyubi-core::egress`'s
+      `preview` (D77), in `kyubi-decoder` and `kyubi-matrix`, written
+      from [D930 and D931](docs/architecture.md#decision-records) and
+      the prose of [§161](docs/verification.md#161-received-drawings)
+      and [§82](docs/verification.md#82-image-previews). What they cover
+      is in the row "Received drawings". Done when they fail on the
+      frozen spec's stubs and pass on the proved bodies.
+
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
       136 and 137;

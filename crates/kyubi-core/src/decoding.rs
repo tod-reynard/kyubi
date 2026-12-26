@@ -26,7 +26,12 @@
 //!
 //! A [`Bound`] is a value of its own, so that one frame of an animation can be
 //! asked for under the same rule as a picture.
+//!
+//! An SVG picture is asked for apart, once and with less time: [`drawing`],
+//! component 161.
 use vstd::prelude::*;
+
+pub mod drawing;
 
 verus! {
 

@@ -151,6 +151,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [153. The decoding process](#153-the-decoding-process)
   - [154. Key badges](#154-key-badges)
+  - [161. Received drawings](#161-received-drawings)
   - [167. What an address says](#167-what-an-address-says)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -232,7 +233,7 @@ attempt, successful or not, is recorded in
 | 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-9 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22. The line of a room's latest message has its sender's name before the message, in every room alike; an emote and a happening begin with the name, and an invitation names nobody ([D452](architecture.md#decision-records)); specified 2026-12-23, changed, audited and verified the same day |
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
-| 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
+| 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-10 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed, frozen again and proved 2026-12-22. An SVG picture is fetched itself, whole, up to 1 MiB, unless its sender's encrypted thumbnail loads without a click, and a click changes nothing about it ([D931](architecture.md#decision-records)); specified 2026-12-26, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 97 | Received files | `kyubi-core::received` | RF-1 to RF-17 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image or its text file, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22; RF-7 amended for text files ([D570](architecture.md#decision-records)) and proved again on 2026-12-23. The bytes of a received file are kept, saved, opened in another program or sent on only under a `FilePermit`, given for one file and one use: the file is whole and, where it has a hash, was compared with it; a mismatch refuses everything; and the store is encrypted, or the user asked ([D841](architecture.md#decision-records)); RF-12 to RF-17 specified and proved 2026-12-25 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
@@ -281,6 +282,7 @@ attempt, successful or not, is recorded in
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 161 | Received drawings | `kyubi-core::decoding::drawing` | DS-1 to DS-5 | A request to draw a received SVG picture is made only under a permit of component 153, for a file of at most 1 MiB and for at most 8192 pixels a side; an answer is believed only when it would be for a picture under the same bound; the process has two seconds; and nothing follows a request but its answer: there is no second one ([D930, D931](architecture.md#decision-records)); specified 2026-12-26, not proved yet |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
@@ -604,7 +606,8 @@ existing one:
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
-| Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
+| Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user), [D931](architecture.md#decision-records) |
+| Whether a received SVG picture is handed to a decoding process, how long that may take over it, and which answer is believed | [161. Received drawings](#161-received-drawings) | [D930, D931](architecture.md#decision-records) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
 | What `enter` or `o` does on a message: the viewer, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
@@ -27160,8 +27163,10 @@ previews, not verified"), and proved on 2026-12-22 (ledger entry "Image
 previews, verified"). The rule for a sender's thumbnail over the auto
 limit was changed after two more audits, frozen again, audited and
 proved later that day (ledger entry "Image previews, a large thumbnail
-comes first on a click, verified"). The missing numbers below 82 belong
-to other branches.
+comes first on a click, verified"). PI-10, the rule for an SVG picture
+([D931](architecture.md#decision-records)), was specified on 2026-12-26
+and is not proved yet (ledger entry "Image previews, drawings, not
+verified"). The missing numbers below 82 belong to other branches.
 
 It does not decide whether a preview loads without a click. That stays
 `media_loads`'s decision ([Previews and media](#previews-and-media),
@@ -27178,10 +27183,10 @@ length says what the preview then is. For an upload still being sent
 
 ```rust
 pub enum SenderThumbnail { Absent, Plain, Encrypted { size: Option<u64> } }
-pub struct PreviewImage { pub pending: bool, pub encrypted: bool,
+pub struct PreviewImage { pub pending: bool, pub encrypted: bool, pub drawing: bool,
                           pub thumbnail: SenderThumbnail,
                           pub size: Option<u64>, pub clicked: bool }
-pub enum PreviewFile { ServerThumbnail, SenderThumbnail, Image }
+pub enum PreviewFile { ServerThumbnail, SenderThumbnail, Image, Drawing }
 pub enum PreviewFetch { Fetch(PreviewFile), Stored, NeedsClick, TooLarge }
 pub enum PreviewOver { NeedsClick, TooLarge }
 pub const PREVIEW_AUTO_BYTES: u64 = 8 * 1024 * 1024;    // proposed, Q355
@@ -27220,6 +27225,12 @@ constants and the three lemmas in values, and no rule.
   `MediaSource` (`content.source`, `info.thumbnail_source`). When an
   event has both `file` and `url`, or both `thumbnail_file` and
   `thumbnail_url`, ruma takes the encrypted one.
+- `drawing` is whether the image message or the sticker declares the
+  type `image/svg+xml` (`info.mimetype`, an `Option<String>` that ruma
+  hands on as it was sent). It is the sender's statement, and what the
+  bytes prove to be is looked at only once they are there. It is false
+  for an avatar, a custom emoji and a pack's picture, and for an event
+  that declares no type.
 - The sizes are `info.size` and `info.thumbnail_info.size`, each an
   `Option<UInt>` from 0 to 2^53 - 1. They are the sender's statements
   and can be false, which is why `preview_limit` exists. The core
@@ -27262,8 +27273,9 @@ constants and the three lemmas in values, and no rule.
 
 **Properties.**
 
-PI-1 to PI-4 are about an image that is not a pending upload; PI-8 is
-about one that is.
+PI-1 to PI-4 are about an image that is neither a pending upload nor a
+drawing; PI-8 is about a pending upload, and PI-10 about a drawing that
+is none. PI-5 to PI-7 and PI-9 are about all of them.
 
 - PI-1. An image that is not encrypted. Its preview is always the
   homeserver's thumbnail of it, never the whole file, whatever thumbnail
@@ -27321,17 +27333,18 @@ about one that is.
   also always satisfies `media_loads` (EG-24), a click on a preview that
   is not `TooLarge` always leads to a fetch or a read. The property is a
   relation: `lemma_pi5_a_click_only_adds`.
-- PI-6. The limits. No encrypted image and no sender's thumbnail
-  *declared* above the click limit is fetched, nor one declared above
-  the auto limit without a click (PI-2 to PI-4). A file of undeclared or
-  falsely declared size is downloaded whole, and refused before it is
-  kept or decoded when its body is over its limit. That limit,
-  `preview_limit`, is the click limit for the sender's thumbnail and the
-  image itself on a click, and for a pending upload always; the auto
-  limit for those two without a click, and for the homeserver's
-  thumbnail always; and 0 for the two answers that fetch nothing. A body
-  of exactly the limit is accepted. Second statements: the literal
-  clauses; `lemma_pi6_limits_in_values`, the limits as numbers; and
+- PI-6. The limits, but for that of a drawing itself, which is PI-10's.
+  No encrypted image and no sender's thumbnail *declared* above the
+  click limit is fetched, nor one declared above the auto limit without
+  a click (PI-2 to PI-4). A file of undeclared or falsely declared size
+  is downloaded whole, and refused before it is kept or decoded when its
+  body is over its limit. That limit, `preview_limit`, is the click
+  limit for the sender's thumbnail and the image itself on a click, and
+  for a pending upload always; the auto limit for those two without a
+  click, and for the homeserver's thumbnail always; and 0 for the two
+  answers that fetch nothing. A body of exactly the limit is accepted.
+  Second statements: the literal clauses; `lemma_pi6_limits_in_values`,
+  the limits as numbers; and
   `lemma_pi6_a_declared_size_is_within_the_limit`, the relation that a
   file chosen by a true declared size is never refused after its fetch,
   and that a click never lowers a limit.
@@ -27368,6 +27381,29 @@ about one that is.
   reading on a falsely declared image below, which the lemma states; and
   `lemma_pi6_limits_in_values`, with the lengths on either side of the
   click limit.
+- PI-10. A drawing: an SVG picture, by what the message declares, that
+  is no pending upload ([D931](architecture.md#decision-records)). Its
+  preview is the sender's thumbnail exactly where the drawing and the
+  thumbnail are both encrypted and the thumbnail's declared size is
+  absent or at most the auto limit, that is where it would be that of
+  any other image without a click (PI-2). Otherwise it is the drawing
+  itself, encrypted or not, when its declared size is absent or at most
+  1 MiB (1,048,576 bytes, component 161's `MOST_DRAWING_BYTES`), and
+  `TooLarge` when that is more. It is never the homeserver's thumbnail,
+  which none can make. A click changes nothing: the answer is the same
+  with one, and never `NeedsClick`. The body of the drawing itself is
+  held to 1 MiB, clicked or not, and one over it is too large. Second
+  statements: the literal clauses of `preview_fetch` on `Drawing` and on
+  `TooLarge` for a drawing, and `!image.drawing` in those on the answers
+  that no drawing gets; the literal clauses of `preview_limit` and
+  `preview_over` on `Drawing`;
+  `lemma_pi10_a_click_changes_nothing_about_a_drawing`, the relation to
+  a click, and to the same message if it declared another type;
+  `lemma_pi10_a_refused_body_is_answered_as_if_declared`, the relation
+  that a refused body, the drawing's or its thumbnail's, leads to what
+  its length would have if it had been declared, and never to a wait;
+  and `lemma_pi10_drawings_in_values`, with the sizes on either side of
+  both limits.
 
 **Readings**, where the design is silent:
 
@@ -27442,6 +27478,26 @@ about one that is.
   thumbnail, since only the image itself is too large.
 - A size of exactly a limit is within it, and a declared size of 0 is a
   known size.
+- **Drawings** (PI-10). A drawing's thumbnail over the auto limit counts
+  as none, on a click too: D931 takes the thumbnail only where it loads
+  without a click, and the drawing itself, at most 1 MiB, is the smaller
+  download.
+- A drawing's plain thumbnail is not used, as no image's is (PI-2), and
+  an encrypted thumbnail of a drawing that is not encrypted is not
+  either.
+- A drawing whose encrypted thumbnail is used is shown also when the
+  drawing itself is declared larger than 1 MiB, as with any image.
+- A pending drawing is held to the click limit by PI-6, since it is read
+  from the store and not fetched. DS-1 then draws none over 1 MiB. So
+  the user's own drawing over 1 MiB is not drawn while it is being sent,
+  and is too large after that.
+- A sender's thumbnail of undeclared or falsely declared size whose body
+  is over the auto limit waits for a click by PI-9, also a drawing's:
+  `preview_over` is not told that it is one. Asked again with the length
+  that was measured, `preview_fetch` gives the drawing itself or
+  `TooLarge`, clicked or not. So the shell can ask again at once in
+  place of waiting. If it does not, one click is asked for that was not
+  needed, and where the drawing is over 1 MiB that click brings nothing.
 - When a fetch fails, no other file takes its place: `preview_fetch` is
   not told of it. An image whose encrypted thumbnail is broken has no
   preview, also on a click. The media viewer, which fetches the image
@@ -27452,12 +27508,13 @@ server and with the same `clicked`, refuses a body over the limit, and
 calls `preview_limit` and `preview_over` with the answer, the click and
 the body of the same preview. That a fetch succeeds: on a slow route it
 times out. That it sets `pending` for nothing but the account's own
-local echo. That it passes as `size` the length it measured of a refused
-image body in place of `info.size`, as the thumbnail's `size` that of a
-refused thumbnail, and never the one for the other or another image's.
-That the declared sizes are true. That the download stops at the limit:
-it does not, see *What the shell supplies*. What the decoder does with a
-body within the limit (`image::Limits`, Q355).
+local echo. That `drawing` is set as D931 says. That it passes as `size`
+the length it measured of a refused image body in place of `info.size`,
+as the thumbnail's `size` that of a refused thumbnail, and never the one
+for the other or another image's. That the declared sizes are true. That
+the download stops at the limit: it does not, see
+*What the shell supplies*. What the decoder does with a body within the
+limit (`image::Limits`, Q355).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -40103,6 +40160,128 @@ timer) fail both contracts.
 
 **Effort.** The ledger entry gives it.
 
+### 161. Received drawings
+
+**Purpose.** Kyubi draws the SVG pictures people send, each in a
+decoding process of its own
+([D930, D931](architecture.md#decision-records)). When such a *drawing*
+may be handed over, how long the process may take, and which answer is
+believed are choices over plain data, so under D15 the core makes them:
+`kyubi-core::decoding::drawing`, specified on 2026-12-26 by the
+verus-specifier (ledger entry "Received drawings, not verified"), not
+proved yet. It stands on [component 153](#153-the-decoding-process),
+whose rules for pictures are as they were: a drawing takes one of its
+permits, and gets a request that is no picture's. Which file a drawing's
+preview is fetched from is [component 82](#82-image-previews), PI-10.
+
+*Sketch (as frozen):*
+
+```rust
+pub const MOST_DRAWING_BYTES: u64 = 1_048_576;
+pub const DRAWING_LIMIT_MS: u64 = 2_000;
+pub struct DrawingRequest { /* private */ }
+pub fn request_drawing(permit: DecodePermit, side: u32, bytes: u64) -> (r: Option<DrawingRequest>);
+impl DrawingRequest {
+    pub fn side(&self) -> (side: u32);
+    pub fn bytes(&self) -> (bytes: u64);
+    pub fn limit_ms(&self) -> (limit: u64);
+    pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>);
+}
+```
+
+`DrawingRequest` is a token: it has private fields and no `Clone`.
+
+**The caller** is `kyubi_decoder::client`, in the same feature. What the
+shell is to do, beside what section 153 says of every request:
+
+- **It takes the bytes for a drawing** where they are text whose first
+  character that is no white space is `<`
+  ([D931](architecture.md#decision-records)), whatever the message
+  declares, and asks `request_drawing` for them and `request` for
+  everything else.
+- **`side`** is 640 for a message and 2,560 for the viewer.
+- **`limit_ms` runs from the moment the file is handed over** to the
+  last byte of the pixels. The start of a process does not count.
+- **A request that got no whole answer ends the matter.** The drawing is
+  shown as a file, and is not asked for again by itself: the shell
+  remembers it as it does a refused picture. Kyubi's own lack, of a
+  process or of memory, is no such end, as in section 153.
+
+**Properties.** DS-1, DS-2 and DS-3 are the ones for the owner to read:
+a wrong DS-1 hands a hostile file to a decoder that can reach the user's
+data, a wrong DS-2 believes a process that was taken over, and a wrong
+DS-3 lets a tiny file hold up the pictures that wait.
+
+- DS-1. What may be asked. For a file of at most 1 MiB (1,048,576
+  bytes), a drawing with neither side over a bound of at most 8192
+  pixels; for nothing beyond either limit; with the side and the length
+  that were given; and only under a permit, so only of a process that
+  DC-1 lets through. What is beyond them is not drawn at all. Second
+  statements: the literal clauses of `request_drawing`, on when there is
+  a request, on what it asks and on the permit's report;
+  `DrawingRequest::side` and `DrawingRequest::bytes`, which say for
+  every request that it is within the limits;
+  `lemma_ds1_what_may_be_asked_in_values`; and
+  `lemma_ds1_a_drawing_is_a_small_picture`, the relation to what may be
+  asked for as a picture.
+- DS-2. Which answers fit, and how many bytes follow. Exactly the
+  answers that fit a picture asked for under `Longer` of the same side
+  (DC-4, DC-5): at least one pixel each way and neither side over the
+  bound. Four bytes follow for each pixel, never more than 256 MiB.
+  Second statements: the two literal clauses of
+  `DrawingRequest::answer_bytes`, and `lemma_ds2_answers_in_values`.
+- DS-3. How long it may take: two seconds, the same for every drawing.
+  Second statement: the literal clause of `DrawingRequest::limit_ms`.
+- DS-4. A drawing is asked for once. Nothing takes a `DrawingRequest` by
+  value: there is no `Again` for it, `after_unanswered` and
+  `request_again` refuse it, it cannot be copied, and it becomes no
+  picture's request. The permit is spent on it, so the process gets no
+  second file. The types hold this, checked by the Rust compiler and not
+  by the prover, as in DC-10. Second statement: the eight doctests on
+  `DrawingRequest`. One uses every function that the others name, and
+  seven must not compile: two drawings under one permit, a picture after
+  a drawing, a copy, `after_unanswered` and `request_again` with a
+  drawing, and a drawing made a `Request` or an `Again`.
+- DS-5. Totality. No function has a precondition, none panics or
+  overflows, and each depends on its arguments alone.
+
+**Readings chosen**, where D930 and D931 are silent or leave room:
+
+- **The side may be as large as a picture's**, 8192, and not only the
+  2,560 of the viewer, since D930 has a larger view drawn anew. How long
+  a drawing of that size takes was not measured; what is too slow has no
+  answer after two seconds.
+- **An answer smaller than what was asked for fits.** D931 has the
+  longer side be just what was asked for, which is what an honest
+  process does. The core does not hold it to that: a smaller answer
+  costs nothing, and a process that was taken over can show what it
+  likes at the right size too.
+- **A larger side is refused, not lowered, an empty file may be asked
+  for, a side of 0 counts as 1, and a permit is spent also where there
+  is no request**, all as for a picture.
+- **Exactly 1 MiB is not too large.**
+- **The two seconds are the whole exchange**, from the first byte of the
+  question to the last pixel. A picture's limit is counted so too.
+- **The limits bind what is drawn, not what was declared.** A file that
+  no message calls a drawing is one by its bytes, and has 1 MiB and two
+  seconds like any other.
+
+**Not proved.**
+
+- What section 153 lists there of the permit, the report and the
+  process.
+- That the bytes are looked at as D931 says, and by nothing but that. It
+  is the shell's, although it is a choice over plain data, because D931
+  does not say what counts as text and as white space, nor what is to
+  become of a byte order mark or of UTF-16.
+- That the shell ends the process after `limit_ms`, and that it asks for
+  a drawing no second time. DS-4 leaves it no value to do so with, but a
+  new permit and the same bytes would be a new question.
+- That the process reaches nothing that the drawing names, draws what
+  the file says, and draws it at the size asked for.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 165. Quick reactions
 
 **Purpose.** Which quick reactions are offered for a message, which one
@@ -40702,6 +40881,7 @@ island lands.
 | How the list of devices follows the store | `kyubi-matrix` | Partly there: `tests/exposure.rs` tests the shell's `renewed`, which PD-15 and PD-16 replace, and was written before them. An open item of [TODO.md](../TODO.md) ("The tests of when an account is connected"), by neither Verus role ([D77](architecture.md#decision-records)): random lists of up to six devices of a few keys and names, some twice, against a model over the standard library's maps, for which devices there are, their order, and where each name and signature comes from |
 | When an account is connected | `kyubi-matrix` for the accounts, `kyubi-ui` for the profiles | Not built: `kyubi-core::connect_when` is specified, audited and proved (2026-12-23), and the shell that calls it has tests of its own (`tests/pausing.rs`, `workspace/pausing_tests.rs`, `workspace/stage_tests/apart.rs`). An open item of [TODO.md](../TODO.md) ("The tests of when an account is connected"), by neither Verus role ([D77](architecture.md#decision-records)), written from D594 to D596 and the prose of CW-1 to CW-18 without reading the module's specification functions: `begin`, `connects`, `after_act` and `after_restart` over every input, each list built through a `match` with no wildcard, against tables written from D594, D595, D541 and component 18's edges; `idle` in every state, around its limit and a quarter more, looked at again with the same seed, with the clock put back and at the ends of the numbers; `wait_ms` over random seeds and bounds, both ways round; and `Connections` over random runs of every step with up to five profiles in random groups that overlap, against a model that keeps for each profile when it began and ended: never two of a group together but where a change of the groups found them so, no start sooner than the bound but by *Connect now*, no profile disconnected or connected that nobody asked for, never two that wait nor two starts at one moment without a wish between them, also where the clock jumps past every wait, `ends` naming every wish that is over, the disconnects of one yes once each within ten seconds with one at once, and `held` right at every step; and in the shell, with a clock that is moved by hand, that a resume acts on no two accounts and on no account and the profile that waits in one moment, and that a profile that waits is left when it is removed |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
+| Received drawings | `kyubi-decoder` for DS-1 to DS-4, `kyubi-matrix` for PI-10 | Not built: an open item of [TODO.md](../TODO.md) ("The tests of received drawings"), planned with the shell and by somebody who has not read the specification functions ([D77](architecture.md#decision-records)), from D930, D931 and the prose of DS-1 to DS-5 and PI-10: `request_drawing` over lengths and sides at and around each limit; every answer's size at and around each edge, and that what the drawing code gives for wide, high and square drawings at 640 and 2,560 pixels fits; the limit in time; that a stand-in process which never answers is asked once and ended after two seconds, and one that ends at once is asked once; and in `tests/preview_rules.rs` every image as a drawing too, with 1 MiB and one byte either side of it among the sizes |
 | The decoding process | `kyubi-media` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the decoding process's decisions"), by neither Verus role and by somebody who has not read `decoding`'s specification functions ([D77](architecture.md#decision-records)), from D841, D850 and the prose of DC-1 to DC-10: `started` with no report and with all 64 reports of kyubi's version and of others, built through a `match` with no wildcard arm; `request` over lengths and sides at and around each limit; `Request::answer_bytes` over sizes at and around each edge against a comparison in 128-bit numbers written from the two sentences on the bound, and over what `kyubi-media`'s own shrinking gives for random pictures and the sides kyubi asks for, all of which must fit; `after_unanswered` over every end of a first and of a second request; and random runs of starts and times against the waits of D850 written out as a table, among them starts that overlap, counted in the order they end. The doctests of DC-10 stand in `decoding` itself |
 | Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
 | Folders and moves of the keys (ST-23 to ST-30) | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-30 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 36 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; `old_keys_file_step` over every input with 0, 6, 7, 8 days and the greatest number, and with the functions of a start on a model of a root and of a keyring that keeps, forgets or does not open on some days, day after day from a move on, with accounts added in between and a second move to a passphrase, where no registry is ever set aside, no key is lost that an old file held while the place of the keys lacks it, an account added since the move is open whenever the keyring is and has not forgotten the state key, and once a new `keys.enc` has opened that holds a key for every account no file stays that opens with an earlier passphrase; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
