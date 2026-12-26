@@ -308,7 +308,7 @@ impl Library {
 
     /// The theme an id in the settings names.
     pub fn named(&self, id: &str) -> Option<&Kept> {
-        // The user's own come first in the list, as TK-1 wants it.
+        // The user's own come first in the list, as TV-1 wants it.
         self.themes.iter().find(|t| t.id == id)
     }
 

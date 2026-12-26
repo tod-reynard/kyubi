@@ -1658,6 +1658,25 @@ impl Workspace {
         self.data_revision += 1;
     }
 
+    /// The key context of members panel `panel`: `chat_asking` while it asks
+    /// about a new direct chat, `members_marked` while somebody is marked and
+    /// `members_banned` while it lists who is banned, since `u` and `shift-u`
+    /// open a profile anywhere else in it.
+    pub(super) fn members_key_context(&self, panel: u64) -> &'static str {
+        if self.member_chat_asking(panel) {
+            return "Navigation Members chat_asking";
+        }
+        let state = self.members.panels.get(&panel);
+        let marked = state.is_some_and(|s| !s.marked.is_empty());
+        let banned = state.is_some_and(|s| s.membership == Membership::Banned);
+        match (marked, banned) {
+            (false, false) => "Navigation Members",
+            (true, false) => "Navigation Members members_marked",
+            (false, true) => "Navigation Members members_banned",
+            (true, true) => "Navigation Members members_marked members_banned",
+        }
+    }
+
     /// Whether members panel `panel` asks about a new direct chat.
     pub(super) fn member_chat_asking(&self, panel: u64) -> bool {
         self.members
@@ -2072,11 +2091,7 @@ impl Workspace {
         let Some(focus) = self.sidebar_focus(p) else {
             return div().into_any_element();
         };
-        let context = if self.member_chat_asking(p) {
-            "Navigation Members MembersSidebar chat_asking"
-        } else {
-            "Navigation Members MembersSidebar"
-        };
+        let context = format!("{} MembersSidebar", self.members_key_context(p));
         let region = self
             .sidebar_box(
                 panel,
@@ -2088,7 +2103,7 @@ impl Workspace {
             .role(Role::Complementary)
             .aria_label("Members")
             .accessibility_id(self.members_id(p))
-            .key_context(context);
+            .key_context(gpui::KeyContext::parse(&context).unwrap_or_default());
         let close = self.icon_button(
             format!("{}.close", self.members_id(p)),
             Icon::Close,

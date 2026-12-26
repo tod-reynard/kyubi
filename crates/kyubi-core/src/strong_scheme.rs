@@ -9,7 +9,7 @@
 //! [`strengthen`] once, and puts each answer back in its place.
 //!
 //! The mix, the contrast and the search for a readable colour are those of
-//! [`crate::theme_lookup`] (TK-6 to TK-8), in integers.
+//! [`crate::theme_lookup`] (TV-6 to TV-8), in integers.
 use crate::appearance::ThemeMode;
 use crate::rich_text::Rgb;
 #[cfg(verus_only)]
@@ -81,7 +81,7 @@ pub closed spec fn spec_grounds(grounds: Seq<Rgb>, mode: ThemeMode) -> Seq<Rgb> 
 }
 
 /// HC-2. A colour moved by the fewest steps to a contrast on every one of
-/// `backs` (TK-8), and the colour itself where no mix has it.
+/// `backs` (TV-8), and the colour itself where no mix has it.
 pub closed spec fn spec_moved(colour: Rgb, backs: Seq<Rgb>, need: Contrast) -> Rgb {
     match spec_readable(colour, backs, need) {
         Some(found) => found,
@@ -334,9 +334,9 @@ fn move_fill(
 /// is a light or a dark one.
 ///
 /// - HC-1: every ground is mixed two thirds of the way, 170 of 255 steps, to
-///   white in a light scheme and to black in a dark one (TK-6).
+///   white in a light scheme and to black in a dark one (TV-6).
 /// - HC-2: every text is then moved by the fewest steps to 7:1 on every new
-///   ground, as [`crate::theme_lookup::readable`] does (TK-8). One that has
+///   ground, as [`crate::theme_lookup::readable`] does (TV-8). One that has
 ///   it is not changed.
 /// - HC-3: every line likewise, to 4.5:1.
 /// - HC-4: every colour that fills something likewise, to 7:1, and then the
@@ -444,7 +444,7 @@ pub fn strengthen(scheme: &SchemeColours, mode: ThemeMode) -> (r: SchemeColours)
     SchemeColours { grounds, texts, lines, fills }
 }
 
-/// HC-2 to HC-5. The contrast of the search (TK-7) is the one said in
+/// HC-2 to HC-5. The contrast of the search (TV-7) is the one said in
 /// luminances.
 proof fn lemma_reads_is_has(fore: Rgb, backs: Seq<Rgb>, need: Contrast)
     ensures
@@ -479,7 +479,7 @@ proof fn lemma_a_third_is_left(ground: Rgb, mode: ThemeMode)
     lemma_tk6_a_mix_is_the_nearest(ground.blue as int, SHARE as int);
 }
 
-/// TK-6. A channel mixed with fewer steps lies between what more steps make
+/// TV-6. A channel mixed with fewer steps lies between what more steps make
 /// of it with black and with white.
 proof fn lemma_fewer_steps_move_less(channel: int, fewer: int, steps: int)
     requires

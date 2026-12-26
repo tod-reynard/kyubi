@@ -114,6 +114,7 @@ mod create_join_tests;
 mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod deed_dialog;
+mod device_blocks;
 mod devices_sheet;
 mod dividers;
 mod draft_text;
@@ -173,6 +174,8 @@ pub use requests::RequestsSnap;
 mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+#[cfg(test)]
+mod kept_tasks_tests;
 mod keys_mark;
 pub(crate) mod labels;
 mod landing;
@@ -249,6 +252,7 @@ mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
 mod people_commands;
+mod quick_reactions;
 mod quiet;
 mod reading;
 #[cfg(test)]
@@ -261,6 +265,8 @@ mod rich_rows;
 mod room_commands;
 pub use room_commands::RoomsSnap;
 pub use room_commands::actions as room_commands_actions;
+pub use tasks::actions as tasks_actions;
+pub use tasks::{TaskSnap, TasksSnap};
 mod room_info;
 mod room_picker;
 mod room_settings;
@@ -311,6 +317,8 @@ mod stickers;
 pub(crate) mod switcher;
 #[cfg(test)]
 mod taskbar_tests;
+mod tasks;
+mod tasks_view;
 mod text_dialog;
 mod text_line;
 mod text_page;
@@ -728,6 +736,8 @@ pub struct Workspace {
     room_info: room_info::RoomInfoUi,
     /// The person views (`person.rs`).
     person: person::PersonUi,
+    /// The acts on people's devices (D444).
+    blocks: device_blocks::DeviceBlocks,
     /// What the person views take from the profile's other accounts.
     through: shared_rooms::ThroughUi,
     /// The source panels (`source.rs`).
@@ -802,6 +812,8 @@ pub struct Workspace {
     landing: landing::LandingUi,
     /// The privacy dashboard (`privacy.rs`, D590).
     privacy: privacy::PrivacyUi,
+    /// The background tasks of the window's profile (`tasks.rs`).
+    tasks: tasks::TasksUi,
     /// The theme editor (`theme_editor.rs`, D889).
     theme_editor: theme_editor::ThemeEditorUi,
     /// The window, which a notification's tag names.
@@ -1009,6 +1021,7 @@ impl Workspace {
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
             person: person::PersonUi::default(),
+            blocks: device_blocks::DeviceBlocks::default(),
             through: shared_rooms::ThroughUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
@@ -1043,6 +1056,7 @@ impl Workspace {
             inbox: inbox::InboxUi::default(),
             landing: landing::LandingUi::default(),
             privacy: privacy::PrivacyUi::new(cx),
+            tasks: tasks::TasksUi::new(cx.background_executor().now()),
             theme_editor: theme_editor::ThemeEditorUi::default(),
             window: window.window_handle().window_id(),
             session,
@@ -1380,6 +1394,8 @@ impl Workspace {
             + self.rests.pending()
             + self.account_page.waiting()
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
+        // Of a command that the user paused nothing is awaited.
+        let busy = busy.saturating_sub(self.tasks.held());
         (busy, self.data_revision)
     }
 
@@ -1610,6 +1626,7 @@ impl Workspace {
             rooms: eyeball_im::Vector::new(),
             timelines: HashMap::new(),
             typing: HashMap::new(),
+            most_used: Vec::new(),
             redact_rights: HashMap::new(),
             held: HashMap::new(),
             spaces: eyeball_im::Vector::new(),
@@ -1685,6 +1702,11 @@ impl Workspace {
             .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
             .collect();
         self.features.settings_changed(&accounts, cx);
+        for model in self.accounts.iter().filter(|m| !m.removed) {
+            // It may be set to count no reactions now (D516). A stopped one
+            // looks when it starts.
+            let _stopped = model.handle.command(Command::LookAtReactionUses);
+        }
         // A setting may change what the rows show
         // (`timeline.unsupported_events`).
         for index in 0..self.accounts.len() {
@@ -3144,6 +3166,7 @@ impl Workspace {
             PanelKind::View(ViewKind::PrivacyDashboard) => {
                 Some(ModelSnap::Privacy(self.privacy_snap()))
             }
+            PanelKind::View(ViewKind::Tasks) => Some(ModelSnap::Tasks(self.tasks_snap())),
             PanelKind::View(ViewKind::ThemeEditor) => {
                 Some(ModelSnap::ThemeEditor(self.theme_editor_snap(cx)))
             }
@@ -3468,10 +3491,7 @@ impl Workspace {
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
                 PanelKind::Event(..) => "EventPanel",
-                PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
-                    "Navigation Members chat_asking"
-                }
-                PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Members(..) => self.members_key_context(panel.raw()),
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
                 PanelKind::Manage(..) => "Manage",
@@ -3479,6 +3499,9 @@ impl Workspace {
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
                 PanelKind::Person(..) if self.person_chat_asking(panel.raw()) => {
                     "Navigation Person chat_asking"
+                }
+                PanelKind::Person(..) if self.person_block_asking(panel.raw()) => {
+                    "Navigation Person block_asking"
                 }
                 PanelKind::Person(..) => "Navigation Person",
                 PanelKind::Verification(account) => self.verification_key_context(account),
@@ -3502,9 +3525,9 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, the inbox, a timeline, a thread, the members,
-                // a search, a room's info, a person, the settings and a space's
-                // rooms run to the panel's edges.
+                // The navigator, the inbox, the background tasks, a timeline, a
+                // thread, the members, a search, a room's info, a person, the
+                // settings and a space's rooms run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
@@ -3512,6 +3535,7 @@ impl Workspace {
                             ViewKind::Navigator
                                 | ViewKind::Notifications
                                 | ViewKind::PrivacyDashboard
+                                | ViewKind::Tasks
                                 | ViewKind::ThemeEditor
                         ) | PanelKind::Timeline(..)
                             | PanelKind::Thread(..)
@@ -3645,6 +3669,9 @@ impl Workspace {
                 PanelKind::View(ViewKind::PrivacyDashboard) => {
                     body.child(self.render_privacy(panel))
                 }
+                PanelKind::View(ViewKind::Tasks) => body
+                    .child(self.render_tasks(panel, cx))
+                    .children(self.render_rooms_question(panel.raw(), view)),
                 PanelKind::View(ViewKind::ThemeEditor) => {
                     body.child(self.render_theme_editor(panel, cx))
                 }
@@ -4152,6 +4179,7 @@ impl Render for Workspace {
         self.reconcile_source();
         self.reconcile_log(window, cx);
         self.refresh_inbox();
+        self.refresh_tasks(cx);
         self.read_inbox_invitations(cx);
         self.settle_landing(cx);
         self.update_receipts(window, cx);
@@ -4171,6 +4199,7 @@ impl Render for Workspace {
         let centre_root = zoomed.or_else(|| self.layout.root(Region::Centre));
         let centre = centre_root.map(|root| self.render_node(root, None, win, cx));
         self.time_message(window, cx);
+        self.tasks_drawn(cx);
         Self::drag_root(div().id("workspace"), cx)
             // The digits of a count, wherever no field takes them (D563).
             .on_key_down(cx.listener(|this, event, window, cx| {
@@ -5121,6 +5150,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
                 this.react(a.key.clone(), w, cx);
             }))
+            .on_action(cx.listener(|this, a: &accounts::QuickReact, w, cx| {
+                this.quick_react(a.nth, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &pooled_row::Continue, w, cx| {
                 this.confirm_continue(w, cx);
             }))
@@ -5142,6 +5174,7 @@ impl Render for Workspace {
             )
             .map(|root| inbox::on_actions(root, cx))
             .map(|root| privacy::on_actions(root, cx))
+            .map(|root| tasks::on_actions(root, cx))
             .map(|root| theme_editor::on_actions(root, cx))
             .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
                 this.mute(a, w, cx);
@@ -5447,6 +5480,39 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &person::actions::CancelChat, _, cx| {
                 this.cancel_person_chat(cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectNextDevice, _, cx| {
+                    this.step_device(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectPreviousDevice, _, cx| {
+                    this.step_device(Step::Prev, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &person::actions::BlockDevice, _, cx| {
+                    this.ask_to_block(a.device, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &person::actions::BlockHere, _, cx| {
+                this.answer_block(device_blocks::BlockAnswer::Here, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockForAll, _, cx| {
+                    this.answer_block(device_blocks::BlockAnswer::All, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockForOthers, _, cx| {
+                    this.answer_block(device_blocks::BlockAnswer::Others, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::CancelBlock, _, cx| {
+                    this.cancel_block(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &person::actions::Verify, w, cx| {
                 this.verify_person(w, cx);
             }))
@@ -6125,6 +6191,7 @@ impl Render for Workspace {
             )
             // Heard, and drawn as nothing, also while the bar is hidden.
             .child(self.render_announcer())
+            .child(self.render_tasks_said())
             .children(self.vim_spoken())
             .children(self.render_status_bar(cx))
             .child(self.which_key.clone())
@@ -6191,9 +6258,14 @@ async fn drain_events(
             current
         });
         if !applied.unwrap_or(false) {
-            break;
+            return;
         }
     }
+    let _gone = this.update(cx, |this, cx| {
+        if this.reroutes.run_of(index) == run {
+            this.actor_gone(index, cx);
+        }
+    });
 }
 
 impl Workspace {
@@ -6240,7 +6312,7 @@ impl Workspace {
                 room,
                 answer,
             } => {
-                this.preview_answered(index, room, preview, answer);
+                this.preview_answered(index, room, preview, answer, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::TextPreview { file, room, answer } => {
@@ -6482,6 +6554,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.previews_let_go(index, cx);
                 this.texts.ask_again(Some(index));
                 this.file_facts.ask_again(Some(index), None);
                 this.packs.ask_again(index);

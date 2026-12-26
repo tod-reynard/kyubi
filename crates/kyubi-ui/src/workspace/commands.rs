@@ -162,6 +162,10 @@ impl Workspace {
                 let names = shown.map(|r| self.reaction_of(panel.raw(), r).name);
                 names.map(String::from).collect()
             }),
+            quick_reactions: match self.messages_at(panel) {
+                Some(at) if row.is_some() => self.quick_offers(at, cx),
+                _ => Vec::new(),
+            },
             failed_invite: self.focused_timeline().is_some_and(|(_, account, room)| {
                 !self.failed_invites_snap(account, room).is_empty()
             }),
@@ -324,6 +328,26 @@ impl Workspace {
             &["notifications::LookFurther"],
         );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
+        let task = self.task_offers(None);
+        let offers = |of: fn(&kyubi_core::tasks::Offers) -> bool| {
+            task.as_ref().is_some_and(|(offers, _)| of(offers))
+        };
+        needs(offers(|o| o.hold || o.go_on), &["tasks::TogglePause"]);
+        needs(offers(|o| o.end), &["tasks::Cancel"]);
+        needs(offers(|o| o.again), &["tasks::TryAgain"]);
+        needs(task.as_ref().is_some_and(|t| t.1), &["tasks::Clear"]);
+        let row = self.tasks.selected_row().is_some();
+        needs(
+            row,
+            &["tasks::OpenSelected", "tasks::Unfold", "tasks::Fold"],
+        );
+        let (pauses, goes_on, clears) = self.tasks.offered();
+        needs(pauses || goes_on, &["tasks::TogglePauseAll"]);
+        needs(clears, &["tasks::ClearFinished"]);
+        needs(
+            self.goes_to_background(panel.raw()),
+            &["tasks::ToBackground"],
+        );
         needs(
             self.privacy_can_act(),
             &["privacy::Fix", "privacy::Dismiss"],
@@ -452,6 +476,13 @@ impl Workspace {
             person.rooms,
             &["person::SelectNextRoom", "person::SelectPreviousRoom"],
         );
+        needs(
+            person.devices,
+            &["person::SelectNextDevice", "person::SelectPreviousDevice"],
+        );
+        needs(person.blocks, &["person::BlockDevice"]);
+        needs(person.asks_all, &["person::BlockForAll"]);
+        needs(person.asks_others, &["person::BlockForOthers"]);
         needs(self.mutual_selected(), &["person::OpenRoom"]);
         needs(self.mutual_has_others(), &["person::NextAccount"]);
         let offered = self.membership_offers();

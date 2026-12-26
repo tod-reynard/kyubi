@@ -484,8 +484,8 @@ impl Workspace {
             div()
                 .flex_none()
                 .px(scaled(14.))
-                .pt(scaled(6.))
-                .pb(scaled(10.))
+                .pt(spaced(6.))
+                .pb(spaced(10.))
                 .child(bar)
                 .into_any_element(),
         )

@@ -3873,7 +3873,7 @@ pub(crate) proof fn lemma_hs7_the_luminance_of_888888()
 
 /// HS-7, in values: the linear values on both sides of the greys that WCAG's
 /// ratios set on white and on black, for the worked examples of
-/// `crate::theme_lookup` (TK-8).
+/// `crate::theme_lookup` (TV-8).
 pub(crate) proof fn lemma_hs7_linear_at_wcags_greys()
     ensures
         spec_linear(0x59) == 999,
@@ -3890,7 +3890,7 @@ pub(crate) proof fn lemma_hs7_linear_at_wcags_greys()
 }
 
 /// HS-7, in values: the linear values beside the greys that the security
-/// marks of `crate::theme_lookup` become in its worked examples (TK-10), and
+/// marks of `crate::theme_lookup` become in its worked examples (TV-10), and
 /// of `#888888`.
 pub(crate) proof fn lemma_hs7_linear_at_the_marks_greys()
     ensures

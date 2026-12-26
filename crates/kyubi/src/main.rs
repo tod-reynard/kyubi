@@ -55,6 +55,7 @@ use std::time::Duration;
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_core::storage::{KeyStorage, OldFileStep, PassphraseStart};
+use kyubi_decoder::{Decoder, Program};
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, KeyExchange, ReceiveFrom, SendTo, Threading};
@@ -469,6 +470,12 @@ fn tor_service(
             },
         )
     }))
+}
+
+/// What decodes received pictures: `kyubi-decoder` beside the running
+/// executable (D850). Without the executable's own path no picture is shown.
+fn picture_decoder() -> Decoder {
+    Program::beside_executable().map_or_else(|_unknown| Decoder::default(), Decoder::new)
 }
 
 /// Whether the account of `context` waits its own random time before it
@@ -1412,6 +1419,7 @@ impl Start {
             manager
                 .with_detect_environment(detect_environment)
                 .with_room_settings(sender)
+                .with_decoder(picture_decoder())
                 // The window tells the pool `key_pool.enabled` for each
                 // profile (kyubi-ui, when an account starts and after a
                 // settings write).

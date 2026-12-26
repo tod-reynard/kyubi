@@ -13,7 +13,7 @@
 //! system's accent colour.
 //!
 //! What lies behind may be any colour. The contrast and the mix are those of
-//! [`crate::theme_lookup`] (TK-6 and TK-7), in integers.
+//! [`crate::theme_lookup`] (TV-6 and TV-7), in integers.
 use crate::rich_text::{Rgb, luminance};
 #[cfg(verus_only)]
 use crate::rich_text::{
@@ -558,7 +558,7 @@ pub fn cover(ground: Rgb, inks: &[Rgb], need: Contrast, wanted: u8) -> (r: u8)
 /// whatever is behind, and otherwise the mix with white or with black that
 /// can after the fewest steps of 1/255.
 ///
-/// - TW-7: this is [`crate::theme_lookup::readable`] (TK-8), asked of every
+/// - TW-7: this is [`crate::theme_lookup::readable`] (TV-8), asked of every
 ///   colour that can be seen on each ground at its cover (TW-3, TW-4). A
 ///   colour that can be read is not changed; with as many steps either way
 ///   it is white that is mixed in; and the answer is `None` exactly when no
@@ -918,7 +918,7 @@ proof fn lemma_the_first_that_is_enough(
     }
 }
 
-/// TW-7. Solid grounds are asked as backgrounds are (TK-8).
+/// TW-7. Solid grounds are asked as backgrounds are (TV-8).
 proof fn lemma_solid_grounds(colour: Rgb, grounds: Seq<Ground>, need: Contrast, steps: int)
     requires
         forall|i: int| 0 <= i < grounds.len() ==> (#[trigger] grounds[i]).cover >= 100,

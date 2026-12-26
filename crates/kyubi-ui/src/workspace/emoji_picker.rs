@@ -32,6 +32,7 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
+use kyubi_matrix::account::reactions::unicode_emoji;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
@@ -1228,7 +1229,17 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let workspace = cx.entity().downgrade();
-        let (recent, tone) = (self.recent_emoji.clone(), self.emoji_tone);
+        // Behind what was picked in this window, what the account sends most
+        // (D515).
+        let mut recent = self.recent_emoji.clone();
+        let used = self.accounts.get(at.account).map(|m| m.most_used.iter());
+        for emoji in used.into_iter().flatten().filter_map(|k| unicode_emoji(k)) {
+            let plain = emoji_table::toned(emoji, 0);
+            if !recent.contains(&plain) {
+                recent.push(plain);
+            }
+        }
+        let tone = self.emoji_tone;
         let tokens = self.tokens.clone();
         // The packs known by now are listed at once, and the picker gets the
         // rest as they come.

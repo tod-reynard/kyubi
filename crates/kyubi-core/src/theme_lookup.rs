@@ -4,7 +4,7 @@
 //! what order, which value wins, and the nearest colour that can be read.
 //!
 //! Component 156 of [verification.md](../../../docs/verification.md),
-//! properties TK-1 to TK-10, from D881, D883 and D885 and the plan
+//! properties TV-1 to TV-10, from D881, D883 and D885 and the plan
 //! ([runtime-theming.md](../../../docs/plans/runtime-theming.md)).
 //! The shell reads the theme files and hands their ids over as
 //! [`ThemeEntry`]s. It asks [`part_order`] once for each part of a theme
@@ -31,7 +31,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// TK-2. The most themes a chain has (D881).
+/// TV-2. The most themes a chain has (D881).
 pub const MAX_CHAIN: usize = 8;
 
 /// A theme the shell has read: what the chains need to know of it.
@@ -44,7 +44,7 @@ pub struct ThemeEntry {
     pub extends: Option<String>,
 }
 
-/// TK-3. Why a chain stopped before it was whole. What was found up to
+/// TV-3. Why a chain stopped before it was whole. What was found up to
 /// there is used. The theme at fault is the chain's last one, whose
 /// `extends` could not be followed, or the id asked for when the chain has
 /// no theme.
@@ -58,7 +58,7 @@ pub enum ChainFault {
     TooLong,
 }
 
-/// A theme with what it extends (TK-2).
+/// A theme with what it extends (TV-2).
 pub struct ThemeChain {
     /// The themes' places in the list, the theme asked for first, each
     /// before the one it extends.
@@ -67,7 +67,7 @@ pub struct ThemeChain {
     pub fault: Option<ChainFault>,
 }
 
-/// The themes that give one part its values (TK-4).
+/// The themes that give one part its values (TV-4).
 pub struct PartOrder {
     /// The themes' places in the list, the first that counts first.
     pub places: Vec<usize>,
@@ -78,7 +78,7 @@ pub struct PartOrder {
     pub chosen: ThemeChain,
 }
 
-/// TK-7. The contrast that [`readable`] is asked for.
+/// TV-7. The contrast that [`readable`] is asked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Contrast {
     /// 3:1, for what is not text (WCAG 2.2 SC 1.4.11), as `Need::NonText`.
@@ -89,7 +89,7 @@ pub enum Contrast {
     Seven,
 }
 
-/// TK-6. What is mixed into a colour.
+/// TV-6. What is mixed into a colour.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pole {
     /// White, 255 in every channel.
@@ -106,7 +106,7 @@ pub closed spec fn spec_extends(theme: ThemeEntry) -> Option<Seq<char>> {
     }
 }
 
-/// TK-1. The first place, from `at` on, of a theme with this id that is the
+/// TV-1. The first place, from `at` on, of a theme with this id that is the
 /// user's own (`own`) or bundled.
 pub closed spec fn spec_first_of(
     themes: Seq<ThemeEntry>,
@@ -125,7 +125,7 @@ pub closed spec fn spec_first_of(
     }
 }
 
-/// TK-1. The theme an id names: the user's own before the bundled one. `by`
+/// TV-1. The theme an id names: the user's own before the bundled one. `by`
 /// is the theme whose `extends` holds the id, or `None` for an id that the
 /// user's settings name. Only where `by` is the user's own theme with that
 /// very id, the id names the bundled one.
@@ -142,7 +142,7 @@ pub closed spec fn spec_named(themes: Seq<ThemeEntry>, by: Option<usize>, id: Se
     }
 }
 
-/// TK-2 and TK-3. The chain that goes on from the themes `sofar`, the next
+/// TV-2 and TV-3. The chain that goes on from the themes `sofar`, the next
 /// one named by `next`.
 pub closed spec fn spec_chain_on(
     themes: Seq<ThemeEntry>,
@@ -173,7 +173,7 @@ pub closed spec fn spec_chain_on(
     }
 }
 
-/// TK-2 and TK-3. The chain of the theme an id names in the user's
+/// TV-2 and TV-3. The chain of the theme an id names in the user's
 /// settings, and why it stopped early.
 pub closed spec fn spec_chain(themes: Seq<ThemeEntry>, id: Seq<char>) -> (
     Seq<usize>,
@@ -182,12 +182,12 @@ pub closed spec fn spec_chain(themes: Seq<ThemeEntry>, id: Seq<char>) -> (
     spec_chain_on(themes, Seq::empty(), Some(id))
 }
 
-/// TK-1, a second time: whether some theme of this kind has this id.
+/// TV-1, a second time: whether some theme of this kind has this id.
 pub closed spec fn spec_has(themes: Seq<ThemeEntry>, id: Seq<char>, own: bool) -> bool {
     exists|i: int| 0 <= i < themes.len() && (#[trigger] themes[i]).own == own && themes[i].id@ == id
 }
 
-/// TK-1, a second time: whether the theme at `place` is the one an id
+/// TV-1, a second time: whether the theme at `place` is the one an id
 /// names, said of the themes and not of a search. It has the id, it comes
 /// before every other such theme of its kind, and it is the user's own
 /// exactly when the user has one and it is not that one that names the id.
@@ -206,7 +206,7 @@ pub closed spec fn spec_is_named(
         ==> !themes[b as int].own || themes[b as int].id@ != id)
 }
 
-/// TK-2 and TK-3, a second time: whether `chain` and `fault` are the chain
+/// TV-2 and TV-3, a second time: whether `chain` and `fault` are the chain
 /// of an id, said link by link.
 pub closed spec fn spec_is_chain(
     themes: Seq<ThemeEntry>,
@@ -270,12 +270,12 @@ pub closed spec fn spec_is_chain(
     &&& fault == Some(ChainFault::TooLong) ==> chain.len() == 8
 }
 
-/// TK-2. The themes a chain names, and why it stopped, of the exec type.
+/// TV-2. The themes a chain names, and why it stopped, of the exec type.
 pub closed spec fn spec_of_chain(chain: ThemeChain) -> (Seq<usize>, Option<ChainFault>) {
     (chain.places@, chain.fault)
 }
 
-/// TK-4. A list with only the first of each place that comes up in it more
+/// TV-4. A list with only the first of each place that comes up in it more
 /// than once.
 pub closed spec fn spec_first_times(places: Seq<usize>) -> Seq<usize>
     decreases places.len(),
@@ -292,7 +292,7 @@ pub closed spec fn spec_first_times(places: Seq<usize>) -> Seq<usize>
     }
 }
 
-/// TK-4. The place of Kyubi's own theme as a list: the first bundled theme
+/// TV-4. The place of Kyubi's own theme as a list: the first bundled theme
 /// with its id, and empty when no bundled theme has it. A theme of the
 /// user's own with that id is never the one.
 pub closed spec fn spec_kyubi(themes: Seq<ThemeEntry>, kyubi: Seq<char>) -> Seq<usize> {
@@ -302,7 +302,7 @@ pub closed spec fn spec_kyubi(themes: Seq<ThemeEntry>, kyubi: Seq<char>) -> Seq<
     }
 }
 
-/// TK-4, a second time: whether the theme at `place` is Kyubi's own, said of
+/// TV-4, a second time: whether the theme at `place` is Kyubi's own, said of
 /// the themes and not of a search: it is bundled, it has the id, and no
 /// bundled theme before it has.
 pub closed spec fn spec_is_kyubis(themes: Seq<ThemeEntry>, kyubi: Seq<char>, place: usize) -> bool {
@@ -312,12 +312,12 @@ pub closed spec fn spec_is_kyubis(themes: Seq<ThemeEntry>, kyubi: Seq<char>, pla
     &&& forall|i: int| 0 <= i < place ==> (#[trigger] themes[i]).own || themes[i].id@ != kyubi
 }
 
-/// TK-4, a second time: `places` without those that `taken` holds.
+/// TV-4, a second time: `places` without those that `taken` holds.
 pub closed spec fn spec_without(places: Seq<usize>, taken: Seq<usize>) -> Seq<usize> {
     places.filter(|place: usize| !taken.contains(place))
 }
 
-/// TK-5. Whether the first of the layers from `at` on that sets a key, and
+/// TV-5. Whether the first of the layers from `at` on that sets a key, and
 /// what it sets.
 pub closed spec fn spec_first_set<T>(layers: Seq<&[Option<T>]>, key: int, at: int) -> Option<T>
     decreases layers.len() - at,
@@ -331,18 +331,18 @@ pub closed spec fn spec_first_set<T>(layers: Seq<&[Option<T>]>, key: int, at: in
     }
 }
 
-/// TK-5, a second time: whether a layer sets a key. A key past the end of
+/// TV-5, a second time: whether a layer sets a key. A key past the end of
 /// its row is one that it does not set.
 pub open spec fn spec_sets<T>(row: Seq<Option<T>>, key: int) -> bool {
     0 <= key < row.len() && row[key] is Some
 }
 
-/// TK-5. Whether a layer sets each of the first `keys` keys.
+/// TV-5. Whether a layer sets each of the first `keys` keys.
 pub open spec fn spec_sets_every<T>(row: Seq<Option<T>>, keys: int) -> bool {
     forall|key: int| 0 <= key < keys ==> #[trigger] spec_sets(row, key)
 }
 
-/// TK-6. A channel of a colour mixed with white or black, `steps` parts in
+/// TV-6. A channel of a colour mixed with white or black, `steps` parts in
 /// 255 of it: `(255 - steps) * channel + steps * pole`, over 255, rounded
 /// to the nearest whole number. No tie comes up, since 255 is odd.
 pub closed spec fn spec_mix_channel(channel: int, pole: Pole, steps: int) -> int {
@@ -354,7 +354,7 @@ pub closed spec fn spec_mix_channel(channel: int, pole: Pole, steps: int) -> int
     ((255 - steps) * channel + steps * target + 127) / 255
 }
 
-/// TK-6. A colour mixed with white or black: no step is the colour itself,
+/// TV-6. A colour mixed with white or black: no step is the colour itself,
 /// and 255 steps are white or black.
 pub closed spec fn spec_mix(colour: Rgb, pole: Pole, steps: int) -> Rgb {
     Rgb {
@@ -364,7 +364,7 @@ pub closed spec fn spec_mix(colour: Rgb, pole: Pole, steps: int) -> Rgb {
     }
 }
 
-/// TK-7. Ten times the ratio that is asked for.
+/// TV-7. Ten times the ratio that is asked for.
 pub closed spec fn spec_tenfold(need: Contrast) -> int {
     match need {
         Contrast::Three => 30,
@@ -373,7 +373,7 @@ pub closed spec fn spec_tenfold(need: Contrast) -> int {
     }
 }
 
-/// TK-7. Whether two colours have at least the contrast asked for: WCAG's
+/// TV-7. Whether two colours have at least the contrast asked for: WCAG's
 /// (L1 + 0.05) / (L2 + 0.05), with L1 the luminance of the lighter colour,
 /// in integers over HS-7's luminance in hundred-millionths.
 pub closed spec fn spec_contrasts(fore: Rgb, back: Rgb, need: Contrast) -> bool {
@@ -386,12 +386,12 @@ pub closed spec fn spec_contrasts(fore: Rgb, back: Rgb, need: Contrast) -> bool 
     }
 }
 
-/// TK-8. Whether a colour has the contrast asked for on every background.
+/// TV-8. Whether a colour has the contrast asked for on every background.
 pub closed spec fn spec_reads_on(fore: Rgb, backs: Seq<Rgb>, need: Contrast) -> bool {
     forall|i: int| 0 <= i < backs.len() ==> spec_contrasts(fore, #[trigger] backs[i], need)
 }
 
-/// TK-8. The first mix of at least `steps` steps that has the contrast on
+/// TV-8. The first mix of at least `steps` steps that has the contrast on
 /// every background, white before black.
 pub closed spec fn spec_readable_from(
     colour: Rgb,
@@ -412,12 +412,12 @@ pub closed spec fn spec_readable_from(
     }
 }
 
-/// TK-8. The colour changed as little as it takes to be read, or `None`.
+/// TV-8. The colour changed as little as it takes to be read, or `None`.
 pub closed spec fn spec_readable(colour: Rgb, backs: Seq<Rgb>, need: Contrast) -> Option<Rgb> {
     spec_readable_from(colour, backs, need, 0)
 }
 
-/// TK-10. The colour of a security mark on the surface it is drawn on: in
+/// TV-10. The colour of a security mark on the surface it is drawn on: in
 /// high contrast the readable colour for 7:1 where there is one, and
 /// otherwise the readable colour for 4.5:1.
 pub closed spec fn spec_mark_colour(colour: Rgb, back: Rgb, high_contrast: bool) -> Rgb {
@@ -429,7 +429,7 @@ pub closed spec fn spec_mark_colour(colour: Rgb, back: Rgb, high_contrast: bool)
     }
 }
 
-/// TK-10, a second time: what a mark is made to have on a surface. It is
+/// TV-10, a second time: what a mark is made to have on a surface. It is
 /// 7:1 in high contrast where white or black has that on the surface, and
 /// 4.5:1 otherwise. The mark's own colour has no say in it.
 pub closed spec fn spec_mark_need(back: Rgb, high_contrast: bool) -> Contrast {
@@ -446,7 +446,7 @@ pub closed spec fn spec_mark_need(back: Rgb, high_contrast: bool) -> Contrast {
     }
 }
 
-/// TK-2 and TK-3. What holds of a chain while it is walked: the clauses of
+/// TV-2 and TV-3. What holds of a chain while it is walked: the clauses of
 /// `spec_is_chain` that say nothing of its end.
 #[verifier::opaque]
 spec fn spec_links(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<usize>) -> bool {
@@ -459,7 +459,7 @@ spec fn spec_links(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<usize>) ->
             && spec_is_named(themes, Some(chain[k - 1]), named, #[trigger] chain[k]))
 }
 
-/// TK-2 and TK-3. The other clauses of `spec_is_chain`, on where the chain
+/// TV-2 and TV-3. The other clauses of `spec_is_chain`, on where the chain
 /// ends and why.
 spec fn spec_ends(
     themes: Seq<ThemeEntry>,
@@ -485,7 +485,7 @@ spec fn spec_ends(
     &&& fault == Some(ChainFault::TooLong) ==> chain.len() == 8
 }
 
-/// The theme that names the next one of a chain (TK-1): its last one, and
+/// The theme that names the next one of a chain (TV-1): its last one, and
 /// none before the first.
 spec fn spec_by(chain: Seq<usize>) -> Option<usize> {
     if chain.len() == 0 {
@@ -495,7 +495,7 @@ spec fn spec_by(chain: Seq<usize>) -> Option<usize> {
     }
 }
 
-/// The first theme of its kind with an id (TK-1).
+/// The first theme of its kind with an id (TV-1).
 fn first_of(themes: &[ThemeEntry], id: &str, own: bool) -> (r: Option<usize>)
     ensures
         r == spec_first_of(themes@, id@, own, 0),
@@ -515,7 +515,7 @@ fn first_of(themes: &[ThemeEntry], id: &str, own: bool) -> (r: Option<usize>)
     None
 }
 
-/// The theme an id names (TK-1).
+/// The theme an id names (TV-1).
 fn place_named(themes: &[ThemeEntry], by: Option<usize>, id: &str) -> (r: Option<usize>)
     requires
         by matches Some(place) ==> place < themes@.len(),
@@ -555,7 +555,7 @@ fn holds(places: &[usize], place: usize) -> (r: bool)
     false
 }
 
-/// Adds a place to `places` where it is new (TK-4).
+/// Adds a place to `places` where it is new (TV-4).
 fn add_one(places: &mut Vec<usize>, place: usize)
     ensures
         final(places)@ == if old(places)@.contains(place) {
@@ -569,7 +569,7 @@ fn add_one(places: &mut Vec<usize>, place: usize)
     }
 }
 
-/// Adds what is new of `more` to `places` (TK-4). `before` is what
+/// Adds what is new of `more` to `places` (TV-4). `before` is what
 /// `places` was made from.
 fn add_new(places: &mut Vec<usize>, more: &[usize], Ghost(before): Ghost<Seq<usize>>)
     requires
@@ -595,10 +595,10 @@ fn add_new(places: &mut Vec<usize>, more: &[usize], Ghost(before): Ghost<Seq<usi
     assert(more@.take(at as int) =~= more@);
 }
 
-/// A channel mixed with a pole (TK-6).
+/// A channel mixed with a pole (TV-6).
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "a mix of two values up to 255 is at most 255 (TK-6)"
+    reason = "a mix of two values up to 255 is at most 255 (TV-6)"
 )]
 fn mix_channel(channel: u8, pole: Pole, steps: u32) -> (r: u8)
     requires
@@ -617,7 +617,7 @@ fn mix_channel(channel: u8, pole: Pole, steps: u32) -> (r: u8)
     (((255 - steps) * channel + steps * target + 127) / 255) as u8
 }
 
-/// A colour mixed with a pole (TK-6). See-through surfaces mix with it too
+/// A colour mixed with a pole (TV-6). See-through surfaces mix with it too
 /// (TW-7).
 pub(crate) fn mix(colour: Rgb, pole: Pole, steps: u32) -> (r: Rgb)
     requires
@@ -632,7 +632,7 @@ pub(crate) fn mix(colour: Rgb, pole: Pole, steps: u32) -> (r: Rgb)
     }
 }
 
-/// Whether two colours have the contrast asked for (TK-7). See-through
+/// Whether two colours have the contrast asked for (TV-7). See-through
 /// surfaces ask it too (TW-4).
 pub(crate) fn contrasts(fore: Rgb, back: Rgb, need: Contrast) -> (r: bool)
     ensures
@@ -652,7 +652,7 @@ pub(crate) fn contrasts(fore: Rgb, back: Rgb, need: Contrast) -> (r: bool)
     }
 }
 
-/// Whether a colour has the contrast on every background (TK-8).
+/// Whether a colour has the contrast on every background (TV-8).
 fn reads_on(fore: Rgb, backs: &[Rgb], need: Contrast) -> (r: bool)
     ensures
         r == spec_reads_on(fore, backs@, need),
@@ -675,19 +675,19 @@ fn reads_on(fore: Rgb, backs: &[Rgb], need: Contrast) -> (r: bool)
 /// Finds the chain of a theme: the theme that `id` names, the one that it
 /// extends, and so on.
 ///
-/// - TK-1: an id names the user's own theme before the bundled one, except
+/// - TV-1: an id names the user's own theme before the bundled one, except
 ///   that inside the user's own theme with that id it names the bundled
 ///   one.
-/// - TK-2: the chain has the places of its themes in `themes`, the one
+/// - TV-2: the chain has the places of its themes in `themes`, the one
 ///   asked for first, and at most eight.
-/// - TK-3: it stops early where the theme named next is missing, is in the
+/// - TV-3: it stops early where the theme named next is missing, is in the
 ///   chain already, or would be the ninth, looked at in that order, and the
 ///   answer says which. What was found up to there is in the answer.
-/// - TK-9: the function has no precondition and never panics.
+/// - TV-9: the function has no precondition and never panics.
 pub fn theme_chain(themes: &[ThemeEntry], id: &str) -> (r: ThemeChain)
     ensures
         spec_of_chain(r) == spec_chain(themes@, id@),
-        // TK-1 to TK-3, a second time, link by link.
+        // TV-1 to TV-3, a second time, link by link.
         spec_is_chain(themes@, id@, r.places@, r.fault),
 {
     let mut places: Vec<usize> = Vec::new();
@@ -742,14 +742,14 @@ pub fn theme_chain(themes: &[ThemeEntry], id: &str) -> (r: ThemeChain)
 /// taken from, if it is taken from one, `chosen` the id of the chosen theme,
 /// and `kyubi` the id of Kyubi's own theme.
 ///
-/// - TK-4: first the chain of `from`, then the chain of `chosen`, then
+/// - TV-4: first the chain of `from`, then the chain of `chosen`, then
 ///   Kyubi's own theme, each theme only where it comes first. Kyubi's own is
 ///   the first bundled entry with the id `kyubi`; a theme of the user's own
 ///   with that id is never taken for it. Where it is in one of the chains, it
 ///   stands there and not at the end. When no bundled entry has the id,
 ///   nothing is added: the order is the two chains and may be empty. The
 ///   answer holds both chains, so that their faults can be told.
-/// - TK-9: the function has no precondition and never panics.
+/// - TV-9: the function has no precondition and never panics.
 pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi: &str) -> (r:
     PartOrder)
     ensures
@@ -758,15 +758,15 @@ pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi
         r.from is Some <==> from is Some,
         from matches Some(id) ==> spec_of_chain(r.from->Some_0) == spec_chain(themes@, id@),
         spec_of_chain(r.chosen) == spec_chain(themes@, chosen@),
-        // TK-4, a part that is not taken from another theme.
+        // TV-4, a part that is not taken from another theme.
         from is None ==> r.places@ == spec_first_times(
             r.chosen.places@ + spec_kyubi(themes@, kyubi@),
         ),
-        // TK-4, a part that is.
+        // TV-4, a part that is.
         from is Some ==> r.places@ == spec_first_times(
             r.from->Some_0.places@ + r.chosen.places@ + spec_kyubi(themes@, kyubi@),
         ),
-        // TK-4, a second time: the first chain whole, then what is new of
+        // TV-4, a second time: the first chain whole, then what is new of
         // the second, then Kyubi's own theme unless one of them had it, and
         // nothing more when no bundled theme has its id.
         ({
@@ -784,14 +784,14 @@ pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi
                     both.push(place)
                 }
         }),
-        // TK-4. Every place is one of the list, and none comes twice.
+        // TV-4. Every place is one of the list, and none comes twice.
         forall|k: int| 0 <= k < r.places@.len() ==> #[trigger] r.places@[k] < themes@.len(),
         r.places@.no_duplicates(),
-        // TK-4. Kyubi's own theme is among them whenever a bundled theme has
+        // TV-4. Kyubi's own theme is among them whenever a bundled theme has
         // its id, so the order is then never empty.
         spec_has(themes@, kyubi@, false) ==> exists|k: int|
             0 <= k < r.places@.len() && spec_is_kyubis(themes@, kyubi@, #[trigger] r.places@[k]),
-        // TK-4. A theme of the user's own, whatever its id, is among them
+        // TV-4. A theme of the user's own, whatever its id, is among them
         // only because one of the two chains has it.
         forall|k: int|
             0 <= k < r.places@.len() && themes@[(#[trigger] r.places@[k]) as int].own
@@ -825,16 +825,16 @@ pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi
 /// Merges layers of values, the first layer that sets a key winning. Each
 /// layer is a row with a place for each key; the answer has `keys` places.
 ///
-/// - TK-5: the value of a key is that of the first layer that sets it, and
+/// - TV-5: the value of a key is that of the first layer that sets it, and
 ///   `None` exactly when no layer does. A row that is too short does not set
 ///   the keys past its end, and what a row has past `keys` is not read. When
 ///   any one layer sets every key, every key has a value.
-/// - TK-9: the function has no precondition and never panics.
+/// - TV-9: the function has no precondition and never panics.
 pub fn merge_layers<T: Copy>(layers: &[&[Option<T>]], keys: usize) -> (r: Vec<Option<T>>)
     ensures
         r@.len() == keys,
         forall|key: int| 0 <= key < keys ==> #[trigger] r@[key] == spec_first_set(layers@, key, 0),
-        // TK-5, a second time: a value is a layer's, and no layer before
+        // TV-5, a second time: a value is a layer's, and no layer before
         // that one sets the key.
         forall|key: int|
             0 <= key < keys && #[trigger] r@[key] is Some ==> exists|i: int|
@@ -844,7 +844,7 @@ pub fn merge_layers<T: Copy>(layers: &[&[Option<T>]], keys: usize) -> (r: Vec<Op
         forall|key: int|
             0 <= key < keys && #[trigger] r@[key] is None ==> forall|i: int|
                 0 <= i < layers@.len() ==> !spec_sets((#[trigger] layers@[i])@, key),
-        // TK-5. One layer that sets every key is enough, wherever it stands.
+        // TV-5. One layer that sets every key is enough, wherever it stands.
         (exists|i: int|
             0 <= i < layers@.len() && spec_sets_every((#[trigger] layers@[i])@, keys as int)) ==> (
         forall|key: int| 0 <= key < keys ==> #[trigger] r@[key] is Some),
@@ -896,18 +896,18 @@ pub fn merge_layers<T: Copy>(layers: &[&[Option<T>]], keys: usize) -> (r: Vec<Op
 /// asked for on every background, and otherwise the mix with white or with
 /// black that has it after the fewest steps of 1/255.
 ///
-/// - TK-6: a mix is made channel by channel in sRGB, rounded to the nearest.
-/// - TK-7: the contrast is WCAG's, over HS-7's luminance.
-/// - TK-8: a colour that has the contrast is not changed; with as many steps
+/// - TV-6: a mix is made channel by channel in sRGB, rounded to the nearest.
+/// - TV-7: the contrast is WCAG's, over HS-7's luminance.
+/// - TV-8: a colour that has the contrast is not changed; with as many steps
 ///   either way it is white that is mixed in; and the answer is `None`
 ///   exactly when no mix, white and black themselves included, has the
 ///   contrast on every background. That does not happen for one background
 ///   at 3:1 or 4.5:1. Without a background the colour is not changed.
-/// - TK-9: the function has no precondition and never panics.
+/// - TV-9: the function has no precondition and never panics.
 pub fn readable(colour: Rgb, backs: &[Rgb], need: Contrast) -> (r: Option<Rgb>)
     ensures
         r == spec_readable(colour, backs@, need),
-        // TK-8, a second time: what is answered can be read, and no mix with
+        // TV-8, a second time: what is answered can be read, and no mix with
         // fewer steps can, nor the mix with white of as many when it is
         // black that was mixed in.
         r matches Some(found) ==> spec_reads_on(found, backs@, need) && exists|steps: int|
@@ -925,16 +925,16 @@ pub fn readable(colour: Rgb, backs: &[Rgb], need: Contrast) -> (r: Option<Rgb>)
                         need,
                     )
             },
-        // TK-8. Nothing exactly when no mix can be read.
+        // TV-8. Nothing exactly when no mix can be read.
         r is None <==> forall|steps: int, pole: Pole|
             0 <= steps <= 255 ==> !spec_reads_on(
                 #[trigger] spec_mix(colour, pole, steps),
                 backs@,
                 need,
             ),
-        // TK-8. A colour that has the contrast is not changed.
+        // TV-8. A colour that has the contrast is not changed.
         spec_reads_on(colour, backs@, need) ==> r == Some(colour),
-        // TK-8. One background can always be answered below 7:1.
+        // TV-8. One background can always be answered below 7:1.
         backs@.len() <= 1 && !(need is Seven) ==> r is Some,
 {
     let mut steps: u32 = 0;
@@ -980,32 +980,32 @@ pub fn readable(colour: Rgb, backs: &[Rgb], need: Contrast) -> (r: Option<Rgb>)
 /// is the mark's colour, `back` the one surface it is drawn on, and
 /// `high_contrast` whether the colour scheme in use is one of high contrast.
 ///
-/// - TK-10: the answer is the colour that [`readable`] finds on that surface
+/// - TV-10: the answer is the colour that [`readable`] finds on that surface
 ///   alone, for 4.5:1, or in high contrast for 7:1 where any mix has that.
 ///   It always has 4.5:1, since white or black has it on every single
 ///   colour, so there is always an answer. In high contrast it has 7:1
 ///   whenever any mix has it, which is where white or black does. A colour
 ///   that has the contrast is not changed.
-/// - TK-9: the function has no precondition and never panics.
+/// - TV-9: the function has no precondition and never panics.
 pub fn mark_colour(colour: Rgb, back: Rgb, high_contrast: bool) -> (r: Rgb)
     ensures
         r == spec_mark_colour(colour, back, high_contrast),
-        // TK-10, a second time: 4.5:1, whatever the colours are.
+        // TV-10, a second time: 4.5:1, whatever the colours are.
         spec_contrasts(r, back, Contrast::FourAndAHalf),
-        // TK-10. In high contrast 7:1 whenever any mix has it.
+        // TV-10. In high contrast 7:1 whenever any mix has it.
         high_contrast && (exists|steps: int, pole: Pole|
             0 <= steps <= 255 && spec_contrasts(
                 #[trigger] spec_mix(colour, pole, steps),
                 back,
                 Contrast::Seven,
             )) ==> spec_contrasts(r, back, Contrast::Seven),
-        // TK-10, a second time: and that is exactly where white or black
+        // TV-10, a second time: and that is exactly where white or black
         // has it.
         high_contrast ==> (spec_contrasts(r, back, Contrast::Seven) <==> spec_mark_need(
             back,
             true,
         ) is Seven),
-        // TK-10, a second time: the need said of the surface alone, and the
+        // TV-10, a second time: the need said of the surface alone, and the
         // answer the mix that has it after the fewest steps, white before
         // black.
         ({
@@ -1051,7 +1051,7 @@ pub fn mark_colour(colour: Rgb, back: Rgb, high_contrast: bool) -> (r: Rgb)
     }
 }
 
-/// TK-1. What the search finds: the first theme of its kind with the id.
+/// TV-1. What the search finds: the first theme of its kind with the id.
 proof fn lemma_first_of(themes: Seq<ThemeEntry>, id: Seq<char>, own: bool, at: int)
     requires
         0 <= at <= themes.len() <= usize::MAX,
@@ -1074,7 +1074,7 @@ proof fn lemma_first_of(themes: Seq<ThemeEntry>, id: Seq<char>, own: bool, at: i
     }
 }
 
-/// TK-1. The search and the statement of the theme itself agree, and only
+/// TV-1. The search and the statement of the theme itself agree, and only
 /// one theme is the one named.
 proof fn lemma_named(themes: Seq<ThemeEntry>, by: Option<usize>, id: Seq<char>)
     requires
@@ -1091,7 +1091,7 @@ proof fn lemma_named(themes: Seq<ThemeEntry>, by: Option<usize>, id: Seq<char>)
     lemma_first_of(themes, id, false, 0);
 }
 
-/// TK-2. A chain with the theme that is named next is still one.
+/// TV-2. A chain with the theme that is named next is still one.
 proof fn lemma_link_added(
     themes: Seq<ThemeEntry>,
     id: Seq<char>,
@@ -1115,7 +1115,7 @@ proof fn lemma_link_added(
     lemma_named(themes, spec_by(chain), next);
 }
 
-/// TK-3. A chain is whole where its last theme extends nothing.
+/// TV-3. A chain is whole where its last theme extends nothing.
 proof fn lemma_chain_whole(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<usize>)
     requires
         spec_links(themes, id, chain),
@@ -1128,7 +1128,7 @@ proof fn lemma_chain_whole(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<us
     lemma_chain_is(themes, id, chain, None);
 }
 
-/// TK-2 and TK-3. The two halves of `spec_is_chain` make it whole.
+/// TV-2 and TV-3. The two halves of `spec_is_chain` make it whole.
 proof fn lemma_chain_is(
     themes: Seq<ThemeEntry>,
     id: Seq<char>,
@@ -1144,7 +1144,7 @@ proof fn lemma_chain_is(
     reveal(spec_links);
 }
 
-/// TK-2. The first theme of a chain has the id asked for.
+/// TV-2. The first theme of a chain has the id asked for.
 proof fn lemma_first_link(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<usize>)
     requires
         spec_links(themes, id, chain),
@@ -1155,7 +1155,7 @@ proof fn lemma_first_link(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<usi
     reveal(spec_links);
 }
 
-/// TK-3. Where the walk stops, and why, as `spec_is_chain` says it.
+/// TV-3. Where the walk stops, and why, as `spec_is_chain` says it.
 proof fn lemma_chain_stops(
     themes: Seq<ThemeEntry>,
     id: Seq<char>,
@@ -1208,7 +1208,7 @@ proof fn lemma_chain_stops(
     }
 }
 
-/// TK-4. One more place is added where it is new.
+/// TV-4. One more place is added where it is new.
 proof fn lemma_first_times_push(places: Seq<usize>, place: usize)
     ensures
         spec_first_times(places.push(place)) == if spec_first_times(places).contains(place) {
@@ -1220,7 +1220,7 @@ proof fn lemma_first_times_push(places: Seq<usize>, place: usize)
     assert(places.push(place).drop_last() =~= places);
 }
 
-/// TK-4. The places kept are those of the list, and none twice.
+/// TV-4. The places kept are those of the list, and none twice.
 proof fn lemma_first_times_keep_all(places: Seq<usize>)
     ensures
         spec_first_times(places).no_duplicates(),
@@ -1236,7 +1236,7 @@ proof fn lemma_first_times_keep_all(places: Seq<usize>)
     }
 }
 
-/// TK-4. Of two lists that each hold no place twice, the first stays whole
+/// TV-4. Of two lists that each hold no place twice, the first stays whole
 /// and what is new of the second follows.
 proof fn lemma_first_times_of_two(first: Seq<usize>, second: Seq<usize>)
     requires
@@ -1265,7 +1265,7 @@ proof fn lemma_first_times_of_two(first: Seq<usize>, second: Seq<usize>)
     }
 }
 
-/// TK-4. What `part_order` answers over the two chains `first` and `chosen`.
+/// TV-4. What `part_order` answers over the two chains `first` and `chosen`.
 proof fn lemma_order(
     themes: Seq<ThemeEntry>,
     first: Seq<usize>,
@@ -1328,7 +1328,7 @@ proof fn lemma_order(
     }
 }
 
-/// TK-5. Whether `value` is what the first of the layers from `at` on that
+/// TV-5. Whether `value` is what the first of the layers from `at` on that
 /// sets a key gives it, said of the layers and not of a search.
 spec fn spec_first_is<T>(layers: Seq<&[Option<T>]>, key: int, at: int, value: Option<T>) -> bool {
     &&& value is Some ==> exists|i: int|
@@ -1339,7 +1339,7 @@ spec fn spec_first_is<T>(layers: Seq<&[Option<T>]>, key: int, at: int, value: Op
         at <= i < layers.len() ==> !spec_sets((#[trigger] layers[i])@, key)
 }
 
-/// TK-5. The search finds what the first layer that sets the key gives it.
+/// TV-5. The search finds what the first layer that sets the key gives it.
 proof fn lemma_first_set<T>(layers: Seq<&[Option<T>]>, key: int, at: int)
     requires
         0 <= at <= layers.len(),
@@ -1352,7 +1352,7 @@ proof fn lemma_first_set<T>(layers: Seq<&[Option<T>]>, key: int, at: int)
     }
 }
 
-/// TK-6. The mix with its products of two variables written as one.
+/// TV-6. The mix with its products of two variables written as one.
 proof fn lemma_mixes(channel: int)
     ensures
         forall|pole: Pole, steps: int| #[trigger]
@@ -1374,7 +1374,7 @@ proof fn lemma_mixes(channel: int)
     }
 }
 
-/// TK-6. No step is the colour itself, and 255 steps are white or black.
+/// TV-6. No step is the colour itself, and 255 steps are white or black.
 pub(crate) proof fn lemma_no_step_is_the_colour(colour: Rgb)
     ensures
         forall|pole: Pole| #[trigger] spec_mix(colour, pole, 0) == colour,
@@ -1386,7 +1386,7 @@ pub(crate) proof fn lemma_no_step_is_the_colour(colour: Rgb)
     lemma_mixes(colour.blue as int);
 }
 
-/// TK-7. The three contrasts with their ratios written out.
+/// TV-7. The three contrasts with their ratios written out.
 pub(crate) proof fn lemma_contrasts_are(fore: Rgb, back: Rgb, need: Contrast)
     ensures
         spec_contrasts(fore, back, need) <==> ({
@@ -1422,7 +1422,7 @@ pub(crate) proof fn lemma_contrasts_are(fore: Rgb, back: Rgb, need: Contrast)
     }
 }
 
-/// TK-7. What has 4.5:1 has 3:1.
+/// TV-7. What has 4.5:1 has 3:1.
 proof fn lemma_text_is_enough(fore: Rgb, back: Rgb)
     ensures
         spec_contrasts(fore, back, Contrast::FourAndAHalf) ==> spec_contrasts(
@@ -1437,7 +1437,7 @@ proof fn lemma_text_is_enough(fore: Rgb, back: Rgb)
     lemma_hs7_luminance_lies_between_black_and_white(back);
 }
 
-/// TK-7. What has a contrast on a colour leaves white or black with it.
+/// TV-7. What has a contrast on a colour leaves white or black with it.
 proof fn lemma_white_or_black_has_the_most(fore: Rgb, back: Rgb, need: Contrast)
     requires
         spec_contrasts(fore, back, need),
@@ -1456,7 +1456,7 @@ proof fn lemma_white_or_black_has_the_most(fore: Rgb, back: Rgb, need: Contrast)
     lemma_contrasts_are(black, back, need);
 }
 
-/// TK-8. After 255 steps one background has 4.5:1 with white or with black.
+/// TV-8. After 255 steps one background has 4.5:1 with white or with black.
 proof fn lemma_the_last_step_reaches(colour: Rgb, backs: Seq<Rgb>, need: Contrast)
     requires
         backs.len() <= 1,
@@ -1476,7 +1476,7 @@ proof fn lemma_the_last_step_reaches(colour: Rgb, backs: Seq<Rgb>, need: Contras
     ));
 }
 
-/// TK-10. On one surface, being readable is having the contrast with it, and
+/// TV-10. On one surface, being readable is having the contrast with it, and
 /// some mix has 7:1 exactly where white or black has.
 proof fn lemma_one_surface(colour: Rgb, back: Rgb, need: Contrast)
     ensures
@@ -1512,7 +1512,7 @@ proof fn lemma_one_surface(colour: Rgb, back: Rgb, need: Contrast)
     }
 }
 
-/// TK-8. Steps at which neither mix can be read are passed over.
+/// TV-8. Steps at which neither mix can be read are passed over.
 /// Strengthened colour schemes use it too (HC-5).
 pub(crate) proof fn lemma_steps_passed(
     colour: Rgb,
@@ -1543,7 +1543,7 @@ pub(crate) proof fn lemma_steps_passed(
     }
 }
 
-/// TK-8. What the search for a readable colour is made of, for the one that
+/// TV-8. What the search for a readable colour is made of, for the one that
 /// asks the same of see-through surfaces (TW-7).
 pub(crate) proof fn lemma_tk8_a_step_of_the_search(
     colour: Rgb,
@@ -1568,7 +1568,7 @@ pub(crate) proof fn lemma_tk8_a_step_of_the_search(
 {
 }
 
-/// TK-6. A colour is mixed channel by channel, for the modules that mix
+/// TV-6. A colour is mixed channel by channel, for the modules that mix
 /// colours other than greys (HC-1).
 pub(crate) proof fn lemma_tk6_a_mix_by_channels(colour: Rgb, pole: Pole, steps: int)
     requires
@@ -1588,7 +1588,7 @@ pub(crate) open spec fn spec_grey(value: int) -> Rgb {
     Rgb { red: value as u8, green: value as u8, blue: value as u8 }
 }
 
-/// TK-6. A grey mixed with white or black is a grey, no darker or no lighter
+/// TV-6. A grey mixed with white or black is a grey, no darker or no lighter
 /// than it was, and which one.
 pub(crate) proof fn lemma_tk6_a_grey_stays_a_grey(value: int, pole: Pole, steps: int)
     requires
@@ -1612,7 +1612,7 @@ pub(crate) proof fn lemma_tk6_a_grey_stays_a_grey(value: int, pole: Pole, steps:
     ;
 }
 
-/// TK-7. What the contrast of two greys is, over HS-7's linear values.
+/// TV-7. What the contrast of two greys is, over HS-7's linear values.
 pub(crate) proof fn lemma_greys_contrast(fore: int, back: int, need: Contrast)
     requires
         0 <= fore <= 255,
@@ -1633,7 +1633,7 @@ pub(crate) proof fn lemma_greys_contrast(fore: int, back: int, need: Contrast)
     lemma_hs7_the_luminance_of_a_grey(back as u8);
 }
 
-/// TK-7. A grey between two greys that lack a contrast on a third lacks it
+/// TV-7. A grey between two greys that lack a contrast on a third lacks it
 /// too.
 pub(crate) proof fn lemma_grey_between(
     darkest: int,
@@ -1657,7 +1657,7 @@ pub(crate) proof fn lemma_grey_between(
     lemma_hs7_linear_rises(grey, lightest);
 }
 
-/// TK-8. The steps up to `to` of a grey on one grey are passed over, when
+/// TV-8. The steps up to `to` of a grey on one grey are passed over, when
 /// their mixes all lie between two greys that lack the contrast.
 proof fn lemma_greys_passed(
     value: int,
@@ -1698,7 +1698,7 @@ proof fn lemma_greys_passed(
     lemma_steps_passed(grey, seq![spec_grey(back)], need, 0, to);
 }
 
-/// TK-1 to TK-3. Along themes that each extend the next, with no id twice,
+/// TV-1 to TV-3. Along themes that each extend the next, with no id twice,
 /// a chain goes on one place at a time.
 proof fn lemma_line(themes: Seq<ThemeEntry>, from: int, count: int)
     requires
@@ -1732,7 +1732,7 @@ proof fn lemma_line(themes: Seq<ThemeEntry>, from: int, count: int)
     assert(sofar.push(at as usize) =~= Seq::new(count as nat, |i: int| (from + i) as usize));
 }
 
-/// TK-1. An id that one theme has names that theme in every other one.
+/// TV-1. An id that one theme has names that theme in every other one.
 proof fn lemma_unique(themes: Seq<ThemeEntry>, by: Option<usize>, at: int)
     requires
         0 <= at < themes.len() <= usize::MAX,
@@ -1746,7 +1746,7 @@ proof fn lemma_unique(themes: Seq<ThemeEntry>, by: Option<usize>, at: int)
     assert(spec_is_named(themes, by, themes[at].id@, at as usize));
 }
 
-/// TK-4. One step along a list, in values: the places kept of its first
+/// TV-4. One step along a list, in values: the places kept of its first
 /// `count` give those of one more.
 proof fn lemma_first_times_step(places: Seq<usize>, count: int, kept: Seq<usize>)
     requires
@@ -1764,7 +1764,7 @@ proof fn lemma_first_times_step(places: Seq<usize>, count: int, kept: Seq<usize>
     assert(places.take(count).push(places[count]) =~= places.take(count + 1));
 }
 
-/// TK-1 and TK-3, D881's rule in values: the user's own `x`, a changed copy
+/// TV-1 and TV-3, D881's rule in values: the user's own `x`, a changed copy
 /// of the bundled `x` that extends it, is whole and has the bundled one
 /// second; the same id inside any other theme names the user's own.
 pub proof fn lemma_tk1_a_changed_copy_extends_the_bundled_one(
@@ -1787,7 +1787,7 @@ pub proof fn lemma_tk1_a_changed_copy_extends_the_bundled_one(
     reveal_with_fuel(spec_first_of, 4);
 }
 
-/// TK-3, in values: what makes a circle. Two themes that extend each other;
+/// TV-3, in values: what makes a circle. Two themes that extend each other;
 /// the user's own `x` over a bundled `x` that comes back to it through `y`;
 /// and the user's own `x` that extends itself with no bundled one, which is
 /// no circle: the bundled `x` is missing.
@@ -1821,7 +1821,7 @@ pub proof fn lemma_tk3_circles(themes: Seq<ThemeEntry>, x: Seq<char>, y: Seq<cha
     assert(empty.push(0).push(1).push(2) =~= seq![0usize, 1usize, 2usize]);
 }
 
-/// TK-2 and TK-3, in values: of themes in a line, each extending the next,
+/// TV-2 and TV-3, in values: of themes in a line, each extending the next,
 /// eight are a whole chain, of nine the ninth is left out, and where the
 /// eighth names no theme or an earlier one, that is said and not that the
 /// chain is too long.
@@ -1873,7 +1873,7 @@ pub proof fn lemma_tk3_eight_and_no_more(themes: Seq<ThemeEntry>)
     }
 }
 
-/// TK-4, in values: with Kyubi's theme at 9, a part taken from the chain 4,
+/// TV-4, in values: with Kyubi's theme at 9, a part taken from the chain 4,
 /// 2 under the chosen chain 3, 2, 5 counts 4, 2, 3, 5, 9. Where the first
 /// chain ends in Kyubi's theme, that stands before the chosen themes, and
 /// only there.
@@ -1902,7 +1902,7 @@ pub proof fn lemma_tk4_in_values()
     lemma_first_times_step(other, 3, seq![4, 9, 3]);
 }
 
-/// TK-4, in values, D885's two rules. The user's own `kyubi`, which extends
+/// TV-4, in values, D885's two rules. The user's own `kyubi`, which extends
 /// the bundled one or nothing, and a bundled `nord`: under `nord` the
 /// bundled `kyubi` is the last theme and the user's own is none of them; the
 /// user's own, chosen, stands before the bundled one; and without a bundled
@@ -1989,7 +1989,7 @@ pub proof fn lemma_tk4_the_last_theme_is_the_bundled_one(
     }
 }
 
-/// TK-6, in values: the ends, and the rounding of the first step, of one in
+/// TV-6, in values: the ends, and the rounding of the first step, of one in
 /// the middle and of the last but one.
 pub proof fn lemma_tk6_mixes_in_values()
     ensures
@@ -2012,7 +2012,7 @@ pub proof fn lemma_tk6_mixes_in_values()
 {
 }
 
-/// TK-6, a second time: a mix is the whole number nearest to the exact
+/// TV-6, a second time: a mix is the whole number nearest to the exact
 /// value, less than half a step away from it, and a value of a channel.
 pub proof fn lemma_tk6_a_mix_is_the_nearest(channel: int, steps: int)
     requires
@@ -2044,7 +2044,7 @@ pub proof fn lemma_tk6_a_mix_is_the_nearest(channel: int, steps: int)
     ;
 }
 
-/// TK-7, a second time: 3:1 and 4.5:1 are what the theme check counts as
+/// TV-7, a second time: 3:1 and 4.5:1 are what the theme check counts as
 /// such (BC-1), so a colour made readable is no finding of it.
 pub proof fn lemma_tk7_as_the_theme_check_counts(fore: Rgb, back: Rgb)
     ensures
@@ -2065,7 +2065,7 @@ pub proof fn lemma_tk7_as_the_theme_check_counts(fore: Rgb, back: Rgb)
     lemma_contrasts_are(fore, back, Contrast::Seven);
 }
 
-/// TK-7 and TK-8, in values, the greys known for WCAG's ratios: on white,
+/// TV-7 and TV-8, in values, the greys known for WCAG's ratios: on white,
 /// `#767676` is the lightest grey with 4.5:1, `#595959` with 7:1 and
 /// `#949494` with 3:1. So `#888888` stays as it is at 3:1 and becomes the
 /// first two at the others; and black on black becomes `#5a5a5a` at 3:1.
@@ -2113,7 +2113,7 @@ pub proof fn lemma_tk8_greys_in_values()
     lemma_greys_passed(0, 0, Contrast::Three, 0, 0x59, 90);
 }
 
-/// TK-8, in values: no colour has 7:1 on white and on black, so the answer
+/// TV-8, in values: no colour has 7:1 on white and on black, so the answer
 /// is that none can be made, whatever the colour.
 pub proof fn lemma_tk8_black_and_white_at_seven(colour: Rgb)
     ensures
@@ -2137,7 +2137,7 @@ pub proof fn lemma_tk8_black_and_white_at_seven(colour: Rgb)
     lemma_steps_passed(colour, backs, Contrast::Seven, 0, 256);
 }
 
-/// TK-10: white or black has 4.5:1 on every single colour, which is why a
+/// TV-10: white or black has 4.5:1 on every single colour, which is why a
 /// mark always has an answer.
 pub proof fn lemma_tk10_white_or_black_can_be_read(back: Rgb)
     ensures
@@ -2149,7 +2149,7 @@ pub proof fn lemma_tk10_white_or_black_can_be_read(back: Rgb)
     lemma_contrasts_are(Rgb { red: 0, green: 0, blue: 0 }, back, Contrast::FourAndAHalf);
 }
 
-/// TK-10, in values, with the greys known for WCAG's ratios. `#888888` on
+/// TV-10, in values, with the greys known for WCAG's ratios. `#888888` on
 /// white becomes `#767676`, and in high contrast `#595959`, as `#767676`
 /// itself does, though it has 4.5:1. A mark in the
 /// colour of its surface, which could not be seen at all: on `#5a5a5a`,

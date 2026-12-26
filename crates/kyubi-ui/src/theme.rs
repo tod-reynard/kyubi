@@ -470,7 +470,7 @@ impl Tokens {
     }
 
     /// The colour of a security mark drawn on `on`, which is opaque: Kyubi's
-    /// own, made readable there by the core (TK-10, D885).
+    /// own, made readable there by the core (TV-10, D885).
     pub fn mark(&self, mark: Mark, on: Hsla) -> Hsla {
         let [safe, careful, broken] = self.marks;
         let own = match mark {

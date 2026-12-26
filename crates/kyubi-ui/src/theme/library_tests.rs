@@ -77,7 +77,7 @@ fn colour(library: &Library, wish: &Wish<'_>, look: Look, token: Token) -> u32 {
 
 /// Every bundled theme is read without a remark, has a name of its own and
 /// whole schemes, both ordinary ones among them, and extends nothing (D885).
-/// Kyubi's sets every value, so that a look is always whole (TK-5).
+/// Kyubi's sets every value, so that a look is always whole (TV-5).
 #[test]
 fn the_bundled_themes_are_whole() {
     let library = bundled();

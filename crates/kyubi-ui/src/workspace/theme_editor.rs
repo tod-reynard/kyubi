@@ -985,7 +985,7 @@ impl Workspace {
     }
 
     /// `theme_editor::Fix`: the nearest colour that can be read, by the
-    /// core (TK-6 to TK-9).
+    /// core (TV-6 to TV-9).
     fn fix_theme_colour(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Line::Colour(token) = self.theme_editor.selected() else {
             self.refuse_theme("no colour is selected", cx);

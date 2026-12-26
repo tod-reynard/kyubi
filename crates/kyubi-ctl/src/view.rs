@@ -979,6 +979,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rooms_asked,
             rooms_note,
             selected,
+            device: selected_device,
+            block,
             chat,
             report,
         } => {
@@ -1009,8 +1011,28 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("selected", selected.clone());
             for (at, device) in devices.iter().enumerate() {
                 let mut item = Node::new("listitem", format!("device {}", at + 1))
+                    .with_ref(device.reference.clone())
                     .attr("reads", device.reads.clone())
-                    .flag("this", device.this);
+                    .flag("this", device.this)
+                    .attr_opt("button", device.button.clone())
+                    .flag(
+                        "selected",
+                        selected_device.as_ref() == Some(&device.reference),
+                    );
+                for (what, accounts) in [
+                    ("blocked_by", &device.blocked_by),
+                    ("blocking", &device.blocking),
+                ] {
+                    let joined = (!accounts.is_empty()).then(|| accounts.join(" "));
+                    item = item.attr_opt(what, joined);
+                }
+                for failed in &device.block_failed {
+                    item = item.child(
+                        Node::new("status", "not blocked")
+                            .attr("account", failed.account.clone())
+                            .attr("why", failed.why.clone()),
+                    );
+                }
                 item.text.clone_from(&device.name);
                 panel = panel.child(item);
             }
@@ -1030,6 +1052,15 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .flag("selected", selected.as_ref() == Some(&room.reference));
                 item.text = Some(room.name.clone());
                 panel = panel.child(item);
+            }
+            if let Some(ask) = block {
+                panel = panel.child(
+                    Node::new("alertdialog", ask.text.clone())
+                        .attr("device", ask.device.clone())
+                        .attr("act", ask.act.clone())
+                        .attr("all", ask.all.join(" "))
+                        .attr("others", ask.others.join(" ")),
+                );
             }
             if let Some(chat) = chat {
                 panel = panel.child(
@@ -1308,6 +1339,34 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 panel = panel.child(leaving_node(question));
             }
             panel
+        }
+        PanelModel::Tasks {
+            tasks,
+            selected,
+            active,
+            missed,
+        } => {
+            let mut list = Node::new("listbox", "background tasks");
+            for task in tasks {
+                list = list.child(
+                    Node::new("option", format!("task {}", task.task))
+                        .attr("kind", task.kind.clone())
+                        .attr("state", task.state.clone())
+                        .attr_opt("account", task.account.clone())
+                        .flag("put_off", task.put_off)
+                        .attr("done", format!("{} of {}", task.done, task.steps))
+                        .attr_opt("not_done", some_of(task.not_done))
+                        .attr_opt("unclear", some_of(task.unclear))
+                        .attr_opt("not_sent", some_of(task.not_sent))
+                        .flag("open", task.open)
+                        .attr("offers", task.offers.join(" ")),
+                );
+            }
+            panel
+                .attr("active", active.to_string())
+                .attr("missed", missed.to_string())
+                .attr_opt("selected", selected.map(|row| row.to_string()))
+                .child(list)
         }
         PanelModel::ThemeEditor {
             theme,
@@ -1921,6 +1980,11 @@ fn command_node(command: &CommandSnapshot) -> Node {
     Node::new("command", command.usage.clone())
         .attr_opt("here", command.here.clone())
         .attr_opt("problem", command.problem.clone())
+}
+
+/// A count worth saying.
+fn some_of(count: usize) -> Option<String> {
+    (count > 0).then(|| count.to_string())
 }
 
 /// The question before rooms are joined or left by a command.
