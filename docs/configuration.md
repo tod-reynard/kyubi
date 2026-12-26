@@ -1241,6 +1241,9 @@ security-ordered, with the safe end first.
 | `notifications.quiet_to` | time of day, default `08:00` | room | replace | when it ends; not after `quiet_from`, it ends the next day; equal to it, there is no span |
 | `notifications.quiet_days` | set of weekdays, default all | room | replace | the days on which a span begins |
 | `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
+| `notifications.badge` | **`number`**, `dot`, `off` | application | replace | [D830](architecture.md#decision-records): what kyubi's icon in the taskbar or the dock shows of the unread messages that notify. On Linux `dot` shows the number, since the docks draw no dot (D832) |
+| `notifications.badge_profiles` | **`active`**, `shown` | application | replace | [D830](architecture.md#decision-records): whether the badge and the window's title count every profile whose accounts run, or only the one the window shows |
+| `notifications.flash` | **`brief`**, `until-opened`, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
 | `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
