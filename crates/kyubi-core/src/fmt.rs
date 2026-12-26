@@ -4411,6 +4411,27 @@ impl fmt::Debug for crate::send::PrivacyRead {
     }
 }
 
+debug_variants!(crate::send::ReceiptSetting {
+    None,
+    Private,
+    Public,
+});
+debug_variants!(crate::send::ReceiptGoes {
+    Nowhere,
+    Private,
+    Public,
+});
+
+impl fmt::Debug for crate::send::ReceiptRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(setting) => f.debug_tuple("Value").field(setting).finish(),
+            Self::Failed => f.write_str("Failed"),
+            Self::Absent => f.write_str("Absent"),
+        }
+    }
+}
+
 impl fmt::Debug for crate::send::TypingStep {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TypingStep")
