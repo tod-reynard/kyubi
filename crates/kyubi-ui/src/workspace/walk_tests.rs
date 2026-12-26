@@ -67,7 +67,7 @@ use kyubi_matrix::account::actor::{
 use kyubi_matrix::account::rows::{RoomKey, TimelineRow, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 use proptest::prelude::*;
@@ -545,7 +545,7 @@ pub(super) fn record(n: u64) -> Record {
 }
 
 impl Running {
-    fn start(preset: KeymapPreset, seed: u64) -> Self {
+    fn start(preset: impl Into<Keymap>, seed: u64) -> Self {
         let case = CASE.fetch_add(1, Ordering::Relaxed);
         let app = TestAppContext::build(TestDispatcher::new(seed), None);
         let faults = Rc::new(Faults::default());

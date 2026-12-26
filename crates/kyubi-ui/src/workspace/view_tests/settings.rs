@@ -12,7 +12,7 @@ use gpui::{
     TestAppContext, VisualTestContext, point, px, size,
 };
 use kyubi_core::layout::PanelId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
@@ -44,7 +44,7 @@ fn load(dir: &Path) -> Settings {
 /// configuration's directory.
 fn editor(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
 ) -> (Entity<Workspace>, PathBuf, &mut VisualTestContext) {
     let name = std::thread::current().name().map(str::to_owned);
     let name = name.unwrap_or_default().replace(':', "-");

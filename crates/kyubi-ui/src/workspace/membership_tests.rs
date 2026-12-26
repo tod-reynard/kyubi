@@ -29,7 +29,7 @@ use kyubi_matrix::account::person::{
 use kyubi_matrix::account::rows::{Membership, Person, RoomEntry, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use tokio::sync::oneshot;
 
 use super::context_menu_tests::{bounds, click};
@@ -136,7 +136,7 @@ fn list(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, rooms: Vec<Ro
 /// navigator focused.
 fn window(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
 ) -> (Entity<Workspace>, Inbox, Inbox, &mut VisualTestContext) {
     let inboxes = [Inbox::default(), Inbox::default()];
     let handles = inboxes

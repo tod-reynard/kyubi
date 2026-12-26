@@ -18,7 +18,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::rows::{Membership, RoomActivity, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 use super::super::{PanelKind, SettingsOf, Workspace};
 use crate::a11y::Pressables;
@@ -88,7 +88,7 @@ fn room(key: u64, name: &str, address: &str) -> RoomEntry {
 /// the keys.
 fn at_home(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
 ) -> (Entity<Workspace>, Asked, &mut VisualTestContext) {
     let asked = Asked::default();
     let handle = |account| -> Arc<dyn AccountHandle> {

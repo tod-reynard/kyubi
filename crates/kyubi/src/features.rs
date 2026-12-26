@@ -12,6 +12,9 @@
 //! its line here, its optional dependency and its feature in `Cargo.toml`,
 //! and the feature to the default set when it is planned for the release.
 
+#[cfg(test)]
+use kyubi_feature_api::registry::Modules;
+
 // The broadcast module (features-and-mscs.md, Sending to several rooms).
 #[cfg(feature = "feature-broadcast")]
 use kyubi_feature_broadcast as _;
@@ -38,7 +41,6 @@ use kyubi_feature_threads as _;
 
 #[cfg(test)]
 mod tests {
-    use kyubi_feature_api::registry::Modules;
     use kyubi_settings::groups::KeymapPreset;
     use kyubi_ui::features::linked;
 
@@ -55,7 +57,10 @@ mod tests {
             KeymapPreset::Vim,
         ] {
             let modules = linked(true, keys).expect("no registration clashes");
-            assert_eq!(modules.modules().len(), Modules::collect().modules().len());
+            assert_eq!(
+                modules.modules().len(),
+                super::Modules::collect().modules().len()
+            );
         }
     }
 
@@ -82,6 +87,36 @@ mod tests {
             }
         }
         None
+    }
+
+    /// D568. In the `standard` preset a key that types a character is for
+    /// writing, and no key is the first of a sequence: that holds for the
+    /// core's table and for every module's keys. A module's bare keys are
+    /// `Layer::Bare`'s. `space` ticks the row that has the keyboard.
+    #[gpui::test]
+    fn standard_has_no_bare_key_and_no_sequence(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            cx.clear_key_bindings();
+            kyubi_ui::keymap::bind_preset(cx, KeymapPreset::Standard);
+            let modules = linked(true, KeymapPreset::Standard).expect("no registration clashes");
+            kyubi_ui::features::install(modules, cx);
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            let odd: Vec<String> = keymap
+                .bindings()
+                .filter(|binding| {
+                    let [only] = binding.keystrokes() else {
+                        return true;
+                    };
+                    let only = only.inner();
+                    let m = &only.modifiers;
+                    let chord = m.control || m.alt || m.platform || m.function;
+                    !chord && only.key.chars().count() == 1
+                })
+                .map(|binding| format!("{:?} {}", binding.keystrokes(), binding.action().name()))
+                .collect();
+            assert_eq!(odd, Vec::<String>::new());
+        });
     }
 
     /// D564. A key sequence that starts with `space` is Vim's alone, a
@@ -129,43 +164,13 @@ mod tests {
         }
     }
 
-    /// D568. In the `standard` preset a key that types a character is for
-    /// writing, and no key is the first of a sequence: that holds for the
-    /// core's table and for every module's keys. A module's bare keys are
-    /// `Layer::Bare`'s. `space` ticks the row that has the keyboard.
-    #[gpui::test]
-    fn standard_has_no_bare_key_and_no_sequence(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            cx.clear_key_bindings();
-            kyubi_ui::keymap::bind_preset(cx, KeymapPreset::Standard);
-            let modules = linked(true, KeymapPreset::Standard).expect("no registration clashes");
-            kyubi_ui::features::install(modules, cx);
-            let keymap = cx.key_bindings();
-            let keymap = keymap.borrow();
-            let odd: Vec<String> = keymap
-                .bindings()
-                .filter(|binding| {
-                    let [only] = binding.keystrokes() else {
-                        return true;
-                    };
-                    let only = only.inner();
-                    let m = &only.modifiers;
-                    let chord = m.control || m.alt || m.platform || m.function;
-                    !chord && only.key.chars().count() == 1
-                })
-                .map(|binding| format!("{:?} {}", binding.keystrokes(), binding.action().name()))
-                .collect();
-            assert_eq!(odd, Vec::<String>::new());
-        });
-    }
-
     /// D650. Only what Kyubi is whole without has a switch: a new module
     /// without one is a decision, made by adding it here. Each switch's
     /// description says what off means, and a module that draws events names
     /// them, for the row that stands in their place while it is off.
     #[test]
     fn a_switch_says_what_off_means_and_basic_parts_have_none() {
-        let modules = Modules::collect();
+        let modules = super::Modules::collect();
         let mut without = Vec::new();
         for entry in modules.modules() {
             let id = entry.id.as_str();

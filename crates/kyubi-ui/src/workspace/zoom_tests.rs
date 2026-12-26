@@ -15,7 +15,7 @@ use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, Visua
 use gpui_component::Root;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
@@ -62,7 +62,7 @@ fn load(dir: &Path) -> Settings {
 /// frame as in the app, with `settings`, `preset`'s keys and one account.
 fn workspace(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
     settings: Settings,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
