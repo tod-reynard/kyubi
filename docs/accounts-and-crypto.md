@@ -2525,13 +2525,19 @@ writes nothing to any store, so nothing pooled reaches a backup, and
   the link smaller than D46 assumed. *Built, 2026-12-22:*
   `kyubi-matrix`'s `key_pool.rs` (`Fetches`) asks the core at each sight
   of a row (KS-42) and makes the request; the key then reaches the row
-  through the account's own store, as one from a sync does. A row
-  fetches once in a run. When a row may be fetched for again is
-  [Q308](open-questions.md#for-the-user). The T1a test
+  through the account's own store, as one from a sync does. Once the
+  backup has answered that it has no key for a session, none of its rows
+  asks again for an hour; after that, the next report of any of them
+  does ([D773](architecture.md#decision-records), 2026-12-26). When a
+  row may be fetched for again is
+  [Q308](open-questions.md#for-the-user). Under either value the user
+  may ask for one message's key by hand, at any time:
+  `timeline::LookForKey`, "Look for the key in the backup" in the
+  message's menu. The T1a test
   `a_row_fetches_its_key_from_the_backup_when_the_setting_says_so`
   recovers a device while the server fails the whole download: its rows
   decrypt under `once-and-per-message` and stay undecryptable under
-  `once`.
+  `once` until the user asks for one's key.
 
 #### Linkability and blast radius
 

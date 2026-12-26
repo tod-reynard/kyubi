@@ -708,6 +708,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Load the message a reply answers",
         "try again quote",
     ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "timeline::LookForKey",
+        "Look for the selected message's key in the backup",
+        "decrypt encrypted unable recovery",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,

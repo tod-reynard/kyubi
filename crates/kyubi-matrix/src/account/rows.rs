@@ -719,6 +719,27 @@ pub enum Utd {
     Malformed,
 }
 
+impl Utd {
+    /// The core's name for the reason (KS-29): a trust refusal, an event
+    /// kyubi cannot read, or else a missing key.
+    pub fn reason(self) -> kyubi_core::key_pool::UtdReason {
+        use kyubi_core::key_pool::UtdReason;
+        match self {
+            Self::KeyMissing
+            | Self::SentBeforeJoined
+            | Self::HistoryWithoutBackup
+            | Self::HistoryOnUnverifiedDevice
+            | Self::WithheldForThisDevice
+            | Self::WithheldBySender => UtdReason::MissingSession,
+            Self::RefusedUnsignedDevice
+            | Self::RefusedUnknownDevice
+            | Self::RefusedIdentityChanged
+            | Self::RefusedByTrust => UtdReason::SenderNotTrusted,
+            Self::Malformed => UtdReason::Other,
+        }
+    }
+}
+
 /// `source` with the reason the account's own client last answered for
 /// the row, where the key pool read one (`Room::decrypt_event`). The
 /// timeline item's `UtdCause` is worked out once, from the first attempt,
@@ -741,7 +762,7 @@ fn with_own_answer(mut source: RowSource, own: OwnDecryption) -> RowSource {
 
 /// The row's form of matrix-sdk-ui's guess at why an event is
 /// undecryptable.
-fn utd_of(message: &matrix_sdk_ui::timeline::EncryptedMessage) -> Utd {
+pub(crate) fn utd_of(message: &matrix_sdk_ui::timeline::EncryptedMessage) -> Utd {
     use matrix_sdk_base::crypto::types::events::UtdCause as Cause;
     use matrix_sdk_ui::timeline::EncryptedMessage;
     let EncryptedMessage::MegolmV1AesSha2 { cause, .. } = message else {

@@ -899,6 +899,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         crate::workspace::quote_actions::LoadReplied::default(),
         MESSAGES,
     ));
+    // The key of the selected message, where it cannot be decrypted
+    // (ui-and-keyboard.md, TimelineEvent, D773).
+    rows.push(bare(
+        "g shift-k",
+        crate::workspace::key_lookup_actions::LookForKey::default(),
+        MESSAGES,
+    ));
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
     rows.push(bare("y", accounts::CopyText, TL));

@@ -161,6 +161,7 @@ pub use put_out::PutOutSnap;
 pub use requests::RequestsSnap;
 #[cfg(test)]
 mod invite_tests;
+mod key_lookup;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
 mod keys_mark;
@@ -353,6 +354,7 @@ pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
+pub use key_lookup::actions as key_lookup_actions;
 pub use link_opener::actions as link_actions;
 pub use log_view::actions as log_actions;
 pub use manage::actions as manage_actions;
@@ -5053,6 +5055,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &file_facts::actions::ShowExposed, w, cx| {
                     this.show_exposed(a, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &key_lookup::actions::LookForKey, _, cx| {
+                    this.look_for_key(a, cx);
                 }),
             )
             .on_action(

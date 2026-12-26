@@ -897,6 +897,14 @@ impl Workspace {
             );
             items.line();
         }
+        if super::key_lookup::lacks_key(row) {
+            items.on_chosen(
+                "look_for_key",
+                "Look for the key in the backup",
+                super::key_lookup::actions::LookForKey::default(),
+            );
+            items.line();
+        }
         if let Some(file) = super::media::file_of(row) {
             use super::file_facts::actions as facts;
             use super::media::actions as media;

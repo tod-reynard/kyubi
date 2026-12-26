@@ -146,7 +146,7 @@ use super::tor_service::AccountTor;
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
-use crate::key_pool::{self, KeyPool, Seat};
+use crate::key_pool::{self, KeyLookup, KeyPool, Seat};
 use crate::log_events;
 use crate::reason::Reason;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -226,6 +226,18 @@ pub enum Command {
         row: RowKey,
         /// Answered with the event, or why there is none.
         done: oneshot::Sender<SentEvent>,
+    },
+    /// Ask the account's own key backup for the key of an undecryptable
+    /// row, because the user asked for it (D773).
+    LookForKey {
+        /// The room.
+        room: RoomKey,
+        /// Which of the room's open timelines shows the row.
+        shown_in: ShownIn,
+        /// The row.
+        row: RowKey,
+        /// Answered when the request has ended, or why there was none.
+        done: oneshot::Sender<KeyLookup>,
     },
     /// Send a text message through the room's timeline and send
     /// queue, under the send-as check (`super::send_as`). The reply comes
@@ -1337,6 +1349,17 @@ pub enum AccountEvent {
         /// The status.
         status: &'static str,
     },
+}
+
+/// Which open timeline of a room shows a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShownIn {
+    /// The room's own.
+    Room,
+    /// A thread's.
+    Thread(ThreadKey),
+    /// The focused timeline of this number.
+    Event(u64),
 }
 
 /// What [`Command::FetchSentEvent`] found.
@@ -2961,6 +2984,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::FetchSentEvent { room, row, done } => {
                 actor.fetch_sent_event(room, row, done);
             }
+            Command::LookForKey {
+                room,
+                shown_in,
+                row,
+                done,
+            } => actor.look_for_key(room, shown_in, row, done),
             Command::SendText {
                 send_as,
                 room,
@@ -5059,6 +5088,49 @@ impl Actor {
                             SentEvent::Failed
                         }
                     }
+                };
+                drop(busy);
+                let _answered = done.send(answer);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::LookForKey`]: finds the row in the open timeline that
+    /// shows it and has the asker of the account's seat ask the backup, on a
+    /// task of its own that a `Stop` ends.
+    fn look_for_key(
+        &mut self,
+        room: RoomKey,
+        shown_in: ShownIn,
+        row: RowKey,
+        done: oneshot::Sender<KeyLookup>,
+    ) {
+        let open = match shown_in {
+            ShownIn::Room => {
+                let open = self.timelines.get(&room);
+                open.map(|open| (Arc::clone(&open.timeline), open.generation))
+            }
+            ShownIn::Thread(thread) => self.threads.open_timeline(room, thread),
+            ShownIn::Event(focus) => self.focused.open_timeline(focus),
+        };
+        let (Some((timeline, generation)), Some(seat)) = (open, self.seat.clone()) else {
+            let _answered = done.send(KeyLookup::NoSuchRow);
+            return;
+        };
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let items = timeline.items().await;
+                let found = items
+                    .iter()
+                    .find(|item| keys.row(room, generation, item) == row)
+                    .and_then(|item| item.as_event());
+                let answer = match found {
+                    Some(event) => seat.look_for_key(timeline.room().room_id(), event).await,
+                    None => KeyLookup::NoSuchRow,
                 };
                 drop(busy);
                 let _answered = done.send(answer);

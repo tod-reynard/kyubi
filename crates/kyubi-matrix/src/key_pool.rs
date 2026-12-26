@@ -68,10 +68,11 @@
 //!   (KS-40).
 //!
 //! The asker also carries out `encryption.backup_download =
-//! once-and-per-message` (KS-42, D391): at the first sight of an
+//! once-and-per-message` (KS-42, D391, D773): at each sight of an
 //! undecryptable row of the account's own, `SessionFetch::row_seen` says
 //! whether the key of its session is fetched from the account's own backup
-//! now. This is the account's own affair, pool or no pool: no pooled
+//! now, which it is not for an hour after the backup had none; and the
+//! user's request for a row's key by hand comes the same way. This is the account's own affair, pool or no pool: no pooled
 //! attempt comes here, and what a fetch brings reaches the row through the
 //! account's own store, like any other key.
 
@@ -96,14 +97,16 @@ use matrix_sdk::ruma::events::{
 };
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
-use matrix_sdk_ui::timeline::{EncryptedMessage, TimelineItem};
+use matrix_sdk_ui::timeline::{EncryptedMessage, EventTimelineItem, TimelineItem};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use crate::account::notify::html_body;
 use crate::account::polls::is_poll_start_type;
-use crate::account::rows::{FallbackText, Keys, PoolEntry, PoolMark, RoomKey, SentAs, Shield};
+use crate::account::rows::{
+    self, FallbackText, Keys, PoolEntry, PoolMark, RoomKey, SentAs, Shield,
+};
 use crate::account::{BackupDownload, ReceiveFrom};
 use crate::log_events;
 use crate::storage::AcctId;
@@ -333,6 +336,17 @@ pub(crate) enum Ask {
         session: Option<String>,
         sender: OwnedUserId,
         raw: Option<Raw<OriginalSyncRoomEncryptedEvent>>,
+    },
+    /// The user asked for an undecryptable row's key by hand (D773): the
+    /// row, as for `Seen`, the reason its timeline gives, and who waits
+    /// for the outcome.
+    LookFor {
+        room: OwnedRoomId,
+        event: OwnedEventId,
+        session: Option<String>,
+        sender: OwnedUserId,
+        reason: policy::UtdReason,
+        done: oneshot::Sender<KeyLookup>,
     },
     /// A row of an open timeline is not undecryptable: the account's own
     /// client decrypted it, never failed to, or shows it redacted.
@@ -1308,12 +1322,7 @@ impl Seat {
             Some(encrypted) => Ask::Seen {
                 room: room.to_owned(),
                 event: event_id.to_owned(),
-                session: match encrypted {
-                    EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => {
-                        Some(session_id.clone())
-                    }
-                    _ => None,
-                },
+                session: megolm_session(encrypted),
                 sender: event.sender().to_owned(),
                 // For an undecryptable item the original JSON is the
                 // encrypted event, in an event-focused timeline as in the
@@ -1332,6 +1341,29 @@ impl Seat {
             },
         };
         let _sent = self.asks.send(ask);
+    }
+
+    /// Asks the account's own backup for the key of `item`, a row of a
+    /// timeline of `room`, because the user asked for it (D773), and
+    /// answers how that ended.
+    pub(crate) async fn look_for_key(&self, room: &RoomId, item: &EventTimelineItem) -> KeyLookup {
+        let Some(encrypted) = item.content().as_unable_to_decrypt() else {
+            return KeyLookup::NoSuchRow;
+        };
+        let Some(event) = item.event_id() else {
+            return KeyLookup::NoSuchRow;
+        };
+        let (done, answer) = oneshot::channel();
+        let _sent = self.asks.send(Ask::LookFor {
+            room: room.to_owned(),
+            event: event.to_owned(),
+            session: megolm_session(encrypted),
+            sender: item.sender().to_owned(),
+            reason: rows::utd_of(encrypted).reason(),
+            done,
+        });
+        // Dropped with the account's tasks.
+        answer.await.unwrap_or(KeyLookup::Failed)
     }
 
     /// Tells the asker that the account cannot decrypt `event`, a message
@@ -1464,6 +1496,26 @@ pub(crate) async fn asker(
                 };
                 sight(&seat, &client, &mut seen, &mut fetches, sighting).await;
             }
+            Ask::LookFor {
+                room,
+                event,
+                session,
+                sender,
+                reason,
+                done,
+            } => {
+                let Some(session) = session else {
+                    let _heard = done.send(KeyLookup::NoKeyHelps);
+                    continue;
+                };
+                let held = held_answer(&client, &room, &event, &session, &sender).await;
+                match reason_by_hand(reason, held) {
+                    Some(reason) => fetches.asked_by_hand(&room, &session, reason, done),
+                    None => {
+                        let _heard = done.send(KeyLookup::KeyCame);
+                    }
+                }
+            }
             Ask::Decrypted { event } => seat.pool.shown(seat.acct, &event),
             Ask::Retry { event, only } => ask_row(&seat, &event, only).await,
             Ask::Read { events, due, again } => {
@@ -1501,56 +1553,176 @@ const FETCHES_AT_A_TIME: usize = 4;
 /// counts as failed and leaves its place to the next.
 const FETCH_WAIT: Duration = Duration::from_secs(60);
 
+/// What came of the user's request for a message's key (D773).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyLookup {
+    /// The backup gave a key, or the account has one already. Whether it
+    /// decrypts the message is not known: it may start at a later one.
+    KeyCame,
+    /// The backup holds no key for the message.
+    NotInBackup,
+    /// This device has no key backup to ask, and nothing was sent.
+    NoBackup,
+    /// The request failed.
+    Failed,
+    /// No key would decrypt the message, and nothing was sent.
+    NoKeyHelps,
+    /// The row is no undecryptable message of an open timeline.
+    NoSuchRow,
+}
+
+impl From<policy::FetchOutcome> for KeyLookup {
+    fn from(outcome: policy::FetchOutcome) -> Self {
+        match outcome {
+            policy::FetchOutcome::KeyReturned => Self::KeyCame,
+            policy::FetchOutcome::NotInBackup => Self::NotInBackup,
+            policy::FetchOutcome::NoBackup => Self::NoBackup,
+            policy::FetchOutcome::Failed => Self::Failed,
+        }
+    }
+}
+
+/// Why a row the user asks for cannot be decrypted, given what its timeline
+/// says and what the account's client holds (verification.md, "For KS-42");
+/// `None` where the client holds it decrypted. A trust refusal in the
+/// timeline stands, since the client may still hold the reason of an
+/// earlier attempt. `Unknown` means that the client has the session and no
+/// stored reason, so its key starts at a later message.
+fn reason_by_hand(
+    shown: policy::UtdReason,
+    held: policy::OwnDecryption,
+) -> Option<policy::UtdReason> {
+    match (shown, held) {
+        (_, policy::OwnDecryption::Decrypted) => None,
+        (policy::UtdReason::SenderNotTrusted | policy::UtdReason::Other, _) => Some(shown),
+        (_, policy::OwnDecryption::Failed(reason)) => Some(reason),
+        (_, policy::OwnDecryption::Unknown) => Some(policy::UtdReason::UnknownIndex),
+    }
+}
+
 /// The fetches of single keys from the account's own backup in this run
 /// (KS-42), as the asker sees them: the core's record of each session one
 /// was decided for, in memory only, and the way to the [`fetcher`].
 pub(crate) struct Fetches {
     plan: policy::DownloadPlan,
+    /// The steady clock the core's records are kept by, in milliseconds.
+    now_ms: Box<dyn Fn() -> u64 + Send>,
     records: HashMap<SessionOf, policy::SessionFetch>,
+    /// Who waits for the end of a session's fetch: the user's requests.
+    waiting: HashMap<SessionOf, Vec<oneshot::Sender<KeyLookup>>>,
+    /// The user's requests, which go before the rows'.
+    by_hand: mpsc::UnboundedSender<SessionOf>,
     wanted: mpsc::UnboundedSender<SessionOf>,
     ended: mpsc::UnboundedReceiver<(SessionOf, policy::FetchOutcome)>,
 }
 
 /// The [`fetcher`]'s ends of the ways to and from [`Fetches`].
 pub(crate) struct FetcherEnds {
+    by_hand: mpsc::UnboundedReceiver<SessionOf>,
     wanted: mpsc::UnboundedReceiver<SessionOf>,
     ended: mpsc::UnboundedSender<(SessionOf, policy::FetchOutcome)>,
 }
 
 impl Fetches {
     pub(crate) fn new(plan: policy::DownloadPlan) -> (Self, FetcherEnds) {
+        let started = Instant::now();
+        let now_ms = move || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        Self::timed(plan, now_ms)
+    }
+
+    /// [`Self::new`] with the clock given, which a test sets.
+    fn timed(
+        plan: policy::DownloadPlan,
+        now_ms: impl Fn() -> u64 + Send + 'static,
+    ) -> (Self, FetcherEnds) {
+        let (by_hand, by_hand_rx) = mpsc::unbounded_channel();
         let (wanted, wanted_rx) = mpsc::unbounded_channel();
         let (ended_tx, ended) = mpsc::unbounded_channel();
         let fetches = Self {
             plan,
+            now_ms: Box::new(now_ms),
             records: HashMap::new(),
+            waiting: HashMap::new(),
+            by_hand,
             wanted,
             ended,
         };
         let ends = FetcherEnds {
+            by_hand: by_hand_rx,
             wanted: wanted_rx,
             ended: ended_tx,
         };
         (fetches, ends)
     }
 
-    /// One sight of an undecryptable row of the account's own; `first` is
-    /// whether `SeenRows::sight` took the row up at it.
-    fn row_seen(&mut self, room: &RoomId, session: &str, reason: policy::UtdReason, first: bool) {
+    /// The core's answer for a session at a sight or a request now, and the
+    /// session it is for; `None` for an ID that names no session.
+    fn step(
+        &self,
+        room: &RoomId,
+        session: &str,
+        cause: policy::FetchCause,
+        reason: policy::UtdReason,
+        first: bool,
+    ) -> Option<(SessionOf, policy::FetchStep)> {
         // The sender wrote the ID. A Megolm session's ID is its public key
         // in base64, so anything else names no session, and must not get
         // into a request's path (`..` would ask for another resource).
-        if Ed25519PublicKey::from_base64(session).is_err() {
-            return;
-        }
+        Ed25519PublicKey::from_base64(session).ok()?;
         let of = (room.to_owned(), session.to_owned());
         let record = self.records.get(&of).copied();
         let step = record
             .unwrap_or_else(policy::SessionFetch::unasked)
-            .row_seen(self.plan, policy::FetchCause::OwnRow, reason, first);
-        if step.fetch && self.wanted.send(of.clone()).is_ok() {
+            .row_seen(self.plan, cause, reason, first, (self.now_ms)());
+        Some((of, step))
+    }
+
+    /// One sight of an undecryptable row of the account's own; `first` is
+    /// whether `SeenRows::sight` took the row up at it.
+    fn row_seen(&mut self, room: &RoomId, session: &str, reason: policy::UtdReason, first: bool) {
+        let cause = policy::FetchCause::OwnRow;
+        if let Some((of, step)) = self.step(room, session, cause, reason, first)
+            && step.fetch
+            && self.wanted.send(of.clone()).is_ok()
+        {
             self.records.insert(of, step.record);
         }
+    }
+
+    /// Whether a later sight of a row would fetch if the row lacked a key.
+    /// Where not, why it cannot be decrypted need not be read.
+    fn may_ask_again(&self, room: &RoomId, session: &str) -> bool {
+        let (cause, missing) = (
+            policy::FetchCause::OwnRow,
+            policy::UtdReason::MissingSession,
+        );
+        self.step(room, session, cause, missing, false)
+            .is_some_and(|(_, step)| step.fetch)
+    }
+
+    /// The user asks for the key of a row (D773). `done` hears how the
+    /// fetch ends, the one that is out already where there is one.
+    fn asked_by_hand(
+        &mut self,
+        room: &RoomId,
+        session: &str,
+        reason: policy::UtdReason,
+        done: oneshot::Sender<KeyLookup>,
+    ) {
+        let cause = policy::FetchCause::ByHand;
+        let step = self.step(room, session, cause, reason, false);
+        let Some((of, step)) = step.filter(|_| policy::pool_eligible(reason)) else {
+            let _heard = done.send(KeyLookup::NoKeyHelps);
+            return;
+        };
+        if step.fetch {
+            if self.by_hand.send(of.clone()).is_err() {
+                let _heard = done.send(KeyLookup::Failed);
+                return;
+            }
+            self.records.insert(of.clone(), step.record);
+        }
+        self.waiting.entry(of).or_default().push(done);
     }
 
     /// Waits for a fetch to end and records how; never answers while none
@@ -1565,8 +1737,12 @@ impl Fetches {
             name: log_events::BACKUP_KEY_FETCHED,
             outcome = outcome_name(outcome)
         );
+        let now = (self.now_ms)();
         if let Some(record) = self.records.get_mut(&of) {
-            *record = record.answered(outcome);
+            *record = record.answered(outcome, now);
+        }
+        for done in self.waiting.remove(&of).unwrap_or_default() {
+            let _heard = done.send(outcome.into());
         }
     }
 }
@@ -1589,11 +1765,20 @@ async fn fetcher_by<F>(ends: FetcherEnds, wait: Duration, fetch: impl Fn(Session
 where
     F: Future<Output = policy::FetchOutcome>,
 {
-    let FetcherEnds { wanted, ended } = ends;
+    let FetcherEnds {
+        by_hand,
+        wanted,
+        ended,
+    } = ends;
     let fetch = &fetch;
-    let fetched = futures_util::stream::unfold(wanted, async |mut wanted| {
-        let of = wanted.recv().await?;
-        Some((of, wanted))
+    let fetched = futures_util::stream::unfold((by_hand, wanted), async |mut asked| {
+        // Both end together, with the asker.
+        let of = tokio::select! {
+            biased;
+            of = asked.0.recv() => of,
+            of = asked.1.recv() => of,
+        }?;
+        Some((of, asked))
     })
     .map(async |of| {
         let outcome = tokio::time::timeout(wait, fetch(of.clone()))
@@ -1639,6 +1824,14 @@ const fn outcome_name(outcome: policy::FetchOutcome) -> &'static str {
     }
 }
 
+/// The Megolm session an undecryptable event names, if it names one.
+fn megolm_session(encrypted: &EncryptedMessage) -> Option<String> {
+    match encrypted {
+        EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => Some(session_id.clone()),
+        _ => None,
+    }
+}
+
 /// One report of an undecryptable row.
 struct Sighting {
     room: OwnedRoomId,
@@ -1649,8 +1842,8 @@ struct Sighting {
 }
 
 /// One sight of an undecryptable row (KS-30, KS-44, KS-45). A row
-/// `SeenRows::holds` is never taken up again, so nothing is read for it.
-/// Otherwise `SeenRows::sight` is given the own client's answer now; a row
+/// `SeenRows::holds` is never taken up again, and only its key may be asked
+/// of the backup again ([`seen_again`]). Otherwise `SeenRows::sight` is given the own client's answer now; a row
 /// it takes up joins the pool's rows with `OwnRecord::taken()` and is read
 /// again after the take, which alone can start its ask. The same answer
 /// says whether the row's key is fetched from the account's own backup
@@ -1663,6 +1856,7 @@ async fn sight(
     row: Sighting,
 ) {
     if seen.holds(row.event.as_str()) {
+        seen_again(client, fetches, &row).await;
         return;
     }
     let own = match &row.session {
@@ -1701,6 +1895,20 @@ async fn sight(
         });
     }
     read_rows(seat, client, std::slice::from_ref(&row.event)).await;
+}
+
+/// A later sight of a row, which may have its key asked of the backup again
+/// (KS-42, D773). The reason is the one the client holds already, so nothing
+/// is decrypted for it; where the client holds none, nothing is asked.
+async fn seen_again(client: &Client, fetches: &mut Fetches, row: &Sighting) {
+    let Some(session) = &row.session else { return };
+    if !fetches.may_ask_again(&row.room, session) {
+        return;
+    }
+    let held = held_answer(client, &row.room, &row.event, session, &row.sender).await;
+    if let policy::OwnDecryption::Failed(reason) = held {
+        fetches.row_seen(&row.room, session, reason, false);
+    }
 }
 
 /// The own client's answer for a row at its sight (KS-30, KS-45). Under an
@@ -2061,7 +2269,7 @@ async fn decrypt_for(
         reported: reported(&event.encryption_info.verification_state),
         // The decrypting account's view of the sender, as matrix-sdk-ui
         // would shield its own row (accounts-and-crypto.md, Shields).
-        shield: crate::account::rows::shield_of(
+        shield: rows::shield_of(
             event
                 .encryption_info
                 .verification_state

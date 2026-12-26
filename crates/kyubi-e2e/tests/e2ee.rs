@@ -28,7 +28,7 @@ use kyubi_e2e_peer::relay::{Fault, Relay};
 use kyubi_e2e_peer::{Fixture, Peer, PeerError};
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, SendError, SendOutcome,
-    SessionWriter,
+    SessionWriter, ShownIn,
 };
 use kyubi_matrix::account::crypto::{
     CryptoError, CryptoOutcome, DeviceStatus, FlowKey, FlowOutcome, IdentityOutcome,
@@ -48,7 +48,7 @@ use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, url_parts,
 };
-use kyubi_matrix::key_pool::KeyPool;
+use kyubi_matrix::key_pool::{KeyLookup, KeyPool};
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use matrix_sdk::encryption::identities::Device;
@@ -1705,7 +1705,8 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
 /// fails the download of the whole backup, so it holds the backup's key and
 /// no room key. Under `once-and-per-message` each row it then opens has its
 /// key fetched from the backup, and shows its message (KS-42); under `once`
-/// the rows stay undecryptable. No other device of the user runs then.
+/// the rows stay undecryptable until the user asks for one's key (D773). No
+/// other device of the user runs then.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_row_fetches_its_key_from_the_backup_when_the_setting_says_so() {
@@ -1772,6 +1773,28 @@ async fn a_row_fetches_its_key_from_the_backup_when_the_setting_says_so() {
             !bodies.iter().any(|b| device.shows(b)),
             "nothing fetches under `once`"
         );
+        // The user asks for one message, and the key opens both (D773).
+        let row = device.rows.get(&room).and_then(|rows| {
+            rows.iter()
+                .find(|r| r.content == RowContent::Undecryptable)
+                .map(|r| r.key)
+        });
+        let row = row.expect("a locked row");
+        let shown_in = ShownIn::Room;
+        let answer: KeyLookup = device
+            .ask(|done| Command::LookForKey {
+                room,
+                shown_in,
+                row,
+                done,
+            })
+            .await;
+        assert_eq!(answer, KeyLookup::KeyCame);
+        device
+            .until("the messages of that key to decrypt", |a| {
+                bodies.iter().all(|b| a.shows(b))
+            })
+            .await;
         device.stop().await;
     }
 }

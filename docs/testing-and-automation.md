@@ -2209,7 +2209,8 @@ The test names are:
   second device recovers through the loopback relay, which refuses the
   download of the whole backup. Its rows decrypt one by one under
   `encryption.backup_download = once-and-per-message` (KS-42) and stay
-  undecryptable under `once`.
+  undecryptable under `once`, until `Command::LookForKey` asks for one
+  of them by hand (D773).
 - `msc4268_invite_shares_history_with_the_invitee` and
   `msc4268_failed_share_offers_retry_and_invite_without_history`. One
   kyubi account invites another into an encrypted room with `shared`

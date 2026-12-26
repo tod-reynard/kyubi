@@ -2139,6 +2139,9 @@ mod page_turns;
 // The messages that replies answer (`quotes.rs`), in their own file.
 mod quotes;
 
+// Asking the key backup for a message's key (`key_lookup.rs`).
+mod key_lookup;
+
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;

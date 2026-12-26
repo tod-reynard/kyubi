@@ -4,18 +4,20 @@
 //! The fetches of single keys from the account's own backup (KS-42, D391),
 //! as far as the requests that leave go: how many, for whom, and how they
 //! end. Expected values come from accounts-and-crypto.md, "Backups and
-//! their download", and D391. Every identifier is synthetic.
+//! their download", D391 and D773. Every identifier is synthetic.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use kyubi_core::key_pool as policy;
 use matrix_sdk::Client;
-use matrix_sdk::ruma::{RoomId, room_id};
+use matrix_sdk::ruma::{RoomId, owned_event_id, owned_user_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 
-use super::{FETCHES_AT_A_TIME, Fetches, fetcher, fetcher_by};
+use tokio::sync::oneshot;
+
+use super::{FETCHES_AT_A_TIME, Fetches, KeyLookup, Sighting, fetcher, fetcher_by, seen_again};
 use crate::account::BackupDownload;
 
 /// The IDs of three Megolm sessions: any 32 bytes in base64 that are a
@@ -50,8 +52,8 @@ async fn asked(server: &MatrixMockServer) -> usize {
         .count()
 }
 
-/// A page of rows of one session makes one request; once that has ended
-/// with nothing, a row not seen before makes the next.
+/// A page of rows of one session makes one request; once that has failed, a
+/// row not seen before makes the next.
 #[tokio::test(flavor = "multi_thread")]
 async fn rows_of_one_session_make_one_request_at_a_time() {
     let server = MatrixMockServer::new().await;
@@ -135,4 +137,193 @@ async fn few_fetches_run_at_a_time_and_a_silent_one_gives_way() {
     }
     assert_eq!(running.load(Ordering::SeqCst), FETCHES_AT_A_TIME * 2);
     task.abort();
+}
+
+/// The outcomes a scripted backup gives, in order, one a request.
+type Script = Arc<std::sync::Mutex<Vec<policy::FetchOutcome>>>;
+
+/// The fetches of an account whose backup answers as `script` says, how
+/// many requests it got, and the clock they read, in milliseconds.
+fn scripted(
+    setting: BackupDownload,
+    script: &[policy::FetchOutcome],
+) -> (Fetches, Arc<AtomicUsize>, Arc<AtomicU64>) {
+    let clock = Arc::new(AtomicU64::new(7));
+    let read = Arc::clone(&clock);
+    let (fetches, ends) = Fetches::timed(setting.plan(), move || read.load(Ordering::SeqCst));
+    let requests = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&requests);
+    let script: Script = Arc::new(std::sync::Mutex::new(script.to_vec()));
+    tokio::spawn(fetcher_by(ends, Duration::from_secs(60), move |_of| {
+        let place = count.fetch_add(1, Ordering::SeqCst);
+        let outcome = script.lock().expect("the script")[place];
+        std::future::ready(outcome)
+    }));
+    (fetches, requests, clock)
+}
+
+/// An hour in milliseconds.
+const HOUR: u64 = 60 * 60 * 1000;
+
+/// D773: once the backup had no key, no row of the session asks for an hour,
+/// and then one shown before does, however the request after the hour ends.
+#[tokio::test]
+async fn a_session_the_backup_had_no_key_for_rests_an_hour() {
+    use policy::FetchOutcome::{Failed, KeyReturned, NotInBackup};
+    let room = room_id!("!own:hs.test");
+    let missing = policy::UtdReason::MissingSession;
+    let (mut fetches, requests, clock) = scripted(
+        BackupDownload::OnceAndPerMessage,
+        &[NotInBackup, Failed, KeyReturned],
+    );
+    let asked = || requests.load(Ordering::SeqCst);
+
+    fetches.row_seen(room, SESSIONS[0], missing, true);
+    fetches.ended().await;
+    clock.fetch_add(HOUR - 1, Ordering::SeqCst);
+    fetches.row_seen(room, SESSIONS[0], missing, true);
+    assert!(!fetches.may_ask_again(room, SESSIONS[0]));
+    tokio::task::yield_now().await;
+    assert_eq!(asked(), 1, "a new row within the hour asks nothing");
+
+    clock.fetch_add(1, Ordering::SeqCst);
+    assert!(fetches.may_ask_again(room, SESSIONS[0]));
+    fetches.row_seen(room, SESSIONS[0], missing, false);
+    fetches.ended().await;
+    assert_eq!(asked(), 2, "a row seen before asks after the hour");
+    fetches.row_seen(room, SESSIONS[0], missing, false);
+    fetches.ended().await;
+    assert_eq!(asked(), 3, "and again after that request failed");
+    clock.fetch_add(HOUR * 2, Ordering::SeqCst);
+    assert!(!fetches.may_ask_again(room, SESSIONS[0]), "a key came");
+}
+
+/// D773: the user's request goes out within the hour and under `once`, waits
+/// for one that is out instead of sending a second, and hears the outcome;
+/// for a row no key would cure nothing is sent.
+#[tokio::test]
+async fn the_user_may_ask_at_any_time_and_hears_the_outcome() {
+    use policy::FetchOutcome::{KeyReturned, NoBackup, NotInBackup};
+    let room = room_id!("!own:hs.test");
+    let missing = policy::UtdReason::MissingSession;
+    for setting in [BackupDownload::Once, BackupDownload::OnceAndPerMessage] {
+        let (mut fetches, requests, _clock) =
+            scripted(setting, &[NotInBackup, NoBackup, KeyReturned]);
+        for (nth, expected) in [
+            KeyLookup::NotInBackup,
+            KeyLookup::NoBackup,
+            KeyLookup::KeyCame,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (first, heard) = oneshot::channel();
+            let (second, heard_too) = oneshot::channel();
+            fetches.asked_by_hand(room, SESSIONS[0], missing, first);
+            fetches.asked_by_hand(room, SESSIONS[0], missing, second);
+            fetches.ended().await;
+            assert_eq!(heard.await, Ok(expected));
+            assert_eq!(heard_too.await, Ok(expected));
+            assert_eq!(requests.load(Ordering::SeqCst), nth + 1);
+        }
+        for (session, reason) in [
+            (SESSIONS[1], policy::UtdReason::SenderNotTrusted),
+            (SESSIONS[1], policy::UtdReason::Other),
+            ("..", missing),
+        ] {
+            let (done, heard) = oneshot::channel();
+            fetches.asked_by_hand(room, session, reason, done);
+            assert_eq!(heard.await, Ok(KeyLookup::NoKeyHelps));
+        }
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    }
+}
+
+/// The user's request goes before those of a page of rows.
+#[tokio::test]
+async fn the_user_s_request_goes_before_the_rows() {
+    let (mut fetches, ends) = Fetches::new(BackupDownload::OnceAndPerMessage.plan());
+    let missing = policy::UtdReason::MissingSession;
+    for n in 0..FETCHES_AT_A_TIME * 2 {
+        let room = RoomId::parse(format!("!own{n}:hs.test")).expect("a synthetic room ID");
+        fetches.row_seen(&room, SESSIONS[2], missing, true);
+    }
+    let (done, heard) = oneshot::channel();
+    fetches.asked_by_hand(room_id!("!own:hs.test"), SESSIONS[0], missing, done);
+    // Nothing runs before this line.
+    let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&order);
+    let task = tokio::spawn(fetcher_by(ends, Duration::from_secs(60), move |of| {
+        seen.lock().expect("the order").push(of.1);
+        std::future::ready(policy::FetchOutcome::KeyReturned)
+    }));
+    fetches.ended().await;
+    assert_eq!(heard.await, Ok(KeyLookup::KeyCame));
+    assert_eq!(order.lock().expect("the order")[0], SESSIONS[0]);
+    task.abort();
+}
+
+/// What the user's request is told the core of a row: a trust refusal stands
+/// whatever the client still holds, a session held with no reason starts at
+/// a later message, and a row held decrypted needs nothing.
+#[test]
+fn a_request_by_hand_reads_why_the_row_is_not_decrypted() {
+    use policy::OwnDecryption::{Decrypted, Failed, Unknown};
+    use policy::UtdReason::{MissingSession, SenderNotTrusted, UnknownIndex};
+    for (shown, held, expected) in [
+        (MissingSession, Failed(MissingSession), Some(MissingSession)),
+        (MissingSession, Failed(UnknownIndex), Some(UnknownIndex)),
+        (
+            MissingSession,
+            Failed(SenderNotTrusted),
+            Some(SenderNotTrusted),
+        ),
+        (MissingSession, Unknown, Some(UnknownIndex)),
+        (MissingSession, Decrypted, None),
+        (
+            SenderNotTrusted,
+            Failed(MissingSession),
+            Some(SenderNotTrusted),
+        ),
+        (SenderNotTrusted, Unknown, Some(SenderNotTrusted)),
+    ] {
+        assert_eq!(super::reason_by_hand(shown, held), expected);
+    }
+}
+
+/// A row whose sight was taken has its key asked for again an hour after
+/// the backup had none, with the reason the client holds: here, that it has
+/// no key for the session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_row_seen_before_is_asked_for_after_the_hour() {
+    use policy::FetchOutcome::{KeyReturned, NotInBackup};
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = room_id!("!own:hs.test");
+    server.sync_joined_room(&client, room).await;
+    let row = Sighting {
+        room: room.to_owned(),
+        event: owned_event_id!("$locked:hs.test"),
+        session: Some(SESSIONS[0].to_owned()),
+        sender: owned_user_id!("@peer:hs.test"),
+        raw: None,
+    };
+    for (setting, after) in [
+        (BackupDownload::OnceAndPerMessage, 2),
+        (BackupDownload::Once, 0),
+    ] {
+        let (mut fetches, requests, clock) = scripted(setting, &[NotInBackup, KeyReturned]);
+        let missing = policy::UtdReason::MissingSession;
+        fetches.row_seen(room, SESSIONS[0], missing, true);
+        if after > 0 {
+            fetches.ended().await;
+        }
+        seen_again(&client, &mut fetches, &row).await;
+        clock.fetch_add(HOUR, Ordering::SeqCst);
+        seen_again(&client, &mut fetches, &row).await;
+        if after > 0 {
+            fetches.ended().await;
+        }
+        assert_eq!(requests.load(Ordering::SeqCst), after);
+    }
 }
