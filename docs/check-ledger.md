@@ -6902,6 +6902,17 @@ Backfilled on 2026-12-19 (issue 2).
   in this entry's commit; 72 of 72 runs passed under the same load.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `media_on_disk.rs` after a merge, slip
+
+- **Check**: clippy of the workspace in a cloud container, on the merge
+  with the run ahead (D580).
+- **Change under test**: the test that receives known pictures (D637).
+- **What failed**: `SentFile` had two new fields.
+- **Cause**: both sides merged without a conflict.
+- **Bug**: none.
+- **Follow-up**: the test names them.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `actor_timelines::a_failed_invitation_keeps_its_reason`, wrong test
 
 - **Check**: `kyubi-matrix`'s integration tests in the cloud container,
@@ -6921,17 +6932,6 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the first answer holds the event. 0 of 300 runs fail
   with twelve at a time, where 3 of 150 did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-23, `media_on_disk.rs` after a merge, slip
-
-- **Check**: clippy of the workspace in a cloud container, on the merge
-  with the run ahead (D580).
-- **Change under test**: the test that receives known pictures (D637).
-- **What failed**: `SentFile` had two new fields.
-- **Cause**: both sides merged without a conflict.
-- **Bug**: none.
-- **Follow-up**: the test names them.
-- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-23, `the_workspace_holds_under_a_random_walk`, bug
 
