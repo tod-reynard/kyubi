@@ -219,6 +219,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ViewText { .. }
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
+        | Command::OlderPhotos(_)
+        | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
         | Command::LoadBotCommands { .. }
         | Command::FetchFile { .. }

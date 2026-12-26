@@ -315,6 +315,7 @@ impl Account {
             | AccountEvent::Preview { .. }
             | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::OlderPhotos(_)
             | AccountEvent::ImagePacks { .. }
             | AccountEvent::BotCommands { .. }
             | AccountEvent::Threads(_)

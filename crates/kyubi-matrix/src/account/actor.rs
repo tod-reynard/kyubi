@@ -86,7 +86,7 @@ use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
-use super::file_facts::{FileAnswer, FileLooks, FileWant};
+use super::file_facts::{FileAnswer, FileLooks, FileWant, OlderPhotos, OlderPhotosAsk};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::heard::Heard;
@@ -96,7 +96,7 @@ use super::image_packs::{ImagePack, PackImage, Packs};
 use super::late;
 use super::levels::Levels;
 use super::linked::Linked;
-use super::links::{self, LinkCommand};
+use super::links::{self, LinkCommand, LinkedEvent};
 use super::long_messages::{self, Composed, LongMessage, TextFile, TooLarge};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
@@ -312,6 +312,20 @@ pub enum Command {
     /// Ask the account's homeserver for a message that a reply answers and
     /// this device does not hold (`super::quotes`, D690).
     Quotes(QuoteCommand),
+    /// Count, check or stop checking the account's own older pictures
+    /// (D584). Answered with [`AccountEvent::OlderPhotos`].
+    OlderPhotos(OlderPhotosAsk),
+    /// Say where the newest message of a room is that holds a file which was
+    /// looked at, for the UI to go to it.
+    LocateFile {
+        /// The file.
+        file: FileKey,
+        /// The room.
+        room: RoomKey,
+        /// Answered with the room and the message's place, or `None` where
+        /// the account has no such message any more.
+        done: oneshot::Sender<Option<(RoomKey, LinkedEvent)>>,
+    },
     /// Read the image packs a room's custom emoji and stickers come from
     /// (`super::image_packs`, D511). Answered with
     /// [`AccountEvent::ImagePacks`] at once, and again when asking the
@@ -1178,6 +1192,9 @@ pub enum AccountEvent {
         /// What it gives away, or why that is not known.
         answer: FileAnswer,
     },
+    /// What a check of the account's older pictures would do, or does, after
+    /// [`Command::OlderPhotos`] and whenever a number changes.
+    OlderPhotos(OlderPhotos),
     /// A verification flow moved on.
     Verification {
         /// The flow.
@@ -3003,6 +3020,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             {
                 Box::pin(actor.send_held(command)).await;
             }
+            Command::OlderPhotos(ask) => actor.file_looks.older(ask),
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
@@ -3571,6 +3589,24 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Moderation(command) => actor.moderation.command(command),
             Command::RoomInfo(command) => actor.room_infos.command(command),
             Command::Person(command) => actor.people.command(command),
+            Command::LocateFile { file, room, done } => {
+                let _busy = actor.busy.raise();
+                let timelines = &actor.timelines;
+                let answer = match actor.file_looks.message(file, room).await {
+                    Some(event) => {
+                        let live = |room| {
+                            timelines.get(&room).map(|open: &OpenTimeline| {
+                                (Arc::clone(&open.timeline), open.generation)
+                            })
+                        };
+                        let links = &mut actor.links;
+                        let place = links::locate(&actor.keys, links, &live, room, event).await;
+                        Some((room, place))
+                    }
+                    None => None,
+                };
+                let _gone = done.send(answer);
+            }
             Command::Search(command) => match command {
                 SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
                 SearchCommand::Query {
