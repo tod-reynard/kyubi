@@ -76,6 +76,7 @@ use kyubi_core::timeline_list::{
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
 use super::changes::ChangeFrame;
@@ -302,7 +303,7 @@ impl FocusedPanel {
             RowContent::Undecryptable => RowKind::Undecryptable,
             RowContent::Other => RowKind::Other,
             RowContent::Change(change) => {
-                if self.looks.of(change) == Look::Hidden && self.at != Some(row.key) {
+                if self.looks.of(row, change) == Look::Hidden && self.at != Some(row.key) {
                     RowKind::Undrawn
                 } else {
                     RowKind::Change
@@ -489,6 +490,9 @@ fn row_text(ws: &Workspace, p: u64, reader: Reader, row: &TimelineRow) -> Option
         }
         (RowContent::Undecryptable, _) => Some(row_actions::undecryptable_text(row)),
         (RowContent::Virtual(_), _) => None,
+        (RowContent::Change(change), _) if change.is_deleted_message() => {
+            Some(super::change_words::line(row, change).label)
+        }
         _ => Some("A message this panel does not draw".to_owned()),
     }
 }
@@ -692,7 +696,12 @@ impl Workspace {
             .focused
             .contexts
             .iter()
-            .map(|(key, panel)| (*key, self.looks(panel.account, panel.room, cx)))
+            .map(|(key, panel)| {
+                (
+                    *key,
+                    self.looks(panel.account, panel.room, LookupFor::Room, cx),
+                )
+            })
             .collect();
         for (key, looks) in looks {
             if let Some(panel) = self.focused.contexts.get_mut(&key)
@@ -829,10 +838,11 @@ impl Workspace {
             Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
             Loading::Shown => None,
         };
-        let runs = runs::runs(&focused.rows, None, |_, row| {
+        let drawn = |_, row: &TimelineRow| {
             focused.row_kind(row) != RowKind::Undrawn
                 && row_text(self, panel.raw(), Reader::Eye, row).is_some()
-        });
+        };
+        let runs = runs::runs(&focused.rows, None, drawn, |_| true);
         focused.runs.settle(&focused.list, &focused.rows, &runs);
         let rows = list(
             focused.list.clone(),
@@ -899,7 +909,9 @@ impl Workspace {
         let Some(row) = focused.rows.get(ix) else {
             return div().into_any_element();
         };
-        if matches!(row.content, RowContent::Change(_)) {
+        if let RowContent::Change(change) = &row.content
+            && (!change.is_deleted_message() || focused.row_kind(row) == RowKind::Undrawn)
+        {
             if focused.row_kind(row) != RowKind::Change {
                 return div().into_any_element();
             }
@@ -955,7 +967,9 @@ impl Workspace {
         };
         // A message's formatted body is drawn as the timeline draws it, and
         // its links and spoilers act (D382).
-        let body = if matches!(row.content, RowContent::Message { .. }) {
+        let body = if let Some(line) = super::changes::deletion(row) {
+            self.render_deleted(&line)
+        } else if matches!(row.content, RowContent::Message { .. }) {
             self.render_panel_body(
                 EVENT_VIEW,
                 (p, ix),
@@ -1010,7 +1024,7 @@ impl Workspace {
                 rich: Some({
                     let mut rich = self.rich_snap(panel, (focused.account, focused.room), r, cx);
                     if focused.row_kind(r) == RowKind::Change {
-                        rich.details = self.change_snap(panel, r.key, Place::Apart);
+                        rich.details = self.change_snap(panel, r, Place::Apart);
                     }
                     rich
                 }),

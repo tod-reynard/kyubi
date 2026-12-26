@@ -2987,7 +2987,7 @@ impl Workspace {
                             rich: Some({
                                 let mut rich = self.rich_snap(panel.raw(), (account, room), r, cx);
                                 if let Some(place) = stood.get(at).and_then(|stood| stood.change) {
-                                    rich.details = self.change_snap(panel.raw(), r.key, place);
+                                    rich.details = self.change_snap(panel.raw(), r, place);
                                 }
                                 rich
                             }),

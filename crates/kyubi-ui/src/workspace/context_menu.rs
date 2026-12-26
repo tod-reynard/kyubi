@@ -1033,7 +1033,16 @@ impl Workspace {
         if let Some(label) = run {
             items.on_chosen("fold", label, ToggleFold::default());
         }
-        if !matches!(place, Some(Place::Closed { .. })) {
+        let deleted = super::changes::deletion(row).is_some();
+        if let Some(failed) = Self::failed_of(row) {
+            items.on_chosen("send_again", "Send again", unsent::SendAgain);
+            items.on_chosen("give_up", failed, unsent::GiveUp);
+            items.line();
+        }
+        if row.thread.is_some() && at.thread.is_none() {
+            items.module("thread", "Open thread", THREAD, window, cx);
+        }
+        if !deleted && !matches!(place, Some(Place::Closed { .. })) {
             let open = self.details_open(at.panel.raw(), row.key, 0);
             let label = if open {
                 "Hide what changed"
@@ -1052,7 +1061,11 @@ impl Workspace {
         items.line();
         items.on_chosen(
             "profile",
-            "Show who did it",
+            if deleted {
+                "Show sender's profile"
+            } else {
+                "Show who did it"
+            },
             super::person::actions::Open::default(),
         );
         if !row.own {

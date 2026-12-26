@@ -935,6 +935,7 @@ impl Workspace {
     /// nothing is stepped now; the rows the panels pass may have, so the
     /// layout that follows steps.
     pub(super) fn rows_shown_changed(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        self.threads.remeasure();
         let panels: Vec<(u64, RoomKey)> = self
             .timeline_panels()
             .into_iter()

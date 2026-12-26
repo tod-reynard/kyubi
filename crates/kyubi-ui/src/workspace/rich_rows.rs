@@ -2866,10 +2866,14 @@ impl Workspace {
     ) -> Result<(PanelRow, usize), &'static str> {
         const NONE: &str = "Refused: the message has no details to open";
         let found = self.message_row(action.panel, action.row)?;
-        if self
+        if let Some(row) = self
             .row_at(found)
-            .is_some_and(|row| matches!(row.content, RowContent::Change(_)))
+            .filter(|row| matches!(row.content, RowContent::Change(_)))
         {
+            // Nothing is left of a deleted message to look at.
+            if super::changes::deletion(row).is_some() {
+                return Err(NONE);
+            }
             // What changed, which `None` opens and closes, and beside it all
             // of its lines.
             return match action.details {

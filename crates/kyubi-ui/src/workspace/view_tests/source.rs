@@ -106,14 +106,19 @@ pub(super) fn shown(
     cx: &mut TestAppContext,
     rows: Vec<TimelineRow>,
 ) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
+    let acct = AcctId::new_random();
+    shown_by(cx, Arc::new(Quiet { acct }), rows)
+}
+
+/// As [`shown`], with an account of `handle`.
+pub(super) fn shown_by(
+    cx: &mut TestAppContext,
+    handle: Arc<dyn AccountHandle>,
+    rows: Vec<TimelineRow>,
+) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
     // A run before this one, on the same thread, left its parses behind.
     super::super::rich_rows::forget_prepared();
-    let (workspace, cx) = workspace(
-        cx,
-        Arc::new(Quiet {
-            acct: AcctId::new_random(),
-        }),
-    );
+    let (workspace, cx) = workspace(cx, handle);
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });
@@ -129,9 +134,16 @@ pub(super) fn reset(
     cx: &mut VisualTestContext,
     rows: Vec<TimelineRow>,
 ) {
-    let diffs = vec![VectorDiff::Reset {
-        values: rows.into_iter().collect(),
-    }];
+    let values = rows.into_iter().collect();
+    apply(workspace, cx, vec![VectorDiff::Reset { values }]);
+}
+
+/// Hands `diffs` to room 1's timeline.
+pub(super) fn apply(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    diffs: Vec<VectorDiff<TimelineRow>>,
+) {
     workspace.update(cx, |ws, cx| {
         let batch = ws
             .accounts

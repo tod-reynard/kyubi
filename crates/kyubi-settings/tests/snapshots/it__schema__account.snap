@@ -1200,6 +1200,31 @@ expression: s
         "safe": false
       }
     },
+    "timeline.deleted_messages": {
+      "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+      "type": "string",
+      "enum": [
+        "all",
+        "own",
+        "none"
+      ],
+      "enumDescriptions": [
+        "Every deleted message, several in a row as one line.",
+        "Only your own messages that somebody else deleted.",
+        "None."
+      ],
+      "markdownEnumDescriptions": [
+        "Every deleted message, several in a row as one line.",
+        "Only your own messages that somebody else deleted.",
+        "None."
+      ],
+      "title": "Deleted messages",
+      "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+      "default": "own",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "timeline.event_visibility": {
       "type": "object",
       "additionalProperties": {
@@ -3038,6 +3063,31 @@ expression: s
     "timeline": {
       "type": "object",
       "properties": {
+        "deleted_messages": {
+          "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "type": "string",
+          "enum": [
+            "all",
+            "own",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "None."
+          ],
+          "title": "Deleted messages",
+          "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "default": "own",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "event_visibility": {
           "type": "object",
           "additionalProperties": {
@@ -3945,6 +3995,31 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "timeline.deleted_messages": {
+          "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "type": "string",
+          "enum": [
+            "all",
+            "own",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "None."
+          ],
+          "title": "Deleted messages",
+          "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "default": "own",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "timeline.event_visibility": {
           "type": "object",
@@ -5302,6 +5377,31 @@ expression: s
         "timeline": {
           "type": "object",
           "properties": {
+            "deleted_messages": {
+              "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "type": "string",
+              "enum": [
+                "all",
+                "own",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "title": "Deleted messages",
+              "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "default": "own",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "event_visibility": {
               "type": "object",
               "additionalProperties": {
@@ -6190,6 +6290,31 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "timeline.deleted_messages": {
+          "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "type": "string",
+          "enum": [
+            "all",
+            "own",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "None."
+          ],
+          "title": "Deleted messages",
+          "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "default": "own",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "timeline.event_visibility": {
           "type": "object",
@@ -7546,6 +7671,31 @@ expression: s
         "timeline": {
           "type": "object",
           "properties": {
+            "deleted_messages": {
+              "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "type": "string",
+              "enum": [
+                "all",
+                "own",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "title": "Deleted messages",
+              "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "default": "own",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "event_visibility": {
               "type": "object",
               "additionalProperties": {
@@ -8435,6 +8585,31 @@ expression: s
               "x-kyubi-safe-order": {
                 "safe": false
               }
+            },
+            "timeline.deleted_messages": {
+              "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "type": "string",
+              "enum": [
+                "all",
+                "own",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "title": "Deleted messages",
+              "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "default": "own",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             },
             "timeline.event_visibility": {
               "type": "object",
@@ -9791,6 +9966,31 @@ expression: s
             "timeline": {
               "type": "object",
               "properties": {
+                "deleted_messages": {
+                  "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "own",
+                    "none"
+                  ],
+                  "enumDescriptions": [
+                    "Every deleted message, several in a row as one line.",
+                    "Only your own messages that somebody else deleted.",
+                    "None."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Every deleted message, several in a row as one line.",
+                    "Only your own messages that somebody else deleted.",
+                    "None."
+                  ],
+                  "title": "Deleted messages",
+                  "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+                  "default": "own",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "event_visibility": {
                   "type": "object",
                   "additionalProperties": {
@@ -10704,6 +10904,31 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "timeline.deleted_messages": {
+          "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "type": "string",
+          "enum": [
+            "all",
+            "own",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "None."
+          ],
+          "title": "Deleted messages",
+          "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "default": "own",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "timeline.event_visibility": {
           "type": "object",
@@ -12091,6 +12316,31 @@ expression: s
         "timeline": {
           "type": "object",
           "properties": {
+            "deleted_messages": {
+              "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "type": "string",
+              "enum": [
+                "all",
+                "own",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "title": "Deleted messages",
+              "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "default": "own",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "event_visibility": {
               "type": "object",
               "additionalProperties": {
@@ -12980,6 +13230,31 @@ expression: s
               "x-kyubi-safe-order": {
                 "safe": false
               }
+            },
+            "timeline.deleted_messages": {
+              "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "type": "string",
+              "enum": [
+                "all",
+                "own",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every deleted message, several in a row as one line.",
+                "Only your own messages that somebody else deleted.",
+                "None."
+              ],
+              "title": "Deleted messages",
+              "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+              "default": "own",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             },
             "timeline.event_visibility": {
               "type": "object",
@@ -14336,6 +14611,31 @@ expression: s
             "timeline": {
               "type": "object",
               "properties": {
+                "deleted_messages": {
+                  "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "own",
+                    "none"
+                  ],
+                  "enumDescriptions": [
+                    "Every deleted message, several in a row as one line.",
+                    "Only your own messages that somebody else deleted.",
+                    "None."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Every deleted message, several in a row as one line.",
+                    "Only your own messages that somebody else deleted.",
+                    "None."
+                  ],
+                  "title": "Deleted messages",
+                  "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+                  "default": "own",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "event_visibility": {
                   "type": "object",
                   "additionalProperties": {

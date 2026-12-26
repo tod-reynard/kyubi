@@ -10,7 +10,7 @@
 //! (`kyubi_core::changes`); this module puts its answers in words.
 
 use kyubi_core::changes::{Deed as Counted, told};
-use kyubi_matrix::account::changes::{Change, Deed, Difference, Levels, Swap, Was, What};
+use kyubi_matrix::account::changes::{Change, Deed, Deleter, Difference, Levels, Swap, Was, What};
 use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::rows::{Person, TimelineRow};
 
@@ -70,6 +70,14 @@ impl Said {
             cut.push('\u{2026}');
         }
         self.say(&format!("\u{201c}{cut}\u{201d}"))
+    }
+
+    /// The reason somebody gave, in full.
+    fn reason(&mut self, reason: Option<&str>) -> &mut Self {
+        if let Some(reason) = reason {
+            self.say(&format!(": \u{201c}{}\u{201d}", plain_name(reason)));
+        }
+        self
     }
 
     /// The text to draw.
@@ -171,6 +179,24 @@ pub(super) fn line(row: &TimelineRow, change: &Change) -> Said {
             actor(&mut said);
             said.say("took back an invitation by email");
         }
+        What::Message { by, reason } => {
+            match by {
+                Deleter::Other(by) => {
+                    said.name(by).say(if row.own {
+                        " deleted your message"
+                    } else {
+                        " deleted this message"
+                    });
+                }
+                Deleter::Author | Deleter::Unsaid | Deleter::Awaited => {
+                    said.say("Message deleted");
+                }
+                Deleter::Refused => {
+                    said.say("Message not deleted");
+                }
+            }
+            said.reason(reason.as_deref());
+        }
         What::Deleted => {
             actor(&mut said);
             said.say(&did(&change.event_type))
@@ -181,6 +207,43 @@ pub(super) fn line(row: &TimelineRow, change: &Change) -> Said {
             said.say(&did(&change.event_type));
         }
     }
+    said
+}
+
+/// The line of `change` among those of an opened run, where no sender's name
+/// stands over a deleted message.
+pub(super) fn line_in_run(row: &TimelineRow, change: &Change) -> Said {
+    let What::Message { by, reason } = &change.what else {
+        return line(row, change);
+    };
+    let mut said = Said::default();
+    let author = sender(row);
+    let of = |said: &mut Said| match &author {
+        Some(author) => {
+            said.say(" of ").name(author);
+        }
+        None => {}
+    };
+    match (by, &author) {
+        (Deleter::Author, Some(author)) => {
+            said.name(author).say(" ").say(DELETED);
+        }
+        (Deleter::Other(by), _) => {
+            said.name(by).say(" ").say(DELETED);
+            of(&mut said);
+        }
+        (Deleter::Refused, _) => {
+            said.say("A message");
+            of(&mut said);
+            said.say(" was not deleted");
+        }
+        (Deleter::Author | Deleter::Unsaid | Deleter::Awaited, _) => {
+            said.say("A message");
+            of(&mut said);
+            said.say(" was deleted");
+        }
+    }
+    said.reason(reason.as_deref());
     said
 }
 
@@ -426,26 +489,52 @@ fn lower(text: &str) -> String {
         .map_or_default(|first| first.to_lowercase().chain(chars).collect())
 }
 
-/// What a change is in a run's line: said of one person, of several, and
-/// whether of the person it is about and not of its sender.
-fn in_a_run(change: &Change) -> (String, String, Option<&Person>) {
+/// What a run's line says of who deleted a message.
+const DELETED: &str = "deleted a message";
+
+/// What a run's line says of a message nobody is known to have deleted.
+const GONE: &str = "a message was deleted";
+
+/// Whom a run's line says a change of.
+enum Whom<'a> {
+    /// Its sender.
+    Sender,
+    /// The person it is about.
+    About(&'a Person),
+    /// Nobody: who did it is not known.
+    Nobody,
+}
+
+/// What a change is in a run's line: said of one person, of several, and of
+/// whom.
+fn in_a_run(change: &Change) -> (String, String, Whom<'_>) {
     match &change.what {
         What::Member { who, deed, .. } => (
             member_deed(*deed, false).to_owned(),
             member_deed(*deed, true).to_owned(),
-            Some(who),
+            Whom::About(who),
         ),
+        What::Message { by, .. } => {
+            let (did, whom) = match by {
+                Deleter::Author => (DELETED, Whom::Sender),
+                Deleter::Other(by) => (DELETED, Whom::About(by)),
+                Deleter::Unsaid | Deleter::Awaited => (GONE, Whom::Nobody),
+                // It has a line of its own (RC-15).
+                Deleter::Refused => ("has a message that was not deleted", Whom::Sender),
+            };
+            (did.to_owned(), did.to_owned(), whom)
+        }
         What::Profile { who, name, .. } => {
             let (one, many) = if name.is_some() {
                 ("changed their name", "changed their names")
             } else {
                 ("changed their picture", "changed their pictures")
             };
-            (one.to_owned(), many.to_owned(), Some(who))
+            (one.to_owned(), many.to_owned(), Whom::About(who))
         }
         _ => {
             let did = did(&change.event_type);
-            (did.clone(), did, None)
+            (did.clone(), did, Whom::Sender)
         }
     }
 }
@@ -468,7 +557,11 @@ pub(super) fn run_line<'r>(
                     words.push((one, many));
                     words.len() - 1
                 });
-            let who = about.cloned().or_else(|| sender(row));
+            let who = match about {
+                Whom::Sender => sender(row),
+                Whom::About(who) => Some(who.clone()),
+                Whom::Nobody => None,
+            };
             let who = who.map(|who| {
                 let user = who.user.0;
                 if !people.iter().any(|known| known.user.0 == user) {
@@ -487,6 +580,8 @@ pub(super) fn run_line<'r>(
     // What the people named last did.
     let mut did: Vec<String> = Vec::new();
     for one in told(&deeds, NAMED) {
+        let text = usize::try_from(one.deed).ok().and_then(|at| words.get(at));
+        let gone = text.is_some_and(|(deed, _)| deed == GONE);
         let same = one.others == 0 && last.as_ref() == Some(&one.named);
         if !same {
             said.say(&in_a_row(&did));
@@ -505,16 +600,21 @@ pub(super) fn run_line<'r>(
                 let others = if one.others == 1 { "other" } else { "others" };
                 said.say(&format!(" and {} {others}", one.others));
             }
-            if parts == 0 {
+            if parts == 0 && !gone {
                 said.say("Somebody");
             }
-            said.say(" ");
+            if parts > 0 || !gone {
+                said.say(" ");
+            }
         }
         let many = one.named.len() + one.others;
-        if let Some((single, several)) = usize::try_from(one.deed).ok().and_then(|at| words.get(at))
-        {
+        if let Some((single, several)) = text {
             let deed = if many > 1 { several } else { single };
-            did.push(if one.times > many.max(1) {
+            did.push(if gone {
+                gone_messages(one.times, said.label.is_empty() && did.is_empty())
+            } else if deed == DELETED && one.times > 1 {
+                format!("deleted {} messages", one.times)
+            } else if one.times > many.max(1) {
                 format!("{deed} ({} times)", one.times)
             } else {
                 deed.clone()
@@ -524,6 +624,16 @@ pub(super) fn run_line<'r>(
     }
     said.say(&in_a_row(&did));
     said
+}
+
+/// That `n` messages were deleted, by nobody knows whom, and whether the
+/// line begins with it.
+fn gone_messages(n: usize, first: bool) -> String {
+    match (n, first) {
+        (1, true) => "A message was deleted".to_owned(),
+        (1, false) => GONE.to_owned(),
+        (n, _) => format!("{n} messages were deleted"),
+    }
 }
 
 /// What the same people did, one thing after another: "created the room,
@@ -706,7 +816,7 @@ fn exact(said: &mut Said, text: &str, server: bool) {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_matrix::account::changes::LevelSwap;
+    use kyubi_matrix::account::changes::{DELETION, LevelSwap};
     use kyubi_matrix::account::room_admin::LevelName;
     use kyubi_matrix::account::rows::{RowContent, UserKey};
     use serde_json::json;
@@ -806,6 +916,119 @@ mod tests {
             ),
         ] {
             assert_eq!(said(event_type, what), expected);
+        }
+    }
+
+    /// A message by Ann that `by` deleted, with a reason, and whether the
+    /// account wrote it.
+    fn deleted(by: Deleter<Person>, own: bool, reason: Option<&str>) -> (TimelineRow, Change) {
+        let what = What::Message {
+            by,
+            reason: reason.map(Into::into),
+        };
+        let (row, change) = sent(DELETION, what);
+        (TimelineRow { own, ..row }, change)
+    }
+
+    /// D1033: a deleted message says who deleted it where that was somebody
+    /// else, and names nobody where the homeserver does not.
+    #[test]
+    fn a_deleted_message_says_who_deleted_it() {
+        let ben = || Deleter::Other(who(2, "Ben"));
+        let long = "off topic ".repeat(30);
+        let long = long.trim();
+        for (by, own, reason, alone, in_run) in [
+            (
+                Deleter::Author,
+                true,
+                None,
+                "Message deleted",
+                "Ann deleted a message",
+            ),
+            (
+                Deleter::Author,
+                false,
+                Some("typo"),
+                "Message deleted: \u{201c}typo\u{201d}",
+                "Ann deleted a message: \u{201c}typo\u{201d}",
+            ),
+            (
+                ben(),
+                true,
+                Some("off topic"),
+                "Ben deleted your message: \u{201c}off topic\u{201d}",
+                "Ben deleted a message of Ann: \u{201c}off topic\u{201d}",
+            ),
+            (
+                ben(),
+                false,
+                None,
+                "Ben deleted this message",
+                "Ben deleted a message of Ann",
+            ),
+            (
+                Deleter::Unsaid,
+                true,
+                None,
+                "Message deleted",
+                "A message of Ann was deleted",
+            ),
+            (
+                Deleter::Awaited,
+                false,
+                None,
+                "Message deleted",
+                "A message of Ann was deleted",
+            ),
+            (
+                Deleter::Refused,
+                true,
+                None,
+                "Message not deleted",
+                "A message of Ann was not deleted",
+            ),
+        ] {
+            let (row, change) = deleted(by, own, reason);
+            assert_eq!(line(&row, &change).label, alone);
+            assert_eq!(line_in_run(&row, &change).label, in_run);
+        }
+        // The reason is there in full.
+        let (row, change) = deleted(ben(), true, Some(long));
+        assert!(line(&row, &change).label.contains(long));
+    }
+
+    /// Many deletions in a row are counted, and those that nobody signs
+    /// name nobody.
+    #[test]
+    fn a_run_of_deleted_messages_is_counted() {
+        let run = |of: Vec<Deleter<Person>>| {
+            let rows: Vec<_> = of.into_iter().map(|by| deleted(by, false, None)).collect();
+            run_line(rows.iter().map(|(row, change)| (row, change))).label
+        };
+        let ben = || Deleter::Other(who(2, "Ben"));
+        for (of, expected) in [
+            (
+                (0..12).map(|_| Deleter::Author).collect(),
+                "Ann deleted 12 messages",
+            ),
+            (
+                vec![ben(), Deleter::Author, ben()],
+                "Ben and Ann deleted 3 messages",
+            ),
+            (
+                vec![Deleter::Unsaid, Deleter::Awaited],
+                "2 messages were deleted",
+            ),
+            (
+                vec![Deleter::Unsaid, ben()],
+                "A message was deleted \u{b7} Ben deleted a message",
+            ),
+            (
+                vec![ben(), Deleter::Awaited],
+                "Ben deleted a message \u{b7} a message was deleted",
+            ),
+        ] {
+            assert_eq!(run(of), expected);
         }
     }
 

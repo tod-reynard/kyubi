@@ -52,7 +52,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Div, Global, KeyBinding, KeyBindingContextPredicate, Stateful, Window};
-use kyubi_core::changes::{Look, LookRead, look};
+use kyubi_core::changes::{DeletedBy, DeletedShown, Deletion, Look, LookRead, deleted_look, look};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     Arrivals, FlagRead, GateScope, Resolution, ShownRoom, answer_kept, flag_value, gate_change,
@@ -64,12 +64,12 @@ use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::keys::BindingError;
 use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
-use kyubi_matrix::account::changes::Change;
+use kyubi_matrix::account::changes::{Change, Deleter, What};
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingValues};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, RowThread, TimelineRow};
 use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
 use kyubi_matrix::storage::AcctId;
@@ -773,11 +773,19 @@ impl FeatureState {
         )
     }
 
-    /// How the room's timeline shows changes of the room (D1030): what
-    /// reading the two settings gave for the room, once its actor resolved
-    /// them, and for the account, since they govern only how a row looks.
-    pub(crate) fn looks(&self, index: usize, room: RoomKey, acct: &str, cx: &App) -> Looks {
-        let of_room = |key: &str| self.room_value(index, room, LookupFor::Room, key).cloned();
+    /// How the room's timeline or its threads show changes of the room and
+    /// deleted messages (D1030, D1033): what reading the settings gave for
+    /// the room, once its actor resolved them, and for the account, since
+    /// they govern only how a row looks.
+    pub(crate) fn looks(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        acct: &str,
+        cx: &App,
+    ) -> Looks {
+        let of_room = |key: &str| self.room_value(index, room, target, key).cloned();
         let of_account = |key: &str| account_value(acct, key, cx);
         Looks {
             room: LookValues::read(of_room),
@@ -1058,8 +1066,11 @@ const MEMBERSHIP: &str = "timeline.show_membership_events";
 /// The room-scope setting that gives a type of state event its look.
 const BY_TYPE: &str = "timeline.event_visibility";
 
-/// How a room's timeline shows changes of the room, as the settings say for
-/// the room and for the account.
+/// The room-scope setting that says which deleted messages leave a line.
+const DELETED: &str = "timeline.deleted_messages";
+
+/// How a room's timeline shows changes of the room and deleted messages, as
+/// the settings say for the room and for the account.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Looks {
     room: LookValues,
@@ -1067,8 +1078,23 @@ pub(crate) struct Looks {
 }
 
 impl Looks {
-    /// The look of `change`: the core's `look` (RC-1, RC-2).
-    pub(crate) fn of(&self, change: &Change) -> Look {
+    /// The look of `change`, which `row` holds: the core's `look` (RC-1,
+    /// RC-2), and for a deleted message its `deleted_look` (RC-15).
+    pub(crate) fn of(&self, row: &TimelineRow, change: &Change) -> Look {
+        if let What::Message { by, .. } = &change.what {
+            let deletion = Deletion {
+                own: row.own,
+                by: match by {
+                    Deleter::Author => DeletedBy::Author,
+                    Deleter::Other(_) => DeletedBy::Other,
+                    Deleter::Unsaid => DeletedBy::Unsaid,
+                    Deleter::Awaited => DeletedBy::Awaited,
+                    Deleter::Refused => DeletedBy::Refused,
+                },
+                thread: matches!(row.thread, Some(RowThread::Root(_))),
+            };
+            return deleted_look(self.room.deleted, self.account.deleted, deletion);
+        }
         look(
             change.is_member(),
             self.room.read_of(&change.event_type),
@@ -1077,7 +1103,7 @@ impl Looks {
     }
 }
 
-/// What reading the two settings gave at one place.
+/// What reading the three settings gave at one place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct LookValues {
     /// `timeline.show_membership_events`, if it was read.
@@ -1085,6 +1111,8 @@ struct LookValues {
     /// `timeline.event_visibility`, if it was read: the types whose entry
     /// names a look. An entry that names none counts as no entry.
     by_type: Option<HashMap<String, Look>>,
+    /// `timeline.deleted_messages`, if it was read and names a choice.
+    deleted: Option<DeletedShown>,
 }
 
 impl LookValues {
@@ -1098,6 +1126,12 @@ impl LookValues {
                         .filter_map(|(event_type, value)| Some((event_type, look_named(&value)?)))
                         .collect(),
                 ),
+                _ => None,
+            }),
+            deleted: of(DELETED).and_then(|value| match value.as_str()? {
+                "all" => Some(DeletedShown::All),
+                "own" => Some(DeletedShown::Own),
+                "none" => Some(DeletedShown::Nothing),
                 _ => None,
             }),
         }

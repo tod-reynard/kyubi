@@ -28,6 +28,8 @@ use gpui::{
     WindowId, div, px,
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
+use kyubi_core::changes::Look;
+use kyubi_core::key_pool::{RowKind, selectable};
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region,
 };
@@ -72,6 +74,7 @@ use super::timeline_view::RowFrame;
 use super::who_reacted::Card;
 use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::accounts::Reader;
+use crate::features::Looks;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
 use crate::views::ViewKind;
@@ -505,9 +508,8 @@ impl ThreadsUi {
         let Some(rows) = self.rows(account, room, thread) else {
             return Vec::new();
         };
-        let runs = runs::runs(rows, None, |ix, _| {
-            places.get(ix).copied().flatten().is_some()
-        });
+        let drawn = |ix, _: &TimelineRow| places.get(ix).copied().flatten().is_some();
+        let runs = runs::runs(rows, None, drawn, |_| true);
         shown.runs.settle(&shown.list, rows, &runs);
         runs
     }
@@ -897,7 +899,27 @@ fn row_text(ws: &Workspace, p: u64, row: &TimelineRow) -> Option<String> {
     match &row.content {
         RowContent::Message { body, .. } => Some(ws.shown_body(p, row, body)),
         RowContent::Undecryptable => Some(super::row_actions::undecryptable_text(row)),
-        _ => None,
+        _ => super::changes::deletion(row).map(|line| line.label),
+    }
+}
+
+/// What thread panels draw `row` by, a row of their room's threads: as the
+/// room's timeline does, but that each deleted message stands by itself
+/// (D1033).
+fn row_kind(
+    row: &TimelineRow,
+    dispatched: super::row_actions::Dispatched<'_>,
+    looks: &Looks,
+) -> RowKind {
+    match &row.content {
+        RowContent::Change(change) if change.is_deleted_message() => {
+            if looks.of(row, change) == Look::Hidden {
+                RowKind::Undrawn
+            } else {
+                RowKind::Change
+            }
+        }
+        _ => super::row_actions::row_kind(row, dispatched),
     }
 }
 
@@ -1343,13 +1365,14 @@ impl Workspace {
     ) -> Vec<ListRow> {
         let modules = super::row_actions::modules_or_none(cx);
         let dispatched = self.thread_dispatched(&modules, account, room, cx);
+        let looks = self.looks(account, room, LookupFor::Thread, cx);
         self.threads
             .rows(account, room, thread)
             .map_or_else(Vec::new, |rows| {
                 rows.iter()
                     .map(|r| ListRow {
                         key: r.key.0,
-                        kind: super::row_actions::row_kind(r, dispatched),
+                        kind: row_kind(r, dispatched, &looks),
                     })
                     .collect()
             })
@@ -2027,6 +2050,17 @@ impl Workspace {
             .get(&room)
             .and_then(|rows| rows.iter().find(|r| r.key == row))
             .cloned();
+        // A change is no message that a thread could begin with, but one that
+        // began a thread and was deleted still leads to it (D1033).
+        if let Some(selected) = &selected
+            && let Some(why) = super::row_actions::no_message(selected)
+            && selected.thread.is_none()
+        {
+            self.status = Some(why.into());
+            self.data_revision += 1;
+            cx.notify();
+            return Ok(());
+        }
         if let Some(selected) = selected
             && self.asks_first(panel.raw(), &Act::OpenThread, &selected)
         {
@@ -2868,6 +2902,7 @@ impl Workspace {
         cx: &App,
     ) -> (Vec<Option<usize>>, usize) {
         let dispatched = self.thread_dispatched(modules, account, room, cx);
+        let looks = self.looks(account, room, LookupFor::Thread, cx);
         let mut count = 0;
         let places = self
             .threads
@@ -2875,7 +2910,7 @@ impl Workspace {
             .map_or_else(Vec::new, |rows| {
                 rows.iter()
                     .map(|r| {
-                        super::row_actions::is_listed(r, dispatched).then(|| {
+                        selectable(row_kind(r, dispatched, &looks)).then(|| {
                             count += 1;
                             count - 1
                         })
@@ -2990,7 +3025,9 @@ impl Workspace {
         };
         // A message's formatted body is drawn as the timeline draws it, and
         // its links and spoilers act (D382).
-        let body = if matches!(r.content, RowContent::Message { .. }) {
+        let body = if let Some(line) = super::changes::deletion(r) {
+            self.render_deleted(&line)
+        } else if matches!(r.content, RowContent::Message { .. }) {
             self.render_panel_body(THREAD_VIEW, (p, ix), (account, room), r, text, cx)
         } else {
             div().child(crate::emoji::text(text)).into_any_element()
@@ -3058,7 +3095,7 @@ impl Workspace {
                                             crate::module_rows::row_text(r, c, &formatted)
                                         })
                                     }
-                                    _ => None,
+                                    _ => super::changes::deletion(r).map(|line| line.label),
                                 },
                                 undecryptable: r.content == RowContent::Undecryptable,
                                 pinned: false,

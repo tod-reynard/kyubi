@@ -5711,6 +5711,43 @@ as it arrives; its line and its differences are read as the selection
 comes to them. Labels, snapshots and logs name no user, room or server
 ID: they say "an identifier" in its place.
 
+### Deleted messages
+
+*Built 2026-12-26 ([D1033](architecture.md#decision-records)).*
+
+`timeline.deleted_messages` says which leave a line, for everything or
+for a profile, an account, a space or a room: every one, only one's own
+that somebody else deleted (the default), or none. The line stands where
+the message stood, under its sender's name and time, with a bin before
+it and in the muted colour. What was written is gone; Kyubi keeps and
+shows none of it.
+
+| Who deleted it | The line |
+|---|---|
+| somebody else, one's own message | "Kenji deleted your message: “off topic”", with the reason in full if one was given |
+| somebody else, another's message | "Kenji deleted this message" |
+| its writer | "Message deleted" |
+| the homeserver does not say | "Message deleted" |
+| nobody: the deletion failed | "Message not deleted" |
+
+- **Several in a row fold** into one line like other
+  [changes of the room](#changes-of-the-room), "Mei deleted 12
+  messages", which a click or `z a` opens. One's own that somebody else
+  deleted never folds.
+- **A message that began a thread** keeps its line, whatever the
+  setting, with the line about its thread under it; `t` or a click opens
+  the thread.
+- **The menu** has "Copy link", "View source", "Show sender's profile",
+  for somebody else's "Report", and on a thread's first message "Open
+  thread". A failed deletion has "Send again" and "Keep the message".
+  There are no buttons over the line, and a reply, a reaction, an edit
+  or a copy is refused with a word on why.
+- **Thread panels and event panels** follow the setting, with a line for
+  each and no folding.
+- A deletion is never new, moves no other message but by the height its
+  own row lost, and is not announced. Labels, snapshots and logs name no
+  ID.
+
 ### Opening at the first unread message
 
 [D520](architecture.md#decision-records) has a room open at the first

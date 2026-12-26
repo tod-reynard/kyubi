@@ -1177,6 +1177,19 @@ pub enum EventVisibility {
     Hidden,
 }
 
+/// Which deleted messages leave a line in the timeline.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeletedMessages {
+    /// Every deleted message, several in a row as one line.
+    All,
+    /// Only your own messages that somebody else deleted.
+    #[default]
+    Own,
+    /// None.
+    None,
+}
+
 /// How the timeline shows an event that no feature module draws: the
 /// generic fallback
 /// ([features-and-mscs.md](../../../docs/features-and-mscs.md#the-generic-fallback-and-view-source)).
@@ -1213,6 +1226,14 @@ pub struct Timeline {
     #[setting(merge = "deep-merge", keywords = ["state", "event", "fold", "collapse", "hide", "topic", "roles", "power level", "permissions", "pinned"])]
     pub event_visibility: BTreeMap<String, EventVisibility>,
 
+    /// # Deleted messages
+    /// Which deleted messages leave a line where they stood, which says who
+    /// deleted them and the reason, if there is one. What they said is
+    /// gone. A message that began a thread always leaves one, so that you
+    /// can still open the thread.
+    #[setting(keywords = ["delete", "redact", "remove", "moderation", "moderator", "reason"])]
+    pub deleted_messages: DeletedMessages,
+
     /// # Events Kyubi cannot show
     /// How an event Kyubi cannot show is drawn: its text with an
     /// "unsupported" tag, a one-line note, or nothing. Changes of the room
@@ -1229,6 +1250,7 @@ impl Default for Timeline {
                 "m.room.power_levels".to_owned(),
                 EventVisibility::Shown,
             )]),
+            deleted_messages: DeletedMessages::Own,
             unsupported_events: UnsupportedEvents::Show,
         }
     }

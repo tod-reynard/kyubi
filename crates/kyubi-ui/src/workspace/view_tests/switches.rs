@@ -60,10 +60,10 @@ fn stopped_by(reason: GateReason) -> Resolution {
     }
 }
 
-const ON: GateReason = GateReason::Active(ServerTier::Spec);
+pub(super) const ON: GateReason = GateReason::Active(ServerTier::Spec);
 
 /// Sets module `id`'s answer for account 0 as a whole.
-fn account(ws: &mut Workspace, id: &'static str, reason: GateReason) {
+pub(super) fn account(ws: &mut Workspace, id: &'static str, reason: GateReason) {
     ws.features.set_account_resolutions(
         0,
         ServerFactsData::none(NetworkPolicy::Direct),

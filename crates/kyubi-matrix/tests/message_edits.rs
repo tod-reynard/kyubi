@@ -22,7 +22,7 @@ use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::What;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -407,7 +407,9 @@ async fn only_what_the_account_may_change_is_changed() {
     // The row no longer shows the message, and it is not deleted twice.
     account.settle().await;
     let left = account.rows.iter().find(|r| r.key == text.row);
-    assert!(left.is_none_or(|r| r.content == RowContent::Other));
+    let deleted =
+        |r: &TimelineRow| matches!(&r.content, RowContent::Change(c) if c.is_deleted_message());
+    assert!(left.is_none_or(deleted));
     assert!(change(&mut account, text, DELETE).await.is_err());
 
     // A moderator deletes another's message, and still does not edit it.

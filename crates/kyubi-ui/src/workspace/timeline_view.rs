@@ -25,6 +25,7 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use gpui_base::input::{Textarea, TextareaState};
+use kyubi_core::changes::Place;
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::room_sidebar::SidebarList;
@@ -81,7 +82,7 @@ const SENDER_GAP: f32 = 6.;
 /// How strong a composer's hint is, beside other muted text.
 const HINT: f32 = 0.75;
 /// The line height of a row's body, as a multiple of its text size.
-const BODY_LINE: f32 = 1.48;
+pub(super) const BODY_LINE: f32 = 1.48;
 /// The gap between a row's head and what stands below it, in design
 /// pixels.
 const ROW_GAP: f32 = 3.;
@@ -362,10 +363,17 @@ impl Workspace {
         // and a row whose answer changed is measured again before the list
         // lays its rows out (D264). A day's rule is drawn and is no message.
         let runs = Rc::new(model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            let runs = runs::runs(rows, line, |ix, row| match row.content {
+            let drawn = |ix, row: &TimelineRow| match row.content {
                 RowContent::Virtual(divider) => divider_text(divider).is_some(),
                 _ => positions.0.get(ix).copied().flatten().is_some(),
-            });
+            };
+            let alone = |ix| {
+                matches!(
+                    stood.get(ix).and_then(|stood: &Stood| stood.change),
+                    Some(Place::Apart)
+                )
+            };
+            let runs = runs::runs(rows, line, drawn, alone);
             self.lists.settle_runs(p, rows, &runs, &stood);
             runs
         }));
@@ -1424,7 +1432,15 @@ impl Workspace {
         let p = panel.raw();
         let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(r.key);
         let shown = self.selection_shown(p) || self.readers.points_out(p);
-        if let Some(place) = drawn_rows.stood.get(ix).and_then(|stood| stood.change) {
+        // A deleted message that stands by itself is drawn as the message
+        // was, under its sender's name (D1033).
+        let place = drawn_rows.stood.get(ix).and_then(|stood| stood.change);
+        let deletion = matches!(place, Some(Place::Apart))
+            .then(|| super::changes::deletion(r))
+            .flatten();
+        if let Some(place) = place
+            && deletion.is_none()
+        {
             let frame = ChangeFrame {
                 view: "timeline",
                 id: format!("row-{p}"),
@@ -1440,8 +1456,10 @@ impl Workspace {
             return self.render_change(frame, rows, ix, place);
         }
         let drawn_kind = drawn_rows.stood.get(ix).map(|stood| stood.kind);
-        let (mut label, body) = if r.content.is_dispatched() || drawn_kind == Some(RowKind::Module)
-        {
+        let (mut label, body) = if let Some(line) = deletion {
+            let label = labels::row_head(accounts::sender_label(r), r.time, &line.label);
+            (label, self.render_deleted(&line))
+        } else if r.content.is_dispatched() || drawn_kind == Some(RowKind::Module) {
             let setting = drawn_rows.setting;
             let resolutions = self.features.resolutions(account, Some(room));
             let Some(choice) = drawn_rows.modules.choose(r, resolutions, setting) else {
@@ -1545,7 +1563,11 @@ impl Workspace {
         (ix, runs): (usize, &[Run]),
         cx: &Context<'_, Self>,
     ) -> Stateful<Div> {
-        let Some(r) = rows.get(ix) else {
+        // Nothing is left of a deleted message to answer.
+        let Some(r) = rows
+            .get(ix)
+            .filter(|r| !matches!(r.content, RowContent::Change(_)))
+        else {
             return row;
         };
         let at = self.panel_numbered(p).and_then(|p| self.messages_at(p));

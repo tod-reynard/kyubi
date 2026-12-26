@@ -9785,8 +9785,18 @@ impl fmt::Debug for crate::long_message::Step {
     }
 }
 
-// Changes of the room (RC-1 to RC-14): the shell's own numbers and places,
+// Changes of the room (RC-1 to RC-15): the shell's own numbers and places,
 // never a name, a path or a value of a content.
+debug_variants!(crate::changes::DeletedShown { All, Own, Nothing });
+
+debug_variants!(crate::changes::DeletedBy {
+    Author,
+    Other,
+    Unsaid,
+    Awaited,
+    Refused,
+});
+
 debug_variants!(crate::changes::Look {
     Shown,
     Collapsed,

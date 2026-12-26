@@ -967,11 +967,12 @@ What M6 built is under Done. What is left of the rules in
       in `kyubi-ui`. What it covers is in the row. Done when it fails on
       the frozen spec's stub bodies and passes on the proved ones.
 
-- [ ] The tests of changes of the room (RC-1 to RC-14, component 177),
+- [ ] The tests of changes of the room (RC-1 to RC-15, component 177),
       by neither Verus role and by somebody who has not read the
       specification functions of `kyubi-core::changes` (D77), written
-      from [D1030 and D1031](docs/architecture.md#decision-records) and
-      the prose of
+      from
+      [D1030, D1031 and D1033](docs/architecture.md#decision-records)
+      and the prose of
       [verification.md §177](docs/verification.md#177-changes-of-the-room),
       in `kyubi-ui`. What it covers is in its row of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).

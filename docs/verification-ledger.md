@@ -67512,6 +67512,54 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   else (`lemma_one_line`). A list in an `ensures` whose items a closure
   makes is best met with the same literal and `=~=` in the body.
 
+### 2026-12-26, Deleted messages in a timeline, verified
+
+- **Component and properties**:
+  [177. Changes of the room](verification.md#177-changes-of-the-room),
+  RC-15, new: `deleted_look` in `kyubi-core::changes`, for
+  [D1033](architecture.md#decision-records). Frozen with a stub body in
+  the commit "Freeze the spec of a deleted message's look (component
+  177, RC-15)", and a second time after its audit in "Tighten the spec
+  of a deleted message's look after its audit (RC-15)". Proved against
+  the second freeze, of which nothing was changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, its second freeze and the
+  body, `claude-opus-5-6`, by the session that builds the feature itself
+  and not by the two subagents for it (Claude Code harness, cloud
+  container, at a reasoning-effort setting of 8). No switch of model.
+- **Size**: 167 lines more in `changes.rs`, comments counted: three
+  types, two specification functions, one lemma with an empty body, and
+  `deleted_look`, whose body is 22 lines without a hint.
+- **Effort**: three runs of `cargo verus focus` over `changes`. With the
+  stub, 85 verified and one error, the stub, after each freeze; with the
+  body, 86 verified and 0 errors in the first run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: the literal clauses of `deleted_look`, which
+  decide each of its 256 inputs, and
+  `lemma_rc15_deleted_looks_in_values`.
+- **Mutants**: planned, not run (D84): the default as `All`; `Unsaid`
+  left out of `spec_moderated`; `Refused` folded or hidden; a thread's
+  root hidden under `Nothing`; the account's value before the room's;
+  one's own deletion counted as moderation.
+- **Second check**: the view tests of `kyubi-ui`
+  (`view_tests/changes.rs`) for the three choices, a thread's root and a
+  failed deletion. A property test by somebody else (D77) is open in
+  `TODO.md`, with that of RC-1 to RC-14.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the `verus-auditor` (Claude Fable 5.2), before the
+  proof. The rule says what D1033 says. Found: the literal clauses left
+  50 of the 256 inputs to the specification function alone; a deletion
+  that failed had no case of its own, though the message is still there
+  (D251); a thread's message was spoken of as if a timeline alone drew
+  it. All three were mended in the second freeze.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 177 lists under *Not proved*, above
+  all who is named for a deletion, which the shell reads.
+
 ### 2026-12-25, Member order and filter (a merge sort), verified
 
 - **Component and properties**:

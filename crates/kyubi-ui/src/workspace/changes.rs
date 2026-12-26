@@ -22,7 +22,7 @@ use kyubi_core::changes::{Look, Place, RunRow, Stands, change_kind, places, togg
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_feature_api::registry::Modules;
-use kyubi_matrix::account::changes::{Change, Difference};
+use kyubi_matrix::account::changes::{Change, DELETION, Difference, MEMBER};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
@@ -33,12 +33,12 @@ use super::focused_row::Shows;
 use super::rich_rows::actions::ToggleDetails;
 use super::row_actions::{Dispatched, row_kind};
 use super::row_readers::Group;
-use super::timeline_view::{SENDER_AVATAR, divider_text};
+use super::timeline_view::{BODY_LINE, SENDER_AVATAR, divider_text};
 use super::{Workspace, id_draw, labels, text_select};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO, icon};
 use crate::features::Looks;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
 
 /// How many lines of a difference are drawn before a button for the rest.
 const LINES: usize = 6;
@@ -178,7 +178,7 @@ pub(super) struct Stood {
 /// the look `looks` gives a change.
 fn stands(row: &TimelineRow, kind: RowKind, looks: &Looks) -> Stands {
     match &row.content {
-        RowContent::Change(change) => match (kind, looks.of(change)) {
+        RowContent::Change(change) => match (kind, looks.of(row, change)) {
             // A module's line for a type obeys the type's setting too.
             (RowKind::Module, Look::Hidden) => Stands::Nothing,
             (RowKind::Module, _) => Stands::Drawn,
@@ -193,6 +193,17 @@ fn stands(row: &TimelineRow, kind: RowKind, looks: &Looks) -> Stands {
         }
         _ if kyubi_core::key_pool::selectable(kind) => Stands::Drawn,
         _ => Stands::Nothing,
+    }
+}
+
+/// The line of `row` where it is a deleted message that stands by itself
+/// (D1033).
+pub(super) fn deletion(row: &TimelineRow) -> Option<Said> {
+    match &row.content {
+        RowContent::Change(change) if change.is_deleted_message() => {
+            Some(change_words::line(row, change))
+        }
+        _ => None,
     }
 }
 
@@ -259,7 +270,7 @@ impl Workspace {
             resolutions: self.features.resolutions(account, Some(room)),
             setting,
         };
-        let looks = self.looks(account, room, cx);
+        let looks = self.looks(account, room, LookupFor::Room, cx);
         self.accounts
             .get(account)
             .and_then(|model| model.timelines.get(&room))
@@ -287,13 +298,20 @@ impl Workspace {
             })
     }
 
-    /// The look the settings give the changes of (`account`, `room`).
-    pub(super) fn looks(&self, account: usize, room: RoomKey, cx: &App) -> Looks {
+    /// The look the settings give the changes and the deleted messages of
+    /// (`account`, `room`), in its timeline or in its threads.
+    pub(super) fn looks(
+        &self,
+        account: usize,
+        room: RoomKey,
+        target: LookupFor,
+        cx: &App,
+    ) -> Looks {
         self.accounts
             .get(account)
             .map_or_else(Looks::default, |model| {
                 self.features
-                    .looks(account, room, &model.acct.to_string(), cx)
+                    .looks(account, room, target, &model.acct.to_string(), cx)
             })
     }
 
@@ -440,17 +458,19 @@ impl Workspace {
 
     /// What a change's snapshot says is open or closed: its run, on a run's
     /// line, and what changed, on its own.
-    pub(super) fn change_snap(&self, p: u64, row: RowKey, place: Place) -> Vec<&'static str> {
-        let own = if self.change_open(p, row, place) {
+    pub(super) fn change_snap(&self, p: u64, row: &TimelineRow, place: Place) -> Vec<&'static str> {
+        let own = if self.change_open(p, row.key, place) {
             "open"
         } else {
             "closed"
         };
+        // A deleted message has nothing to open.
+        let own = deletion(row).is_none().then_some(own);
         match place {
             Place::Absent | Place::Within { .. } => Vec::new(),
             Place::Closed { .. } => vec!["closed"],
-            Place::Opened { .. } => vec!["open", own],
-            Place::Apart | Place::Below { .. } => vec![own],
+            Place::Opened { .. } => std::iter::once("open").chain(own).collect(),
+            Place::Apart | Place::Below { .. } => own.into_iter().collect(),
         }
     }
 
@@ -468,8 +488,9 @@ impl Workspace {
         match place {
             Place::Closed { last, .. } => Some(Self::run_of(rows, at, last)),
             Place::Absent | Place::Within { .. } => None,
-            Place::Apart | Place::Opened { .. } | Place::Below { .. } => {
-                Some(change_words::line(row, change))
+            Place::Apart => Some(change_words::line(row, change)),
+            Place::Opened { .. } | Place::Below { .. } => {
+                Some(change_words::line_in_run(row, change))
             }
         }
     }
@@ -482,6 +503,16 @@ impl Workspace {
                 _ => None,
             }
         }))
+    }
+
+    /// Whether the run from place `at` to place `last` of `rows` holds deleted
+    /// messages alone.
+    fn all_deleted(rows: &eyeball_im::Vector<TimelineRow>, at: usize, last: usize) -> bool {
+        let mut run = rows.iter().take(last + 1).skip(at);
+        run.all(|row| match &row.content {
+            RowContent::Change(change) => change.is_deleted_message(),
+            _ => true,
+        })
     }
 
     /// Whether a change of a panel is open, for its snapshot: a closed run's
@@ -525,8 +556,13 @@ impl Workspace {
         let key = row.key.0;
         let marked = selected && shown;
         let open = self.change_open(p, row.key, place);
+        let deleted = change.is_deleted_message();
         let what = match place {
+            Place::Closed { changes, last } if Self::all_deleted(rows, ix, last) => {
+                format!("{changes} deleted messages")
+            }
             Place::Closed { changes, .. } => format!("{changes} changes of the room"),
+            _ if deleted => "deleted message".to_owned(),
             _ => "change of the room".to_owned(),
         };
         let label = labels::row_head(&line.label, row.time, &what);
@@ -540,11 +576,16 @@ impl Workspace {
             Place::Opened { last, .. } => {
                 let run = Self::run_of(rows, ix, last);
                 lines.push(self.fold_line((view, p, key), &run, true, &group, marked));
-                lines.push(self.own_line((view, p, key), &line, open, &group, marked));
+                if deleted {
+                    lines.push(Self::still_line(&line));
+                } else {
+                    lines.push(self.own_line((view, p, key), &line, open, &group, marked));
+                }
             }
+            _ if deleted => lines.push(Self::still_line(&line)),
             _ => lines.push(self.own_line((view, p, key), &line, open, &group, marked)),
         }
-        if open {
+        if open && !deleted {
             lines.push(self.render_difference((view, p), row, change));
         }
         let folds = matches!(place, Place::Closed { .. } | Place::Opened { .. });
@@ -671,6 +712,37 @@ impl Workspace {
                     turn(window, cx);
                 },
             )
+            .into_any_element()
+    }
+
+    /// The line of a deleted message in a run, which has nothing to open.
+    fn still_line(line: &Said) -> AnyElement {
+        div()
+            .min_w_0()
+            .child(id_draw::styled(line.drawn(), &[]))
+            .into_any_element()
+    }
+
+    /// The body of a deleted message that stands by itself, where the
+    /// message had its text.
+    pub(super) fn render_deleted(&self, line: &Said) -> AnyElement {
+        let muted = self.tokens.text_muted;
+        div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap(scaled(6.))
+            .min_w_0()
+            .text_color(muted)
+            .child(
+                div()
+                    .flex_none()
+                    .h(scaled(TEXT * BODY_LINE))
+                    .flex()
+                    .items_center()
+                    .child(icon(Icon::Trash, 13.).text_color(muted)),
+            )
+            .child(div().min_w_0().child(id_draw::styled(line.drawn(), &[])))
             .into_any_element()
     }
 
@@ -920,13 +992,14 @@ fn turns(p: u64, key: u64, details: Option<usize>) -> impl Fn(&mut Window, &mut 
 /// The icon beside a change's line.
 fn icon_of(change: &Change) -> Icon {
     match &*change.event_type {
-        kyubi_matrix::account::changes::MEMBER | "m.room.third_party_invite" => Icon::Members,
+        MEMBER | "m.room.third_party_invite" => Icon::Members,
         "m.room.power_levels" | "m.room.server_acl" => Icon::Shield,
         "m.room.pinned_events" => Icon::Pin,
         "m.room.encryption" => Icon::Lock,
         "m.room.name" | "m.room.topic" | "m.room.avatar" => Icon::Pencil,
         "m.room.history_visibility" => Icon::Eye,
         "m.room.create" => Icon::Info,
+        DELETION => Icon::Trash,
         _ => Icon::Settings,
     }
 }

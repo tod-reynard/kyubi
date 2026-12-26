@@ -5,7 +5,7 @@
 //! against matrix-sdk's `MatrixMockServer`: every state event is a change
 //! with its type, whoever knows the type, and a message is none.
 
-use kyubi_matrix::account::changes::{Change, Deed, Difference, Was, What};
+use kyubi_matrix::account::changes::{Change, Deed, Deleter, Difference, Was, What};
 use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent};
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::room_id;
@@ -158,4 +158,96 @@ async fn a_state_event_is_a_change() {
     };
     let people: Vec<_> = levels.people.iter().map(|p| (p.before, p.after)).collect();
     assert_eq!(people, [(Some(0), Some(50))]);
+}
+
+/// A message that was deleted, as the homeserver sends it afterwards.
+fn deleted(n: usize, kind: &str, by: &str, reason: Option<&str>) -> Raw<AnySyncTimelineEvent> {
+    let mut content = json!({ "redacts": format!("$d{n}:hs.test") });
+    if let Some(reason) = reason {
+        content["reason"] = json!(reason);
+    }
+    serde_json::from_value(json!({
+        "type": kind,
+        "event_id": format!("$d{n}:hs.test"),
+        "sender": CAROL,
+        "origin_server_ts": 1_000 + n,
+        "content": {},
+        "unsigned": { "redacted_because": {
+            "type": "m.room.redaction",
+            "event_id": format!("$r{n}:hs.test"),
+            "sender": by,
+            "origin_server_ts": 2_000 + n,
+            "content": content,
+        } },
+    }))
+    .expect("a raw event")
+}
+
+/// D1033: a deleted message says who deleted it and why; a deleted event
+/// that was no message is not one, and a message that is there is none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_message_says_who_deleted_it() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let mut joined = JoinedRoomBuilder::new(room_id!("!deleted:hs.test"));
+    for event in [
+        deleted(0, "m.room.message", CAROL, None),
+        deleted(1, "m.room.encrypted", DAVE, Some(" off topic ")),
+        deleted(2, "m.sticker", DAVE, Some("  ")),
+        deleted(3, "org.matrix.msc3381.poll.response", CAROL, None),
+        serde_json::from_value(json!({
+            "type": "m.room.message",
+            "event_id": "$there:hs.test",
+            "sender": CAROL,
+            "origin_server_ts": 3_000,
+            "content": { "msgtype": "m.text", "body": "still here" },
+        }))
+        .expect("a raw event"),
+    ] {
+        joined = joined.add_timeline_event(event);
+    }
+    let room = server.sync_room(&client, joined).await;
+    let timeline = TimelineBuilder::new(&room)
+        .build()
+        .await
+        .expect("a timeline");
+    let keys = Keys::default();
+    let rows: Vec<rows::TimelineRow> = timeline
+        .items()
+        .await
+        .iter()
+        .filter(|item| item.as_event().is_some())
+        .map(|item| rows::row(&keys, RoomKey(1), 0, item, None))
+        .collect();
+    let said: Vec<Option<(String, Option<String>)>> = rows
+        .iter()
+        .map(|row| match &row.content {
+            RowContent::Change(change) => {
+                assert!(change.is_deleted_message() && change.known && !change.is_member());
+                let What::Message { by, reason } = &change.what else {
+                    panic!("a deleted message");
+                };
+                let by = match by {
+                    Deleter::Author => "the author".to_owned(),
+                    Deleter::Other(by) => by.name.clone(),
+                    Deleter::Unsaid => "unsaid".to_owned(),
+                    Deleter::Awaited | Deleter::Refused => panic!("the copy is there"),
+                };
+                Some((by, reason.as_deref().map(str::to_owned)))
+            }
+            _ => None,
+        })
+        .collect();
+    let by = |by: &str, reason: Option<&str>| Some((by.to_owned(), reason.map(str::to_owned)));
+    assert_eq!(
+        said,
+        [
+            by("the author", None),
+            by(DAVE, Some("off topic")),
+            by(DAVE, None),
+            None,
+            None,
+        ]
+    );
+    assert!(rows[3].content == RowContent::Other);
 }

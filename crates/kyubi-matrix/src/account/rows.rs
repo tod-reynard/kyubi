@@ -1565,6 +1565,14 @@ fn own_content(keys: &Keys, event: &EventTimelineItem) -> RowContent {
     }
 }
 
+/// Whether `event` was deleted, and what it said with it.
+fn redacted(event: &EventTimelineItem) -> bool {
+    matches!(
+        event.content(),
+        TimelineItemContent::MsgLike(msg) if matches!(msg.kind, MsgLikeKind::Redacted)
+    )
+}
+
 /// The JSON of a raw event, as text.
 fn json_text<T>(raw: &Raw<T>) -> Arc<str> {
     Arc::from(raw.json().get())
@@ -1584,7 +1592,12 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         addressed: addressed(event),
         image: image(keys, event),
         file: file(keys, event),
-        shield: shield_of(event.get_shield(false)),
+        // What is left of a deleted message has nothing to vouch for.
+        shield: if redacted(event) {
+            Shield::None
+        } else {
+            shield_of(event.get_shield(false))
+        },
         utd: event.content().as_unable_to_decrypt().map(utd_of),
         replaces: Replaces::of(event),
         unsent: Unsent::of(event),
@@ -2047,7 +2060,7 @@ pub fn row(
         pinned: false,
         time: Some(u64::from(event.timestamp().0)),
         face,
-        mention: event.is_highlighted(),
+        mention: event.is_highlighted() && !redacted(event),
         edited: edited(event.content()),
         reply: reply(keys, room, event.content()).map(Arc::new),
         reactions: reactions(keys, event),

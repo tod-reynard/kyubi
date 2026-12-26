@@ -11,6 +11,9 @@
 //! differs. Which values differ is the core's
 //! (`kyubi_core::changes::difference`), and the words are the UI's.
 //!
+//! A message that was deleted is a change too (D1033): the row stays where
+//! the message stood, and says who deleted it.
+//!
 //! A homeserver may leave out what was before, also for an event that did
 //! replace something, so a missing content is [`Was::NotSaid`] and never "it
 //! was not set".
@@ -21,8 +24,8 @@ use std::sync::Arc;
 use kyubi_core::changes::{Leaf, difference};
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk_ui::timeline::{
-    EventTimelineItem, MemberProfileChange, MembershipChange, RoomMembershipChange, TimelineItem,
-    TimelineItemContent,
+    EventSendState, EventTimelineItem, MemberProfileChange, MembershipChange, MsgLikeKind,
+    RoomMembershipChange, TimelineItem, TimelineItemContent,
 };
 use serde_json::Value;
 
@@ -131,6 +134,33 @@ pub struct Levels {
     pub everyone: (i64, i64),
 }
 
+/// Who deleted a message, as far as the homeserver has said it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Deleter<P> {
+    /// Whoever wrote it.
+    Author,
+    /// Somebody else: this person.
+    Other(P),
+    /// The homeserver's copy of the event names nobody.
+    Unsaid,
+    /// The homeserver's copy is not there yet.
+    Awaited,
+    /// Nobody yet: the account's own deletion of it failed.
+    Refused,
+}
+
+impl<P> Deleter<P> {
+    fn map<Q>(self, of: impl FnOnce(P) -> Q) -> Deleter<Q> {
+        match self {
+            Self::Author => Deleter::Author,
+            Self::Other(by) => Deleter::Other(of(by)),
+            Self::Unsaid => Deleter::Unsaid,
+            Self::Awaited => Deleter::Awaited,
+            Self::Refused => Deleter::Refused,
+        }
+    }
+}
+
 /// What a change did.
 #[derive(Clone, PartialEq, Eq)]
 pub enum What {
@@ -172,11 +202,18 @@ pub enum What {
     Mail(Option<Arc<str>>),
     /// The event was deleted, and what it said with it.
     Deleted,
+    /// A message was deleted: the row is where it stood (D1033).
+    Message {
+        /// Who deleted it.
+        by: Deleter<Person>,
+        /// The reason given for it.
+        reason: Option<Arc<str>>,
+    },
     /// Anything else: its difference says what.
     Other,
 }
 
-/// A state event of a timeline.
+/// A state event of a timeline, or a message that was deleted.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Change {
     /// The event type, from the wire.
@@ -192,11 +229,31 @@ pub struct Change {
 /// called there.
 pub const MEMBER: &str = "m.room.member";
 
+/// The type of the events that delete others, which a deleted message has
+/// here in place of its own.
+pub const DELETION: &str = "m.room.redaction";
+
+/// The event types that hold what somebody wrote. A deleted event of
+/// another type, such as a vote or a call's, was no message.
+const MESSAGES: [&str; 5] = [
+    "m.room.message",
+    "m.room.encrypted",
+    "m.sticker",
+    "m.poll.start",
+    "org.matrix.msc3381.poll.start",
+];
+
 impl Change {
     /// Whether it is a membership event, which `show_membership_events`
     /// governs.
     pub fn is_member(&self) -> bool {
         &*self.event_type == MEMBER
+    }
+
+    /// Whether it is a deleted message, which `show_deleted_messages`
+    /// governs.
+    pub fn is_deleted_message(&self) -> bool {
+        matches!(self.what, What::Message { .. })
     }
 
     fn member(what: What) -> Self {
@@ -207,7 +264,8 @@ impl Change {
         }
     }
 
-    /// What the state event `event` did; `None` for an event that is none.
+    /// What the state event `event` did, or who deleted the message it was;
+    /// `None` for any other event.
     pub(super) fn of(keys: &Keys, event: &EventTimelineItem) -> Option<Self> {
         use matrix_sdk_ui::timeline::AnyOtherStateEventContentChange as Any;
         match event.content() {
@@ -227,6 +285,21 @@ impl Change {
                 known: true,
                 what: What::Other,
             }),
+            TimelineItemContent::MsgLike(msg) if matches!(msg.kind, MsgLikeKind::Redacted) => {
+                let by = deleter(event)?.map(|by| Person::new(keys, &by, None, None));
+                Some(Self {
+                    event_type: Arc::from(DELETION),
+                    known: true,
+                    what: What::Message {
+                        by,
+                        reason: event
+                            .redaction_reason()
+                            .map(str::trim)
+                            .filter(|reason| !reason.is_empty())
+                            .map(Arc::from),
+                    },
+                })
+            }
             _ => None,
         }
     }
@@ -244,13 +317,51 @@ impl Change {
         match &mut self.what {
             What::Member { who, .. } | What::Profile { who, .. } => name(who),
             What::Levels(levels) => levels.people.iter_mut().for_each(|p| name(&mut p.of)),
+            What::Message {
+                by: Deleter::Other(by),
+                ..
+            } => name(by),
             _ => {}
         }
     }
 }
 
+/// Who deleted `event`, which the SDK shows as deleted; `None` for one that
+/// was no message. The SDK lets go of the JSON of a message it sees deleted
+/// until the homeserver's copy comes; it had shown it as a message.
+fn deleter(event: &EventTimelineItem) -> Option<Deleter<OwnedUserId>> {
+    if let Some(copy) = event.original_json() {
+        return signed(copy.json().get(), event.sender());
+    }
+    Some(match event.redaction_send_state() {
+        Some(EventSendState::SendingFailed { .. }) => Deleter::Refused,
+        Some(_) if event.is_own() => Deleter::Author,
+        _ => Deleter::Awaited,
+    })
+}
+
+/// What `json`, the homeserver's copy of a deleted event that `sender` sent,
+/// says of who deleted it.
+fn signed(json: &str, sender: &UserId) -> Option<Deleter<OwnedUserId>> {
+    let event: Value = serde_json::from_str(json).ok()?;
+    let event_type = event.get("type")?.as_str()?;
+    MESSAGES.contains(&event_type).then(|| {
+        event
+            .pointer("/unsigned/redacted_because/sender")
+            .and_then(Value::as_str)
+            .and_then(|by| UserId::parse(by).ok())
+            .map_or(Deleter::Unsaid, |by| {
+                if by == sender {
+                    Deleter::Author
+                } else {
+                    Deleter::Other(by)
+                }
+            })
+    })
+}
+
 /// The people a state event names beside its sender whose names the event
-/// does not hold: the account's store has them.
+/// does not hold, and who deleted a message: the account's store has them.
 pub(super) fn unnamed(item: &TimelineItem) -> Vec<OwnedUserId> {
     let Some(event) = item.as_event() else {
         return Vec::new();
@@ -270,6 +381,12 @@ pub(super) fn unnamed(item: &TimelineItem) -> Vec<OwnedUserId> {
                 .into_iter()
                 .filter_map(|p| UserId::parse(p.of).ok())
                 .collect()
+        }
+        TimelineItemContent::MsgLike(msg) if matches!(msg.kind, MsgLikeKind::Redacted) => {
+            match deleter(event) {
+                Some(Deleter::Other(by)) => vec![by],
+                _ => Vec::new(),
+            }
         }
         _ => Vec::new(),
     }

@@ -47,13 +47,15 @@ fn opens_closes(row: &TimelineRow) -> (bool, bool) {
 }
 
 /// How each row of a list stands among its sender's messages, where `drawn`
-/// says whether the panel draws anything for the row at a place, and `line`
-/// names the row that the line "New messages" stands over, which ends a run
-/// above it.
+/// says whether the panel draws anything for the row at a place, `alone`
+/// whether the deleted message at a place stands by itself, under its
+/// sender's name (D1033), and `line` names the row that the line "New
+/// messages" stands over, which ends a run above it.
 pub(super) fn runs<'r>(
     rows: impl IntoIterator<Item = &'r TimelineRow>,
     line: Option<u64>,
     drawn: impl Fn(usize, &TimelineRow) -> bool,
+    alone: impl Fn(usize) -> bool,
 ) -> Vec<Run> {
     // A look is the name, the user ID and the avatar as they are drawn. A
     // change of the room is nobody's message (D1030): what follows it says
@@ -69,8 +71,10 @@ pub(super) fn runs<'r>(
                 drawn: drawn(at, row),
                 message: row
                     .sender
-                    .filter(|_| {
-                        !matches!(row.content, RowContent::Virtual(_) | RowContent::Change(_))
+                    .filter(|_| match &row.content {
+                        RowContent::Virtual(_) => false,
+                        RowContent::Change(change) => change.is_deleted_message() && alone(at),
+                        _ => true,
                     })
                     .map(|sender| Message {
                         sender: sender.0,
@@ -148,7 +152,7 @@ mod tests {
     use std::sync::Arc;
 
     use kyubi_matrix::account::avatars::AvatarKey;
-    use kyubi_matrix::account::changes::{Change, What};
+    use kyubi_matrix::account::changes::{Change, Deleter, What};
     use kyubi_matrix::account::rows::{
         Divider, ReplyPreview, RootSummary, RowKey, SentAs, UserKey,
     };
@@ -189,7 +193,7 @@ mod tests {
 
     /// Whether each of `rows` has a head, where all of them are drawn.
     fn heads(rows: &[TimelineRow]) -> Vec<bool> {
-        runs(rows, None, |_, _| true)
+        runs(rows, None, |_, _| true, |_| true)
             .iter()
             .map(|run| run.head)
             .collect()
@@ -253,7 +257,7 @@ mod tests {
         let mut between = said(2);
         between.sender = Some(UserKey(2));
         let rows = [said(1), between, said(3), said(9)];
-        let runs = runs(&rows, None, |_, row| row.key != RowKey(2));
+        let runs = runs(&rows, None, |_, row| row.key != RowKey(2), |_| true);
         let run = |head, goes_on| Run { head, goes_on };
         assert_eq!(runs[0], run(true, true));
         assert_eq!(runs[2], run(false, false));
@@ -272,8 +276,27 @@ mod tests {
         }));
         let rows = [said(1), change, said(3)];
         assert_eq!(heads(&rows), [true; 3]);
-        let hidden = runs(&rows, None, |at, _| at != 1);
+        let hidden = runs(&rows, None, |at, _| at != 1, |_| true);
         assert!(!hidden[2].head);
+    }
+
+    /// A deleted message that stands by itself is its sender's as it was
+    /// before; in a run of changes it is nobody's (D1033).
+    #[test]
+    fn a_deleted_message_stays_under_its_sender_s_name() {
+        let mut deleted = said(2);
+        deleted.content = RowContent::Change(Arc::new(Change {
+            event_type: Arc::from("m.room.redaction"),
+            known: true,
+            what: What::Message {
+                by: Deleter::Author,
+                reason: None,
+            },
+        }));
+        let rows = [said(1), deleted, said(3)];
+        assert_eq!(heads(&rows), [true, false, false]);
+        let folded = runs(&rows, None, |_, _| true, |_| false);
+        assert!(folded.iter().all(|run| run.head));
     }
 
     /// Five minutes, as D264 has them.
@@ -350,7 +373,7 @@ mod tests {
         /// message without a head, the first head names its sender.
         #[test]
         fn heads_are_as_the_design_says(rows in prop::collection::vec(any_row(), 0..12)) {
-            let answers = runs(rows.iter().map(|(row, _)| row), None, |at, _| rows[at].1);
+            let answers = runs(rows.iter().map(|(row, _)| row), None, |at, _| rows[at].1, |_| true);
             prop_assert_eq!(answers.len(), rows.len());
             for (at, run) in answers.iter().enumerate() {
                 prop_assert_eq!(run.head, !goes_on(&rows, at), "row {}", at);

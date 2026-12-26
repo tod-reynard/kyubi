@@ -2,19 +2,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! View tests of changes of the room in a timeline (`workspace/changes.rs`,
-//! D1030, D1031): several in a row are one line that opens, a change opens
+//! D1030, D1031, D1033): several in a row are one line that opens, a change opens
 //! to what differs, the two settings do what they say, for a room too, and
 //! no label, snapshot or status line holds a Matrix identifier.
 
 use std::sync::Arc;
 
+use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountState};
-use kyubi_matrix::account::changes::{Deed, Swap, Was, What};
+use kyubi_matrix::account::changes::{DELETION, Deed, Deleter, Swap, Was, What};
+use kyubi_matrix::account::edits::{Done, Unsent};
 use kyubi_matrix::account::focused::{FocusEvent, FocusTarget};
 use kyubi_matrix::account::room_settings::RoomSettingValues;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow, UserKey};
+use kyubi_matrix::account::rows::{
+    RoomKey, RootSummary, RowKey, RowSource, RowThread, SendFailure, TimelineRow, UserKey,
+};
+use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
+use kyubi_matrix::storage::AcctId;
 use serde_json::json;
 
 use super::super::change_actions::ToggleFold;
@@ -22,8 +28,8 @@ use super::super::page_turns::AskedBy;
 use super::super::people::tests::person;
 use super::super::rich_text_actions::ToggleDetails;
 use super::super::{PanelKind, Workspace};
-use super::source::{message, reset, shown, status};
-use super::{change, message_row};
+use super::source::{message, reset, shown, shown_by, status};
+use super::{Threaded, change, message_row};
 use crate::a11y::Pressables;
 use crate::accounts;
 use crate::snapshot::{ModelSnap, RowSnap};
@@ -494,4 +500,264 @@ fn an_event_panel_shows_changes(cx: &mut TestAppContext) {
     );
     keys(cx, "g d");
     assert_eq!(changes(&workspace, cx)[1].2, ["open"]);
+}
+
+/// The message `key` by `user`, which `by` deleted.
+fn deleted(key: u64, user: u64, by: Deleter<u64>, reason: Option<&str>) -> TimelineRow {
+    let by = match by {
+        Deleter::Author => Deleter::Author,
+        Deleter::Other(by) => {
+            let name = format!("P{by}");
+            Deleter::Other(person(by, Some(&name), &format!("@p{by}:{HOST}")))
+        }
+        Deleter::Unsaid => Deleter::Unsaid,
+        Deleter::Awaited => Deleter::Awaited,
+        Deleter::Refused => Deleter::Refused,
+    };
+    let what = What::Message {
+        by,
+        reason: reason.map(Into::into),
+    };
+    TimelineRow {
+        own: user == ME,
+        ..done(key, user, DELETION, what, &json!({"content": {}}))
+    }
+}
+
+/// Who wrote what is the account's own here.
+const ME: u64 = 9;
+
+/// A message, one of the account's own that a moderator deleted, two that
+/// others deleted themselves, a message, and one the account deleted.
+fn with_deleted() -> Vec<TimelineRow> {
+    vec![
+        message_row(1, false),
+        deleted(2, ME, Deleter::Other(3), Some("off topic")),
+        deleted(3, 2, Deleter::Author, None),
+        deleted(4, 2, Deleter::Author, None),
+        message_row(5, false),
+        deleted(6, ME, Deleter::Author, None),
+    ]
+}
+
+/// What each deleted message says that is drawn.
+fn said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64, String)> {
+    changes(workspace, cx)
+        .into_iter()
+        .filter_map(|(key, text, _)| Some((key, text?)))
+        .collect()
+}
+
+const MODERATED: &str = "P3 deleted your message: \u{201c}off topic\u{201d}";
+
+/// D1033: by default only one's own message that somebody else deleted
+/// leaves a line; with `all` every one does, and that one does not fold
+/// with its neighbours; with `none` nothing does.
+#[gpui::test]
+fn deleted_messages_are_shown_as_the_setting_says(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::features::install(Modules::collect(), cx));
+    let (workspace, cx, panel) = shown(cx, with_deleted());
+    draw(cx);
+    let line = |key, text: &str| (key, text.to_owned());
+    assert_eq!(said(&workspace, cx), [line(2, MODERATED)]);
+    assert!(drawn(cx, format!("row-{panel}-2-avatar")));
+    let to = |cx: &mut VisualTestContext, value: &str| {
+        set(&workspace, cx, vec![("deleted_messages", json!(value))]);
+        draw(cx);
+    };
+    to(cx, "all");
+    let all = [
+        line(2, MODERATED),
+        line(3, "P2 deleted 2 messages"),
+        line(6, "Message deleted"),
+    ];
+    assert_eq!(said(&workspace, cx), all);
+    // The run has no sender's head; one that stands by itself has.
+    assert!(!drawn(cx, format!("row-{panel}-3-avatar")));
+    assert!(drawn(cx, format!("row-{panel}-6-avatar")));
+    // Opened, each says whose it was, and there is nothing more to open.
+    keys(cx, "escape shift-g k k z a");
+    let each = "P2 deleted a message".to_owned();
+    assert_eq!(
+        changes(&workspace, cx)[1..3],
+        [
+            (3, Some(each.clone()), vec!["open"]),
+            (4, Some(each), vec![]),
+        ]
+    );
+    keys(cx, "j g d");
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: the message has no details to open")
+    );
+    to(cx, "none");
+    assert_eq!(said(&workspace, cx), []);
+    to(cx, "own");
+    assert_eq!(said(&workspace, cx), [line(2, MODERATED)]);
+    // A value that names no choice is none, so the account's holds.
+    to(cx, "some");
+    assert_eq!(said(&workspace, cx), [line(2, MODERATED)]);
+}
+
+/// The row of a deleted message at the place of the one on screen keeps the
+/// rows below it where they are but for the height it lost, and the
+/// selection where it was if the row is still drawn.
+#[gpui::test]
+fn a_message_deleted_on_screen_keeps_its_place(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::features::install(Modules::collect(), cx));
+    let before: Vec<TimelineRow> = (1..=40).map(|key| message_row(key, false)).collect();
+    let (workspace, cx, panel) = shown(cx, before);
+    set(&workspace, cx, vec![("deleted_messages", json!("all"))]);
+    keys(cx, "escape shift-g k k k");
+    assert_eq!(selected(&workspace, panel, cx), Some(37));
+    let top = |cx: &mut VisualTestContext, key: u64| {
+        let name = format!("row-{panel}-{key}-frame").leak();
+        cx.debug_bounds(name).map(|bounds| bounds.top())
+    };
+    let last = top(cx, 40).expect("the newest is drawn");
+    let set = VectorDiff::Set {
+        index: 36,
+        value: deleted(37, 1, Deleter::Author, None),
+    };
+    super::source::apply(&workspace, cx, vec![set]);
+    draw(cx);
+    assert_eq!(selected(&workspace, panel, cx), Some(37));
+    let line = (37, "Message deleted".to_owned());
+    assert!(said(&workspace, cx).contains(&line));
+    assert_eq!(top(cx, 40), Some(last), "the newest did not move");
+}
+
+/// A message that began a thread leaves its line whatever the setting says,
+/// and the line under it opens the thread.
+#[gpui::test]
+fn a_deleted_root_still_leads_to_its_thread(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::features::install(Modules::collect(), cx));
+    let mut root = deleted(2, 2, Deleter::Author, None);
+    root.thread = Some(RowThread::Root(Arc::new(RootSummary {
+        thread: ThreadKey(7),
+        replies: 3,
+        latest_sender: None,
+        latest_body: None,
+        info: None,
+    })));
+    let rows = vec![
+        message_row(1, false),
+        root,
+        deleted(3, 2, Deleter::Author, None),
+    ];
+    let threaded = Threaded {
+        acct: AcctId::new_random(),
+        resolved: Arc::default(),
+        sends: Arc::default(),
+    };
+    let (workspace, cx, panel) = shown_by(cx, Arc::new(threaded), rows);
+    set(&workspace, cx, vec![("deleted_messages", json!("none"))]);
+    draw(cx);
+    assert_eq!(said(&workspace, cx), [(2, "Message deleted".to_owned())]);
+    workspace.update(cx, |ws, cx| {
+        super::switches::account(ws, "threads", super::switches::ON);
+        cx.notify();
+    });
+    draw(cx);
+    let row = format!(".{panel}.row.2.thread");
+    let at = super::super::context_menu_tests::drawn(cx, "kyubi.panel.timeline", &row);
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+    let kind = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_kind(ws.layout.focused_panel())
+    });
+    assert_eq!(kind, PanelKind::Thread(0, RoomKey(1), ThreadKey(7)));
+}
+
+/// B1185: a message whose deletion the homeserver refused is still there for
+/// everybody else, so it has its line with every setting, and its menu both
+/// ways out.
+#[gpui::test]
+fn a_deletion_that_failed_keeps_its_line(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::features::install(Modules::collect(), cx));
+    let mut row = deleted(2, ME, Deleter::Refused, None);
+    if let Some(source) = row.source.as_mut().map(Arc::make_mut) {
+        source.unsent = Some(Unsent {
+            done: Done::Deleted,
+            failed: Some(SendFailure::Other),
+        });
+    }
+    let (workspace, cx, _panel) = shown(cx, vec![message_row(1, false), row]);
+    for value in ["own", "all", "none"] {
+        set(&workspace, cx, vec![("deleted_messages", json!(value))]);
+        draw(cx);
+        let line = (2, "Message not deleted".to_owned());
+        assert_eq!(said(&workspace, cx), [line], "{value}");
+    }
+    let at = super::super::context_menu_tests::drawn(cx, "kyubi.panel.timeline.", ".row.2");
+    super::super::context_menu_tests::right_click(cx, at);
+    let entries = super::super::context_menu_tests::entries(&workspace, cx);
+    assert_eq!(entries[..2], ["send_again", "give_up"]);
+}
+
+/// A deleted message is not answered, has no buttons, and its menu offers
+/// what is left: its link, its source and its sender.
+#[gpui::test]
+fn a_deleted_message_is_not_answered(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown(cx, with_deleted()[..2].to_vec());
+    draw(cx);
+    keys(cx, "escape shift-g");
+    assert_eq!(selected(&workspace, panel, cx), Some(2));
+    assert!(!drawn(cx, format!("row-buttons-{panel}-2")));
+    let refused = Some("Refused: that message was deleted".to_owned());
+    cx.dispatch_action(accounts::Reply);
+    assert_eq!(status(&workspace, cx), refused);
+    cx.dispatch_action(accounts::PickReaction);
+    assert_eq!(status(&workspace, cx), refused);
+    let at = super::super::context_menu_tests::drawn(cx, "kyubi.panel.timeline.", ".row.2");
+    super::super::context_menu_tests::right_click(cx, at);
+    let entries = super::super::context_menu_tests::entries(&workspace, cx);
+    for offered in ["link", "source", "profile"] {
+        assert!(entries.contains(&offered), "{offered}: {entries:?}");
+    }
+    for refused in ["reply", "react", "copy", "edit", "delete", "details", "pin"] {
+        assert!(!entries.contains(&refused), "{refused}: {entries:?}");
+    }
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+    let tree = tree.expect("a tree");
+    assert!(tree.contains("P3 deleted your message"), "{tree}");
+    assert!(!tree.contains(HOST), "{tree}");
+}
+
+/// A thread panel follows the setting too, with a line for each.
+#[gpui::test]
+fn a_thread_panel_shows_deleted_messages(cx: &mut TestAppContext) {
+    let (workspace, cx, _panel) = shown(cx, vec![message_row(1, false)]);
+    workspace.update_in(cx, |ws, window, cx| {
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, RoomKey(1), ThreadKey(7), window, cx);
+        let values = with_deleted().into_iter().collect();
+        ws.threads.apply(
+            0,
+            ThreadEvent::Timeline {
+                room: RoomKey(1),
+                thread: ThreadKey(7),
+                diffs: vec![VectorDiff::Reset { values }],
+            },
+        );
+        ws.data_revision += 1;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let texts = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Thread { rows, .. }) => rows
+                    .into_iter()
+                    .filter(|row| ![1, 5].contains(&row.key))
+                    .map(|row| (row.key, row.text))
+                    .collect::<Vec<_>>(),
+                _ => Vec::new(),
+            }
+        })
+    };
+    assert_eq!(texts(cx), [(2, Some(MODERATED.to_owned()))]);
 }

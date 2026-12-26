@@ -35,8 +35,17 @@ use super::{PanelKind, Workspace};
 use crate::accounts::Reader;
 use crate::clipboard;
 
-/// Why a change of the room is not answered (D1031).
-pub(super) const NO_MESSAGE: &str = "Refused: that is a change of the room, not a message";
+/// Why `row` is not answered, where it is no message (D1031) or one that was
+/// deleted (D1033).
+pub(super) fn no_message(row: &TimelineRow) -> Option<&'static str> {
+    match &row.content {
+        RowContent::Change(change) if change.is_deleted_message() => {
+            Some("Refused: that message was deleted")
+        }
+        RowContent::Change(_) => Some("Refused: that is a change of the room, not a message"),
+        _ => None,
+    }
+}
 
 /// A timeline panel's own state beside its composer.
 #[derive(Default)]
@@ -375,8 +384,10 @@ impl Workspace {
             return;
         }
         // Nobody wrote it to be answered.
-        if matches!(row.content, RowContent::Change(_)) && !matches!(act, Act::Report { .. }) {
-            self.status = Some(NO_MESSAGE.into());
+        if let Some(why) = no_message(row)
+            && !matches!(act, Act::Report { .. })
+        {
+            self.status = Some(why.into());
             self.data_revision += 1;
             cx.notify();
             return;

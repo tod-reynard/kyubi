@@ -32,7 +32,7 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey};
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
 use super::custom_emoji::{self, from_pack, pack_name, placed, written};
@@ -1282,8 +1282,8 @@ impl Workspace {
             return;
         }
         if let Some((at, row)) = self.chosen_in_focus(cx) {
-            if matches!(row.content, RowContent::Change(_)) {
-                self.status = Some(super::row_actions::NO_MESSAGE.into());
+            if let Some(why) = super::row_actions::no_message(&row) {
+                self.status = Some(why.into());
                 cx.notify();
                 return;
             }

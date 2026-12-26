@@ -983,7 +983,19 @@ pub fn deleted_look(
             DeletedShown::Own,
         ) is Own ==> look is Hidden),
 {
-    Look::Collapsed
+    let shown = match (room, account) {
+        (Some(shown), _) | (None, Some(shown)) => shown,
+        (None, None) => DeletedShown::Own,
+    };
+    let kept = deletion.thread || matches!(deletion.by, DeletedBy::Refused);
+    let moderated = deletion.own && matches!(deletion.by, DeletedBy::Other | DeletedBy::Unsaid);
+    match shown {
+        _ if kept => Look::Shown,
+        DeletedShown::Nothing => Look::Hidden,
+        _ if moderated => Look::Shown,
+        DeletedShown::All => Look::Collapsed,
+        DeletedShown::Own => Look::Hidden,
+    }
 }
 
 /// Whether nothing is drawn for a row.
