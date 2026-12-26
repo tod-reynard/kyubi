@@ -1243,10 +1243,10 @@ fn shown() -> bool {
 #[setting(group = "links", order = 480)]
 pub struct Links {
     /// # Open links with
-    /// `ask` shows your browsers beside the link. `last` is the browser you
-    /// used last and `system` the one your system opens links with. Anything
-    /// else names one browser. A link whose text names another site than it
-    /// goes to always asks.
+    /// Which browser a link in a message opens in: `ask` shows yours beside
+    /// the link, `last` is the one you used last, `system` the one your
+    /// system opens links with, and anything else names one. A link whose
+    /// text names another site than it goes to always asks.
     #[setting(restricted, identifies = true, tags = ["privacy"], keywords = ["browser", "link", "url", "tor browser", "mullvad", "firefox", "chrome", "ask"], order = 10)]
     pub open_with: OpenLinksWith,
     /// # Leave Tor or a proxy without asking

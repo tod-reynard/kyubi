@@ -330,7 +330,7 @@ fn each_once(mut found: Vec<FoundBrowser>) -> Vec<FoundBrowser> {
 /// Whether `browser` calls itself Tor Browser, which proves nothing.
 fn named_tor_browser(browser: &FoundBrowser) -> bool {
     let is = |name: &str| {
-        let letters = name.chars().filter(|c| c.is_ascii_alphabetic());
+        let letters = name.chars().filter(char::is_ascii_alphabetic);
         let letters: String = letters.map(|c| c.to_ascii_lowercase()).collect();
         letters.starts_with("torbrowser")
     };

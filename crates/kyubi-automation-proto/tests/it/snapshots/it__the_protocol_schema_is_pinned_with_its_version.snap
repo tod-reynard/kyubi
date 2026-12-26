@@ -3836,7 +3836,7 @@ expression: schema
             "type": "string"
           },
           "browser": {
-            "description": "What the panel at a link shows, for `browser` and `program`\n(protocol 72, D900).",
+            "description": "What the panel at a link shows, for `browser` and `program`\n(protocol 73, D900).",
             "anyOf": [
               {
                 "$ref": "#/$defs/LinkBrowserSnapshot"
@@ -3854,7 +3854,7 @@ expression: schema
         ]
       },
       "LinkBrowserSnapshot": {
-        "description": "The panel at a link (protocol 72, D900).",
+        "description": "The panel at a link (protocol 73, D900).",
         "type": "object",
         "properties": {
           "leaves": {

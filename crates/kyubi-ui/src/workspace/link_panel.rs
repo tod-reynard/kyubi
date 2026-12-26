@@ -1465,9 +1465,9 @@ impl Workspace {
                 .gap(scaled(7.))
                 .text_size(scaled(12.))
                 .child(self.tick_mark(panel.remember))
-                .child("Don\u{2019}t ask again in")
+                .child("Don\u{2019}t ask again")
                 .children(keys.map(|keys| self.key_cap(&keys)));
-            foot.child(tick).child(self.foot_button(
+            let scope = self.foot_button(
                 "scope",
                 (
                     panel.scope.says(),
@@ -1476,7 +1476,16 @@ impl Workspace {
                 Some(Icon::ChevronDown),
                 &actions::NextScope,
                 key,
-            ))
+            );
+            let place = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(8.))
+                .text_size(scaled(12.))
+                .child("in")
+                .child(scope);
+            foot.child(tick).child(place)
         } else {
             foot
         };

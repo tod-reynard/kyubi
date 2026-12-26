@@ -80,18 +80,19 @@ pub(super) fn tip(
     }
 }
 
-/// A tooltip, which draws nothing while a context menu is open: GPUI shows
-/// the one that waited when the button was pressed, over the menu, though
-/// the menu covers what it is of.
+/// A tooltip, which draws nothing while a context menu or the panel at a link
+/// is open: GPUI shows the one that waited when the button was pressed, over
+/// the menu, though the menu covers what it is of.
 pub(super) struct Tip(pub(super) gpui::AnyView);
 
 impl gpui::Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        let menu = window
+        let over = [super::context_menu::CONTEXT, "link_browsers", "link_copied"];
+        let covered = window
             .context_stack()
             .iter()
-            .any(|context| context.contains(super::context_menu::CONTEXT));
-        if menu {
+            .any(|context| over.iter().any(|one| context.contains(one)));
+        if covered {
             return gpui::Empty.into_any_element();
         }
         div()

@@ -834,3 +834,30 @@ fn the_first_link_waits_for_the_browsers(cx: &mut TestAppContext) {
     }
     assert!(t.browsers.none_opened());
 }
+
+/// The tooltip of the link, which waited when it was clicked, does not cover
+/// the panel (B939).
+#[gpui::test]
+fn no_tooltip_lies_over_the_panel(cx: &mut TestAppContext) {
+    let mut t = test(cx, "tooltip", NetworkPolicy::Direct, HREF);
+    let at = t.cx.update(|window, cx| {
+        let drawn = crate::a11y::Pressables::drawn(window, cx).into_iter();
+        let mut links = drawn.filter(|one| one.id.ends_with(".row.5.link.0"));
+        links.next().expect("the link is drawn").bounds.center()
+    });
+    let mut rests = |clicked: bool| {
+        let (none, keys) = (None::<gpui::MouseButton>, gpui::Modifiers::default());
+        t.cx.simulate_mouse_move(gpui::point(gpui::px(2.), gpui::px(2.)), none, keys);
+        t.settle();
+        t.cx.simulate_mouse_move(at, none, keys);
+        if clicked {
+            t.cx.simulate_click(at, keys);
+        }
+        t.cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        t.settle();
+        (t.asked().is_some(), t.cx.debug_bounds("tip").is_some())
+    };
+    assert_eq!(rests(false), (false, true));
+    assert_eq!(rests(true), (true, false));
+}
