@@ -123,7 +123,7 @@ impl ReactionUses {
             .collect();
         let written = write(&self.client, &self.key, saved).await;
         self.stored |= written;
-        tracing::info!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN, written);
+        note(written);
         true
     }
 
@@ -141,7 +141,7 @@ impl ReactionUses {
         // What could not be deleted is tried again the next time.
         self.stored = !gone;
         self.saved = Some(Vec::new());
-        tracing::info!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN, written = gone);
+        note(gone);
         true
     }
 
@@ -159,6 +159,15 @@ impl ReactionUses {
                 .filter(|saved| well_kept(&numbered(saved)))
                 .unwrap_or_default()
         });
+    }
+}
+
+/// Logs whether the store took what was asked of it.
+fn note(taken: bool) {
+    if taken {
+        tracing::debug!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN);
+    } else {
+        tracing::warn!(name: log_events::ACCOUNT_REACTION_USES_FAILED);
     }
 }
 

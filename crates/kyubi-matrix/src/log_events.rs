@@ -169,9 +169,6 @@ pub const ACCOUNT_DRAFTS_READ: &str = "account.drafts_read";
 /// A draft was stored or taken away; `written` says whether the store took
 /// it.
 pub const ACCOUNT_DRAFTS_WRITTEN: &str = "account.drafts_written";
-/// The counts of the reactions the account sent changed or were deleted
-/// (D516); `written` says whether the store took it.
-pub const ACCOUNT_REACTION_USES_WRITTEN: &str = "account.reaction_uses_written";
 /// Whom a room's composer may mention was read; `ok` says whether it could
 /// be and `full` whether the homeserver may have been asked.
 pub const ACCOUNT_MENTIONABLE_READ: &str = "account.mentionable_read";
@@ -349,6 +346,11 @@ pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
 /// The homeserver was asked for the older-named image packs; `rooms` counts
 /// the rooms asked about and `ok` says whether it answered.
 pub const ACCOUNT_IMAGE_PACKS_ASKED: &str = "account.image_packs_asked";
+/// The store took the counts of the reactions the account sent, or deleted
+/// them (D516).
+pub const ACCOUNT_REACTION_USES_WRITTEN: &str = "account.reaction_uses_written";
+/// The store did not take those counts, or did not delete them.
+pub const ACCOUNT_REACTION_USES_FAILED: &str = "account.reaction_uses_failed";
 /// A message's file was fetched to be saved, or not; `outcome` is
 /// `fetched`, `held` (by the room's media settings) or `failed`.
 pub const ACCOUNT_FILE: &str = "account.file";
@@ -805,11 +807,6 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("written", "boolean")],
     },
     EventDecl {
-        name: ACCOUNT_REACTION_USES_WRITTEN,
-        level: "info",
-        fields: &[("written", "boolean")],
-    },
-    EventDecl {
         name: ACCOUNT_MENTIONABLE_READ,
         level: "info",
         fields: &[("ok", "boolean"), ("full", "boolean")],
@@ -1102,6 +1099,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_IMAGE_PACKS_ASKED,
         level: "debug",
         fields: &[("rooms", "number"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_REACTION_USES_WRITTEN,
+        level: "debug",
+        fields: &[],
+    },
+    EventDecl {
+        name: ACCOUNT_REACTION_USES_FAILED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_FILE,
