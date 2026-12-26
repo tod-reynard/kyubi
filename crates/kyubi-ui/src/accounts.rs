@@ -634,6 +634,9 @@ pub struct AccountModel {
     /// The other people typing in each room whose timeline is open (D186),
     /// while the account syncs.
     pub typing: HashMap<RoomKey, Vec<Person>>,
+    /// The reactions it sent most from this computer, the most used first
+    /// (D516).
+    pub most_used: Vec<Arc<str>>,
     /// What the account may redact in each room whose timeline is open
     /// (D250), as the actor last said it.
     pub redact_rights: HashMap<RoomKey, RedactRights>,
@@ -657,9 +660,6 @@ pub struct AccountModel {
     /// The account's own Matrix profile, once read: its display name, its
     /// user ID and its avatar.
     pub own_profile: Option<Profile>,
-    /// The reactions it sent most from this computer, the most used first
-    /// (D516).
-    pub most_used: Vec<Arc<str>>,
 }
 
 impl AccountModel {
