@@ -112,9 +112,6 @@ config.schemas_not_written warn
 config.files_not_watched warn 
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
-decoder.started debug took_ms:number
-decoder.start_failed error failures:number,reason:string
-decoder.ended warn again:boolean,reason:string
 account.preview debug outcome:string
 account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
@@ -125,6 +122,7 @@ account.image_packs_asked debug rooms:number,ok:boolean
 account.file debug outcome:string
 account.file_saved info|warn outcome:string,code:number
 account.file_viewed debug|warn outcome:string
+account.file_played debug|warn outcome:string
 account.file_looked_at debug outcome:string
 account.own_picture_fetched debug|warn outcome:string
 account.receipt_failed warn kind:string,reason:string

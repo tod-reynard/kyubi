@@ -1,8 +1,11 @@
 # Playing videos
 
 A plan for videos and sounds that play inside Kyubi, written on
-2026-12-25. It is **proposed**, but for what the owner has decided:
-videos play in Kyubi on every system through a bundled library, rare and
+2026-12-25 and **built on 2026-12-26** but for its last step and what
+Q1140 and Q1141 leave open. What the player does is described in
+[ui-and-keyboard.md](../ui-and-keyboard.md#videos-in-the-viewer); what
+is left is in [TODO.md](../../TODO.md). The owner had decided: videos
+play in Kyubi on every system through a bundled library, rare and
 damaged files included, streamed in memory with nothing unencrypted on
 disk ([Q354](../open-questions.md#for-the-user)), and decoded in a
 locked-down process ([D841](../architecture.md#decision-records)).
@@ -79,6 +82,9 @@ computer, and a libmpv built by us, which might need fewer exceptions.
   tells the server where the user jumps. This is Q1140.
 - **An MP4 whose index stands at its end** can't start before the end
   has arrived. The row says how much is there.
+- **A connection that breaks off** is asked for again, a few times and
+  from the start, since a server need not answer for a part. What is
+  there already is skipped and goes on playing.
 - **The hash** is compared once the whole file is here. Until then
   nothing of it can be saved, opened or forwarded. A mismatch stops the
   video and says so.
@@ -90,9 +96,10 @@ computer, and a libmpv built by us, which might need fewer exceptions.
   reads one. A pipe carried 4K at 60 frames a second on Windows and 24
   on Linux, so 4K there needs shared memory or a smaller picture.
 - **Sound** comes back as samples at the speaker's rate. kyubi plays
-  them, for example through `cpal` (0.18.2, 2026-08-16, Apache-2.0),
-  which would be a new dependency. Values that are no numbers are taken
-  out and the rest is limited before they reach the speaker.
+  them through the session's sound server on Linux and `cpal` elsewhere
+  ([D853](../architecture.md#decision-records)). Values that are no
+  numbers are taken out and the rest is limited before they reach the
+  speaker.
 - **The sound card's clock leads**, and pictures are shown or dropped by
   it. A video without sound follows the system's clock.
 - **Limits**: a process that gives no picture and no sound for 10
@@ -102,7 +109,10 @@ computer, and a libmpv built by us, which might need fewer exceptions.
 
 ## What it looks like
 
-The mockup comes first, in [docs/design](../design/README.md).
+The mockup is the scene "Video & Sound" of
+[docs/design/mockups/workspace.html](../design/mockups/workspace.html)
+(`?scene=video`), which plays by mouse and by key and has a button for
+each state.
 
 - **The row** shows the sender's thumbnail, the length and the size, and
   a button to play. Nothing plays by itself.
@@ -114,7 +124,8 @@ The mockup comes first, in [docs/design](../design/README.md).
   `,` and `.` for one picture back and forward, digits for tenths of the
   video. By mouse: a click pauses, and a bar jumps.
 - **Sounds and voice messages** use the same process and a bar in the
-  row.
+  row. The mockup's waveform is not built: only some programs send one,
+  and to compute it the file would have to be fetched.
 
 ## What is decided in the core
 
@@ -143,11 +154,9 @@ helps.
 - **Received HEIC and AVIF pictures** could be shown by the same
   program. Whether FFmpeg joins the tiles of an iPhone's HEIC from
   memory must be tried with a real file.
-- **The user's own ffmpeg is needed for nothing any more.** The setting
-  `privacy.attachments.ffmpeg_path` and the code that finds and runs
-  that program (`kyubi-media`, `ffmpeg.rs`) go when the player comes;
-  nothing runs them today. A settings file that still has the key gives
-  no error.
+- **The user's own ffmpeg is needed for nothing any more**, and its
+  setting and code are gone
+  ([D852](../architecture.md#decision-records)).
 - **Converting HEIC and AVIF to send them, cleaning videos that are sent
   and making their posters** come after the player, with the same
   libraries in the confined process.

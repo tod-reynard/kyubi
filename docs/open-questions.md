@@ -336,6 +336,8 @@ document in brackets at the end of an entry is the one that raised it.
   or for a `tor` or `tor-external` account while
   [Q107](#settled-by-a-test-or-prototype) is open, the image is offered
   as a plain file after the review panel. Recorded as D51.
+  *Since 2026-12-26* kyubi runs no ffmpeg of the user's, and its own
+  libraries are to do this (D852).
 
 - **Q110. Which GPL and AGPL GPUI code to adopt.**
   *Answered by the user, 2026-11-29:* option A, staying on D2 and
@@ -2605,7 +2607,9 @@ document in brackets at the end of an entry is the one that raised it.
   metadata is removed through it. Until that is built, a video is
   offered as it is after the review, as now. Whether HEIC and AVIF leave
   D52's temporary file the same way is for the record that chooses the
-  library.
+  library. *Since 2026-12-26* they are to
+  ([D852](architecture.md#decision-records)), and the user's ffmpeg is
+  gone.
 
 - **Q305. A transparent pixel of a re-encoded image: is "any alpha below
   the greatest, in the pixels as written" the meaning wanted, and should
@@ -7083,6 +7087,9 @@ document in brackets at the end of an entry is the one that raised it.
   `-format_whitelist` stop all network access on crafted input, such as
   an HLS playlist disguised as MP4? Until a test shows they do, ffmpeg
   never runs for Tor accounts. [privacy-and-security.md]
+  *Moot since 2026-12-26:* kyubi runs no ffmpeg of the user's
+  ([D852](architecture.md#decision-records)); its own libraries have no
+  network code and work in a process that reaches none.
 
 - **Q108. Shared drafts across panels.** When two panels show the same
   context, how is one composer draft shared between two GPUI inputs

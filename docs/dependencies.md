@@ -59,6 +59,7 @@ open to revision before code depends on it) or **open**.
   - [kyubi-settings and kyubi-settings-macros](#kyubi-settings-and-kyubi-settings-macros)
   - [kyubi-feature-api](#kyubi-feature-api)
   - [kyubi-decoder: received media](#kyubi-decoder-received-media)
+  - [kyubi-player: FFmpeg, dav1d and zlib](#kyubi-player-ffmpeg-dav1d-and-zlib)
   - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
@@ -765,6 +766,36 @@ has. `fuzz/` depends on it and on `kyubi-platform` since the same day,
 for the `decoder_answer` target, which adds `windows` and the `objc2`
 crates to `fuzz/Cargo.lock` at the root's versions.
 
+### kyubi-player: FFmpeg, dav1d and zlib
+
+`kyubi-player` ([D851](architecture.md#decision-records)) links three C
+libraries that no package manager brings. `scripts/ffmpeg.py` holds
+their addresses and the SHA-256 of each archive, and builds them from
+source, static and without anything of the system's. FFmpeg's signature
+was checked with the project's key on 2026-12-25. A new version is one
+commit that changes the script and this table.
+
+| Library | Version | Licence as built | Used for | Evidence |
+|---|---|---|---|---|
+| [FFmpeg](https://ffmpeg.org/download.html) | 9.1 | LGPL-2.1-or-later (no `--enable-gpl`, no `--enable-nonfree`) | `libavformat`, `libavcodec`, `libswscale`, `libswresample` and `libavutil`: demuxers, decoders, scaling and resampling. No encoder, muxer, protocol, device or filter | its release archive and `LICENSE.md`, read 2026-12-25 |
+| [dav1d](https://code.videolan.org/videolan/dav1d) | 1.5.5 | BSD-2-Clause | AV1, which FFmpeg has no software decoder of its own for | its release archive, 2026-12-25 |
+| [zlib](https://zlib.net) | 1.4 | Zlib | compressed headers in MP4 and Matroska, and a few old screen codecs | its release archive, 2026-12-25 |
+
+Of crates it adds none: `cc`, which compiles the C file, is the
+workspace's.
+
+### kyubi-sound: the sound card
+
+`kyubi-sound` ([D853](architecture.md#decision-records)) takes one crate
+for each system. Neither opens a network connection: `pulseaudio` reads
+`PULSE_SERVER`, and takes only a socket on this computer from it.
+
+| Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `pulseaudio` | `0.3.2` | 2026-10-16 | MIT | not declared | Linux: the sound server's protocol over the session's socket | none exist | API and source, read 2026-12-26. Brings `enum-primitive-derive`; its `mio`, `futures`, `byteorder`, `log` and `thiserror` 1 were in the lockfile |
+| `cpal` | `0.18.2` | 2026-08-16 | Apache-2.0 | 1.85 | Windows and macOS: the default output | defaults, which are none | API and source, read 2026-12-26. Brings `dasp_sample`, `coreaudio-rs` and three `objc2` crates. The lockfile also lists what it takes on systems where kyubi doesn't use it, such as `alsa` |
+| `futures-executor` | `0.3.34` | with `futures` | MIT OR Apache-2.0 | 1.71 | Linux: waits for the stream to open, on the thread that plays | `std` | already in the lockfile |
+
 ### kyubi-media: attachments
 
 **Proposed.** The [crate map](architecture.md#crate-map) gives
@@ -780,7 +811,7 @@ socket or decides anything. All rows are API, read 2026-11-29.
 
 | Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | decoding with `Limits`, `apply_orientation`, downscaling, JPEG and PNG encoding | **`default-features = false`**, then `jpeg`, `png`, `gif`, `webp`. Not `avif` (an AVIF encoder through `ravif`), `avif-native` (the C `dav1d` decoder; HEIC and AVIF go through the user's ffmpeg instead, [D51](architecture.md#decision-records)), `nasm` or `rayon` | API. Defaults are `rayon` and `default-formats`, which is 15 formats including `avif`, `exr`, `tiff` and `dds`. `moxcms ^0.8.0` is a non-optional dependency |
+| `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | decoding with `Limits`, `apply_orientation`, downscaling, JPEG and PNG encoding | **`default-features = false`**, then `jpeg`, `png`, `gif`, `webp`. Not `avif` (an AVIF encoder through `ravif`), `avif-native` (the C `dav1d` decoder; HEIC and AVIF are to go through FFmpeg's libraries instead, [D852](architecture.md#decision-records)), `nasm` or `rayon` | API. Defaults are `rayon` and `default-formats`, which is 15 formats including `avif`, `exr`, `tiff` and `dds`. `moxcms ^0.8.0` is a non-optional dependency |
 | `moxcms` | `0.8.1` | 2026-03-07 | BSD-3-Clause OR Apache-2.0 | 1.85.0 | ICC profile to sRGB conversion | default (SIMD code paths, `lut`) | API. 0.9.2 (2026-11-07, MSRV 1.89.0) is newer. Declaring it would put a second moxcms beside the 0.8.x line that image requires, so kyubi declares `0.8.1` and moves with image |
 | `img-parts` | `0.4.2` | 2026-11-03 | MIT OR Apache-2.0 | 1.63 | original-quality path: segment and chunk allow-lists for JPEG, PNG and WebP | default `std` | API |
 | `nom-exif` | `3.8.0` | 2026-09-07 | MIT, by licence file (the API reports `non-standard`) | 1.83 | reading video metadata for the review panel | none; not `tokio` | API. The manifest has `license-file = "LICENSE"` and no `license` key, and that file is the MIT licence text (src: the 3.8.0 `.crate`, read 2026-11-29). Depends on `chrono ^0.4` and `regex` unconditionally |
@@ -817,10 +848,10 @@ Notes:
   compiles C (inferred from the dependency lists: `zune-jpeg`, `png`,
   `gif` and `image-webp` are Rust crates, and `dav1d`, `zstd` and
   `bzip2` stay off).
-- **HEIC and AVIF decoding** needs no crate: kyubi uses the user's own
-  ffmpeg ([D51](architecture.md#decision-records), from
-  [Q106](open-questions.md#for-the-user), 2026-12-03). The candidate
-  that was weighed, `libheif-rs` 3.0.0 (2026-08-18, MSRV 1.82.0) with
+- **HEIC and AVIF decoding** needs no crate: FFmpeg's libraries, which
+  come with the player, are to do it
+  ([D852](architecture.md#decision-records)). The candidate that was
+  weighed, `libheif-rs` 3.0.0 (2026-08-18, MSRV 1.82.0) with
   `libheif-sys` 5.3.2+1.23.7 (2026-11-20), is MIT on crates.io (API,
   read 2026-11-29). It binds the C libheif library, which Q106 describes
   as LGPL. cargo-deny reads a crate's manifest and licence files, not

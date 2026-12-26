@@ -60,7 +60,8 @@ fn every_row_of_each_preset_loads(cx: &mut TestAppContext) {
 
 /// No binding of the `standard` preset starts with a bare printable key
 /// or `space`, as GPUI parses it: a key that types a character, with no
-/// `ctrl`, `alt`, `cmd` or `fn` (shift types one too).
+/// `ctrl`, `alt`, `cmd` or `fn` (shift types one too). `space` alone plays and
+/// pauses a video, where nothing is typed (D854).
 #[gpui::test]
 fn the_standard_preset_has_no_bare_key_or_space_binding(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -75,7 +76,9 @@ fn the_standard_preset_has_no_bare_key_or_space_binding(cx: &mut TestAppContext)
                 let m = &first.modifiers;
                 let chord = m.control || m.alt || m.platform || m.function;
                 let types = first.key == "space" || first.key.chars().count() == 1;
-                (!chord && types).then(|| first.key.clone())
+                let plays = binding.keystrokes().len() == 1
+                    && binding.action().name() == "media_viewer::TogglePlay";
+                (!chord && types && !plays).then(|| first.key.clone())
             })
             .collect();
         assert_eq!(bare, Vec::<String>::new());
@@ -218,7 +221,8 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         let led: Vec<&str> = rows
             .iter()
             .map(|d| d.keystrokes)
-            .filter(|k| k.starts_with("ctrl-w") || k.starts_with("space"))
+            // `space` alone plays a video, and leads nowhere (D854).
+            .filter(|k| k.starts_with("ctrl-w") || k.starts_with("space "))
             .collect();
         assert_eq!(led, Vec::<&str>::new(), "{os:?}");
         let gone = [

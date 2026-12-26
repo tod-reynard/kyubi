@@ -58,7 +58,9 @@ pub struct ViewerSnap {
     /// The row the image is in, by its interned key; none for the picture of
     /// a person view.
     pub row: Option<u64>,
-    /// `loading`, `shown`, `too_large`, `held`, `not_text` or `failed`.
+    /// `loading`, `shown`, `too_large`, `held`, `not_text` or `failed`; of a
+    /// video `ready`, `playing`, `paused`, `waiting`, `done` or `cut_short`,
+    /// where the rest of it didn't come, in place of `shown`.
     pub image: &'static str,
     /// What a text file is shown as: `text`, or for a Markdown file
     /// `document` or `source`; none for an image, and until it is there.
@@ -66,6 +68,10 @@ pub struct ViewerSnap {
     /// The number of the line at the top of a text file; none while a
     /// document is shown.
     pub line: Option<u32>,
+    /// Where a video is and how long it is, in milliseconds.
+    pub time: Option<(u64, Option<u64>)>,
+    /// How loud videos play, in hundredths, and whether they are muted.
+    pub volume: Option<(u8, bool)>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,

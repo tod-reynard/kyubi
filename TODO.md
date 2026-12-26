@@ -101,7 +101,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     `src/inventory.rs`); a video's duration and frame size are not
     findings, and a HEIC or AVIF image is judged by its EXIF block
     alone, so one with XMP and no EXIF is sent without a question while
-    the strip setting is off or ffmpeg cannot run.
+    the strip setting is off or nothing can convert it.
 
   Done when each is confirmed or changed in the code and its document.
 
@@ -274,28 +274,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       lists them. Done when `cargo deny check bans` prints no
       `duplicate` warning that the skip list does not explain.
 
-- [ ] HEIC and AVIF through the user's ffmpeg
-  ([D51, D52](docs/architecture.md#decision-records)).
-  `kyubi_media::ffmpeg`, the setting `privacy.attachments.ffmpeg_path`,
-  the search of `PATH` and the egress row are built and tested, but the
-  account's actor gives the step no ffmpeg, so such a file is refused.
-  It waits on [Q300](docs/open-questions.md#for-the-user): a video whose
-  `moov` box follows its media cannot be read from a pipe. After the
-  answer:
-  - the decisions `kyubi_media::ffmpeg` makes over plain data move to
-    `kyubi-core` (D15): how the setting is read, which ffmpeg is offered
-    and when it counts as approved;
-  - the actor reads the setting, makes the owner-only directory under
-    the data root (`kyubi_platform::set_owner_only`) and builds the
-    `Ffmpeg`;
-  - the review dialog asks once to approve the full path of an `ffmpeg`
-    on `PATH` and writes the answer, as a named action (D25), with a
-    test that drives it through the actor.
+- [ ] Convert HEIC and AVIF pictures, and copy videos without their
+  metadata, with FFmpeg's libraries
+  ([D852](docs/architecture.md#decision-records)). *Problem:* such a
+  file is offered only as it is, with all it gives away.
+  *Intended outcome:* the libraries that play videos (D851) turn a HEIC
+  or AVIF picture into pixels for the usual steps, and copy a video's
+  streams into a new file without metadata or chapters, in a confined
+  process and in memory. It comes after the player, and with
+  [D580](docs/architecture.md#decision-records)'s checks of what a file
+  gives away. To settle on the way:
+  - copying needs FFmpeg's writer of MP4 files, which the player's build
+    leaves out; a keep-list copier of Kyubi's own is the other way;
+  - AT-9 gives accounts over Tor neither, because a program of the
+    user's could reach the network. A confined process cannot.
 
-  A keep-list container stripper without ffmpeg may replace the video
-  route; its evaluation (2026-12-13) comes first. A `tor` account stays
-  with the plain-file route while
-  [Q107](docs/open-questions.md#settled-by-a-test-or-prototype) is open.
   Done when an attached HEIC or AVIF file is converted, read again and
   sent, and tests cover each route.
 
@@ -6038,27 +6031,45 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] What the media viewer and saving leave out
       ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
-      [plan](docs/plans/media.md)). *Problem:* a video, a sound and an
-      animation can be saved but not played; the viewer steps only
-      through the images its panel has loaded; the image or file of a
-      message that only the key pool could decrypt can be neither opened
-      nor saved; a save shows no progress; and on Windows a saved file
-      enters the recent documents, since GPUI's dialog has no switch for
-      `FOS_DONTADDTORECENT`. *Intended outcome:* each built, or ruled
-      out with a reason: progress in the
+      [plan](docs/plans/media.md)). *Problem:* an animation can be saved
+      but not played; the viewer steps only through the images its panel
+      has loaded; the image or file of a message that only the key pool
+      could decrypt can be neither opened nor saved; a save shows no
+      progress; and on Windows a saved file enters the recent documents,
+      since GPUI's dialog has no switch for `FOS_DONTADDTORECENT`.
+      *Intended outcome:* each built, or ruled out with a reason:
+      progress in the
       [background tasks view](docs/plans/background-tasks-view.md),
       older images through the media browser's list (Q352), playback
       with Q354. *Done when* each of the five is one or the other.
 
-- [ ] Play videos and sounds in Kyubi
+- [ ] Look at the player on Windows and macOS
       ([D851](docs/architecture.md#decision-records);
-      [plan](docs/plans/video-playback.md); Q1140 to Q1142). *Problem:*
-      a video or sound can be saved but not played. *Intended outcome:*
-      it plays in the media viewer while it loads, through FFmpeg's
-      libraries in a confined process of its own, with sound, by mouse
-      and by key. *Done when* a sent video plays in the real app on
-      Windows and Linux, one with a changed byte stops with a warning,
-      and a search of the disk finds nothing of either.
+      [plan](docs/plans/video-playback.md); Q1140 to Q1142). Videos and
+      sounds play in Kyubi since 2026-12-26: in the live app on Linux,
+      and in the player's and the window's tests on Linux and Windows.
+      *Problem:* nobody has watched a video or heard its sound in the
+      app on Windows, and nothing of it ever ran on macOS, whose build
+      of FFmpeg is written but untried. *Done when* a sent video plays
+      with its sound in the real app on both.
+
+- [ ] Save a played file without fetching it again (D300, D851).
+      *Problem:* a video that has just played is in memory, and saving
+      it asks the homeserver for all of it once more, which costs the
+      time and tells the server of a second look. *Intended outcome:* a
+      file that is here whole and passed its check is written from
+      memory, by the same `FilePermit`. *Done when* a test against a
+      mock server sees one request for a file that is played and then
+      saved.
+
+- [ ] Keep the screen awake while a video plays (D851). *Problem:* the
+      system dims or locks the screen in the middle of a video.
+      *Intended outcome:* kyubi asks the system not to, only while a
+      video plays in a window that is in front, and takes it back on a
+      pause, at its end and when the viewer closes. What the request
+      names on Linux's session bus is reviewed as D23 asks. *Done when*
+      a test of the decision sees the request end in each of these
+      cases.
 
 - [ ] Video posters ([plan](docs/plans/media.md),
       [Q354](docs/open-questions.md#for-the-user)). *Problem:* a video

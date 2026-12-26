@@ -209,6 +209,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             viewer::Save::name_for_type(),
             viewer::ToggleSource::name_for_type(),
             viewer::CopyText::name_for_type(),
+            viewer::TogglePlay::name_for_type(),
+            viewer::ToggleMute::name_for_type(),
             review::Send::name_for_type(),
             review::SendToRooms::name_for_type(),
             broadcast::Send::name_for_type(),

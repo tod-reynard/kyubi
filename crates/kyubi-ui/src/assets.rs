@@ -171,6 +171,10 @@ icons! {
     Keep => "lucide/anchor",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
+    /// A loudspeaker with waves: the sound is on.
+    SoundOn => "lucide/volume-2",
+    /// A loudspeaker with a cross: the sound is off.
+    SoundOff => "lucide/volume-x",
     /// An eye: a room the account only reads (D350).
     Eye => "lucide/eye",
     /// An eye struck through: hide what is shown (D591).

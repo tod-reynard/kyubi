@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 79;
+pub const PROTOCOL_VERSION: u32 = 80;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -525,7 +525,8 @@ pub struct ViewerSnapshot {
     /// person view (protocol 51).
     pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
-    /// `failed`.
+    /// `failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`
+    /// in place of `shown` (protocol 80).
     pub image: String,
     /// What a text file is shown as (D570, protocol 61): `text`, or for a
     /// Markdown file `document` or `source`
@@ -537,6 +538,18 @@ pub struct ViewerSnapshot {
     /// while a document is shown.
     #[serde(default)]
     pub line: Option<u32>,
+    /// Where a video is, in milliseconds (protocol 80).
+    #[serde(default)]
+    pub position_ms: Option<u64>,
+    /// How long it is, as far as it says so (protocol 80).
+    #[serde(default)]
+    pub length_ms: Option<u64>,
+    /// How loud videos play, in hundredths (protocol 80).
+    #[serde(default)]
+    pub volume: Option<u8>,
+    /// Whether they are muted (protocol 80).
+    #[serde(default)]
+    pub muted: Option<bool>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,

@@ -723,12 +723,14 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::Forward",
         "Forward the selected message to another room",
     ),
-    one(
+    found_by(
         MESSAGE,
         IN_MESSAGES,
         "media::Open",
-        "Open the selected message's image, file or link",
+        "Open or play what the selected message holds",
+        "image file link video sound voice pause",
     ),
+    each(MESSAGE, IN_MESSAGES, "media::JumpInSound", jump_in_sound),
     found_by(
         MESSAGE,
         IN_MESSAGES,
@@ -1853,6 +1855,20 @@ pub(crate) const ROWS: &[Row] = &[
         "Reset the layout",
     ),
 ];
+
+/// The jumps in the sound that plays in a message.
+fn jump_in_sound(_: &Offer) -> Vec<Filled> {
+    [
+        (-5, "Jump 5 seconds back in the sound"),
+        (5, "Jump 5 seconds on in the sound"),
+    ]
+    .into_iter()
+    .map(|(seconds, title)| {
+        let jump = crate::workspace::media_actions::JumpInSound { seconds };
+        (Box::new(jump) as Box<dyn Action>, title.to_owned().into())
+    })
+    .collect()
+}
 
 /// Words for the actions that a sequence of keys runs and that no row
 /// above names with its arguments, or only by what a setting says now: the

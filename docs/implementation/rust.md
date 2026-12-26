@@ -565,6 +565,7 @@ crate root:
 | `kyubi`, `kyubi-ui`, `kyubi-tor` | none: the workspace `deny` | Their planned platform calls ([Unsafe and platform calls](#unsafe-and-platform-calls)) need `#[expect(unsafe_code)]`, which `forbid` would refuse |
 | `kyubi-platform` | none: the workspace `deny` | The exception D35 names (M2, 2026-11-30): each function that calls the OS carries `#[expect(unsafe_code)]`, and each `unsafe` block holds one operation with a safety comment |
 | `kyubi-sqlite` | none: the workspace `deny` | The exception D631 names (2026-12-23), under the same rules as `kyubi-platform` |
+| `kyubi-player` | none: the workspace `deny` | The exception D851 names (2026-12-26): the calls of its C file, in `ffmpeg.rs` alone |
 | `kyubi`, `kyubi-tor` | `#![warn(dead_code_pub_in_binary)]` | Workspace-wide it false-fires on Cargo 1.100 under `--all-targets` (fixed in 1.101) |
 
 Kyubi's reasons for lints the skill leaves off: `expect_used`
@@ -700,6 +701,12 @@ Each sanctioned function carries
   kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). One reads received
   files: `file_facts.rs`, until its TODO.md item is done. `kyubi-e2e`'s
   inventory test lists every site.
+- **A request past the SDK** (since 2026-12-26, D851):
+  `matrix_sdk::HttpClient::raw` only in
+  `kyubi_matrix::account::streams::asked`, for a file that plays while
+  it is fetched, since the SDK gives an answer only whole. The client is
+  the account's own, which `kyubi-net` made, and the request is the one
+  the SDK sends, which a test compares.
 - **Sockets that must fail** (since 2026-12-25, D850):
   `kyubi_platform::reach` tries to bind and connect one in the confined
   process.
@@ -749,7 +756,10 @@ Each sanctioned function carries
   (2026-12-23) between two tries of the lock of sealed settings in
   `kyubi_matrix::storage::account_settings`, for two seconds at most;
   and (2026-12-23) in a Windows test of `kyubi-platform` that plays the
-  system waiting for a program before it sleeps. Not network sites.
+  system waiting for a program before it sleeps; and (2026-12-26) on the
+  thread that plays a file, which opens the way to PulseAudio with
+  `futures_executor::block_on` (`kyubi-sound`'s `pulse.rs`), and in the
+  player's own tests. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the
@@ -820,8 +830,10 @@ commit with its reason:
 
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
-| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); starting the decoding process with nothing but its two pipes, confining it (a restricted token, an integrity level, a job and mitigations on Windows, `seccomp` and `setrlimit` on Linux, a sandbox profile on macOS) and its attempts at what must fail (`confined.rs`, D850); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); the locked pages that hold keys (`mmap`, `mlock` and `madvise` on Unix, `VirtualAlloc` and `VirtualLock` on Windows; D639, 2026-12-25); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12); the taskbar button's picture and flashing on Windows (`ITaskbarList3::SetOverlayIcon`, `ITaskbarList::ActivateTab`, `FlashWindowEx`, `GetForegroundWindow`, and a window subclass that hears `TaskbarButtonCreated`; 2026-12-23) | [D832](../architecture.md#decision-records), [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions), [received media](../privacy-and-security.md#received-media), [keys in memory](../privacy-and-security.md#keys-in-memory) |
+| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); the locked pages that hold keys (`mmap`, `mlock` and `madvise` on Unix, `VirtualAlloc` and `VirtualLock` on Windows; D639, 2026-12-25); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12); the taskbar button's picture and flashing on Windows (`ITaskbarList3::SetOverlayIcon`, `ITaskbarList::ActivateTab`, `FlashWindowEx`, `GetForegroundWindow`, and a window subclass that hears `TaskbarButtonCreated`; 2026-12-23) | [D832](../architecture.md#decision-records), [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions), [keys in memory](../privacy-and-security.md#keys-in-memory) |
 | `kyubi-sqlite` | `sqlite3_auto_extension`, `sqlite3_db_filename` and `sqlite3_key_v2`, which `rusqlite` has no safe form of, and the function SQLite calls for each new connection (2026-12-23) | [the SDK's databases](../privacy-and-security.md#the-sdks-databases), [D631](../architecture.md#decision-records) |
+| `kyubi-player` | the five functions of `c/player.c`, which alone calls FFmpeg, and the function through which that asks for bytes, in the module `ffmpeg` (2026-12-26). They run only in the confined program, never in kyubi | [D851](../architecture.md#decision-records) |
+| `kyubi-platform`, `confined.rs` | starting the decoding process with nothing but its two pipes, confining it (a restricted token, an integrity level, a job and mitigations on Windows, `seccomp` and `setrlimit` on Linux, a sandbox profile on macOS) and its attempts at what must fail (`confined.rs`, D850) | [received media](../privacy-and-security.md#received-media) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
 

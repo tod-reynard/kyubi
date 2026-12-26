@@ -68,6 +68,8 @@ jobs:
           shared-key: gui-linux
           save-if: false
       - if: inputs.setup == 'automation'
+        uses: ./.github/actions/ffmpeg
+      - if: inputs.setup == 'automation'
         run: .github/scripts/stage-automation.sh
       - if: inputs.setup == 'automation'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -136,6 +138,8 @@ jobs:
             . -> target
             tor -> target
           save-if: false
+      - if: inputs.setup == 'automation'
+        uses: ./.github/actions/ffmpeg
       - if: inputs.setup == 'automation'
         shell: bash
         run: .github/scripts/stage-automation.sh

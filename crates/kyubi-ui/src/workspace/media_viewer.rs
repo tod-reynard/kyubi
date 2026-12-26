@@ -3,9 +3,10 @@
 
 //! The media viewer (D301;
 //! [ui-and-keyboard.md, Media viewer](../../../../docs/ui-and-keyboard.md#media-viewer)):
-//! one image or text file of a panel's messages, or the picture of a person
-//! view, over the whole window, with the keys until it closes. What a text
-//! file is drawn as is in `text_page.rs`.
+//! one image, text file or video of a panel's messages, or the picture of a
+//! person view, over the whole window, with the keys until it closes. What a
+//! text file is drawn as is in `text_page.rs`, and how a video plays in
+//! `player_page.rs`.
 //!
 //! Under the image are the ways to answer its message (D303): they and the
 //! timeline's keys for them run the timeline's own actions, on the message
@@ -14,7 +15,8 @@
 //! It asks the panel's own account for the image whole
 //! (`Command::ViewImage`) when it shows it and for no other, and the row's
 //! preview stands in until the pixels are there; a text file it asks for with
-//! `Command::ViewText`. It keeps the message it
+//! `Command::ViewText`, and a video with `Command::PlayFile` when it is opened
+//! or played, and not when it is stepped to. It keeps the message it
 //! shows by the interned key of its row, and finds it again among the
 //! panel's rows whenever it steps, since a sync may have moved it. Which
 //! image is next is the core's `move_selection`, and which scale a step or a
@@ -37,10 +39,12 @@ use kyubi_core::navigator::{Step, move_selection};
 use kyubi_core::received::{ViewZoom, zoom_clicked, zoom_stepped};
 use kyubi_core::text_file::TextClaim;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::downloads::FileKey;
+use kyubi_matrix::account::downloads::{FileKey, NotFetched};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewPixels};
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey, TimelineRow};
+use kyubi_matrix::account::streams::Streamed;
 use kyubi_matrix::account::texts::{NoText, WholeText};
+use kyubi_player::NotPlayed;
 use tokio::sync::oneshot;
 
 use super::Workspace;
@@ -49,6 +53,7 @@ use super::emoji_picker::For;
 use super::key_tip::Words;
 use super::media::file_of;
 use super::messages_at::MessagesAt;
+use super::player_page::{self, Play};
 use super::rich_rows::document;
 use super::row_actions::Act;
 use super::text_page::{self, Go, Page, Width};
@@ -93,13 +98,42 @@ pub mod actions {
         pub link: usize,
     }
 
+    /// Jump to a tenth of the media viewer's video.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = media_viewer)]
+    pub struct JumpToTenth {
+        /// Which one, from 0, the start, to 9.
+        #[serde(default)]
+        pub tenth: u8,
+    }
+
     actions!(
         media_viewer,
         [
-            /// Show the image or text file before this one in the media
+            /// Play the media viewer's video, or pause it.
+            TogglePlay,
+            /// Jump 5 seconds back in the media viewer's video.
+            JumpBack,
+            /// Jump 5 seconds on in the media viewer's video.
+            JumpForward,
+            /// Go back to where the media viewer's video was before a jump to
+            /// a part that is still loading.
+            ReturnFromJump,
+            /// Stop the media viewer's video and show the picture before.
+            PreviousPicture,
+            /// Stop the media viewer's video and show the next picture.
+            NextPicture,
+            /// Make the media viewer's video louder.
+            Louder,
+            /// Make the media viewer's video quieter.
+            Quieter,
+            /// Turn the sound of the media viewer's video off, or on.
+            ToggleMute,
+            /// Show the image, text file or video before this one in the media
             /// viewer.
             Previous,
-            /// Show the image or text file after this one in the media viewer.
+            /// Show the image, text file or video after this one in the media
+            /// viewer.
             Next,
             /// Show the media viewer's image a step larger.
             ZoomIn,
@@ -171,6 +205,12 @@ pub(super) enum Shown {
     Picture(Rc<Picture>),
     /// The text of a file.
     Text(Box<Page>),
+    /// A video that plays.
+    Video(Box<player_page::Page>),
+    /// A video that nobody asked for yet.
+    Poster,
+    /// A video that can't be played.
+    Unplayable(NotPlayed),
     /// It is larger than the viewer shows.
     TooLarge,
     /// The media rules of the room hold it back.
@@ -182,22 +222,36 @@ pub(super) enum Shown {
 }
 
 impl Shown {
-    /// The state's name in a snapshot.
-    const fn name(&self) -> &'static str {
+    /// Whether the message's own picture stands in: until an image or a
+    /// video's first picture is there, or the video is asked for.
+    fn waits(&self) -> bool {
         match self {
-            Self::Loading => "loading",
-            Self::Picture(_) | Self::Text(_) => "shown",
-            Self::TooLarge => "too_large",
-            Self::Held => "held",
-            Self::NotText => "not_text",
-            Self::Failed => "failed",
+            Self::Loading | Self::Poster => true,
+            Self::Video(page) => page.waits(),
+            _ => false,
         }
     }
 
-    /// What stands in the place of an image, or of a `text` file.
-    const fn words(&self, text: bool) -> &'static str {
-        match (self, text) {
-            (Self::Picture(_) | Self::Text(_), _) => "",
+    /// The state's name in a snapshot.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Loading => "loading",
+            Self::Picture(_) | Self::Text(_) => "shown",
+            Self::Video(page) => page.name(),
+            Self::Poster => "ready",
+            Self::TooLarge => "too_large",
+            Self::Held => "held",
+            Self::NotText => "not_text",
+            Self::Failed | Self::Unplayable(_) => "failed",
+        }
+    }
+
+    /// What stands in the place of an image, or of a text file or a video,
+    /// which is `other`.
+    const fn words(&self, other: bool) -> &'static str {
+        match (self, other) {
+            (Self::Picture(_) | Self::Text(_) | Self::Video(_) | Self::Poster, _) => "",
+            (Self::Unplayable(why), _) => player_page::words(*why).0,
             (Self::Loading, false) => "Loading image",
             (Self::Loading, true) => "Loading file",
             (Self::TooLarge, false) => "This image is too large to show here. It can be saved.",
@@ -232,9 +286,12 @@ impl Shown {
 enum Asked {
     Image(Option<oneshot::Receiver<PreviewAnswer>>),
     Text(Option<oneshot::Receiver<Result<WholeText, NoText>>>),
+    Video(Option<oneshot::Receiver<Result<Streamed, NotFetched>>>),
+    /// Nothing: a video waits until it is played.
+    Nothing,
 }
 
-/// An image or a text file among a panel's messages, or a person view's one
+/// An image, a text file or a video among a panel's messages, or a person view's one
 /// picture, which is no message's.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct At {
@@ -243,9 +300,15 @@ pub(super) struct At {
     /// Whether it is a text file, and one of Markdown, by what its sender
     /// says; nothing for an image.
     text: TextClaim,
+    video: bool,
 }
 
 impl At {
+    /// Whether it is no image.
+    fn is_other(self) -> bool {
+        self.video || self.is_text()
+    }
+
     fn is_text(self) -> bool {
         self.text != TextClaim::Nothing
     }
@@ -283,6 +346,8 @@ pub(crate) struct MediaViewer {
     pub(super) focus: FocusHandle,
     /// What had the focus when the viewer opened, and gets it back.
     back: Option<FocusHandle>,
+    /// Where the video that is asked for goes on, if not at its start.
+    resume: Option<u64>,
     /// Waits for the image. Dropped, it ends the fetch.
     loading: Task<()>,
     _watch: Subscription,
@@ -305,11 +370,12 @@ struct Viewed {
     answered: Option<TimelineRow>,
 }
 
-/// The image or the text file of a row that has one the viewer can show.
+/// The image, the text file or the video of a row that has one the viewer can
+/// show.
 fn viewed_at(row: &TimelineRow) -> Option<At> {
     let file = file_of(row)?;
     let text = match file.kind {
-        FileKind::Image => TextClaim::Nothing,
+        FileKind::Image | FileKind::Video => TextClaim::Nothing,
         _ if claims_text(file) => file.text,
         _ => return None,
     };
@@ -317,6 +383,7 @@ fn viewed_at(row: &TimelineRow) -> Option<At> {
         row: Some(row.key),
         file: file.file,
         text,
+        video: file.kind == FileKind::Video,
     })
 }
 
@@ -326,12 +393,13 @@ const fn picture_at(file: FileKey) -> At {
         row: None,
         file,
         text: TextClaim::Nothing,
+        video: false,
     }
 }
 
 impl Workspace {
-    /// Opens the media viewer on the image or the text file of `row` in `panel`, over one that
-    /// is open already.
+    /// Opens the media viewer on the image, the text file or the video of `row`
+    /// in `panel`, over one that is open already.
     pub(super) fn open_viewer(
         &mut self,
         panel: PanelId,
@@ -400,6 +468,7 @@ impl Workspace {
                 scrolled: 0.,
                 focus: cx.focus_handle(),
                 back: window.focused(cx),
+                resume: None,
                 loading: Task::ready(()),
                 _watch: watch,
             };
@@ -413,7 +482,7 @@ impl Workspace {
     }
 
     /// Asks the account at `place` for the file at `at` whole.
-    fn ask_whole(&self, (account, room): (usize, RoomKey), at: At) -> Asked {
+    fn ask_whole(&mut self, (account, room): (usize, RoomKey), at: At) -> Asked {
         let file = at.file;
         let ask = |view| {
             let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -422,14 +491,21 @@ impl Workspace {
         if at.is_text() {
             let (done, answer) = oneshot::channel();
             Asked::Text(ask(Command::ViewText { file, room, done }).map(|()| answer))
+        } else if at.video {
+            // The two would be heard at once.
+            if let Some(sound) = &mut self.media.sound {
+                sound.pause();
+            }
+            let (done, answer) = oneshot::channel();
+            Asked::Video(ask(Command::PlayFile { file, room, done }).map(|()| answer))
         } else {
             let (done, answer) = oneshot::channel();
             Asked::Image(ask(Command::ViewImage { file, room, done }).map(|()| answer))
         }
     }
 
-    /// The images and text files `panel` has loaded, in the order it shows
-    /// them.
+    /// The images, text files and videos `panel` has loaded, in the order it
+    /// shows them.
     fn images(&self, panel: PanelId) -> Vec<At> {
         if let Some((_, details)) = self.person_picture(panel) {
             let whole = details.whole.map(picture_at);
@@ -525,6 +601,14 @@ impl Workspace {
             image: viewer.shown.name(),
             text: viewer.shown.page().map(Page::name),
             line: viewer.shown.page().and_then(Page::top_line),
+            time: match &viewer.shown {
+                Shown::Video(page) => Some(page.time()),
+                _ => None,
+            },
+            volume: viewer
+                .at
+                .video
+                .then_some((self.media.volume.level, self.media.volume.muted)),
             scale: match viewer.zoom {
                 ViewZoom::Fit => None,
                 ViewZoom::Scale(scale) => Some(scale),
@@ -715,6 +799,7 @@ impl MediaViewer {
     /// Shows the file at `at`, which `answer` brings.
     fn show(&mut self, at: At, answer: Asked, window: &Window, cx: &mut Context<'_, Self>) {
         self.at = at;
+        self.resume = None;
         self.shown = Shown::Loading;
         self.zoom = ViewZoom::Fit;
         self.offset = (0., 0.);
@@ -724,6 +809,16 @@ impl MediaViewer {
             Asked::Image(answer) => answer,
             Asked::Text(answer) => {
                 self.show_text(at, answer, window, cx);
+                return;
+            }
+            Asked::Video(answer) => {
+                self.show_video(answer, window, cx);
+                return;
+            }
+            Asked::Nothing => {
+                self.shown = Shown::Poster;
+                self.loading = Task::ready(());
+                cx.notify();
                 return;
             }
         };
@@ -762,6 +857,57 @@ impl MediaViewer {
             });
         });
         cx.notify();
+    }
+
+    /// Shows the video that `answer` brings, and plays it.
+    fn show_video(
+        &mut self,
+        answer: Option<oneshot::Receiver<Result<Streamed, NotFetched>>>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.loading = cx.spawn_in(window, async move |this, cx| {
+            let answer = match answer {
+                Some(answer) => answer.await.unwrap_or(Err(NotFetched::Failed)),
+                None => Err(NotFetched::Failed),
+            };
+            let _closed = this.update_in(cx, |this, window, cx| {
+                let resume = this.resume.take();
+                this.shown = match answer {
+                    Ok(streamed) => {
+                        let volume = this.volume(cx);
+                        player_page::Page::start(streamed, this.stage.get(), volume, window, cx)
+                            .map_or(Shown::Unplayable(NotPlayed::Unavailable), |page| {
+                                if let Some(at) = resume {
+                                    page.resume(at);
+                                }
+                                Shown::Video(Box::new(page))
+                            })
+                    }
+                    Err(why) => player_page::not_there(why),
+                };
+                this.look(window, cx);
+                this.tell(cx);
+            });
+        });
+        cx.notify();
+    }
+
+    /// Asks for the video that is shown, and plays it from its start or from
+    /// `resume`.
+    pub(super) fn start(
+        &mut self,
+        resume: Option<u64>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (place, at) = (self.place, self.at);
+        let asked = self.workspace.update(cx, |ws, _| ws.ask_whole(place, at));
+        if let Ok(answer) = asked {
+            self.show(at, answer, window, cx);
+            self.resume = resume;
+            self.tell(cx);
+        }
     }
 
     /// Shows the text file at `at`, which `answer` brings, once it has been
@@ -893,7 +1039,13 @@ impl MediaViewer {
         let (panel, place, at) = (self.panel, self.place, self.at);
         let next = self.workspace.update(cx, |ws, _| {
             let next = ws.image_beside(panel, at, step)?;
-            Some((next, ws.ask_whole(place, next)))
+            // A video plays only when somebody plays it.
+            let answer = if next.video {
+                Asked::Nothing
+            } else {
+                ws.ask_whole(place, next)
+            };
+            Some((next, answer))
         });
         if let Ok(Some((next, answer))) = next {
             self.show(next, answer, window, cx);
@@ -933,13 +1085,8 @@ impl MediaViewer {
     }
 
     fn retry(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
-        if !matches!(self.shown, Shown::Failed) {
-            return;
-        }
-        let (place, at) = (self.place, self.at);
-        if let Ok(answer) = self.workspace.update(cx, |ws, _| ws.ask_whole(place, at)) {
-            self.show(at, answer, window, cx);
-            self.tell(cx);
+        if matches!(self.shown, Shown::Failed) {
+            self.start(None, window, cx);
         }
     }
 
@@ -1096,6 +1243,14 @@ impl MediaViewer {
         if press.moved {
             return;
         }
+        let on_video = match &self.shown {
+            Shown::Video(page) => page.is_on(event.position, self.stage.get(), window),
+            other => matches!(other, Shown::Poster),
+        };
+        if on_video {
+            self.play(Play::Toggle, window, cx);
+            return;
+        }
         let image = match &self.shown {
             Shown::Picture(picture) => Some(picture.dimensions()),
             Shown::Loading => self.standing(cx),
@@ -1142,11 +1297,11 @@ impl MediaViewer {
         if self.shown.page().is_some() {
             return self.render_page(t, cx);
         }
-        let text = self.at.is_text();
+        let other = self.at.is_other();
         // The image, or what stands in, and the size it is drawn as.
         let (standing, picture) = match &self.shown {
             Shown::Picture(picture) => (false, Some((Rc::clone(picture), picture.dimensions()))),
-            Shown::Loading => {
+            shown if shown.waits() => {
                 let preview = viewed.and_then(|v| Some((v.preview.clone()?, v.declared)));
                 let sized = preview.map(|(preview, declared)| {
                     let size = expected(declared, preview.dimensions());
@@ -1156,7 +1311,11 @@ impl MediaViewer {
             }
             _ => (false, None),
         };
-        let words = picture.is_none().then(|| self.shown.words(text));
+        let words = picture.is_none().then(|| self.shown.words(other));
+        let more = match self.shown {
+            Shown::Unplayable(why) => Some(player_page::words(why).1),
+            _ => None,
+        };
         let failed = matches!(self.shown, Shown::Failed);
         let stage = Rc::clone(&self.stage);
         let (zoom, offset) = (self.zoom, self.offset);
@@ -1166,7 +1325,8 @@ impl MediaViewer {
             .role(Role::Image)
             .aria_label(match &self.shown {
                 Shown::Picture(_) => "Image",
-                other => other.words(text),
+                Shown::Video(_) | Shown::Poster => "Video",
+                shown => shown.words(other),
             })
             .accessibility_id("kyubi.media_viewer.image")
             .relative()
@@ -1205,6 +1365,17 @@ impl MediaViewer {
                 .inset_0(),
             )
             .children(words.map(|words| div().text_color(t.text_muted).child(words)))
+            .children(more.map(|more| {
+                div()
+                    .max_w(scaled(460.))
+                    .text_center()
+                    .text_color(t.text_muted)
+                    .child(more)
+            }))
+            .children(self.render_video(t))
+            .when(matches!(self.shown, Shown::Poster), |d| {
+                d.child(player_page::big_play(t))
+            })
             .when(failed, |d| {
                 d.child(
                     div()
@@ -1230,7 +1401,7 @@ impl MediaViewer {
     }
 
     /// A button of the viewer, drawn by the caller.
-    fn button(
+    pub(super) fn button(
         id: &str,
         label: impl Into<SharedString>,
         action: Box<dyn gpui::Action>,
@@ -1477,7 +1648,7 @@ impl MediaViewer {
             )
         });
         // An image has a size, and a text file what is done with its text.
-        let sizes = (!self.at.is_text()).then(|| {
+        let sizes = (!self.at.is_other()).then(|| {
             let size = Self::button(
                 "toggle_size",
                 "Fit or actual size",
@@ -1628,12 +1799,16 @@ impl Render for MediaViewer {
         };
         let t = workspace.read(cx).tokens.clone();
         self.keep_page(&t, window, cx);
+        self.fit_video(self.stage.get(), window);
         let ws = workspace.read(cx);
         let viewed = ws.viewed(self.panel, self.at);
         let beside = |step| ws.image_beside(self.panel, self.at, step).is_some();
         let label = match &viewed {
             Some(v) if self.at.is_text() => {
                 format!("Text file from {}, {} of {}", v.said, v.nth, v.count)
+            }
+            Some(v) if self.at.video => {
+                format!("Video from {}, {} of {}", v.said, v.nth, v.count)
             }
             Some(v) => format!("Image from {}, {} of {}", v.said, v.nth, v.count),
             None => "Media viewer".to_owned(),
@@ -1685,6 +1860,7 @@ impl Render for MediaViewer {
         );
         let cover: Hsla = t.background;
         let stage = self.render_stage(viewed.as_ref(), &t, cx);
+        let bars = self.render_bars(&workspace, &t, cx);
         let ws = workspace.read(cx);
         let answers = viewed
             .as_ref()
@@ -1698,6 +1874,9 @@ impl Render for MediaViewer {
         context.add(CONTEXT);
         if self.at.is_text() {
             context.add("text_file");
+        }
+        if self.at.video {
+            context.add("video");
         }
         if asks {
             context.add("link_asking");
@@ -1730,6 +1909,48 @@ impl Render for MediaViewer {
             .bg(cover)
             .text_color(t.text)
             .text_size(scaled(13.))
+            // A bar in hand is moved wherever the mouse goes.
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, w, cx| {
+                if event.pressed_button == Some(MouseButton::Left) {
+                    this.drag_bar(event.position, w, cx);
+                } else {
+                    this.let_go();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.let_go()),
+            )
+            .on_action(cx.listener(|this, _: &actions::TogglePlay, w, cx| {
+                this.play(Play::Toggle, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::JumpBack, w, cx| {
+                this.play(Play::Jump { on: false }, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::JumpForward, w, cx| {
+                this.play(Play::Jump { on: true }, w, cx);
+            }))
+            .on_action(cx.listener(|this, to: &actions::JumpToTenth, w, cx| {
+                this.play(Play::Tenth(to.tenth), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ReturnFromJump, w, cx| {
+                this.play(Play::Return, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::PreviousPicture, w, cx| {
+                this.play(Play::Picture { next: false }, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::NextPicture, w, cx| {
+                this.play(Play::Picture { next: true }, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Louder, w, cx| {
+                this.play(Play::Volume { louder: true }, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Quieter, w, cx| {
+                this.play(Play::Volume { louder: false }, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ToggleMute, w, cx| {
+                this.play(Play::Mute, w, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &actions::Previous, w, cx| this.step(Step::Prev, w, cx)),
             )
@@ -1815,6 +2036,7 @@ impl Render for MediaViewer {
                     .child(next)
                     .children(message),
             )
+            .children(bars)
             .children(under)
             .children(ask.map(|ask| div().flex_none().px(scaled(12.)).pb(scaled(8.)).child(ask)))
             .children(answers)

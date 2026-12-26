@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! No byte of a picture that arrives is on disk in the clear, neither of the
-//! file as it was sent nor of its pixels (D637;
+//! file as it was sent nor of its pixels, and none of a file that is played
+//! while it arrives (D637, D851;
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#kyubis-own-caches)).
 //!
 //! An account with the stores kyubi gives it gets a picture in each format
@@ -20,12 +21,13 @@ use std::time::{Duration, SystemTime};
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::avatars::{AvatarWant, Avatars};
-use kyubi_matrix::account::build_client;
 use kyubi_matrix::account::downloads::{Downloads, SentFile, Writes};
 use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewFiles, PreviewWant, Previews};
 use kyubi_matrix::account::rows::Keys;
+use kyubi_matrix::account::{AccountDirs, build_client};
 use kyubi_matrix::storage::AcctId;
+use kyubi_player::{Part, Source as _};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId, room_id};
@@ -34,6 +36,8 @@ use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
 use matrix_sdk_base::crypto::AttachmentEncryptor;
 use matrix_sdk_test::JoinedRoomBuilder;
 use serde_json::json;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::databases::{Fixture, restore};
@@ -145,6 +149,30 @@ fn files(dir: &Path, since: Option<SystemTime>, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Searches the files of the account in `dirs`, and all that changed in the
+/// temporary directory since `start`, for `pieces`. The account keeps `sent`
+/// bytes or more, sealed.
+fn search(dirs: &AccountDirs, pieces: &Pieces, start: SystemTime, sent: usize) {
+    let mut all = Vec::new();
+    for dir in [&dirs.sdk, &dirs.cache] {
+        let before = all.len();
+        files(dir, None, &mut all);
+        assert!(all.len() > before, "the account has files there");
+    }
+    let size = |path: &PathBuf| std::fs::metadata(path).map_or(0, |meta| meta.len());
+    let kept: u64 = all.iter().map(size).sum();
+    assert!(kept > sent as u64, "what arrived is kept, sealed");
+    files(&std::env::temp_dir(), Some(start), &mut all);
+    for path in all {
+        // One another test removed meanwhile is not there to be read.
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let found = pieces.within(&bytes);
+        assert!(found.is_empty(), "{} holds {found:?}", path.display());
+    }
+}
+
 /// Puts `bytes` on the homeserver as `id`, whole and as a thumbnail.
 async fn serve(server: &MatrixMockServer, id: &str, bytes: Vec<u8>) {
     for endpoint in ["download", "thumbnail"] {
@@ -160,16 +188,23 @@ fn plain(id: &str) -> MediaSource {
     MediaSource::Plain(OwnedMxcUri::from(format!("mxc://example.org/{id}")))
 }
 
-/// Puts `bytes`, encrypted, on the homeserver as `id`.
-async fn encrypted(server: &MatrixMockServer, id: &str, bytes: &[u8]) -> MediaSource {
+/// `bytes` encrypted, and what its event says of it as `id`.
+fn sealed(id: &str, bytes: &[u8]) -> (Vec<u8>, MediaSource) {
     let mut reader = Cursor::new(bytes);
     let mut encryptor = AttachmentEncryptor::new(&mut reader);
     let mut content = Vec::new();
     encryptor.read_to_end(&mut content).expect("it encrypts");
     let mut file = serde_json::to_value(encryptor.finish()).expect("the keys serialise");
     file["url"] = json!(format!("mxc://example.org/{id}"));
+    let file = serde_json::from_value(file).expect("a file");
+    (content, MediaSource::Encrypted(file))
+}
+
+/// Puts `bytes`, encrypted, on the homeserver as `id`.
+async fn encrypted(server: &MatrixMockServer, id: &str, bytes: &[u8]) -> MediaSource {
+    let (content, source) = sealed(id, bytes);
     serve(server, id, content).await;
-    MediaSource::Encrypted(serde_json::from_value(file).expect("a file"))
+    source
 }
 
 async fn in_time<T>(answer: impl Future<Output = T>) -> T {
@@ -313,30 +348,125 @@ async fn no_picture_that_arrives_is_on_disk_in_the_clear() {
         }
     }
 
-    let look = || {
-        let mut all = Vec::new();
-        for dir in [&dirs.sdk, &dirs.cache] {
-            let before = all.len();
-            files(dir, None, &mut all);
-            assert!(all.len() > before, "the account has files there");
-        }
-        let size = |path: &PathBuf| std::fs::metadata(path).map_or(0, |meta| meta.len());
-        let kept: u64 = all.iter().map(size).sum();
-        assert!(kept > sent as u64, "the pictures are kept, sealed");
-        files(&std::env::temp_dir(), Some(start), &mut all);
-        for path in all {
-            // One another test removed meanwhile is not there to be read.
-            let Ok(bytes) = std::fs::read(&path) else {
-                continue;
-            };
-            let found = pieces.within(&bytes);
-            assert!(found.is_empty(), "{} holds {found:?}", path.display());
-        }
-    };
     // While the stores are open, with their journals, and closed.
-    look();
+    search(dirs, &pieces, start, sent);
     client.pause().await.expect("the stores close");
-    look();
+    search(dirs, &pieces, start, sent);
+}
+
+/// The homeserver gives the first `bytes` of the file `id` and never the rest.
+async fn half(server: &MatrixMockServer, id: &str, bytes: Vec<u8>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let at = listener.local_addr().expect("its address");
+    tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let _request = stream.read(&mut [0; 8192]).await;
+            let len = bytes.len() * 2;
+            let head =
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n");
+            let _closed = stream.write_all(head.as_bytes()).await;
+            let _closed = stream.write_all(&bytes).await;
+            open.push(stream);
+        }
+    });
+    let elsewhere = format!("http://{at}/{id}");
+    let path = format!("/_matrix/client/v1/media/download/example.org/{id}");
+    Mock::given(matchers::path(path))
+        .respond_with(ResponseTemplate::new(307).insert_header("Location", elsewhere))
+        .mount(server.server())
+        .await;
+}
+
+/// A file that is played is on disk in the clear neither while it plays nor
+/// after, whether all of it came or its player closed before.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_file_that_plays_is_on_disk_in_the_clear() {
+    let start = SystemTime::now() - Duration::from_secs(2);
+    let fixture = Fixture::new().await;
+    let (server, dirs) = (&fixture.server, &fixture.dirs);
+    let client = build_client(&fixture.spec())
+        .await
+        .expect("the client is built");
+    restore(&client).await;
+    server
+        .sync_room(&client, JoinedRoomBuilder::new(joined()))
+        .await;
+    let (keys, busy) = (Keys::default(), Busy::default());
+    let room = keys.room(joined());
+    let mut downloads = Downloads::new(
+        client.clone(),
+        AcctId::new_random(),
+        keys.clone(),
+        busy.clone(),
+        Some(settings("joined", "joined", true)),
+        Pictures::new(kyubi_decoder::Decoder::in_process()),
+    );
+
+    let mut pieces = Pieces::default();
+    let mut whole = 0;
+    let mut playing = Vec::new();
+    for (seed, (encrypts, cut)) in [(false, false), (true, false), (false, true), (true, true)]
+        .into_iter()
+        .enumerate()
+    {
+        // Noise, which is all that this asks of a video.
+        let bytes = picture(seed as u64 + 50, ImageFormat::Png).repeat(8);
+        let id = format!("lake{seed}");
+        let (sent, source) = if encrypts {
+            sealed(&id, &bytes)
+        } else {
+            (bytes.clone(), plain(&id))
+        };
+        let here = if cut { bytes.len() / 2 } else { bytes.len() };
+        if cut {
+            half(server, &id, sent[..here].to_vec()).await;
+        } else {
+            serve(server, &id, sent).await;
+            whole += bytes.len();
+        }
+        pieces.of(&format!("encrypted: {encrypts}, cut: {cut}"), &bytes);
+
+        let file = keys.file(SentFile {
+            source,
+            name: "lake.mp4".to_owned(),
+            bytes: None,
+            pending: false,
+            own: false,
+            picture: false,
+        });
+        let (done, answer) = oneshot::channel();
+        downloads.play(file, room, done);
+        let streamed = in_time(answer)
+            .await
+            .expect("the fetch runs")
+            .expect("it plays");
+        // What a player does with it: it reads all there is.
+        let mut read = Vec::new();
+        while read.len() < here {
+            match streamed.part(read.len() as u64, 65_536) {
+                Part::Bytes(part) => read.extend(part),
+                Part::Later => tokio::time::sleep(Duration::from_millis(10)).await,
+                Part::NoMore | Part::Never => break,
+            }
+        }
+        assert!(read == bytes[..here], "it was given what was sent");
+        playing.push(streamed);
+    }
+    // While they play, and once their players are closed and the account has
+    // kept what it keeps.
+    search(dirs, &pieces, start, 0);
+    drop(playing);
+    in_time(async {
+        while busy.get() > 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    search(dirs, &pieces, start, whole);
+    downloads.stop().await;
+    client.pause().await.expect("the stores close");
+    search(dirs, &pieces, start, whole);
 }
 
 /// The pixels in a PNG.

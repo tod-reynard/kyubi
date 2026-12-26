@@ -29,7 +29,7 @@ use image::RgbaImage;
 use kyubi_core::account_state::AccountState;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewWant};
-use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{FileKind, RoomKey, RowFile, RowImage, RowKey, TimelineRow};
 use tokio::sync::mpsc;
 
 use super::{PanelKind, Workspace};
@@ -440,23 +440,82 @@ impl Workspace {
             .previews
             .draw((account, room, image.preview), self.frames);
         let texted = shows_text(image.captioned, &shown);
+        let video = super::media::file_of(row).filter(|file| file.kind == FileKind::Video);
+        let foot = video.map(|video| {
+            let size = video.bytes.map(|bytes| format!(", {}", in_words(bytes)));
+            div()
+                .max_w_full()
+                .truncate()
+                .text_size(scaled(11.5))
+                .text_color(self.tokens.text_muted)
+                .child(crate::emoji::text(format!(
+                    "{}{}",
+                    video.name,
+                    size.unwrap_or_default()
+                )))
+        });
         div()
             .flex()
             .flex_col()
             .items_start()
             .gap(scaled(4.))
             .min_w_0()
-            .child(self.render_preview(p, row.key, image, shown, asks))
+            .child(self.render_preview(p, row.key, image, video, shown, asks))
+            .children(foot)
             .when(texted, |d| d.child(div().w_full().min_w_0().child(text)))
             .into_any_element()
     }
 
-    /// The image of row `key`, or the tile in its place.
+    /// Whether the picture sent along with a video is here, or on its way.
+    pub(super) fn shows_poster(
+        &self,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+    ) -> bool {
+        image_of(row).is_some_and(|image| {
+            let shown = self
+                .previews
+                .draw((account, room, image.preview), self.frames);
+            matches!(shown, Shown::Picture(_) | Shown::Loading)
+        })
+    }
+
+    /// What is drawn over the picture of a video: a sign to play it, and how
+    /// long it is.
+    fn over_poster(&self, video: &RowFile) -> Vec<AnyElement> {
+        let t = &self.tokens;
+        let sign = div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(super::player_page::big_play(t));
+        let length = video.length.map(|ms| {
+            div()
+                .absolute()
+                .right(scaled(6.))
+                .bottom(scaled(6.))
+                .px(scaled(5.))
+                .rounded(scaled(3.))
+                .bg(t.overlay)
+                .text_size(scaled(11.5))
+                .child(super::player_page::clock(ms.saturating_mul(1000)))
+                .into_any_element()
+        });
+        std::iter::once(sign.into_any_element())
+            .chain(length)
+            .collect()
+    }
+
+    /// The image of row `key`, or the picture of its `video`, or the tile in
+    /// its place.
     fn render_preview(
         &self,
         p: u64,
         key: RowKey,
         image: RowImage,
+        video: Option<&RowFile>,
         shown: Shown,
         asks: bool,
     ) -> AnyElement {
@@ -478,21 +537,34 @@ impl Workspace {
                 .aspect_ratio(width / height)
                 .flex_none()
         };
-        let words = tile_words(&shown, image.sticker, image.bytes, asks);
+        let words = match video {
+            Some(video) => format!(
+                "Play {}, {}",
+                video.name,
+                super::media::card_words(video, None)
+            ),
+            None => tile_words(&shown, image.sticker, image.bytes, asks),
+        };
         if let Shown::Picture(picture) = shown {
             let open = super::media::actions::Open {
                 panel: Some(p),
                 row: Some(key.0),
             };
             return frame(width, height)
-                .role(Role::Image)
+                .role(if video.is_some() {
+                    Role::Button
+                } else {
+                    Role::Image
+                })
                 .aria_label(words)
+                .relative()
                 .cursor_pointer()
                 .pressable(id, move |_, window: &mut Window, cx: &mut App| {
                     cx.stop_propagation();
                     window.dispatch_action(Box::new(open.clone()), cx);
                 })
                 .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
+                .children(video.map_or_default(|video| self.over_poster(video)))
                 .into_any_element();
         }
         let loading = matches!(shown, Shown::Loading);

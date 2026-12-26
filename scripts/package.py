@@ -5,9 +5,9 @@
     package.py linux   --app DIR --out DIR --runtime FILE   an AppImage
     package.py windows --app DIR --out DIR                  an installer
 
-DIR holds what app.yml puts together: the programs `kyubi`, `kyubi-decoder`
-and `kyubi-tor`, `commit`, and on Linux `lib/`, the libraries the AppImage
-brings along. FILE is the AppImage runtime
+DIR holds what app.yml puts together: the programs `kyubi`, `kyubi-decoder`,
+`kyubi-player` and `kyubi-tor`, `commit`, and on Linux `lib/`, the libraries
+the AppImage brings along. FILE is the AppImage runtime
 (https://github.com/AppImage/type2-runtime).
 
 Both are made on Linux, from the distribution's own tools: patchelf, strip
@@ -44,7 +44,7 @@ import build_paths  # noqa: E402
 release_check = importlib.import_module("release-check")
 
 ROOT = Path(__file__).resolve().parent.parent
-PROGRAMS = ("kyubi", "kyubi-decoder", "kyubi-tor")
+PROGRAMS = ("kyubi", "kyubi-decoder", "kyubi-player", "kyubi-tor")
 LINUX = ROOT / "packaging" / "linux"
 WINDOWS = ROOT / "packaging" / "windows"
 

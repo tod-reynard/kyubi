@@ -80,13 +80,6 @@ then = "turn it on in .cargo/config.toml"
 nice = true
 check = [{ issue = "https://github.com/rust-lang/cargo/issues/14136" }]
 
-[ffmpeg-tiled-heif]
-for = "FFmpeg reading a tiled HEIF picture from a pipe"
-holds_up = "nothing here: such a picture goes through a temporary file (D52)"
-then = "once a release has it, look at D52 again"
-nice = true
-check = [{ page = "https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/libavformat/mov.c", lacks = "grid box with non seekable input" }]
-
 [gpui-attention-end]
 for = "GPUI having a call that takes a window's request for attention back"
 holds_up = "on X11 the taskbar's mark stays when the messages were read elsewhere (D832)"

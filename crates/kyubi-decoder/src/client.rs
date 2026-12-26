@@ -23,16 +23,13 @@ use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 use kyubi_core::decoding::{
-    Again, DecodePermit, MOST_IN_HAND, NextStep, ProcessReport, Request, Starts, Unanswered, Unfit,
+    Again, DecodePermit, MOST_IN_HAND, NextStep, Request, Starts, Unanswered, Unfit,
     after_unanswered, request, request_again, started, wait_ms,
 };
-use kyubi_platform::{Confined, spawn_confined};
 
-use crate::wire::{Head, Hello, Kind, Question, read_pixels};
+use crate::process::Process;
+use crate::wire::{Head, Kind, Question, read_pixels};
 use crate::{MEMORY, log_events};
-
-/// How long a process may take from its start to its report.
-const TO_REPORT: Duration = Duration::from_secs(10);
 
 /// How long processes wait ready after the last question.
 const READY_FOR: Duration = Duration::from_secs(20);
@@ -205,68 +202,6 @@ struct Fit {
     process: Process,
 }
 
-struct Process {
-    /// Shared with the watch over how long it takes.
-    confined: Arc<Mutex<Confined>>,
-    input: PipeWriter,
-    output: PipeReader,
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        lock(&self.confined).kill();
-    }
-}
-
-impl Process {
-    fn start(program: &Program) -> io::Result<Self> {
-        let args: Vec<&OsStr> = program.args.iter().map(OsString::as_os_str).collect();
-        let (confined, pipes) = spawn_confined(&program.path, &args, MEMORY)?;
-        Ok(Self {
-            confined: Arc::new(Mutex::new(confined)),
-            input: pipes.input,
-            output: pipes.output,
-        })
-    }
-
-    /// Runs `exchange` over the pipes, which ends at the latest when `limit`
-    /// is over: the process is ended then, and both pipes with it. Says also
-    /// whether it was.
-    ///
-    /// # Errors
-    ///
-    /// When nothing could watch the time, and nothing was exchanged.
-    fn within<T>(
-        &mut self,
-        limit: Duration,
-        exchange: impl FnOnce(&mut PipeWriter, &mut PipeReader) -> io::Result<T>,
-    ) -> io::Result<(io::Result<T>, bool)> {
-        let (done, watched) = mpsc::channel::<()>();
-        let confined = Arc::clone(&self.confined);
-        let watch = std::thread::Builder::new()
-            .name("decoder-watch".to_owned())
-            .spawn(move || {
-                let late = watched.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout);
-                if late {
-                    lock(&confined).kill();
-                }
-                late
-            })?;
-        let outcome = exchange(&mut self.input, &mut self.output);
-        drop(done);
-        Ok((outcome, watch.join().unwrap_or(false)))
-    }
-
-    /// What it says of itself, if it does in time.
-    fn report(&mut self) -> Option<ProcessReport> {
-        self.within(TO_REPORT, |_, output| Hello::read(output))
-            .ok()?
-            .0
-            .ok()
-            .map(Hello::report)
-    }
-}
-
 impl Shared {
     fn now_ms(&self) -> u64 {
         u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX)
@@ -366,7 +301,7 @@ impl Shared {
         };
         match ready {
             // One that ended while it waited has not had the file.
-            Some(fit) if lock(&fit.process.confined).runs() => Ok(fit),
+            Some(fit) if fit.process.runs() => Ok(fit),
             _ => self.start().ok_or(NotDecoded::Unavailable),
         }
     }
@@ -377,7 +312,8 @@ impl Shared {
             return None;
         }
         let from = Instant::now();
-        let mut new = Process::start(&self.program);
+        let args: Vec<&OsStr> = self.program.args.iter().map(OsString::as_os_str).collect();
+        let mut new = Process::start(&self.program.path, &args, MEMORY);
         let report = new.as_mut().ok().and_then(Process::report);
         let (permit, failures) = {
             let mut state = lock(&self.state);
@@ -437,6 +373,6 @@ fn keep_ready(shared: &Weak<Shared>, taken: &mpsc::Receiver<()>) {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

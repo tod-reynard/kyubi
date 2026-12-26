@@ -15,7 +15,7 @@ allow-indexing-slicing-in-tests = true
 allow-dbg-in-tests = false
 allow-unwrap-types = ["std::sync::LockResult"]   # lock().unwrap() propagates a panic
 
-doc-valid-idents = ["MXID", "MXIDs", "JSONC", "GPUI", "Megolm", "Verus", "SOCKS5", "OpenMoji", "COLRv0", ".."]   # ".." keeps clippy's defaults
+doc-valid-idents = ["MXID", "MXIDs", "JSONC", "GPUI", "Megolm", "Verus", "SOCKS5", "OpenMoji", "COLRv0", "FFmpeg", ".."]   # ".." keeps clippy's defaults
 
 disallowed-methods = [
   # Blocking an executor thread.
@@ -56,6 +56,7 @@ disallowed-methods = [
   { path = "reqwest::Client::new", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
   { path = "reqwest::Client::builder", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
   { path = "reqwest::ClientBuilder::new", reason = "only kyubi-net builds HTTP clients" },
+  { path = "matrix_sdk::HttpClient::raw", reason = "a request that goes past the SDK; only the file that plays while it loads is asked for this way (kyubi_matrix's streams.rs)" },
   { path = "reqwest::get", reason = "builds a throwaway client outside kyubi-net" },
   { path = "reqwest::ClientBuilder::unix_socket", reason = "clears every proxy (reqwest 0.13.5 connect.rs)", allow-invalid = true },
   { path = "reqwest::ClientBuilder::windows_named_pipe", reason = "clears every proxy (reqwest 0.13.5 connect.rs)", allow-invalid = true },

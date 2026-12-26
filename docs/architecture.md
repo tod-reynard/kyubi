@@ -126,11 +126,13 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-decoder` (a module's thumbnails), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
-| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
+| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-player` (what a file that plays while it loads is read by), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `kyubi-platform` (one process starts at a time, D850), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
-| `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `kyubi-platform` (as `kyubi-net`), `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
+| `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions | `kyubi-core`, `kyubi-media`, `kyubi-platform`, `image` |
+| `kyubi-sound` | lib | The system's sound output for what plays (D853): asks a `kyubi_player::Feed` for samples and says how far ahead of the ear they are | `kyubi-player`, `pulseaudio` (Linux), `cpal` (Windows, macOS) |
+| `kyubi-player` | lib and bin | The program that plays one received video or sound in a confined process and hands its pictures and sound over (D851), with FFmpeg's libraries behind a small C file, and kyubi's side of it: starting it, giving it the bytes it asks for and checking what it answers, by `kyubi_core::playing`'s decisions | `kyubi-core`, `kyubi-decoder` (the process and its pipes), `kyubi-platform`, FFmpeg, dav1d and zlib (built by `scripts/ffmpeg.py`), `cc` (build) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
@@ -1648,7 +1650,7 @@ Reason: a leader chord would bring back multi-stroke sequences in a
 preset chosen to avoid them; few free letters remain, so only the
 frequent actions get one.
 
-### D51. HEIC and AVIF go through the user's own ffmpeg; kamadak-exif re-parses images (accepted; stdin clause superseded by D52 on 2026-12-03)
+### D51. HEIC and AVIF go through the user's own ffmpeg; kamadak-exif re-parses images (accepted; stdin clause superseded by D52 on 2026-12-03, the user's ffmpeg by D852 on 2026-12-26)
 
 The owner chose both on 2026-12-03, answering Q106 and Q112. Kyubi
 bundles no HEIC or AVIF decoder. To convert one to JPEG it runs the
@@ -13261,7 +13263,7 @@ decides (`folder_step`, ST-23).
   accounts take their ordinary time to end (D134), up to ten seconds,
   before the passphrase window comes.
 
-### D637. No picture is written to a file on its way through kyubi (accepted; supersedes D52)
+### D637. No picture is written to a file on its way through kyubi (accepted; supersedes D52; its clause on ffmpeg superseded by D852 on 2026-12-26)
 
 The owner asked on 2026-12-23 that nothing of a picture or a preview be
 on disk unencrypted
@@ -14919,6 +14921,82 @@ protections off, it hands its sound to no other program without a patch,
 and its renderer for a computer without a graphics card dropped frames
 at 60 a second. The price is that the clock, the queues and later the
 subtitles are kyubi's own work.
+
+### D852. Kyubi runs no ffmpeg of the user's; what it was for goes to the libraries Kyubi brings (proposed)
+
+It supersedes D51's use of the user's ffmpeg and D637's clause on how it
+reads. The owner asked on 2026-12-25 whether its path was still needed
+as a setting, and this is the answer recommended to them.
+
+- **Removed**: the setting `privacy.attachments.ffmpeg_path`, the code
+  that found and ran the program, and its row in the
+  [egress inventory](privacy-and-security.md#the-inventory). No build
+  ever ran it, so nobody loses anything. A settings file that still
+  names the key is read as before, with the usual warning that the key
+  is not a setting.
+- **Until something takes its place**, a HEIC or AVIF picture and a
+  video are offered as they are after the review, as they were.
+- **What takes its place** is FFmpeg's libraries (D851), in a confined
+  process: they read a tiled HEIC and a video whose index comes last,
+  since they read from memory, and they can reach no network, so
+  accounts over Tor need no exception. The work is in
+  [TODO.md](../TODO.md), after the player.
+- **The core keeps the question** whether there is something that
+  converts and copies (`ActionFacts::ffmpeg`, AT-9). Its answer for Tor
+  accounts is looked at again when there is.
+- `kamadak-exif` stays the second parser of every encoded picture (D51).
+
+Reason: a program from the user's system is one Kyubi cannot confine to
+the same measure or update, it is a network client, and it is missing on
+most computers.
+
+### D853. Sound goes to the session's sound server on Linux, and through cpal elsewhere (proposed)
+
+A video, a sound or a voice message that plays (D851) needs the sound
+card, which nothing in kyubi used before.
+
+- **A small crate, `kyubi-sound`**, opens the system's default output
+  when a file turns out to have sound, and closes it with the file. It
+  gives 32-bit floats, two channels, 48000 a second, and lets the system
+  turn them into what the card takes. It is a crate of its own so that
+  the confined processes don't link it.
+- **On Linux** it speaks PulseAudio's protocol over the session's
+  socket, which PipeWire answers too, with the `pulseaudio` crate. That
+  is Rust alone. `cpal`, whose newest versions can speak it as well,
+  links `libasound` in any case, a library that would have to be there
+  on every user's system and on every machine that builds kyubi.
+- **On Windows and macOS** it is `cpal`, over WASAPI and Core Audio. On
+  macOS it sets the output to 48000 a second while it plays.
+- **A system without either**, such as a Linux with ALSA alone, plays
+  videos without sound, and says of a sound that there are no speakers.
+- **The volume control of the system names it Kyubi.** Nothing of that
+  leaves the computer (D23). Nothing is recorded, and no microphone is
+  opened.
+
+Reason: both crates are maintained, need no program or library that the
+user has to install, and are permissively licensed. Checked on
+2026-12-26 with PulseAudio 16.1 on Linux: a tone of 440 Hz was heard
+whole, without a gap.
+
+### D854. A video takes the keys that video players have, `space` among them (proposed)
+
+- **`space` alone plays and pauses a video in the media viewer**, in the
+  `kyubi` and the `standard` preset. D119 and D50 leave no `space`
+  sequence there, and `standard` has no key that types a character
+  outside a chord. This is one key, it leads nowhere, and no text can be
+  typed where it acts. Every video player has it, and a newcomer presses
+  it first ([D200](#decision-records)).
+- **With Vim's keys `space` leads their sequences** (D560) and does so
+  over a video too, so a video is played with `p`, which mpv has beside
+  `space`.
+- **The arrows jump and change the volume**, and the files beside a
+  video are at `shift` with an arrow. For an image those move it, which
+  a video that fills its window doesn't need.
+- **A video plays when it is opened, and not when it is stepped to.**
+  Playing fetches it whole, up to 512 MiB, and may be heard by others in
+  the room. Whoever steps through pictures asked for neither.
+
+Reason: a player with keys of its own would have to be learnt.
 
 ### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
 

@@ -54,9 +54,19 @@ const PROGRAM: &str = env!("CARGO_BIN_EXE_kyubi-decoder-reach");
 
 #[test]
 fn a_confined_process_reaches_nothing() {
-    let dir = Dir::new("confined");
+    reaches_nothing("confined", &["first", "earlier"]);
+}
+
+/// Nor does one that may start threads (D851), from any of them.
+#[test]
+fn a_confined_process_with_threads_reaches_nothing() {
+    reaches_nothing("threads", &["first", "earlier", "later"]);
+}
+
+fn reaches_nothing(mode: &str, from: &[&str]) {
+    let dir = Dir::new(mode);
     let server = TcpListener::bind("127.0.0.1:0").expect("a server");
-    let args = attempts("confined", &dir, &server);
+    let args = attempts(mode, &dir, &server);
     let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
     let (_process, mut pipes) =
         spawn_confined(Path::new(PROGRAM), &args, MEMORY).expect("the process starts");
@@ -72,10 +82,9 @@ fn a_confined_process_reaches_nothing() {
     } else {
         "memory limited"
     };
-    assert_eq!(
-        said,
-        format!("first {nothing}\nearlier {nothing}\n{limit}\n")
-    );
+    let mut wanted: Vec<String> = from.iter().map(|who| format!("{who} {nothing}")).collect();
+    wanted.push(limit.to_owned());
+    assert_eq!(said.lines().collect::<Vec<_>>(), wanted);
 }
 
 /// A process that faults is gone, and does not fault for ever: `seccomp`

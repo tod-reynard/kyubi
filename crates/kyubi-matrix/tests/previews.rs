@@ -680,19 +680,3 @@ async fn what_is_no_image_is_refused() {
         PreviewAnswer::Failed
     );
 }
-
-/// The list of every log event has the events of `kyubi-decoder` as that
-/// declares them (D850).
-#[test]
-fn the_decoders_events_are_declared_as_it_emits_them() {
-    let declared: Vec<_> = kyubi_matrix::log_events::EVENTS
-        .iter()
-        .filter(|e| e.name.starts_with("decoder."))
-        .map(|e| (e.name, e.level, e.fields))
-        .collect();
-    let emitted: Vec<_> = kyubi_decoder::log_events::EVENTS
-        .iter()
-        .map(|e| (e.name, e.level, e.fields))
-        .collect();
-    assert_eq!(declared, emitted);
-}

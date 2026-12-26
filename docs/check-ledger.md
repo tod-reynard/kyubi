@@ -8324,3 +8324,49 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the tests of a lying player after its audit, code bug
+
+- **Check**: `kyubi-player`'s `hostile` tests, two of them.
+- **Change under test**: the core says when a talk with a player is over
+  (VP-3).
+- **What failed**: a file whose process was ended for silence answered
+  the next question with "called off" instead of "can't be played".
+- **Cause**: the core heard of messages alone, not of a process that was
+  gone, so the talk still waited.
+- **Bug**: none in the repository; the change was minutes old.
+- **Follow-up**: `Playing::gone`, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the first run of the player's keys against the keymap's rules, wrong expectation and code bug
+
+- **Check**: all tests of `kyubi-ui` but the palette's longest, 1,910.
+- **Change under test**: videos in the media viewer and sounds in their
+  message (D851, D854).
+- **What failed**: four. `space` played a video in every keymap, where
+  it leads Vim's sequences and would have waited for the rest of one;
+  two tests that the presets have no `space` key at all; and three
+  actions that the `standard` preset did not reach.
+- **Cause**: the keys were written without D50 and D119 at hand.
+- **Bug**: none landed.
+- **Follow-up**: `space` gives way to Vim's keys, which have `p`; the
+  two tests allow the one key D854 decides on; `standard` has chords for
+  the three.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, all tests of the player on the newest work of others, slip
+
+- **Check**: the whole workspace's tests in a cloud container, on the
+  player (D851) merged with everything that was landing before it.
+- **What failed**: four of 3874.
+  `inventory::every_lint_exception_is_a_sanctioned_site` did not know
+  the sleep of the new tests of a lying player.
+  `log_events::every_event_call_site_is_as_declared`, which is new with
+  D770, knew the event lists of `kyubi-matrix` and `kyubi-net` alone.
+  The other two need IPv6, which the container has not.
+- **Cause**: the tests of the player's repairs were run crate by crate,
+  and `kyubi-e2e` was not among them.
+- **Bug**: none.
+- **Follow-up**: the inventory has the site, and the test reads the
+  lists of `kyubi-decoder` and `kyubi-player` too.
+- **Model**: `claude-opus-5-6`, in Claude Code.

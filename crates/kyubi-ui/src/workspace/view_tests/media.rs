@@ -20,6 +20,7 @@ use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
 use kyubi_matrix::account::rows::{
     FileKind, Reaction, RoomKey, RowFile, RowImage, RowKey, RowPool, Shield, TimelineRow,
 };
+use kyubi_matrix::account::streams::Streamed;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::{Keymap, KeymapPreset};
 use tokio::sync::oneshot;
@@ -39,6 +40,7 @@ use crate::snapshot::ViewerSnap;
 struct Asked {
     files: Vec<(FileKey, oneshot::Sender<Result<ReceivedFile, NotFetched>>)>,
     images: Vec<(FileKey, oneshot::Sender<PreviewAnswer>)>,
+    plays: Vec<(FileKey, oneshot::Sender<Result<Streamed, NotFetched>>)>,
     links: Vec<LinkCommand>,
     /// The rows reacted to, with what, and whether that was confirmed.
     reactions: Vec<(u64, String, bool)>,
@@ -59,6 +61,7 @@ impl AccountHandle for Holding {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         match command {
             Command::FetchFile { file, done, .. } => asked.files.push((file, done)),
+            Command::PlayFile { file, done, .. } => asked.plays.push((file, done)),
             Command::Links(command) => asked.links.push(command),
             Command::ViewImage { file, done, .. } => asked.images.push((file, done)),
             Command::React {
@@ -87,6 +90,7 @@ pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             kind,
             name: Arc::from(name),
             bytes: Some(2_000_000),
+            length: None,
             captioned: false,
             text: kyubi_core::text_file::TextClaim::Nothing,
         });
@@ -104,21 +108,16 @@ pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
 /// Nothing is asked for that somebody waits for.
 const NONE: [u64; 0] = [];
 
-struct Shown<'a> {
-    workspace: Entity<Workspace>,
-    cx: &'a mut VisualTestContext,
-    panel: u64,
+pub(super) struct Shown<'a> {
+    pub(super) workspace: Entity<Workspace>,
+    pub(super) cx: &'a mut VisualTestContext,
+    pub(super) panel: u64,
     asked: Arc<Mutex<Asked>>,
 }
 
 /// Room 1 open with two images (rows 3 and 7), a file (row 4), a text (row
 /// 5) and a text with a link (row 6), and row `selected` selected.
 fn shown(cx: &mut TestAppContext, selected: u64) -> Shown<'_> {
-    let asked = Arc::<Mutex<Asked>>::default();
-    let handle = Arc::new(Holding {
-        acct: AcctId::new_random(),
-        asked: Arc::clone(&asked),
-    });
     let rows = vec![
         file_row(3, "fox.png", FileKind::Image),
         file_row(4, "notes.txt", FileKind::File),
@@ -130,6 +129,20 @@ fn shown(cx: &mut TestAppContext, selected: u64) -> Shown<'_> {
         ),
         file_row(7, "lake.png", FileKind::Image),
     ];
+    shown_rows(cx, rows, selected)
+}
+
+/// Room 1 open with `rows`, and row `selected` selected.
+pub(super) fn shown_rows(
+    cx: &mut TestAppContext,
+    rows: Vec<TimelineRow>,
+    selected: u64,
+) -> Shown<'_> {
+    let asked = Arc::<Mutex<Asked>>::default();
+    let handle = Arc::new(Holding {
+        acct: AcctId::new_random(),
+        asked: Arc::clone(&asked),
+    });
     cx.update(|cx| cx.set_global(SaveFolder(PathBuf::from("downloads"))));
     let (workspace, cx, panel) = shown_with(cx, handle, rows, selected);
     let mut shown = Shown {
@@ -149,18 +162,18 @@ fn shown(cx: &mut TestAppContext, selected: u64) -> Shown<'_> {
 }
 
 impl Shown<'_> {
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         draw(self.cx);
         self.cx.run_until_parked();
         draw(self.cx);
     }
 
-    fn run(&mut self, action: impl gpui::Action) {
+    pub(super) fn run(&mut self, action: impl gpui::Action) {
         self.cx.dispatch_action(action);
         self.settle();
     }
 
-    fn keys(&mut self, keys: &str) {
+    pub(super) fn keys(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.settle();
     }
@@ -173,7 +186,7 @@ impl Shown<'_> {
         });
     }
 
-    fn status(&mut self) -> Option<String> {
+    pub(super) fn status(&mut self) -> Option<String> {
         status(&self.workspace, self.cx)
     }
 
@@ -231,7 +244,7 @@ impl Shown<'_> {
     }
 
     /// Clicks the middle of what is drawn as `selector`.
-    fn click(&mut self, selector: &'static str) {
+    pub(super) fn click(&mut self, selector: &'static str) {
         let at = self.cx.debug_bounds(selector);
         assert!(at.is_some(), "{selector} is not drawn");
         if let Some(at) = at {
@@ -251,6 +264,24 @@ impl Shown<'_> {
         self.settle();
     }
 
+    /// The files asked for to be played that somebody still waits for.
+    pub(super) fn plays(&self) -> Vec<u64> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let waited = asked.plays.iter().filter(|(_, done)| !done.is_closed());
+        waited.map(|(file, _)| file.0).collect()
+    }
+
+    /// Answers the last file asked for to be played.
+    pub(super) fn stream(&mut self, answer: Result<Streamed, NotFetched>) {
+        let last = {
+            let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            asked.plays.pop()
+        };
+        let (_, done) = last.expect("a file was asked for");
+        let _waits = done.send(answer);
+        self.settle();
+    }
+
     /// Answers the last image asked for.
     fn image(&mut self, answer: PreviewAnswer) {
         let last = {
@@ -263,11 +294,11 @@ impl Shown<'_> {
     }
 
     /// Where the save of row `key`'s file is.
-    fn saving(&mut self, key: u64) -> Option<&'static str> {
+    pub(super) fn saving(&mut self, key: u64) -> Option<&'static str> {
         rich(&self.workspace, self.cx, key).and_then(|rich| rich.file)
     }
 
-    fn viewer(&mut self) -> Option<ViewerSnap> {
+    pub(super) fn viewer(&mut self) -> Option<ViewerSnap> {
         let workspace = self.workspace.clone();
         self.cx
             .update(|_, cx| workspace.read(cx).snapshot(cx).viewer)
@@ -449,6 +480,8 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
         line: None,
         nth: Some(1),
         count: 2,
+        time: None,
+        volume: None,
     };
     assert_eq!(shown.viewer(), Some(first.clone()));
     assert_eq!(shown.images(), [3], "the neighbour is not asked for");

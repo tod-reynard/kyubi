@@ -71,6 +71,9 @@ enum Class {
     /// Decodes or parses a file (D841, D850): the decoding process's own
     /// code, a file the user sends, one kyubi wrote itself, or a test's.
     Decoding,
+    /// The one request made with the account's own HTTP client past the SDK,
+    /// for a file that plays while it is fetched (D851, inventory row 3).
+    StreamedFile,
     /// The sockets a confined process tries to open, none of which it can
     /// (D850).
     TriedConfined,
@@ -199,6 +202,36 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-platform/src/session/windows.rs",
         "sleep_waits_for_the_hold",
         Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-player/src/bin/hostile.rs",
+        "crate",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-player/tests/it/hostile_play.rs",
+        "sleep",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-player/tests/it/playback.rs",
+        "sleep",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-sound/examples/tone.rs",
+        "main",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-sound/src/pulse.rs",
+        "open",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/streams.rs",
+        "asked",
+        Class::StreamedFile,
     ),
     ("crates/kyubi-e2e-peer/src/lib.rs", "leave", Class::DevLeave),
     (

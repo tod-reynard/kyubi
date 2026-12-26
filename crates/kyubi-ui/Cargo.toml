@@ -34,6 +34,8 @@ kyubi-matrix.workspace = true
 # thumbnails decoded, through kyubi's own decoders (D143).
 kyubi-media.workspace = true
 kyubi-platform.workspace = true
+# Plays a video in its own process, and says which picture is now (D851).
+kyubi-player.workspace = true
 kyubi-settings.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -82,6 +84,8 @@ x11rb.workspace = true
 [dev-dependencies]
 # Pictures decoded in the test itself.
 kyubi-decoder = { workspace = true, features = ["in-process"] }
+# A video without a process.
+kyubi-player = { workspace = true, features = ["scripted"] }
 # GPUI's test dispatcher for the feature-module tests (`features::tests`).
 gpui = { workspace = true, features = ["test-support"] }
 insta.workspace = true

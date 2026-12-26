@@ -1661,6 +1661,8 @@ debug_variants!(crate::received::MessageFile {
     None,
     Image,
     Text,
+    Video,
+    Sound,
     Other
 });
 debug_variants!(crate::playing::claim::PlayClaim {
@@ -1670,6 +1672,7 @@ debug_variants!(crate::playing::claim::PlayClaim {
 });
 debug_variants!(crate::received::Opens {
     Viewer,
+    Play,
     Save,
     Link,
     Nothing

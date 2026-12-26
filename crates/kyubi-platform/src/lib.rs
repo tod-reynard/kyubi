@@ -39,7 +39,8 @@ mod wake;
 mod windows;
 
 pub use confined::{
-    Attempts, Confined, Pipes, Reach, STARTED_BY_REACH, confine_self, reach, spawn_confined,
+    Allowance, Attempts, Confined, Pipes, Reach, STARTED_BY_REACH, confine_self, reach,
+    spawn_confined,
 };
 pub use harden::{Hardened, Program, harden_process};
 pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};

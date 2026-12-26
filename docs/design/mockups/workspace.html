@@ -3235,6 +3235,150 @@ html[data-style="iron98"] .pbar { border-radius: 0; height: 10px; box-shadow: va
 .opt-tile-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; line-height: 1.35; }
 
 /* ==========================================================================
+   VIDEOS AND SOUNDS: ROW CARDS + PLAYER PAGE (docs/plans/video-playback.md)
+   ========================================================================== */
+.vid-card {
+  position: relative;
+  width: min(420px, 100%);
+  margin-top: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  overflow: hidden;
+  background: var(--surface);
+  cursor: pointer;
+  display: block;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.vid-card:hover, .vid-card.selected { border-color: var(--accent); }
+.vid-card svg.vid-pic { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.vid-play {
+  position: absolute;
+  left: 50%;
+  top: calc((100% - 28px) / 2);
+  transform: translate(-50%, -50%);
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(8, 11, 12, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.82);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.vid-play svg { width: 22px; height: 22px; }
+.vid-len {
+  position: absolute;
+  right: 8px;
+  bottom: 36px;
+  background: rgba(8, 11, 12, 0.82);
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+.vid-foot {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  border-top: 1px solid var(--divider);
+}
+.snd-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, 100%);
+  margin-top: 5px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--surface);
+}
+.snd-btn {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.snd-wave { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; height: 28px; }
+.snd-wave i { flex: 1; min-width: 2px; border-radius: 1px; background: var(--text-disabled); }
+.snd-wave i.done { background: var(--accent); }
+.vp {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: #080B0C;
+  color: #E7ECEC;
+  display: flex;
+  flex-direction: column;
+}
+.vp-head, .vp-foot { display: flex; align-items: center; gap: 9px; padding: 8px 14px; font-size: 12.5px; }
+.vp-head .muted, .vp-foot .muted { color: #9CAAB0; }
+.vp-btn {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #E7ECEC;
+  font: inherit;
+  cursor: pointer;
+}
+.vp-btn:hover { background: #21272B; }
+.vp-btn.line { border-color: #57656B; }
+.vp-btn:disabled { color: #849297; cursor: default; background: transparent; }
+.vp-btn .kbd { background: #1B2023; color: #B0BDC2; border-color: #394348; }
+.vp-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; padding: 0 60px; }
+.vp-side { position: absolute; top: 50%; transform: translateY(-50%); }
+.vp-pic { position: relative; height: 100%; max-width: 100%; aspect-ratio: 16 / 9; overflow: hidden; }
+.vp-pic svg { display: block; width: 100%; height: 100%; }
+.vp-say {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-align: center;
+  background: rgba(8, 11, 12, 0.72);
+  font-size: 14px;
+  padding: 20px;
+}
+.vp-say strong { font-size: 16px; }
+.vp-say .muted { color: #C8D3D5; font-size: 12.5px; max-width: 440px; }
+.vp-bar-row { display: flex; align-items: center; gap: 10px; padding: 9px 14px 2px; font-size: 12.5px; }
+.vp-time { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
+.vp-bar { position: relative; flex: 1; height: 22px; cursor: pointer; background: transparent; border: 0; padding: 0; }
+.vp-bar span { position: absolute; left: 0; top: 9px; height: 4px; border-radius: 2px; }
+.vp-bar .all { right: 0; background: #2F3B40; }
+.vp-bar .here { background: #849297; }
+.vp-bar .seen { background: #FF934A; }
+.vp-bar .thumb { width: 13px; height: 13px; top: 4.5px; margin-left: -6px; border-radius: 50%; background: #FFFFFF; }
+.vp-vol { position: relative; width: 74px; height: 22px; }
+.vp-vol span { position: absolute; left: 0; top: 9px; height: 4px; border-radius: 2px; }
+.vp-states { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 5px; }
+
+/* ==========================================================================
    IMAGE REDACTION EDITOR OVERLAY (image-redaction-editor.md + hashed names)
    ========================================================================== */
 .modal-scrim {
@@ -3816,6 +3960,9 @@ const IC = {
   refresh: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><path d="M13 8a5 5 0 11-1.3-3.4M13 2.8v2.8h-2.8"/></svg>',
   warn: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.3l6 10.7H2L8 2.3zM8 6.3v3M8 11.4h.01"/></svg>',
   pause: '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><rect x="4" y="3" width="2.8" height="10" rx=".7"/><rect x="9.2" y="3" width="2.8" height="10" rx=".7"/></svg>',
+  speaker: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6v4h2.6L8.6 13V3L5.1 6H2.5z"/><path d="M11 5.6a3.4 3.4 0 010 4.8M12.9 3.8a6 6 0 010 8.4"/></svg>',
+  muted: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6v4h2.6L8.6 13V3L5.1 6H2.5z"/><path d="M11 6l3.4 4M14.4 6L11 10"/></svg>',
+  save: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.2h10"/></svg>',
   play: '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 3.2l8.5 4.8-8.5 4.8V3.2z"/></svg>',
   x: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   min: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 8.5h9"/></svg>',
@@ -4560,6 +4707,18 @@ const ROOMS = {
       ],
     },
   },
+  'prv:lake': {
+    key: 'prv:lake', acct: 'prv', space: 'home', subspace: null, kind: 'room',
+    name: 'Lake Weekend', alias: '#lake:home.example',
+    topic: 'Pictures and plans', encrypted: true, unread: 0, mention: false,
+    threads: [], extraThreads: 0,
+    messages: [
+      { sender: 'Noor', mxid: '@noor:home.example', init: 'N', time: '18:02', text: 'The last evening, before the wind came up.', video: { name: 'evening.mkv', len: '2:05', size: '48 MB' }, reacts: [{ lbl: '+1', n: 2, mine: true }] },
+      { sender: 'Mira', mxid: '@mira:home.example', init: 'M', time: '18:10', text: '', sound: { voice: true, len: 23, at: 9, playing: true } },
+      { sender: 'Kai', mxid: '@kai:home.example', init: 'K', time: '18:14', own: true, text: 'Lovely. I also found the recording of the rain.', sound: { name: 'rain.flac', len: 312, at: 0, size: '31 MB' } },
+    ],
+    members: { Members: [{ name: 'Noor', mxid: '@noor:home.example', init: 'N' }, { name: 'Mira', mxid: '@mira:home.example', init: 'M' }, { name: 'Kai', mxid: '@kai:home.example', init: 'K' }] },
+  },
   'prv:family': {
     key: 'prv:family', acct: 'prv', space: 'home', subspace: null, kind: 'room',
     name: 'Home Kitchen', alias: null,
@@ -4619,6 +4778,7 @@ const SCENES = [
   { id: 'split', label: 'Splits & Nav' },
   { id: 'threads', label: 'Threads' },
   { id: 'redact', label: 'Image Redact' },
+  { id: 'video', label: 'Video & Sound' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'search', label: 'Search' },
   { id: 'privacy', label: 'Privacy' },
@@ -4632,6 +4792,7 @@ const SCENES = [
 
 const state = {
   scene: 'single',
+  video: { view: 'row', at: 0, here: 0, playing: false },
   hcPanelOpen: false,
   hc: hcProposed(),
   hcPalette: 'max',
@@ -5042,6 +5203,13 @@ function applyScenePreset(scene, opts = {}) {
     state.layout = makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }], { membersOpen: true });
     state.focusedGroup = 'g1';
     state.targetGroup = 'g1';
+  } else if (scene === 'video') {
+    state.browsedAccts = ['prv'];
+    state.browsedSpaces = ['prv:home'];
+    state.layout = makeGroup('g1', [{ key: 'prv:lake', preview: false }]);
+    state.focusedGroup = 'g1';
+    state.targetGroup = 'g1';
+    setVideo('row');
   } else if (scene === 'ai') {
     state.browsedAccts = ['wrk'];
     state.browsedSpaces = ['wrk:core'];
@@ -5096,6 +5264,7 @@ function hydrateFromQuery() {
   const slash = q.get('slash') || '';
   applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash });
 
+  if (scene === 'video' && VIDEO_STATES.some(([id]) => id === q.get('video'))) setVideo(q.get('video'));
   const trEngine = q.get('engine');
   if (['bergamot', 'hy-mt3-1.8b', 'tee-tinfoil', 'nanogpt-zdr'].includes(trEngine)) state.trEngine = trEngine;
   if (q.get('display') === 'below') state.trDisplay = 'below';
@@ -5134,7 +5303,7 @@ const T = () => LOCALES[state.locale] || LOCALES.en;
 function visibleLivePresence() {
   const visAccts = new Set(), bgAccts = new Set();
   const visSpaces = new Set(), bgSpaces = new Set();
-  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'search' || state.scene === 'redact') {
+  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'video' || state.scene === 'search' || state.scene === 'redact') {
     allGroups().forEach(g => {
       g.tabs.forEach((tab, idx) => {
         const rm = ROOMS[tab.key];
@@ -5579,6 +5748,8 @@ function renderMessagesHtml(msgs, t) {
           ${m.replyTo ? `<div class="reply-quote"><strong${replyUc ? ` style="color:${replyUc.color};"` : ''}>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
           <div class="msg-body">${colourMentions(m.text)}</div>
           ${m.code ? `<pre class="code-block">${m.code}</pre>` : ''}
+          ${m.video ? videoCardHtml(m.video) : ''}
+          ${m.sound ? soundCardHtml(m.sound) : ''}
           ${m.threadBtn ? `
             <button class="thread-chip" data-open-thread="${m.threadBtn.id}">
               ${IC.thread}
@@ -6371,6 +6542,160 @@ function renderThreadsScene() {
     </section>
   `;
 }
+
+/* ==========================================================================
+   SCENE: VIDEOS AND SOUNDS (docs/plans/video-playback.md)
+   ========================================================================== */
+const VIDEO_LEN = 125;
+const VIDEO_STATES = [
+  ['row', 'In the room'], ['playing', 'Playing'], ['waiting', 'Ahead of the download'],
+  ['index', 'Index at the end'], ['changed', 'Hash differs'], ['refused', 'Not playable'],
+];
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// A synthetic picture: a lake at dusk, with a boat where the time puts it.
+function lakeSvg(at, cls = '') {
+  const x = 120 + at / VIDEO_LEN * 520;
+  return `<svg class="${cls}" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="800" height="250" fill="#2B3A55"/><rect y="120" width="800" height="130" fill="#7A5566"/><rect y="190" width="800" height="60" fill="#D08B62"/>
+    <circle cx="590" cy="${196 + at / 6}" r="30" fill="#F6D9A0"/>
+    <path d="M0 250 L120 168 L230 236 L340 150 L470 240 L600 190 L800 250Z" fill="#26313F"/>
+    <rect y="250" width="800" height="200" fill="#31445C"/>
+    ${[268, 292, 322, 360, 404].map((y, i) => `<rect x="${556 - i * 9}" y="${y}" width="${66 + i * 18}" height="${3 + i}" rx="2" fill="#E2B083" opacity="${0.75 - i * 0.12}"/>`).join('')}
+    <g transform="translate(${x} ${330 + Math.sin(at) * 2})"><path d="M-44 0 H44 L30 16 H-32Z" fill="#141B24"/><path d="M0 -4 V-74 L40 -10Z" fill="#EDE6D8"/><path d="M-4 -8 V-60 L-30 -10Z" fill="#CFC6B4"/></g>
+  </svg>`;
+}
+
+function videoCardHtml(v) {
+  return `
+    <button class="vid-card selected" data-act="video-open" title="Play (o)" aria-label="Video, ${esc(v.len)}, ${esc(v.size)}. Play">
+      ${lakeSvg(8, 'vid-pic')}
+      <span class="vid-play">${IC.play}</span>
+      <span class="vid-len">${esc(v.len)}</span>
+      <span class="vid-foot"><span class="truncate" style="flex:1;">${esc(v.name)}</span><span style="color:var(--text-muted);">${esc(v.size)}</span></span>
+    </button>`;
+}
+
+function soundCardHtml(s) {
+  const bars = 44;
+  const wave = Array.from({ length: bars }, (_, i) => {
+    const high = s.voice ? 22 + 78 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.45)) : 38 + 30 * Math.abs(Math.sin(i * 2.3));
+    return `<i class="${i / bars < s.at / s.len ? 'done' : ''}" style="height:${high.toFixed(0)}%;"></i>`;
+  }).join('');
+  const name = s.voice ? 'Voice message' : s.name;
+  return `
+    <div class="snd-card" role="group" aria-label="${esc(name)}, ${clock(s.len)}">
+      <button class="snd-btn" title="${s.playing ? 'Pause' : 'Play'} (o)">${s.playing ? IC.pause : IC.play}</button>
+      <span style="flex:1;min-width:0;">
+        <span style="display:flex;gap:8px;font-size:11.5px;"><span class="truncate" style="flex:1;">${esc(name)}</span><span style="color:var(--text-muted);">${s.size ? esc(s.size) : ''}</span></span>
+        <span class="snd-wave">${wave}</span>
+      </span>
+      <span class="vp-time">${s.at ? `${clock(s.at)} / ` : ''}${clock(s.len)}</span>
+    </div>`;
+}
+
+function renderVideoOverlay() {
+  const v = state.video;
+  const whole = v.here >= 1;
+  const here = `${Math.round(v.here * 48)} of 48 MB here`;
+  const say = {
+    waiting: `<strong>Loading up to ${clock(v.at)}</strong><span class="muted">${here}. This server sends a video from its start, so a jump ahead waits for what lies before it.</span><button class="vp-btn line" data-act="video-back">Go back to ${clock(v.back)} <span class="kbd">backspace</span></button>`,
+    index: `<strong>Loading, ${here}</strong><span class="muted">This video can't start before all of it is here: its table of contents stands at its end.</span>`,
+    changed: '<strong>This video was stopped</strong><span class="muted">What arrived is not what was sent: its checksum differs. The server, or something on the way, changed it. Nothing of it was kept, and it can\'t be saved.</span>',
+    refused: `<strong>Kyubi can't play this file</strong><span class="muted">It is damaged, or of a kind Kyubi doesn't know. You can still save it and open it with another program.</span><button class="vp-btn line">${IC.save} Save <span class="kbd">s</span></button>`,
+  }[v.view];
+  const gone = v.view === 'changed' || v.view === 'refused';
+  const pct = (part) => `${(part * 100).toFixed(2)}%`;
+  return `
+    <div class="vp" role="dialog" aria-modal="true" aria-label="Video from Noor">
+      <div class="vp-head">
+        <strong>Noor</strong><span class="muted">18:02</span><span class="truncate">evening.mkv</span><span class="muted">1 of 4</span>
+        <span style="flex:1;"></span>
+        <button class="vp-btn" ${whole && v.view !== 'changed' ? '' : 'disabled'} title="${whole ? (v.view === 'changed' ? 'What arrived is not what was sent' : 'Save the file (s)') : 'It can be saved once all of it is here and its checksum fits'}">${IC.save} Save <span class="kbd">s</span></button>
+        <button class="vp-btn" title="What the file gives away (secondary-i)">Metadata</button>
+        <button class="vp-btn" data-act="video-close" title="Close (escape)">${IC.x}</button>
+      </div>
+      <div class="vp-stage">
+        <button class="vp-btn vp-side" style="left:14px;" disabled title="The picture or video before (shift-left)">&#8249;</button>
+        <div class="vp-pic" data-act="video-toggle" title="${v.playing ? 'Pause' : 'Play'} (space)">
+          ${lakeSvg(v.at)}
+          ${say ? `<div class="vp-say">${say}</div>` : ''}
+          ${!say && !v.playing ? `<span class="vid-play" style="top:50%;width:68px;height:68px;">${IC.play}</span>` : ''}
+        </div>
+        <button class="vp-btn vp-side" style="right:14px;" title="The picture or video after (shift-right)">&#8250;</button>
+        ${state.frameless ? '' : `<div class="vp-states">${VIDEO_STATES.map(([id, label]) => `<button class="vp-btn line" style="background:#111415;${v.view === id ? 'border-color:#FF934A;' : ''}" data-video-state="${id}">${label}</button>`).join('')}</div>`}
+      </div>
+      <div class="vp-bar-row" ${gone ? 'style="visibility:hidden;"' : ''}>
+        <button class="vp-btn" data-act="video-toggle" title="${v.playing ? 'Pause' : 'Play'} (space)" aria-label="${v.playing ? 'Pause' : 'Play'}">${v.playing ? IC.pause : IC.play}</button>
+        <span class="vp-time">${clock(v.at)} / ${clock(VIDEO_LEN)}</span>
+        <button class="vp-bar" data-video-bar="1" role="slider" aria-label="Place in the video" aria-valuemin="0" aria-valuemax="${VIDEO_LEN}" aria-valuenow="${Math.round(v.at)}" title="${whole ? 'Jump' : here}">
+          <span class="all"></span><span class="here" style="width:${pct(v.here)};"></span><span class="seen" style="width:${pct((v.view === 'waiting' ? v.back : v.at) / VIDEO_LEN)};"></span><span class="thumb" style="left:${pct(v.at / VIDEO_LEN)};"></span>
+        </button>
+        ${whole ? '' : `<span class="muted" style="color:#9CAAB0;">${here}</span>`}
+        <button class="vp-btn" data-act="video-mute" title="${v.muted ? 'Sound on' : 'Mute'} (m)" aria-label="${v.muted ? 'Sound on' : 'Mute'}">${v.muted ? IC.muted : IC.speaker}</button>
+        <span class="vp-vol" title="Volume (up and down)"><span style="right:0;background:#2F3B40;"></span><span style="width:${v.muted ? 0 : 70}%;background:#C8D3D5;"></span></span>
+      </div>
+      <div class="vp-foot">
+        <button class="vp-btn line" title="Reply (enter)">Reply</button>
+        <button class="vp-btn line">+1 <strong>2</strong></button>
+        <button class="vp-btn line" title="React (r)">${IC.smile} React</button>
+        <span style="flex:1;"></span>
+        <span class="muted"><span class="kbd">space</span> pause &nbsp; <span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> 5 seconds &nbsp; <span class="kbd">,</span> <span class="kbd">.</span> one picture &nbsp; <span class="kbd">0</span> to <span class="kbd">9</span> tenths</span>
+      </div>
+    </div>
+  `;
+}
+
+function setVideo(view) {
+  state.video = {
+    row: { view, at: 0, here: 0, playing: false },
+    playing: { view, at: 42, here: 0.64, playing: true },
+    waiting: { view, at: 104, back: 42, here: 0.64, playing: false },
+    index: { view, at: 0, here: 0.31, playing: false },
+    changed: { view, at: 118, here: 1, playing: false },
+    refused: { view, at: 0, here: 1, playing: false },
+  }[view];
+}
+
+function videoJump(to) {
+  const v = state.video;
+  if (!['playing', 'waiting'].includes(v.view)) return;
+  const back = v.view === 'waiting' ? v.back : v.at;
+  v.at = Math.max(0, Math.min(VIDEO_LEN, to));
+  const ahead = v.at / VIDEO_LEN > v.here;
+  if (ahead) v.playing = false; else if (v.view === 'waiting') v.playing = true;
+  v.view = ahead ? 'waiting' : 'playing';
+  v.back = back;
+  render();
+}
+
+function videoKey(e) {
+  const v = state.video;
+  if (state.scene !== 'video' || v.view === 'row' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+  if (e.key === ' ') { if (v.view === 'playing') v.playing = !v.playing; render(); }
+  else if (e.key === 'ArrowLeft') videoJump(v.at - 5);
+  else if (e.key === 'ArrowRight') videoJump(v.at + 5);
+  else if (e.key === ',') { v.playing = false; videoJump(v.at - 0.04); }
+  else if (e.key === '.') { v.playing = false; videoJump(v.at + 0.04); }
+  else if (/^[0-9]$/.test(e.key)) videoJump(VIDEO_LEN * Number(e.key) / 10);
+  else if (e.key === 'm') { v.muted = !v.muted; render(); }
+  else if (e.key === 'Backspace' && v.view === 'waiting') videoJump(v.back);
+  else if (e.key === 'Escape' || e.key === 'q') { setVideo('row'); render(); }
+  else return false;
+  e.preventDefault();
+  return true;
+}
+
+// It plays and loads: a picture of the clock, not of a video.
+setInterval(() => {
+  const v = state.video;
+  if (state.scene !== 'video' || state.frameless || !v || !(v.playing || v.view === 'waiting')) return;
+  v.here = Math.min(1, v.here + 0.004);
+  if (v.playing) v.at = Math.min(VIDEO_LEN, v.at + 0.25);
+  if (v.at >= VIDEO_LEN) v.playing = false;
+  if (v.view === 'waiting' && v.at / VIDEO_LEN <= v.here) { v.view = 'playing'; v.playing = true; }
+  renderOverlays();
+}, 250);
 
 /* ==========================================================================
    SCENE OVERLAY: PRE-SEND IMAGE REDACTION EDITOR + HASHED FILENAMES
@@ -8520,7 +8845,7 @@ function renderStatusbar() {
   const ctxLabel = {
     single: 'Timeline', split: 'Timeline', threads: 'Thread inbox',
     search: state.searchView === 'setup' ? 'Settings' : 'Search',
-    redact: 'Image redaction', tasks: 'Tasks', privacy: 'Privacy',
+    redact: 'Image redaction', video: 'Timeline', tasks: 'Tasks', privacy: 'Privacy',
     vpn: 'Network', theming: 'Themes', i18n: 'Language',
     translate: state.trView === 'setup' ? 'Translate Setup' : 'Translate',
     ai: state.aiView === 'setup' ? 'AI Setup' : 'AI Agent',
@@ -8554,6 +8879,10 @@ function renderStatusbar() {
 
 function renderOverlays() {
   const root = document.getElementById('overlay-root');
+  if (state.scene === 'video' && state.video.view !== 'row' && state.overlay === 'none') {
+    root.innerHTML = renderVideoOverlay();
+    return;
+  }
   if (state.scene === 'redact' && state.overlay === 'none') {
     root.innerHTML = renderRedactOverlay();
     return;
@@ -8749,7 +9078,7 @@ function render() {
     else renderSplitWorkspace();
   }
 
-  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'redact' || (state.scene === 'ai' && state.aiView === 'chat')) {
+  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'video' || state.scene === 'redact' || (state.scene === 'ai' && state.aiView === 'chat')) {
     renderSplitWorkspace();
   } else if (state.scene === 'ai' && state.aiView === 'setup') {
     renderAiSetupScene();
@@ -8979,8 +9308,15 @@ function sendComposer(spec) {
 }
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room-row],[data-split-room-col],[data-split-group-right],[data-split-group-down],[data-close-group],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap],[data-ai-place],[data-ai-scenario],[data-ai-pick-provider],[data-ai-switch],[data-ai-perm],[data-tr-toggle-msg],[data-tr-pick-engine],[data-tr-switch],[data-tr-display],[data-tr-set-outgoing]');
+  const el = e.target.closest('[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room-row],[data-split-room-col],[data-split-group-right],[data-split-group-down],[data-close-group],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap],[data-ai-place],[data-ai-scenario],[data-ai-pick-provider],[data-ai-switch],[data-ai-perm],[data-tr-toggle-msg],[data-tr-pick-engine],[data-tr-switch],[data-tr-display],[data-tr-set-outgoing],[data-video-state],[data-video-bar]');
   if (!el) return;
+
+  if (el.dataset.videoState) { setVideo(el.dataset.videoState); render(); return; }
+  if (el.dataset.videoBar) {
+    const bar = el.getBoundingClientRect();
+    videoJump((e.clientX - bar.left) / bar.width * VIDEO_LEN);
+    return;
+  }
 
   if (el.dataset.closeOverlay && (e.target === el || el.tagName === 'BUTTON' || el.classList.contains('pal-row'))) {
     state.overlay = 'none';
@@ -9318,6 +9654,11 @@ document.addEventListener('click', (e) => {
   else if (act === 'toggle-inbox-unread') { state.inboxUnreadOnly = !state.inboxUnreadOnly; render(); }
   else if (act === 'toggle-pol-menu') { state.policyMenuOpen = !state.policyMenuOpen; render(); }
   else if (act === 'toggle-crop') { state.redactCrop = !state.redactCrop; render(); }
+  else if (act === 'video-open') { setVideo('playing'); render(); }
+  else if (act === 'video-close') { setVideo('row'); render(); }
+  else if (act === 'video-toggle') { if (state.video.view === 'playing') state.video.playing = !state.video.playing; render(); }
+  else if (act === 'video-back') videoJump(state.video.back);
+  else if (act === 'video-mute') { state.video.muted = !state.video.muted; render(); }
   else if (act === 'toggle-compare') { state.redactCompare = !state.redactCompare; render(); }
   else if (act === 'toggle-reveal-ips') { state.revealIps = !state.revealIps; render(); }
   else if (act === 'clear-mas') { state.privMasCleared = true; render(); }
@@ -9712,6 +10053,7 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (videoKey(e)) return;
   if (e.key === 'Escape') {
     if (state.createJoinOpen) { state.createJoinOpen = false; render(); }
     else if (state.overlay !== 'none') { state.overlay = 'none'; render(); }

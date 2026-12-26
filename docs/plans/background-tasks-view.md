@@ -241,7 +241,7 @@ Properties for Verus to prove:
 | Key backup upload | `kyubi-matrix` | Items (`RoomKeyCounts`) | No | No | Auto |
 | Key backup one-shot recovery | `kyubi-matrix` | Indeterminate / room count | No | No | Yes |
 | Key file export / import | `kyubi-matrix` | Indeterminate | No | Discard result | Yes |
-| `ffmpeg` HEIC/AVIF/video step | `kyubi-media` | Indeterminate (stderr parse optional) | No | Kill child | Yes |
+| Conversion of HEIC, AVIF and video (D852) | `kyubi-media` | Indeterminate | No | End the process | Yes |
 | Account removal (`ST-13..17`) | `kyubi-matrix` | Steps | No | Before start | Yes |
 | Tor bootstrap | `kyubi-net` | Steps / bootstrap % | No | Stop helper | Restart |
 | Local AI model download | `kyubi-net` | Bytes + SHA-256 verify | Optional | Yes | Yes |

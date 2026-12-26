@@ -1935,7 +1935,7 @@ is open.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery, and the server facts read again on each account's own timer (`/capabilities` only for a key a module's gate names, none in this release; [Q235](open-questions.md#for-the-user)). Since 2026-12-23 also a sliding sync request of kyubi's own for image packs under their older names, at most one in ten minutes for a room (D511) | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: matrix-rust-sdk` (D23) in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
 | 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96), and so is one that was stopped or could not be kept, in one `/logout` (since 2026-12-22, D310) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
-| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301). Since 2026-12-23 also a text file of at most 256 KiB, for the first lines on its card, under the same setting as an image's preview and after the same random delay (D570). Since 2026-12-23 also the thumbnails of stickers, custom emoji and custom reactions, when the row is first drawn, and of the pictures of image packs, when a picker or the `:` menu first draws them (D510 to D512). They are not encrypted, so the homeserver can tell which one a message in an encrypted room showed. Since 2026-12-23, only where the user sets `privacy.media.check_own` to `fetch`, also each picture of up to 8 MiB that the account itself sent, once, after a random wait of half a minute to five minutes, to look for metadata in it (D581): the homeserver has the file, but sees the whole of it fetched where a small copy was drawn, a habit that can help it recognise kyubi. The same downloads, one every two to ten seconds, follow when the user starts a check of the account's older pictures (`media::CheckOlderPhotos`, D584), also under `downloaded` and where media waits for a click, but not in a room that says `never` | account slot | account slot | proxy | direct | `privacy.media.autoload = joined`, `privacy.media.check_own = downloaded` | D6 |
+| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301). Since 2026-12-26 also a video or sound, when the user plays it (D851): the whole file from its first byte on, by the same request, and never a part of it, so that the homeserver isn't told where the user jumps. The picture that came with a video is fetched before that, when its message is first drawn, as an image's preview is and under the same settings; so is the thumbnail that a sender put beside it. Since 2026-12-23 also a text file of at most 256 KiB, for the first lines on its card, under the same setting as an image's preview and after the same random delay (D570). Since 2026-12-23 also the thumbnails of stickers, custom emoji and custom reactions, when the row is first drawn, and of the pictures of image packs, when a picker or the `:` menu first draws them (D510 to D512). They are not encrypted, so the homeserver can tell which one a message in an encrypted room showed. Since 2026-12-23, only where the user sets `privacy.media.check_own` to `fetch`, also each picture of up to 8 MiB that the account itself sent, once, after a random wait of half a minute to five minutes, to look for metadata in it (D581): the homeserver has the file, but sees the whole of it fetched where a small copy was drawn, a habit that can help it recognise kyubi. The same downloads, one every two to ten seconds, follow when the user starts a check of the account's older pictures (`media::CheckOlderPhotos`, D584), also under `downloaded` and where media waits for a click, but not in a room that says `never` | account slot | account slot | proxy | direct | `privacy.media.autoload = joined`, `privacy.media.check_own = downloaded` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
 | 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)). The browser's way back is a listener on `127.0.0.1`, which any local program can reach while the form waits, and whose port nobody else can take until the login ends (D311) | never opened: copy, paste back (a QR code is not built) | as `tor` | opened in the browser after a warning that it bypasses the proxy; copy, paste back | opened in the browser; copy, paste back | when the user presses the form's button for the page; and at an identity reset whose server wants an approval ([D390](architecture.md#decision-records)): the panel shows the page's address and a press opens or copies it by the link rules | D311 (built 2026-12-22) |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
@@ -1980,7 +1980,7 @@ is open.
 | 45 | Space edits ([features-and-mscs.md](features-and-mscs.md#spaces)): an `m.space.child` state event in the space, and only where the user ticked the add dialog's option an `m.space.parent` in the child (D81; until 2026-12-22 the SDK's `add_child_to_space` wrote it unasked). Part of row 1, listed because it links two rooms in the open, under the core's `SpaceAddPermit` (RL-22) or, for a removal, `SpaceEditPermit` (RL-15) | the account's homeserver, and the rooms' other servers over federation | TCP | To both rooms' members and servers: that the account linked or unlinked the child and the space, and the child's `via` servers | account slot | account slot | proxy | direct | only on the user's action | P |
 | 46 | Attachment uploads ([Metadata in content](#metadata-in-content)): the bytes `kyubi-media`'s processing step produced, or the file as the user gave it when the step left it as it is, to the account's media repository (`POST /_matrix/media/v3/upload`, encrypted on the device first in an encrypted room), then the `m.room.message` media event with its `body`, `filename` and MIME type, through the room's send queue (matrix-sdk 0.20.1 `RoomSendQueue::send_attachment`). Part of row 1, listed because it sends new content and metadata | the account's homeserver, which federates the event and serves the media to the room's members' servers on request | TCP | To the homeserver, in every room: the upload's size, its time, and that this account sent it. In an unencrypted room also the bytes, the MIME type and the event's `body` and `filename` (the neutral name, or the original name when the user kept it), which the room's members and their servers read. In an encrypted room the event's content and the file are encrypted, but the size and timing are not. The stored file outlives a redaction of the event. A long message sent as a file (since 2026-12-23, D670) is such an upload too: `message.md` or `message.txt`, with the text's beginning and the people it mentions as the caption. The upload request carries no file name (the plain upload's `filename` query parameter is not set by matrix-sdk 0.20.0's `upload_plain_media_and_thumbnail`). Before its first upload the client asks the homeserver for its media configuration (`GET /_matrix/client/v1/media/config`, or the legacy `/_matrix/media/v3/config`, for `m.upload.size`; matrix-sdk 0.20.0 `Client::load_or_fetch_max_upload_size`), once per client. Before the send the SDK keeps a copy of the bytes in its media cache and send-queue store, under the account's store key | account slot | account slot | proxy | direct | only on the user's `Send` in the review panel, or for each room the user chose after *Send to several rooms…* there (D232); for a text, on the user's answer to the question about a long message, on `/paste`, or on sending one where `composer.long_messages.send_as_file` is `automatic` | P |
 | 47 | A direct chat started from a Matrix link ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)) or from the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views), `room::StartDm`, since 2026-12-13), or from an address in the navigator's dialog (D177, since 2026-12-21), or from `/msg` (D461, since 2026-12-23): when the account has no joined direct room with the user a link names, or with the member the members view opens, and the user confirms the question, or presses the dialog's "Start a chat", the SDK's `create_dm` (`createRoom` with `is_direct`, encrypted, inviting the user, and the `m.direct` account data). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which sends the invite to the user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the account opened a direct room with the user, and when; the user sees the invite. The room outlives the chat on both servers | account slot | account slot | proxy | direct | only when the user confirms the link's, the members view's or `/msg`'s question, or presses the navigator dialog's "Start a chat" | P |
-| 48 | The user's ffmpeg ([D51, D637](architecture.md#decision-records)): `kyubi-media` runs the program `privacy.attachments.ffmpeg_path` names, or an `ffmpeg` on `PATH` whose full path the user approved once, to convert a HEIC or AVIF attachment to one PNG frame or to copy a video's streams without its metadata. ffmpeg is a network client of its own ("all protocols are allowed by default"), and a crafted file can be probed as a playlist that fetches URLs | none intended; a third party a crafted file names, if the whitelists fail ([Q107](open-questions.md#settled-by-a-test-or-prototype)) | a process outside `kyubi-net`, started with an empty environment (Windows keeps `SystemRoot`), standard error discarded unread, stopped after 60 seconds or 512 MiB of output; input and output on pipes, HEIC and AVIF under `-protocol_whitelist pipe`, `-format_whitelist mov` and `-enable_drefs 0`, video under `-protocol_whitelist pipe` and `-format_whitelist mov,mp4` | Nothing, if the whitelists hold. If they failed on a crafted file: the real address, and that the file was opened, to whatever host the file names; the file's own URL may carry an identifier its sender chose | never (Q107; the core's `attachment_action` gives no ffmpeg action, and the run refuses one) | never (Q107) | allowed; a request it made would bypass the proxy | allowed | not run: the account actor gives `kyubi-media` no ffmpeg until the re-encode is built (AT-22 and AT-23 change first for [D85](architecture.md#decision-records), the answer to [Q260](open-questions.md#for-the-user)) and [Q300](open-questions.md#for-the-user) is answered. Then only for a HEIC, AVIF, MP4 or `QuickTime` file the user attached, with the strip on | D51, D637; Q107 |
+| 48 | *Removed 2026-12-26* ([D852](architecture.md#decision-records)): the user's ffmpeg, which no build ever ran | – | – | – | – | – | – | – | – | D852 |
 | 49 | A room or a space created from the navigator's dialog ([D177](architecture.md#decision-records), since 2026-12-21): matrix-sdk 0.20.1's `Client::create_room` (`POST /_matrix/client/v3/createRoom`) with the name the user typed, the `private_chat` preset, visibility `private`, `m.room.encryption` in the initial state unless the user turned it off, and for a space its type and power level 100 to send messages. No invitation, address, topic or room version. Not retried by itself. Part of row 1, listed because it sends new content and creates a lasting record | the account's homeserver; other servers only once someone there is invited | TCP | To the homeserver: that the account created a room or a space, when, and its name, which no room encrypts. Whoever joins later, and their servers, read the name and who created it | account slot | account slot | proxy | direct | only when the user presses the dialog's button | P |
 | 50 | Accepting an invitation ([D280](architecture.md#decision-records), listed since 2026-12-22): matrix-sdk 0.20.1's `Client::join_room_by_id` (`POST /_matrix/client/v3/rooms/{roomId}/join`), without a reason, repeated for at most two minutes while the homeserver answers with a fault of its own. Joining over `via` servers is row 29's. So is a `/join` of several rooms, before which the address of each room it names by one is looked up (since 2026-12-25, B690). Part of row 1, listed because it makes the account a member. After it the client may fetch the history bundle its inviter shared (row 3's media path) and, for a direct chat, write `m.direct` | the account's homeserver, which joins through the servers in the room when it is not in it yet | TCP | To the homeserver, and to every server and member of the room: the account's user ID, display name and avatar URL, and when it joined | account slot | account slot | proxy | direct | only when the user accepts the invitation | P |
 | 51 | Declining an invitation, leaving a room and withdrawing a request to join ([D280, D281](architecture.md#decision-records), since 2026-12-22): for a room whose create event the client holds and that names no predecessor, where the user gives no reason, matrix-sdk 0.20.1's `Room::leave` (`POST /_matrix/client/v3/rooms/{roomId}/leave`, and for a declined invitation also `/forget` and perhaps `m.direct`); for any other room, for each of several rooms that `/leave` names (since 2026-12-23, D681), and with a reason (D463, since 2026-12-23), that one `/leave` request alone, with the reason as it was typed. The reason `/join --reason` gives goes with row 29's join in the same way, and every server and member of the room can read it. A request is repeated for at most two minutes while the homeserver answers with a fault of its own. Before a leave question the client asks for the room's member list (`GET /members`) unless it holds it. Part of row 1, listed because it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver, and to the room's servers and members: that the account left or declined, when, and the reason typed, also in an encrypted room. The inviter sees that an invitation was declined | account slot | account slot | proxy | direct | only when the user presses Decline, Withdraw, or Leave in the question | P |
@@ -2201,7 +2201,7 @@ it.
 | 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination); and `kyubi_matrix::account::image_packs::request` (since 2026-12-23: the image packs under their older names, at most once in ten minutes for a room, D511); and `kyubi_matrix::account::missed::ask` (since 2026-12-23: a room's older messages where a sync answer was cut short, one room at a time, without the user opening it, so the homeserver sees that the client was running and asked, D432); and `kyubi_matrix::account::identity_reset::ask_own_user` and `ask_and_sign` (since 2026-12-23: a `/keys/query` for the account's own user 5 seconds after it came online, and up to two for a device that reads as unverified and could sign itself, with the signature's upload if the server lacks it, D393, D396) |
 | 2 | `kyubi_matrix::account::adding::start` (every login of the app, since 2026-12-22) and `kyubi_matrix::account::login_password` (the tests' and probes'), through `kyubi_matrix::account::login::onboard`, `kyubi_matrix::account::login::password`, `kyubi_matrix::account::login::publish` and `kyubi_matrix::account::login::browser_page`; `kyubi_matrix::account::build_client` |
 | 1 | `kyubi_matrix::account::look::step` (since 2026-12-23: once after an account's first sync, older messages of its rooms that may hold an unread one, one request at a time, at most 50 rooms and 3 requests each, and more in one room when the user asks, D434), and `kyubi_matrix::account::links::reach` (since 2026-12-23: older messages of a room or a thread the user opened at a message, at most 10 pages, D435) |
-| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client); since 2026-12-22 also `kyubi_matrix::account::downloads::fetch` (a file the user saves, D300) and `kyubi_matrix::account::downloads::view` (the image the media viewer shows, D301); since 2026-12-23 also `kyubi_matrix::account::file_facts::check` (the account's own pictures, D581) and `kyubi_matrix::account::texts::fetched` (a text file for its card and for the viewer, D570). Stickers, custom emoji and the pictures of packs take the way of image previews (D510) |
+| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client); since 2026-12-22 also `kyubi_matrix::account::downloads::fetch` (a file the user saves, D300) and `kyubi_matrix::account::downloads::view` (the image the media viewer shows, D301); since 2026-12-23 also `kyubi_matrix::account::file_facts::check` (the account's own pictures, D581) and `kyubi_matrix::account::texts::fetched` (a text file for its card and for the viewer, D570); since 2026-12-26 also `kyubi_matrix::account::streams::asked` (a video or sound the user plays, D851). Stickers, custom emoji and the pictures of packs take the way of image previews (D510) |
 | 5 | `kyubi_ui::workspace::link_opener::open_in_browser`, from the login form's button and its action `OpenPage`, where `login_page` allows it (AA-7); `kyubi_net::loopback::bind` (`LoopbackListener`, the listener the browser comes back to) |
 | 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question, or presses "Join" for an address in the navigator's dialog, D177, or runs `/join`, whose `--via` names the servers and whose `--reason` goes with the join), and `kyubi_matrix::account::membership::rejoin` (since 2026-12-26: only when the user presses "Join again" or uses its key), and `kyubi_matrix::account::links::named` (since 2026-12-22: `GET /directory/room/{alias}` for a link the user follows, only where a joined room claims its alias; 10 s, no retry), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
@@ -2217,7 +2217,6 @@ it.
 | 45 | `kyubi_matrix::account::space_edits::edit`, on the account's own client, under `SpaceAddPermit` or `SpaceEditPermit`, each asked for again there before anything is sent |
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item; called by the actor for one room, and since 2026-12-23 through `kyubi_matrix::account::broadcast::queue_file` and for a thread through `kyubi_matrix::account::threads::queue_reply`; a long text goes the same way as a file made in memory, `kyubi_matrix::account::long_messages::text_file`, D670), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link, the navigator's dialog or `/msg` and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question or the dialog's button |
-| 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
 | 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690) |
 | 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
 | 29 | also `kyubi_matrix::account::links::join_listed` (since 2026-12-23: the join of row 29 for each of several rooms the user agreed to, by one join request with no retry of its own; an invited account takes the SDK's join), on the account's own client |
@@ -2269,65 +2268,6 @@ not in a pull request). The Tor network is the third party.
   client; nothing names kyubi.
 - *Item 17.* The leak harness's `tor` run, through the supervisor with
   the fake helper, and the end-to-end `tor` tier.
-
-**Row 48 against the
-[third-party egress review](#third-party-egress-review)** (M6 plan task
-5C, 2026-12-12). ffmpeg contacts no host by design, but it is a process
-that could reach one on crafted input, so the review is answered in
-full. The account actor does not give `kyubi-media` an ffmpeg yet (row
-48's default), so nothing below runs in the client until Q300 is
-answered and that is changed in its own reviewed commit. The re-encode a
-converted picture goes through is built since 2026-12-22
-([D290](architecture.md#decision-records)).
-
-- *Item 1.* ffmpeg runs only when the user configured
-  `privacy.attachments.ffmpeg_path` or approved the full path of an
-  `ffmpeg` found on `PATH` (D51), and only for an attachment the user
-  chose. The setting is application-scope and restricted, so no space,
-  room or other untrusted layer can name a program.
-- *Items 2, 3 and 11.* ffmpeg is not a `kyubi-net` client and gets no
-  isolated slot: it is meant to make no connection at all. Its arguments
-  limit it: `-protocol_whitelist pipe`, `-format_whitelist mov` or
-  `mov,mp4` (no HLS, concat or other demuxer that follows references),
-  and `-enable_drefs 0` for HEIC and AVIF. It starts with an empty
-  environment, so no `http_proxy` or other variable of kyubi's process
-  reaches it (D20). Whether the whitelists hold against crafted input is
-  Q107; until a test shows they do, ffmpeg never runs for a `tor` or
-  `tor-external` account (the core's `attachment_action`, AT-9, and a
-  second refusal in `kyubi_media::ffmpeg` itself).
-- *Items 4 and 7.* If the whitelists hold, nobody learns anything. If
-  they failed, the host a crafted file names would learn the real
-  address and the time the user attached the file, outside any proxy.
-  UDP, DNS and IPv6 behaviour would be ffmpeg's own (not checked).
-- *Item 5.* Row 48.
-- *Item 6.* ffmpeg declares no transport: it is not a feature's request
-  but a local conversion. The core decides when it runs (AT-9), not the
-  egress decision.
-- *Items 8 and 9.* Nothing is handed to the OS. ffmpeg runs only on the
-  user's attachment, never on receive or render.
-- *Item 10.* The account's network policy decides whether ffmpeg may
-  run, so nothing runs before the policy exists: the actor prepares
-  nothing until the UI has given it the policy.
-- *Items 12 and 13.* ffmpeg's output never leaves as it is: a HEIC or
-  AVIF frame is decoded and goes through the image pipeline (steps 2 to
-  8), and a video is copied with `-map_metadata -1`, `-map_chapters -1`
-  and `-fflags +bitexact` and parsed again by kyubi's own parser before
-  the permit is asked. The fragmented MP4 that a pipe needs is a
-  structure most clients do not write, which may mark a video as sent
-  from kyubi (inferred; Q300 asks whether to write a plain file
-  instead).
-- *Item 14.* The run shares nothing between accounts: each run is a
-  process of its own.
-- *Item 15.* Nothing is written to disk: input and output are pipes
-  (D637). ffmpeg's standard error is never read or logged, since it can
-  quote the file.
-- *Item 16.* The approval question names the full path of the program
-  before it runs (D51); the dialog that asks it is not built
-  ([TODO.md](../TODO.md)).
-- *Item 17.* `kyubi-media`'s `ffmpeg` tests run a real ffmpeg where one
-  is installed (each route, the refusal for Tor accounts, a failure) and
-  skip otherwise. No test yet shows the whitelists hold against crafted
-  input: that is Q107's test.
 
 **Row 47 against the
 [third-party egress review](#third-party-egress-review)** (M6 R11-B,
@@ -2999,19 +2939,12 @@ and animated WebP use the allow-lists above, because `image` cannot
 encode them.
 
 **HEIC and AVIF.** `image` has no HEIC decoder, and AVIF decoding needs
-a C library, so kyubi bundles neither
-([D51](architecture.md#decision-records), Q106). It converts the image
-through the user's own ffmpeg (below):
-`privacy.attachments.ffmpeg_path`, or when that key is unset an `ffmpeg`
-on `PATH` that the user approves once, its full path shown. ffmpeg reads
-the image from one pipe and writes PNG to another, so no picture is in a
-file on the way ([D637](architecture.md#decision-records)); a tiled HEIC
-it cannot read that way (Q126) and that one is offered as a plain file.
-The PNG goes through steps 2 to 8 like any other image, so nothing of
-the original's metadata reaches the output and the re-parse still runs.
-Without ffmpeg, or for a `tor` or `tor-external` account while Q107 is
-open, the review panel lists the metadata found and offers to send the
-file as a plain file.
+a C library. Until FFmpeg's libraries convert them in a confined process
+([D852](architecture.md#decision-records), [TODO.md](../TODO.md)), the
+review panel lists the metadata found and offers to send the file as a
+plain file. The pixels will then go through steps 2 to 8 like any other
+image, so nothing of the original's metadata reaches the output and the
+re-parse still runs.
 
 The fixed quantization tables of kyubi's encoder mark images as sent
 from kyubi, as Signal's and Element's re-encoders do (inferred). That is
@@ -3024,28 +2957,10 @@ accepted.
   that works end to end was found. kyubi reads the metadata with
   `nom-exif` and sends a video unmodified only after the user confirms
   it in the review panel, which lists what was found
-  (`privacy.attachments.unstrippable = ask`).
-- **ffmpeg** (optional, `privacy.attachments.ffmpeg_path`, default none)
-  is itself a network client: "All protocols are allowed by default",
-  and a crafted video can be probed as a playlist that fetches URLs. A
-  process outside `kyubi-net` would break architecture boundary 3 and,
-  for Tor accounts, D6. If configured, it runs with input on stdin,
-  `-protocol_whitelist pipe`, `-format_whitelist mov,mp4`,
-  `-map_metadata -1`, `-map_chapters -1`, `-c copy` and
-  `-fflags +bitexact`, and its output is re-checked with kyubi's own
-  parser. For HEIC and AVIF the arguments are `-format_whitelist mov`
-  (the ISO-BMFF demuxer reads HEIF and AVIF) and `-enable_drefs 0`, and
-  the output is one PNG frame on stdout, decoded and re-encoded by kyubi
-  (D637). It is not offered to `tor` and `tor-external` accounts until a
-  test shows the whitelist holds against crafted input, or ffmpeg runs
-  without network access. Its inventory row is 48. *Built 2026-12-12 in
-  `kyubi-media` (`ffmpeg.rs`), not yet given to it by the account
-  actor:* both routes with these arguments, an empty environment, a
-  timeout and an output bound. The MP4 and `mov` muxers write to a pipe
-  only fragmented, so the video output adds
-  `-movflags frag_keyframe+empty_moov`, and ffmpeg 9.1 cannot read from
-  a pipe a video whose `moov` box follows its media
-  ([Q300](open-questions.md#for-the-user)).
+  (`privacy.attachments.unstrippable = ask`). FFmpeg's libraries are to
+  copy its streams without the metadata, in a confined process
+  ([D852](architecture.md#decision-records), [TODO.md](../TODO.md)).
+  Kyubi runs no ffmpeg of the user's.
 - **Audio.** `lofty` removes ID3, APE, Vorbis comments, MP4 `ilst`, RIFF
   INFO and AIFF text tags. MP4 `udta` and the Vorbis vendor string may
   survive (inferred), so the panel lists what remains. kyubi records
@@ -3292,11 +3207,10 @@ item, parses it into the inventory, asks `attachment_action` and strips
 by the keep lists. Since 2026-12-22 it re-encodes as well
 ([D290](architecture.md#decision-records)): it asks for the scaled size
 and the output format (AT-20 to AT-23, AT-32) and for the samples to
-clear and the kept name (component 96). The ffmpeg routes are built in
-`kyubi-media` since 2026-12-12 (row 48), and the account actor gives
-them no ffmpeg until [Q300](open-questions.md#for-the-user) is answered
-([TODO.md](../TODO.md)). Since 2026-12-07 the account actor runs the
-processing step on an attached file
+clear and the kept name (component 96). Nothing converts HEIC and AVIF
+or copies a video without its metadata yet
+([D852](architecture.md#decision-records)). Since 2026-12-07 the account
+actor runs the processing step on an attached file
 (`kyubi_matrix::account::attachments::prepare`) and the one upload path
 takes the permit by value (`kyubi_matrix::account::attachments::upload`,
 inventory row 46).
@@ -3362,7 +3276,11 @@ second is a matter for
   functions that write received bytes, a second reader of the media
   store, and a store made without the account's key.
 - Rule 4 holds for whole files: a file that does not have its hash is
-  not shown, kept, saved or sent on. Nothing streams yet.
+  not shown, kept, saved or sent on. A video or sound plays while it is
+  fetched, and one whose hash turns out wrong stops at once, picture and
+  sound (D851; [component 168](verification.md#168-the-playing-process),
+  VP-11 and VP-12, proved). `media_on_disk.rs` also plays files,
+  encrypted and not, whole and broken off, and searches the disk.
 - Rule 2 holds for pictures: avatars, previews, the viewer, stickers and
   thumbnails, as JPEG, PNG, GIF or WebP. Where `kyubi-decoder` is
   missing or cannot be confined, no received picture is shown.
@@ -3372,10 +3290,10 @@ second is a matter for
   ([D580](architecture.md#decision-records)) is read from its metadata
   in the main process, and only the kinds of what was found are shown
   for other people's files ([TODO.md](../TODO.md)).
-- No video and no sound is played.
-- `kyubi-media`'s `ffmpeg.rs` passes a file the user *sends* through a
-  pipe and writes no file ([D637](architecture.md#decision-records)).
-  Nothing in the app runs it, and received media never goes through it.
+- Rule 2 holds for videos and sounds too: `kyubi-player`, one process
+  for each file (D851). The picture that a sender sends along with a
+  video is decoded like any other picture. The confinement was tested on
+  Linux and Windows; the test for macOS has not run.
 
 **How the rules are held.** What can be decided over plain data goes in
 the core and is proved (D15); the rest is tested on every system.
@@ -3383,7 +3301,7 @@ the core and is proved (D15); the rest is tested on every system.
 | Rule | Proved in the core | Tested |
 |---|---|---|
 | 2 | a decode is allowed only under a permit, which is spent on one file, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed, and so is what kyubi reads of the process's answers; `clippy.toml` refuses the decoders elsewhere |
-| 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
+| 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and a file is played, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
 | 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding need "checked" | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
 
 ## Per-account isolation
@@ -4382,7 +4300,6 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.attachments.keep_filenames` | `false` (neutral names; proposed replacement: `privacy.attachments.filename_mode` with `neutral`, `hash`, `random`, `original`, default `neutral`, safety order `neutral` ⊑ `random` ⊑ `hash` ⊑ `original`) | room | replace\* | P |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
 | `privacy.attachments.review` | `always`; values `always`, `when-unclean` | room | replace | P |
-| `privacy.attachments.ffmpeg_path` | unset: an `ffmpeg` on `PATH` is used once the user approves it, and the answer is saved here (`none` stops asking); never used for `tor` and `tor-external` accounts until tested (D51) | application | replace | P |
 | Fixed: attachment source | the processed bytes only, through a wrapper API; never `AttachmentSource::File(path)` | n/a | n/a | P |
 | Fixed: thumbnails and blurhash | Computed from the processed pixels only | n/a | n/a | P |
 | Fixed: generated fallback text | English constants from one `kyubi-core` table; UTC ISO 8601 when a time is needed | n/a | n/a | P |
@@ -4547,8 +4464,9 @@ a guarantee above.
       from the embedded EXIF thumbnail.
 - [ ] Generated message text is a fixed English constant with UTC times,
       never the UI language or local time.
-- [ ] Never run ffmpeg for a Tor account until its whitelists are
-      tested. It is a network client.
+- [ ] Run no media program of the user's system. FFmpeg's command line
+      is a network client; Kyubi's own libraries work in a confined
+      process (D852).
 - [ ] Do not decide in a shell crate. A rule over plain data (policy
       allowed, URL accepted, restart delay, notification text) is a
       `kyubi-core` function (D15); the shell converts and carries out.

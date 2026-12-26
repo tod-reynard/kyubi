@@ -142,6 +142,7 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::steer::Turns;
+use super::streams::Streamed;
 use super::texts::{NoText, TextHead, TextWant, Texts, WholeText};
 use super::threads::ThreadKeys;
 use super::threads::{
@@ -726,6 +727,17 @@ pub enum Command {
         room: RoomKey,
         /// Answered with its pixels, or with why there are none.
         done: oneshot::Sender<PreviewAnswer>,
+    },
+    /// Fetch a message's video or sound to play it (D851): answered as soon as
+    /// it begins to arrive. Dropping the receiver of `done`, or what it gets,
+    /// gives it up.
+    PlayFile {
+        /// The file.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with what a player reads it from, or with why not.
+        done: oneshot::Sender<Result<Streamed, NotFetched>>,
     },
     /// Fetch a message's text file whole, to read it in the media viewer
     /// (D570). Dropping the receiver of `done` gives it up.
@@ -3098,6 +3110,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::FetchFile { file, room, done } => actor.downloads.fetch(file, room, done),
             Command::ViewImage { file, room, done } => actor.downloads.view(file, room, done),
+            Command::PlayFile { file, room, done } => actor.downloads.play(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
@@ -4000,9 +4013,6 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::Media(MediaError::Parts) => "parts",
                 PrepareError::Media(MediaError::Tags) => "tags",
                 PrepareError::Media(MediaError::Size) => "size",
-                PrepareError::Media(MediaError::NoFfmpeg) => "no_ffmpeg",
-                PrepareError::Media(MediaError::Ffmpeg) => "ffmpeg",
-                PrepareError::Media(MediaError::FfmpegRefused) => "ffmpeg_refused",
                 PrepareError::Media(MediaError::NoStep) => "no_step",
                 PrepareError::SettingUnread => "setting_unread",
                 PrepareError::NoPolicy => "no_policy",

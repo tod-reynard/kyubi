@@ -416,14 +416,6 @@ pub const ACCOUNT_ROOM_MARK_FAILED: &str = "account.room_mark_failed";
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
 /// image kyubi decodes).
 pub const ACCOUNT_AVATAR: &str = "account.avatar";
-/// `kyubi-decoder`'s events, which its client emits by its own constants of
-/// these names (D850). They stand here too, so that one list has every event
-/// of an account's pictures: a decoding process started.
-pub const DECODER_STARTED: &str = "decoder.started";
-/// One did not start, or may be handed nothing.
-pub const DECODER_START_FAILED: &str = "decoder.start_failed";
-/// One ended, or was ended, without an answer to its file.
-pub const DECODER_ENDED: &str = "decoder.ended";
 /// The preview of an image the UI asked for was loaded, held back or not
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
@@ -458,6 +450,11 @@ pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
 /// The schemas a text editor reads beside the settings and keymap files
 /// could not be written at the start.
 pub const CONFIG_SCHEMAS_NOT_WRITTEN: &str = "config.schemas_not_written";
+/// A message's file was fetched to be played, or not; `outcome` is `here` (it
+/// was in the account's store), `whole`, `altered`, `too_large`, `lost` (its
+/// rest didn't come), `left` (nobody plays it any more), `held` (by the room's
+/// media settings) or `failed`.
+pub const ACCOUNT_FILE_PLAYED: &str = "account.file_played";
 /// A message's file was looked at for what it gives away, or not; `outcome`
 /// is `not_looked`, `waits` (an own picture that will be downloaded),
 /// `not_here`, `not_read` (a type kyubi does not read) or `read`. What it
@@ -1257,21 +1254,6 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("outcome", "string")],
     },
     EventDecl {
-        name: DECODER_STARTED,
-        level: "debug",
-        fields: &[("took_ms", "number")],
-    },
-    EventDecl {
-        name: DECODER_START_FAILED,
-        level: "error",
-        fields: &[("failures", "number"), ("reason", "string")],
-    },
-    EventDecl {
-        name: DECODER_ENDED,
-        level: "warn",
-        fields: &[("again", "boolean"), ("reason", "string")],
-    },
-    EventDecl {
         name: ACCOUNT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
@@ -1318,6 +1300,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,
+        level: "debug|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_PLAYED,
         level: "debug|warn",
         fields: &[("outcome", "string")],
     },

@@ -31,7 +31,8 @@ pub(super) fn close_others() -> io::Result<()> {
 }
 
 #[expect(unsafe_code, reason = "macOS sandbox call (D850)")]
-pub(super) fn confine() -> io::Result<()> {
+/// The profile says nothing of threads, which macOS lets any process start.
+pub(super) fn confine(_threads: bool) -> io::Result<()> {
     let mut error = std::ptr::null_mut();
     // SAFETY: the profile is NUL-terminated and `error` a valid out-pointer.
     let status = unsafe { sandbox_init(PROFILE.as_ptr(), 0, &raw mut error) };
