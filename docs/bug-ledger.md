@@ -11183,3 +11183,22 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_field_that_does_not_fit_hides_nothing`.
 - **Fixed by**: this entry's commit: a field of the wrong kind counts as
   missing.
+
+### B960. 2026-12-26, a fuzz target that cannot fail for what it looks for
+
+- **Found by**: the shell review (D90) of received SVG pictures (D931),
+  before it landed.
+- **Where**: `scripts/fuzz.sh` and `fuzz/fuzz_targets/drawing.rs`, no
+  part of the app.
+- **What goes wrong**: libFuzzer's fork mode passes on only those lines
+  of a child that hold `ERROR:`, so a drawing of the wrong size went
+  unseen; and it ends with the last child's exit status, so a hang it
+  was told to ignore could fail the target.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: a planted fault in each new check,
+  which must make it fail. The rules' tests are run on the frozen spec's
+  stubs for that reason; a fuzz target had no such rule.
+- **Regression test**: none. Two planted faults, a wrong size for every
+  file and for some, make the target fail since.
+- **Fixed by**: the target's line says `ERROR:`, the seeds run alone
+  first, and the script goes by libFuzzer's last line.
