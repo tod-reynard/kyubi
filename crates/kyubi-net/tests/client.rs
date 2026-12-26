@@ -240,3 +240,139 @@ async fn a_redirect_to_an_onion_host_with_a_dot_is_refused() {
         server.await.expect("the server");
     }
 }
+
+/// How a request of a direct client to `url` failed, in the log's word.
+async fn failed_with(url: String) -> &'static str {
+    let error = make_http_client(permit(NetworkPolicy::Direct), direct_inputs())
+        .expect("a direct client builds")
+        .into_reqwest()
+        .get(url)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .expect_err("no answer comes");
+    kyubi_net::failure::request_word(&error)
+}
+
+#[tokio::test]
+async fn the_log_tells_a_refused_a_cut_and_an_untrusted_connection_apart() {
+    let closed = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let nobody = closed.local_addr().expect("address");
+    drop(closed);
+    assert_eq!(
+        failed_with(format!("http://{nobody}/")).await,
+        "connection_refused"
+    );
+
+    // Reads the request and hangs up.
+    let cuts = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = cuts.local_addr().expect("address");
+    let server = tokio::spawn(async move {
+        while let Ok((mut socket, _)) = cuts.accept().await {
+            let _read = socket.read(&mut [0u8; 4096]).await;
+        }
+    });
+    assert_eq!(
+        failed_with(format!("http://{address}/")).await,
+        "connection_lost"
+    );
+    server.abort();
+
+    // Answers a TLS hello with something else.
+    let plain = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = plain.local_addr().expect("address");
+    let server = tokio::spawn(async move {
+        while let Ok((mut socket, _)) = plain.accept().await {
+            let _read = socket.read(&mut [0u8; 4096]).await;
+            let _written = socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await;
+        }
+    });
+    assert_eq!(failed_with(format!("https://{address}/")).await, "tls");
+    server.abort();
+}
+
+/// What a proxy sends, one after each thing it reads.
+type Answers = Option<&'static [&'static [u8]]>;
+
+/// What a proxy that sends `answers` and then hangs up makes of a
+/// request; without `answers` nobody listens.
+async fn through_a_proxy(scheme: &str, target: &str, answers: Answers) -> &'static str {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("address");
+    let server = answers.map(|answers| {
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                for answer in answers {
+                    let _read = socket.read(&mut [0u8; 4096]).await;
+                    let _written = socket.write_all(answer).await;
+                }
+            }
+        })
+    });
+    let proxy = format!("{scheme}://{address}");
+    let inputs = ClientInputs {
+        proxy: Some(&proxy),
+        ..ClientInputs::default()
+    };
+    let error = make_http_client(permit(NetworkPolicy::Proxy), inputs)
+        .expect("a proxy client builds")
+        .into_reqwest()
+        .get(target)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .expect_err("no answer comes");
+    if let Some(server) = server {
+        server.abort();
+    }
+    kyubi_net::failure::request_word(&error)
+}
+
+/// The words depend on fixed texts of hyper-util's private errors, so this
+/// fails when an update of it changes them.
+#[tokio::test]
+async fn the_log_tells_what_failed_at_a_proxy_from_what_failed_behind_it() {
+    /// The proxy takes a client without a login.
+    const HELLO: &[u8] = &[5, 0];
+    let cases: [(&str, Answers, &str); 6] = [
+        ("nobody listens", None, "proxy_unreachable"),
+        ("it hangs up", Some(&[]), "proxy_lost"),
+        (
+            "no way to the server",
+            Some(&[HELLO, &[5, 4, 0, 1, 0, 0, 0, 0, 0, 0]]),
+            "unreachable",
+        ),
+        (
+            "the server refuses",
+            Some(&[HELLO, &[5, 5, 0, 1, 0, 0, 0, 0, 0, 0]]),
+            "connection_refused",
+        ),
+        (
+            "its rules forbid it",
+            Some(&[HELLO, &[5, 2, 0, 1, 0, 0, 0, 0, 0, 0]]),
+            "proxy_refused",
+        ),
+        ("it wants a login", Some(&[&[5, 255]]), "proxy_login"),
+    ];
+    for (what, answers, word) in cases {
+        let got = through_a_proxy("socks5h", "http://hs.test/", answers).await;
+        assert_eq!(got, word, "SOCKS: {what}");
+    }
+    let cases: [(&str, Answers, &str); 3] = [
+        ("nobody listens", None, "proxy_unreachable"),
+        (
+            "it wants a login",
+            Some(&[b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"]),
+            "proxy_login",
+        ),
+        (
+            "it opens no tunnel",
+            Some(&[b"HTTP/1.1 502 Bad Gateway\r\n\r\n"]),
+            "proxy_refused",
+        ),
+    ];
+    for (what, answers, word) in cases {
+        let got = through_a_proxy("http", "https://hs.test/", answers).await;
+        assert_eq!(got, word, "HTTP: {what}");
+    }
+}

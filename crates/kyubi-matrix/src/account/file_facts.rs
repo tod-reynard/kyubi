@@ -48,6 +48,7 @@ use super::previews::{len, locked, uri};
 use super::received::{Body, keep, kept, sent_from_here, waiting};
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
+use crate::fault::{self, Cause};
 use crate::log_events;
 use crate::storage::AcctId;
 use crate::storage::keys::random_seed;
@@ -656,7 +657,16 @@ impl Looker {
         let request = whole(&file);
         let media = self.client.media();
         let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
-        let outcome = match fetched.await {
+        let fetched = fetched.await;
+        let beneath = match &fetched {
+            Ok(Ok(_)) => Cause::default(),
+            Ok(Err(error)) => fault::cause(error),
+            Err(_) => Cause {
+                why: Some("timeout"),
+                ..Cause::default()
+            },
+        };
+        let outcome = match fetched {
             Ok(Ok(bytes)) if len(&bytes) <= OWN_FETCH_BYTES => {
                 ends.end = End::Arrived;
                 // Kept also where it is of a type kyubi does not read, so
@@ -673,10 +683,14 @@ impl Looker {
             }
             Ok(Err(_)) | Err(_) => "failed",
         };
+        let Cause { why, status, code } = beneath;
         log_events::ended!(
             outcome != "failed", debug | warn,
             name: log_events::ACCOUNT_OWN_PICTURE_FETCHED,
-            outcome
+            outcome,
+            why,
+            status,
+            code
         );
         true
     }

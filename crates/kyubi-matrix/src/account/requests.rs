@@ -61,6 +61,7 @@ use super::notify::{ProfileIds, not_after_now, settings_of};
 use super::read_only::ReadOnly;
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, Person, RoomKey};
+use crate::fault::{self, Cause};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -675,9 +676,23 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
         .send(request)
         .with_request_config(RequestConfig::new().disable_retry().timeout(READ_WAITS))
         .await;
-    let Ok(answer) = answer else {
-        tracing::warn!(name: log_events::ACCOUNT_REQUESTS_READ, ok = false, total = 0, listed = 0);
-        return Read::Failed;
+    let room_key = parts.keys.room(id);
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(error) => {
+            let Cause { why, status, code } = fault::cause(&error);
+            tracing::warn!(
+                name: log_events::ACCOUNT_REQUESTS_READ,
+                room = room_key.0,
+                ok = false,
+                total = 0,
+                listed = 0,
+                why,
+                status,
+                code
+            );
+            return Read::Failed;
+        }
     };
     // One entry a person: the answer is a list of state events, whose keys
     // differ, but nothing makes a homeserver keep to that.
@@ -740,9 +755,13 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
         .collect();
     tracing::debug!(
         name: log_events::ACCOUNT_REQUESTS_READ,
+        room = room_key.0,
         ok = true,
         total = times.len(),
         listed = people.len(),
+        why = None::<&'static str>,
+        status = None::<u16>,
+        code = None::<&'static str>
     );
     let notices = settings_of(&parts.client, parts.acct, parts.lookups.as_ref(), &room)
         .await
@@ -872,12 +891,14 @@ fn tell(
     let Some(outcome) = outcome(Some(Membership::Knocked), Some(now), by_self) else {
         return;
     };
+    let room = parts.keys.room(id);
     tracing::info!(
         name: log_events::ACCOUNT_REQUEST_ANSWERED,
+        room = room.0,
         outcome = outcome_name(outcome)
     );
     let _gone = parts.events.send(AccountEvent::Answered(Answered {
-        room: parts.keys.room(id),
+        room,
         outcome,
         reason,
     }));

@@ -69,6 +69,7 @@ use super::message_index::content::{fold, folded};
 use super::message_index::table::{FoundRow, Looked, Query};
 use super::message_index::{IndexError, MessageIndex, StopWhenGone};
 use super::rows::{Keys, Person, RoomKey};
+use crate::fault::{self, Fault};
 use crate::log_events;
 
 /// How many results a search shows at most; it counts the rest.
@@ -855,9 +856,13 @@ impl Task {
                     }
                 }
             };
-            let Ok(outcome) = outcome else {
-                failed = true;
-                continue;
+            let outcome = match outcome {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    fault::failed_in("search_older", key.0, Fault::of(&error));
+                    failed = true;
+                    continue;
+                }
             };
             reached_start = outcome.reached_start;
             let now = self.chunks(room.room_id()).await;

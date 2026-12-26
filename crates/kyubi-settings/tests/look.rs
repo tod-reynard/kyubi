@@ -353,10 +353,11 @@ fn a_directory_that_is_not_there_ends_no_watch() {
         }
     };
     let watcher = Watcher::new(&[missing.clone(), dir.clone()], told_of(&tell)).expect("a watch");
-    assert!(!watcher.whole());
+    assert_eq!(watcher.unwatched(), Some("file_not_found"));
     write(&dir, FILE, "{}");
     assert!(hears(&told, &dir.join(FILE)));
-    Watcher::new(&[missing], told_of(&tell)).expect_err("nothing to watch");
+    let failed = Watcher::new(&[missing], told_of(&tell)).expect_err("nothing to watch");
+    assert_eq!(failed.0, "file_not_found");
 }
 
 /// The directory a link leads to is watched too, as dotfile managers need.

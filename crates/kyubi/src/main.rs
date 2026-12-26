@@ -1256,12 +1256,8 @@ fn main() -> ExitCode {
 fn write_schemas(config: PathBuf, cx: &gpui::App) {
     cx.background_executor()
         .spawn(async move {
-            let written = config::write_schemas(&config);
-            if written.is_err() {
-                tracing::warn!(
-                    name: log_events::CONFIG_SCHEMAS_NOT_WRITTEN,
-                    "schemas not written"
-                );
+            if let Err(failed) = config::write_schemas(&config) {
+                tracing::warn!(name: log_events::CONFIG_SCHEMAS_NOT_WRITTEN, why = failed.why);
             }
         })
         .detach();

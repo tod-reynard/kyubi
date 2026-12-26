@@ -76,6 +76,7 @@ use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
 use super::threads::ThreadKey;
+use crate::fault;
 use crate::log_events;
 use crate::reason::Reason;
 
@@ -424,12 +425,11 @@ pub(super) async fn command(
             let answer = permalink(client, keys, live(room), room, row).await;
             match &answer {
                 Ok(_) => {
-                    tracing::debug!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
+                    tracing::debug!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, room = room.0);
                 }
                 Err(e) => tracing::info!(
                     name: log_events::ACCOUNT_PERMALINK_REFUSED,
-                    reason = e.reason(),
-                    "no permalink"
+                    reason = e.reason()
                 ),
             }
             let _gone = done.send(answer);
@@ -443,17 +443,17 @@ pub(super) async fn command(
     };
     let answer = carry_out(client, keys, links, read_only, &live, link).await;
     match &answer {
-        Ok(LinkTarget::Room { .. }) => {
-            tracing::debug!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
+        Ok(LinkTarget::Room { room, .. }) => {
+            tracing::debug!(name: log_events::ACCOUNT_LINK_OPENED, room = room.0);
         }
         Ok(LinkTarget::AskJoin) => {
-            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join");
         }
         Ok(LinkTarget::AskChat) => {
-            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat");
         }
         Err(e) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_REFUSED, reason = e.reason(), "link refused");
+            tracing::info!(name: log_events::ACCOUNT_LINK_REFUSED, reason = e.reason());
         }
     }
     let _gone = done.send(answer);
@@ -695,7 +695,10 @@ pub async fn join(
     let joined = with_the_sdk(client, &id, &via).await;
     joined
         .map(|room| room.room_id().to_owned())
-        .map_err(|error| refused(error.client_api_error_kind()))
+        .map_err(|error| {
+            fault::failed("link_join", &error);
+            refused(error.client_api_error_kind())
+        })
 }
 
 /// What a join that the homeserver answered with `kind` failed for.
@@ -739,7 +742,10 @@ async fn join_with_reason(
             client
                 .resolve_room_alias(&alias)
                 .await
-                .map_err(|_failed| LinkError::JoinFailed)?
+                .map_err(|error| {
+                    fault::failed("link_alias", &error);
+                    LinkError::JoinFailed
+                })?
                 .room_id
         }
     };
@@ -754,7 +760,10 @@ async fn join_with_reason(
     let joined = client
         .send(request)
         .await
-        .map_err(|error| refused(error.client_api_error_kind()))?
+        .map_err(|error| {
+            fault::failed("link_join", &error);
+            refused(error.client_api_error_kind())
+        })?
         .room_id;
     let came = async {
         let room = client.await_room_remote_echo(&joined).await;
@@ -883,9 +892,10 @@ pub async fn join_listed(
 /// client.
 async fn start_chat(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
     let user = OwnedUserId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
-    start_dm(client, &user)
-        .await
-        .map_err(|_failed| LinkError::ChatFailed)
+    start_dm(client, &user).await.map_err(|error| {
+        fault::failed("link_chat", &error);
+        LinkError::ChatFailed
+    })
 }
 
 /// The one call that creates a direct chat, for a link and for the members

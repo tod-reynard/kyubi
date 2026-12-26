@@ -53,7 +53,9 @@ use tokio::task::JoinHandle;
 
 use super::actor::AccountEvent;
 use super::avatars::Face;
+use super::membership::MembershipError;
 use super::rows::{Keys, RoomKey};
+use crate::fault;
 use crate::log_events;
 use crate::reason::Reason;
 
@@ -382,6 +384,21 @@ pub enum HierarchyError {
     Failed,
 }
 
+impl HierarchyError {
+    /// The reason in a written-out word, for the log.
+    pub(crate) const fn name(&self) -> &'static str {
+        match self {
+            Self::NotOpen => "not_open",
+            Self::UnknownSpace => "unknown_space",
+            Self::WrongPermit => "wrong_permit",
+            Self::UnknownChild => "unknown_child",
+            Self::NotJoined => "not_joined",
+            Self::NoLeave => "no_leave",
+            Self::Failed => "request",
+        }
+    }
+}
+
 /// The children's `via` servers, by key, as the last page gave them.
 type Vias = Arc<Mutex<HashMap<RoomKey, Vec<OwnedServerName>>>>;
 
@@ -649,7 +666,8 @@ impl Hierarchies {
             name: log_events::ACCOUNT_HIERARCHY_PAGED,
             ok = result.is_ok(), end
         );
-        if result.is_err() {
+        if let Err(error) = &result {
+            fault::failed("page_hierarchy", error);
             report(Paging::Failed);
             return Err(HierarchyError::Failed);
         }
@@ -716,6 +734,7 @@ impl Hierarchies {
             .await
             .map(|_room| ())
             .map_err(|error| {
+                fault::failed("join_child", &error);
                 if matches!(error.client_api_error_kind(), Some(ErrorKind::Forbidden)) {
                     HierarchyError::Forbidden
                 } else {
@@ -757,9 +776,10 @@ impl Hierarchies {
                 RoomPreview::from_room_summary(client, room_id.clone(), id, via).await
             }
         };
-        found
-            .map(|p| preview(&p))
-            .map_err(|_e| HierarchyError::Failed)
+        found.map(|p| preview(&p)).map_err(|error| {
+            fault::failed("preview_child", &error);
+            HierarchyError::Failed
+        })
     }
 
     /// Opens the leave question for browser `browser`'s space: the SDK's
@@ -827,7 +847,13 @@ impl Hierarchies {
             if room == space || rooms.contains(&room) {
                 super::membership::leave_listed(client, keys, room, reason)
                     .await
-                    .map_err(|_e| HierarchyError::Failed)?;
+                    .map_err(|e| {
+                        // A request that failed was logged where it was made.
+                        if e == MembershipError::UnknownRoom {
+                            fault::failed_by("leave_space", "unknown_room");
+                        }
+                        HierarchyError::Failed
+                    })?;
             }
         }
         Ok(())

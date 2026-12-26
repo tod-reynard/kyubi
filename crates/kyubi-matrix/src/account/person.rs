@@ -78,6 +78,7 @@ use super::previews::{PreviewFiles, PreviewKey};
 use super::rows::{self, Keys, RoomKey, UserKey};
 use super::spaces::SpaceRef;
 use crate::account::SendTo;
+use crate::fault;
 use crate::log_events;
 
 /// How long one request may take, the SDK's retries included.
@@ -1483,23 +1484,32 @@ impl MutualPath {
 }
 
 /// `sent`'s answer, or how it failed.
-async fn answered<T, E>(
+async fn answered<T, E: std::error::Error + 'static>(
     what: &'static str,
     sent: impl Future<Output = Result<T, E>>,
     missing: impl Fn(&E) -> bool,
 ) -> Result<T, Asked> {
+    let mut beneath = fault::Cause::default();
     let answer = match tokio::time::timeout(TIMEOUT, sent).await {
         Ok(Ok(answer)) => Ok(answer),
         Ok(Err(error)) if missing(&error) => Err(Asked::Missing),
-        Ok(Err(_)) | Err(_) => Err(Asked::Failed),
+        Ok(Err(error)) => {
+            beneath = fault::cause(&error);
+            Err(Asked::Failed)
+        }
+        Err(_) => {
+            beneath.why = Some("timeout");
+            Err(Asked::Failed)
+        }
     };
+    let fault::Cause { why, status, code } = beneath;
     let outcome = answer
         .as_ref()
         .map_or_else(|asked| *asked, |_| Asked::Answered);
     log_events::ended!(
         !matches!(outcome, Asked::Failed), debug | warn,
         name: log_events::ACCOUNT_PERSON_ANSWERED,
-        what, outcome = outcome.name()
+        what, outcome = outcome.name(), why, status, code
     );
     answer
 }

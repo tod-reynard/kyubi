@@ -38,15 +38,33 @@ impl Changed {
 }
 
 /// None of the directories can be watched: they are not there or not
-/// readable, or the system has no room for another watch. It holds no path, since a path can name the user.
+/// readable, or the system has no room for another watch. It holds no path, since a path can name the user,
+/// and says why by a word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the system does not report changes of these files")]
-pub struct WatchError;
+pub struct WatchError(pub &'static str);
+
+/// The word for why the system does not watch something.
+fn word(error: &notify::Error) -> &'static str {
+    use notify::ErrorKind as Kind;
+    use std::io::ErrorKind as Io;
+    match &error.kind {
+        Kind::MaxFilesWatch => "too_many_watches",
+        Kind::PathNotFound => "file_not_found",
+        Kind::Io(error) => match error.kind() {
+            Io::NotFound => "file_not_found",
+            Io::PermissionDenied => "permission_denied",
+            _ => "io",
+        },
+        _ => "other",
+    }
+}
 
 /// A watch, for as long as it is kept.
 pub struct Watcher {
     _system: RecommendedWatcher,
-    whole: bool,
+    /// Why the first directory that is not watched is not.
+    unwatched: Option<&'static str>,
 }
 
 impl std::fmt::Debug for Watcher {
@@ -59,7 +77,7 @@ impl Watcher {
     /// Watches what is directly in each of `directories`, and tells `heard`
     /// of every change, on a thread of the system's or of the library's.
     /// Reading a file is no change. One that cannot be watched leaves the
-    /// others watched ([`Watcher::whole`]).
+    /// others watched ([`Watcher::unwatched`]).
     ///
     /// # Errors
     ///
@@ -79,23 +97,29 @@ impl Watcher {
         // A look at a file must not be heard as a change of it, or each
         // report would cause the next.
         let config = Config::default().with_event_kinds(EventKindMask::CORE);
-        let mut system = RecommendedWatcher::new(tell, config).map_err(|_error| WatchError)?;
-        let mut watch = |directory: &PathBuf| {
-            let watched = system.watch(directory, RecursiveMode::NonRecursive);
-            watched.is_ok()
-        };
-        let watched = directories.iter().filter(|d| watch(d)).count();
+        let mut system =
+            RecommendedWatcher::new(tell, config).map_err(|error| WatchError(word(&error)))?;
+        let mut watched = 0_usize;
+        let mut unwatched = None;
+        for directory in directories {
+            match system.watch(directory, RecursiveMode::NonRecursive) {
+                Ok(()) => watched += 1,
+                Err(error) => {
+                    unwatched.get_or_insert_with(|| word(&error));
+                }
+            }
+        }
         if watched == 0 {
-            return Err(WatchError);
+            return Err(WatchError(unwatched.unwrap_or("nothing_to_watch")));
         }
         Ok(Self {
             _system: system,
-            whole: watched == directories.len(),
+            unwatched,
         })
     }
 
-    /// Whether every directory asked for is watched.
-    pub const fn whole(&self) -> bool {
-        self.whole
+    /// Why a directory that was asked for is not watched, by a word.
+    pub const fn unwatched(&self) -> Option<&'static str> {
+        self.unwatched
     }
 }

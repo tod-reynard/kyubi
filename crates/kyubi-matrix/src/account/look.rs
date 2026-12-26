@@ -50,6 +50,7 @@ use super::mark_read::thread_root;
 use super::missed::flagged;
 use super::notify::{self, NotifyFacts, ReadPart, Told, Watch, event_time};
 use super::rows::RoomKey;
+use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// How many events one request asks for.
@@ -409,6 +410,8 @@ struct Walk {
     /// What is known of how far it got. Its counts of what is read and found
     /// are those after the last step.
     look: Look,
+    /// Why the last request failed, where one did.
+    failure: Cause,
 }
 
 impl Walk {
@@ -431,6 +434,7 @@ impl Walk {
                 mentions: 0,
             },
             chosen,
+            failure: Cause::default(),
         }
     }
 
@@ -455,9 +459,13 @@ impl Walk {
             match cache.pagination().run_backwards_once(PAGE).await {
                 Ok(page) => {
                     self.look.failed = false;
+                    self.failure = Cause::default();
                     start_reached = page.reached_start;
                 }
-                Err(_) => self.look.failed = true,
+                Err(error) => {
+                    self.look.failed = true;
+                    self.failure = fault::cause(&error);
+                }
             }
         } else {
             self.begun = true;
@@ -860,16 +868,23 @@ impl Looks {
             return;
         }
         let further = next == LookNext::Further;
+        let room = self.watch.keys.room(walk.room.room_id());
+        let failed = walk.look.failed;
+        let Cause { why, status, code } = walk.failure;
         log_events::ended!(
-            !walk.look.failed, debug | warn,
+            !failed, debug | warn,
             name: log_events::ACCOUNT_LOOKED,
+            room = room.0,
             found = walk.look.found,
             requests = walk.look.requests,
-            failed = walk.look.failed,
+            failed,
             further,
+            why,
+            status,
+            code
         );
         self.tell(LookEvent::Looked {
-            room: self.watch.keys.room(walk.room.room_id()),
+            room,
             further: further.then(|| walk.from()),
         });
         if further {

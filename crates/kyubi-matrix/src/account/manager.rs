@@ -69,6 +69,7 @@ use super::{
     AccountDirs, BackupDownload, BuildError, ClientSpec, KeyExchange, LoginError, ReceiveFrom,
     SendTo, Threading, Versions,
 };
+use crate::fault::{Cause, Fault};
 use crate::key_pool::KeyPool;
 use crate::log_events;
 use crate::storage::{
@@ -770,7 +771,7 @@ impl Manager {
                 shared, profile, None, inputs, seeds, rows_tx, read_tx,
             ));
         } else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "active");
+            passed_over("active");
         }
         Listing { rows, read }
     }
@@ -804,7 +805,7 @@ impl Manager {
                 read_tx,
             ));
         } else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "inactive");
+            account_span(acct).in_scope(|| passed_over("inactive"));
         }
         Listing { rows, read }
     }
@@ -1202,23 +1203,53 @@ fn session_user(session: &StoredSession) -> &UserId {
     }
 }
 
+/// The span that names `acct` in the log, for what is done for an account
+/// before its actor runs.
+fn account_span(acct: AcctId) -> tracing::Span {
+    tracing::span!(
+        tracing::Level::INFO,
+        log_events::ACCOUNT_SPAN,
+        acct = %acct
+    )
+}
+
+/// Logs that an account, or with no account's span all of them, did not
+/// start at `step`.
+fn not_restored(step: &'static str, fault: Fault) {
+    let Fault { why, status, code } = fault;
+    tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step, why, status, code);
+}
+
+/// Logs that a start was passed over at `step`, because it had been asked
+/// for already or nobody waits for it any more.
+fn passed_over(step: &'static str) {
+    let Cause { why, status, code } = Cause::default();
+    tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step, why, status, code);
+}
+
 /// Reads `acct`'s store key and session; `None` when either is missing or
 /// cannot be read, which makes the account locked (AS-9).
 async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSession)> {
     let store = Arc::clone(&shared.store);
     let data = shared.data.clone();
     let read = tokio::task::spawn_blocking(move || {
-        let key = StoreKey::read(store.as_ref(), acct).ok()??;
-        let session = crate::storage::session::load(store.as_ref(), &data, acct, &key).ok()??;
-        Some((key, session))
+        let key = StoreKey::read(store.as_ref(), acct)
+            .map_err(|e| Fault::of(&e))?
+            .ok_or(Fault::plain("no_key"))?;
+        let session = crate::storage::session::load(store.as_ref(), &data, acct, &key)
+            .map_err(|e| Fault::of(&e))?
+            .ok_or(Fault::plain("no_session"))?;
+        Ok((key, session))
     })
     .await
-    .ok()
-    .flatten();
-    if read.is_none() {
-        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "keys");
+    .unwrap_or(Err(Fault::plain("panicked")));
+    match read {
+        Ok(read) => Some(read),
+        Err(fault) => {
+            account_span(acct).in_scope(|| not_restored("keys", fault));
+            None
+        }
     }
-    read
 }
 
 pub(super) async fn restore_all(
@@ -1232,9 +1263,12 @@ pub(super) async fn restore_all(
 ) {
     // A registry that cannot be read is not an empty one: no answer is
     // sent, and the window restores no layout and saves none (D110).
-    let Ok(registry) = shared.book.registry() else {
-        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "registry");
-        return;
+    let registry = match shared.book.registry() {
+        Ok(registry) => registry,
+        Err(error) => {
+            not_restored("registry", Fault::of(&error));
+            return;
+        }
     };
     let mut entries = registry.accounts;
     // An inactive profile's accounts are not even prepared (D134).
@@ -1284,7 +1318,7 @@ pub(super) async fn restore_all(
         prepared.push((entry, pending, enabled));
     }
     if rows_tx.send(rows).is_err() {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "listing");
+        passed_over("listing");
     }
     let mut read: Vec<KeysRead> = Vec::new();
     let mut starts: Vec<(Start, u32)> = Vec::new();
@@ -1333,7 +1367,8 @@ pub(super) async fn restore_all(
         // One seed for the start delay, one for the server-facts timer
         // (D11): neither depends on the other or on another account's.
         let (Ok(seed), Ok(timer_seed)) = (seeds(), seeds()) else {
-            tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            account_span(entry.acct)
+                .in_scope(|| not_restored("seed", Fault::plain("no_randomness")));
             let _stepped = state.stopped();
             continue;
         };
@@ -1376,12 +1411,8 @@ pub(super) async fn restore_all(
             .copied()
             .unwrap_or_else(|| shared.profile_settings(&start.entry.profile));
         let at = begun + Duration::from_secs(u64::from(wait));
-        let span = tracing::span!(
-            tracing::Level::INFO,
-            log_events::ACCOUNT_SPAN,
-            acct = %acct
-        );
-        tokio::spawn(start_restored(shared.clone(), settings, start, at).instrument(span));
+        let starts = start_restored(shared.clone(), settings, start, at);
+        tokio::spawn(starts.instrument(account_span(acct)));
     }
 }
 
@@ -1414,7 +1445,7 @@ async fn start_restored(
     // A `tor-external` account's slots are made for it here and kept in
     // memory only; build_client reads them for that policy alone.
     let Ok(slots) = SocksSlots::random() else {
-        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+        not_restored("seed", Fault::plain("no_randomness"));
         let _stepped = state.stopped();
         return;
     };
@@ -1480,10 +1511,13 @@ const RESTART_GRACE: Duration = Duration::from_secs(4);
 /// left in it, and answers the actor's stops last (D233). An actor that is
 /// told to end and has not within [`CUT`] ends with the runtime.
 pub(super) async fn launch(shared: Shared, settings: ClientSettings, mut start: Launch) {
-    let Ok(runtime) = shared.runtimes.start() else {
-        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "runtime");
-        let _stepped = start.state.stopped();
-        return;
+    let runtime = match shared.runtimes.start() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            not_restored("runtime", Fault::of(&error));
+            let _stepped = start.state.stopped();
+            return;
+        }
     };
     let (acct, state, pool) = (start.acct, start.state.clone(), shared.key_pool.clone());
     let halts = start.pending.halts(start.halt.clone());
@@ -1568,7 +1602,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
             return;
         };
         let Ok(lease) = service.lease(asked_for) else {
-            tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            not_restored("seed", Fault::plain("no_randomness"));
             let _stepped = state.stopped();
             return;
         };
@@ -1633,11 +1667,9 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         index: Some(index),
         decoder: shared.decoder.clone(),
     };
-    if actor::start_prepared(pending, state.clone(), client, writer, options)
-        .await
-        .is_err()
+    if let Err(error) = actor::start_prepared(pending, state.clone(), client, writer, options).await
     {
-        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "actor");
+        not_restored("actor", Fault::of(&error));
         let _stepped = state.stopped();
     }
 }
@@ -1646,7 +1678,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
 /// restored.
 fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     if matches!(error, LoginError::Build(BuildError::Unsupported)) {
-        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
+        not_restored("build", Fault::of(error));
         // The server's answer lacks simplified sliding sync (AS-13).
         let _stepped = state.server_checked(false);
         return;
@@ -1658,7 +1690,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
         LoginError::Build(_) => "build",
         _ => "session",
     };
-    tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
+    not_restored(step, Fault::of(error));
     if refused_for_tor {
         // The window says why; a closed window has no reader.
         let _told = pending.events().send(AccountEvent::TorRequired);

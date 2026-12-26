@@ -72,6 +72,7 @@ use super::receipts;
 use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted};
 use super::send_as::{SendAs, Target};
+use crate::fault::{self, Cause, Fault};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -620,16 +621,21 @@ impl ThreadMemory {
             let sealed = serde_json::to_vec(&*memory)
                 .ok()
                 .and_then(|json| seal(self.key.as_bytes(), Purpose::ThreadMemory, &json).ok());
-            let written = match sealed {
-                Some(bytes) => self
-                    .client
-                    .state_store()
-                    .set_custom_value(MEMORY_KEY, bytes)
-                    .await
-                    .is_ok(),
-                None => false,
+            let why = match sealed {
+                Some(bytes) => {
+                    let store = self.client.state_store();
+                    let written = store.set_custom_value(MEMORY_KEY, bytes).await;
+                    written.err().map(|error| Fault::of(&error).why)
+                }
+                None => Some("not_sealed"),
             };
-            tracing::info!(name: log_events::ACCOUNT_THREAD_MEMORY, written);
+            let written = why.is_none();
+            log_events::ended!(
+                written, debug | warn,
+                name: log_events::ACCOUNT_THREAD_MEMORY,
+                written,
+                why
+            );
         }
         after
     }
@@ -938,20 +944,27 @@ impl Threads {
         // Every option explicit (skill gotcha 10): other people's receipts
         // at the message-like events (D185). Opening a thread sends nothing;
         // `MarkRead` sends the receipt.
-        let Ok(timeline) = TimelineBuilder::new(&sdk_room)
+        let built = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Thread {
                 thread_id: root.clone(),
             })
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .build()
-            .await
-        else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_open");
-            return;
+            .await;
+        let timeline = match built {
+            Ok(timeline) => timeline,
+            Err(error) => {
+                fault::failed_in("thread_open", room.0, Fault::of(&error));
+                return;
+            }
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        tracing::debug!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        tracing::debug!(
+            name: log_events::ACCOUNT_THREAD_OPENED,
+            room = room.0,
+            rows = items.len()
+        );
         self.opened += 1;
         let generation = generation(self.opened);
         let forward = ForwardThread {
@@ -970,7 +983,7 @@ impl Threads {
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
         // The newest messages; `page` loads the older ones.
-        let _filled = load_older(&sdk_room, &root, Older::Fill(FIRST_PAGE)).await;
+        let _filled = load_older(room, &sdk_room, &root, Older::Fill(FIRST_PAGE)).await;
         self.timelines.insert(
             (room, thread),
             OpenThread {
@@ -1001,14 +1014,14 @@ impl Threads {
             .then(|| self.room(room, thread).ok())
             .flatten();
         let Some((sdk_room, root)) = found else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_page");
+            fault::failed_in("thread_page", room.0, Fault::plain("not_open"));
             let _answered = done.send(PageAnswer::Failed);
             return;
         };
         while self.pages.try_join_next().is_some() {}
         self.pages.spawn(
             async move {
-                let loaded = load_older(&sdk_room, &root, Older::Round(PAGE)).await;
+                let loaded = load_older(room, &sdk_room, &root, Older::Round(PAGE)).await;
                 let answer = loaded.map_or(PageAnswer::Failed, |reached_start| {
                     PageAnswer::Loaded { reached_start }
                 });
@@ -1497,30 +1510,30 @@ enum Older {
 /// Loads messages before the oldest loaded one of the thread of `root`,
 /// through the thread's event cache, which the thread's timeline reads.
 /// Says whether the thread's root is reached, or `None` for a failure,
-/// which is logged by the command's name alone.
-async fn load_older(room: &Room, root: &EventId, older: Older) -> Option<bool> {
-    let loaded = older_loaded(room, root, older).await;
-    if loaded.is_none() {
-        tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_page");
-    }
-    loaded
+/// which is logged with the room's number, `key`.
+async fn load_older(key: RoomKey, room: &Room, root: &EventId, older: Older) -> Option<bool> {
+    older_loaded(room, root, older)
+        .await
+        .map_err(|fault| fault::failed_in("thread_page", key.0, fault))
+        .ok()
 }
 
 /// The work of [`load_older`], without its log line.
-async fn older_loaded(room: &Room, root: &EventId, older: Older) -> Option<bool> {
+async fn older_loaded(room: &Room, root: &EventId, older: Older) -> Result<bool, Fault> {
     let client = room.client();
     let (cache, _handles) = client
-        .event_cache()?
+        .event_cache()
+        .ok_or(Fault::plain("event_cache"))?
         .thread(room.room_id(), root)
         .await
-        .ok()?;
+        .map_err(|error| Fault::of(&error))?;
     let pages = cache.pagination();
     let (count, page) = match older {
         Older::Fill(count) => (count, pages.run_backwards_until(count).await),
         Older::Round(count) => (count, pages.run_backwards_once(count).await),
     };
-    if !page.ok()?.reached_start {
-        return Some(false);
+    if !page.map_err(|error| Fault::of(&error))?.reached_start {
+        return Ok(false);
     }
     // The SDK takes a thread for complete when the server's answer held
     // nothing new and no gap is left (matrix-sdk 0.20.1,
@@ -1529,7 +1542,7 @@ async fn older_loaded(room: &Room, root: &EventId, older: Older) -> Option<bool>
     // never loaded. The root is what a complete thread starts with, so
     // without it one more request goes past the replies that are held.
     let Some(held) = held_without_root(&cache, root).await? else {
-        return Some(true);
+        return Ok(true);
     };
     let past = u16::try_from(held).unwrap_or(u16::MAX);
     // A pagination of its own: `pages` has noted that start and would ask
@@ -1538,27 +1551,30 @@ async fn older_loaded(room: &Room, root: &EventId, older: Older) -> Option<bool>
         .pagination()
         .run_backwards_once(past.saturating_add(count))
         .await;
-    if !page.ok()?.reached_start {
-        return Some(false);
+    if !page.map_err(|error| Fault::of(&error))?.reached_start {
+        return Ok(false);
     }
     // A server that gives fewer than it was asked for may have added
     // nothing again. That is a failure, which no step repeats by itself.
-    held_without_root(&cache, root)
-        .await?
-        .is_none()
-        .then_some(true)
+    match held_without_root(&cache, root).await? {
+        None => Ok(true),
+        Some(_held) => Err(Fault::plain("no_root")),
+    }
 }
 
 /// How many messages the thread's cache holds in memory, where the thread's
-/// `root` is not among them; the inner `None` where it is. The outer one is
-/// a failure of the store.
+/// `root` is not among them, and `None` where it is.
 ///
 /// The cache is shrunk when its last subscriber goes, so this is for a
 /// thread whose timeline is open.
-async fn held_without_root(cache: &ThreadEventCache, root: &EventId) -> Option<Option<usize>> {
-    let (events, _updates) = cache.subscribe().await.ok()?;
+async fn held_without_root(
+    cache: &ThreadEventCache,
+    root: &EventId,
+) -> Result<Option<usize>, Fault> {
+    let subscribed = cache.subscribe().await;
+    let (events, _updates) = subscribed.map_err(|error| Fault::of(&error))?;
     let has_root = events.iter().any(|event| event.event_id() == Some(root));
-    Some((!has_root).then_some(events.len()))
+    Ok((!has_root).then_some(events.len()))
 }
 
 /// The relation of a file sent in a thread: what the thread's timeline gives
@@ -1584,10 +1600,19 @@ async fn find_event(timeline: &Timeline, event: &EventId) -> Option<bool> {
         .map(|e| e.content().is_unable_to_decrypt())
 }
 
-/// Logs a failed thread command by its name and reason, never its cause.
+/// Logs a failed thread command by its name, its reason and what was
+/// beneath it.
 fn logged(command: &'static str, result: ThreadOutcome) -> ThreadOutcome {
     if let Err(e) = &result {
-        tracing::warn!(name: log_events::ACCOUNT_THREAD_FAILED, command, reason = e.name());
+        let Cause { why, status, code } = fault::cause(e);
+        tracing::warn!(
+            name: log_events::ACCOUNT_THREAD_FAILED,
+            command,
+            reason = e.name(),
+            why,
+            status,
+            code
+        );
     }
     result
 }

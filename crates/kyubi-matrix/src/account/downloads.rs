@@ -51,6 +51,7 @@ use super::previews::{PreviewAnswer, decoded, len, locked, uri};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{FileKind, Keys, RoomKey};
+use crate::fault;
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -367,7 +368,11 @@ impl Downloads {
                 Err(NotFetched::Failed) => "failed",
                 Err(NotFetched::Altered) => "altered",
             };
-            tracing::debug!(name: log_events::ACCOUNT_FILE, outcome);
+            log_events::ended!(
+                !matches!(answer, Err(NotFetched::Failed | NotFetched::Altered)), debug | warn,
+                name: log_events::ACCOUNT_FILE,
+                outcome
+            );
             answer
         });
     }
@@ -559,8 +564,26 @@ pub(super) async fn fetched(
     let fetched = fetcher.fetch_media_content(client, request);
     match tokio::time::timeout(timeout, fetched).await {
         Ok(Ok(bytes)) => Ok(bytes),
-        Ok(Err(error)) if altered(&error) => Err(NotFetched::Altered),
-        Ok(Err(_)) | Err(_) => Err(NotFetched::Failed),
+        Ok(Err(error)) if altered(&error) => {
+            if clicked {
+                fault::failed_by("fetch_file", "altered");
+            }
+            Err(NotFetched::Altered)
+        }
+        // Said only for what the user asked for: servers lose many files, and
+        // what loads by itself shows in its row that it did not (D770).
+        Ok(Err(error)) => {
+            if clicked {
+                fault::failed("fetch_file", &error);
+            }
+            Err(NotFetched::Failed)
+        }
+        Err(_) => {
+            if clicked {
+                fault::failed_by("fetch_file", "timeout");
+            }
+            Err(NotFetched::Failed)
+        }
     }
 }
 

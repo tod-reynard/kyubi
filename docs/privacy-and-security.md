@@ -3960,6 +3960,14 @@ read by outline without seeing their values.
   Events from matrix-sdk and other dependencies pass through the same
   layer and the same redactor, but their names are whatever the
   dependency gives them.
+- **What kyubi's own events say**
+  ([D771](architecture.md#decision-records), *built 2026-12-26*). Only
+  numbers, booleans and words written out in kyubi's source. A failure
+  is told by its kind, its HTTP status and a Matrix error code from a
+  fixed list, never by the error's text. A room is told by a number:
+  each account counts its rooms from 1 as it meets them, afresh at each
+  start. So the log does not show that two accounts share a room, and an
+  equal number means nothing.
 - **Where records go.** By default only into an in-memory ring buffer of
   a fixed number of records, shown in the log view (a table of the
   records in the clear; D155). In-memory logs receive the same memory

@@ -68,6 +68,7 @@ use super::rows::{
     self, Keys, Person, PoolEntry, PoolMark, ReplyPreview, RoomKey, RowKey, SPOILER_TEXT,
     may_hold_spoiler, quoted_text,
 };
+use crate::fault;
 use crate::key_pool::{self, PooledContent, Seat, item_own};
 use crate::log_events;
 
@@ -882,22 +883,31 @@ struct Request {
 /// compare them (matrix-sdk 0.20.1, `room/mod.rs`).
 async fn fetch(room: Option<Room>, event: OwnedEventId) -> Fetched {
     let Some(room) = room else {
+        fault::failed_by("quote_fetch", "unknown_room");
         return Fetched::Failed;
     };
     let once = RequestConfig::new().disable_retry().timeout(ANSWER_WAITS);
     let Ok(answer) = tokio::time::timeout(ANSWER_WAITS, room.event(&event, Some(once))).await
     else {
+        fault::failed_by("quote_fetch", "timeout");
         return Fetched::Failed;
     };
     match answer {
         Ok(found) if found.event_id() == Some(&*event) && found.sender().is_some() => {
             Fetched::Event(Box::new(found))
         }
-        Ok(_) => Fetched::Failed,
-        Err(error) => match error.client_api_error_kind() {
-            Some(ErrorKind::NotFound | ErrorKind::Forbidden) => Fetched::Refused,
-            _ => Fetched::Failed,
-        },
+        Ok(_) => {
+            fault::failed_by("quote_fetch", "another_event");
+            Fetched::Failed
+        }
+        Err(error) => {
+            if let Some(ErrorKind::NotFound | ErrorKind::Forbidden) = error.client_api_error_kind()
+            {
+                return Fetched::Refused;
+            }
+            fault::failed("quote_fetch", &error);
+            Fetched::Failed
+        }
     }
 }
 

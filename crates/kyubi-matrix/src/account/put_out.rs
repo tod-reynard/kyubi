@@ -66,6 +66,7 @@ use super::quiet::Quiet;
 use super::readers::person_in;
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, Person, RoomEntry, RoomKey, out_entry};
+use crate::fault::{self, Fault};
 use crate::log_events;
 use crate::storage::sealed::{Purpose, open, seal};
 use crate::storage::{AcctId, StoreKey};
@@ -433,10 +434,14 @@ impl PutOut {
             .client
             .send(joined_rooms::v3::Request::new())
             .with_request_config(config());
-        let Ok(answer) = request.await else {
-            tracing::warn!(name: log_events::ACCOUNT_ROOMS_CHECKED, answered = false, missing = 0);
-            let _sent = bring.send(Found::All { more: true });
-            return;
+        let answer = match request.await {
+            Ok(answer) => answer,
+            Err(error) => {
+                fault::failed("rooms_check", &error);
+                tracing::warn!(name: log_events::ACCOUNT_ROOMS_CHECKED, answered = false, missing = 0);
+                let _sent = bring.send(Found::All { more: true });
+                return;
+            }
         };
         let keys = &self.parts.keys;
         let number = |room: &RoomId| keys.room(room).0;
@@ -701,15 +706,16 @@ impl PutOut {
         let sealed = serde_json::to_vec(stored)
             .ok()
             .and_then(|json| seal(self.parts.key.as_bytes(), Purpose::PutOut, &json).ok());
-        let written = match sealed {
+        let failure = match sealed {
             Some(bytes) => {
                 let store = self.parts.client.state_store();
-                store.set_custom_value(LIST_KEY, bytes).await.is_ok()
+                let written = store.set_custom_value(LIST_KEY, bytes).await;
+                written.err().map(|error| Fault::of(&error).why)
             }
-            None => false,
+            None => Some("not_sealed"),
         };
-        if !written {
-            tracing::warn!(name: log_events::ACCOUNT_PUT_OUT_UNWRITTEN, "list not written");
+        if let Some(why) = failure {
+            tracing::warn!(name: log_events::ACCOUNT_PUT_OUT_UNWRITTEN, why);
         }
     }
 

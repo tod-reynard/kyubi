@@ -8324,3 +8324,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the inventory and the pinned list on the reasons in the log, slip
+
+- **Check**: clippy and rustdoc over the workspace, `kyubi-matrix`'s
+  `log_events::declared_events_match_the_pinned_list` and `kyubi-e2e`'s
+  `inventory::constructors_appear_only_at_sanctioned_sites`, in the
+  cloud container, before the landing.
+- **Change under test**: the reasons a failure is logged with (D771).
+- **What failed**: links from public docs to private items, a type too
+  long for clippy, three new fields the pinned list did not have, and a
+  test that built its client with the SDK's `MockClientBuilder`, whose
+  name holds the constructor the inventory looks for.
+- **Cause**: only the tests of the changed modules ran while the
+  findings of the review were dealt with.
+- **Bug**: none.
+- **Follow-up**: the test takes its client from the SDK's
+  `logged_in_client`; the list and the docs are right. All four pass.
+- **Model**: Claude Opus 5.6 in Claude Code.

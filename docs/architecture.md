@@ -14169,6 +14169,38 @@ The default filter stays `warn,kyubi=info` (D34). Reason: the default
 log then holds what happened and what went wrong, in few enough lines to
 read, and the filter opens the rest.
 
+### D771. A log event says why, in which room and how long, and never quotes an error (accepted)
+
+The owner asked in the same review (D770) that an event's fields help
+whoever debugs with them. Most failures said only that they had
+happened: a refused request, a timeout and a full disk looked alike. A
+room that did not open left nothing at all.
+
+- **A failure says why.** `why` is a word written out in kyubi's source,
+  such as `connection_refused`, `timeout` or `disk_full`. For an answer
+  of the homeserver, `status` is its HTTP status and `code` its Matrix
+  error code. `kyubi-matrix`'s `fault.rs` makes the three from an
+  error's type, and `kyubi-net`'s `failure.rs` those of the connection.
+- **No text of an error is logged**, since it can hold an address, an ID
+  or what a server wrote. A server may send any text as its code, so
+  only the 40 codes listed in `fault.rs` are written out and the rest
+  are `other`.
+- **A change of state says from what and by what**, in `from`, `state`
+  and `cause`.
+- **What is about a room has its number**, in `room`: the account counts
+  its rooms from 1 as it meets them, afresh at each start. It ties the
+  records of one room together. That two accounts, or two runs, have the
+  same number says nothing.
+- **What can be slow says how long it took**, in `ms`.
+- **An error is not dropped unlogged.** Where the UI is told less than
+  is known, `account.command_failed` says the rest, with the command's
+  name. Two things are left out: an answer that is no failure (D770),
+  and avatars and previews that load by themselves.
+
+Rejected: an error's `Display` behind the redactor, which finds the
+forms it knows (D22) and not a server's free text; and a hash of the
+room's ID, which would show that two accounts are in the same room.
+
 ### D780. A view that belongs in a dock goes back there when it is closed elsewhere (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that a tab moved out of the bottom dock

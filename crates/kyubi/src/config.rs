@@ -219,7 +219,7 @@ pub(crate) fn run(data_root: Option<PathBuf>, command: Command) -> ExitCode {
                 }
                 ExitCode::SUCCESS
             }
-            Err(reason) => refuse(&reason),
+            Err(failed) => refuse(&failed.said),
         };
     }
     let mut settings = match load_settings(&config) {
@@ -299,12 +299,28 @@ pub(crate) fn run(data_root: Option<PathBuf>, command: Command) -> ExitCode {
     }
 }
 
+/// Why the schemas were not written.
+pub(crate) struct SchemasNotWritten {
+    /// For whoever ran the command.
+    said: String,
+    /// For the log, by a word.
+    pub(crate) why: &'static str,
+}
+
 /// Writes every schema a text editor reads beside kyubi's files, and says of
 /// each whether it had changed: the scopes' and the keymap file's.
-pub(crate) fn write_schemas(config: &Path) -> Result<Vec<(String, bool)>, String> {
-    let registry = kyubi_settings::Registry::collect()
-        .map_err(|e| format!("the setting registry is inconsistent: {e}"))?;
-    let said = |e: WriteSchemasError| e.to_string();
+pub(crate) fn write_schemas(config: &Path) -> Result<Vec<(String, bool)>, SchemasNotWritten> {
+    let registry = kyubi_settings::Registry::collect().map_err(|e| SchemasNotWritten {
+        said: format!("the setting registry is inconsistent: {e}"),
+        why: "registry",
+    })?;
+    let said = |e: WriteSchemasError| SchemasNotWritten {
+        said: e.to_string(),
+        why: match &e {
+            WriteSchemasError::Generate(_) => "not_generated",
+            WriteSchemasError::Io { source, .. } => kyubi_net::failure::io_word(source),
+        },
+    };
     let scopes = kyubi_settings::schema::write_schemas(&registry, config).map_err(said)?;
     let mut written: Vec<_> = scopes
         .into_iter()

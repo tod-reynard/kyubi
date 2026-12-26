@@ -28,9 +28,9 @@ pub struct FileWatch {
 }
 
 impl FileWatch {
-    /// Whether every directory asked for is watched.
-    pub const fn whole(&self) -> bool {
-        self.watcher.whole()
+    /// Why a directory that was asked for is not watched, by a word.
+    pub const fn unwatched(&self) -> Option<&'static str> {
+        self.watcher.unwatched()
     }
 }
 

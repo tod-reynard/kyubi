@@ -30,13 +30,14 @@ use matrix_sdk::ruma::api::client::room::get_summary;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::room::JoinRuleSummary;
 use matrix_sdk::ruma::{OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName};
-use matrix_sdk::{Client, Room};
+use matrix_sdk::{Client, HttpError, Room};
 use tokio::sync::oneshot;
 
 use super::links;
 use super::membership::{ASK_WAITS, MembershipError, within};
 use super::read_only::HeldBack;
 use super::rows::{Keys, RoomKey};
+use crate::fault;
 use crate::log_events;
 
 /// A room to ask about, as the window knows it.
@@ -339,13 +340,12 @@ fn held(client: &Client, room: &OwnedRoomId) -> Option<Membership> {
 /// The room's summary, by one request to the account's own homeserver
 /// (inventory row 62). `None` where it gives none: an older server, a room
 /// it cannot find or one it keeps to itself.
-async fn summary(client: &Client, target: &Target) -> Option<get_summary::v1::Response> {
+async fn summary(client: &Client, target: &Target) -> Result<get_summary::v1::Response, HttpError> {
     let request = get_summary::v1::Request::new(target.id.clone(), target.via.clone());
-    let answer = client
+    client
         .send(request)
         .with_request_config(look_config())
-        .await;
-    answer.ok()
+        .await
 }
 
 /// The account's membership of `room` as its homeserver has it now, for a
@@ -355,14 +355,17 @@ pub(super) async fn now_in(client: &Client, room: &Room) -> Option<Membership> {
         id: room.room_id().to_owned().into(),
         via: room.route().await.unwrap_or_default(),
     };
-    stated(summary(client, &target).await?.membership.as_ref())
+    stated(summary(client, &target).await.ok()?.membership.as_ref())
 }
 
 /// What the homeserver says of `target`, and how the account gets in.
 /// Where it says nothing the rule is unknown, and the core answers for
 /// that.
 async fn look(client: &Client, keys: &Keys, target: &Target, join_refused: bool) -> Looked {
-    let Some(read) = summary(client, target).await else {
+    let read = summary(client, target)
+        .await
+        .inspect_err(|error| fault::failed("room_summary", error));
+    let Ok(read) = read else {
         let id = OwnedRoomId::try_from(target.id.clone()).ok();
         let membership = id.as_ref().and_then(|id| held(client, id));
         return Looked {
@@ -430,7 +433,7 @@ async fn send(
         client
             .knock(id.into(), reason, via)
             .await
-            .map_err(|e| MembershipError::of(&e))
+            .map_err(|e| MembershipError::logged("knock", &e))
     })
     .await
     .map(|_room| key)

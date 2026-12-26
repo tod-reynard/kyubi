@@ -121,9 +121,13 @@ fn follow(cx: &mut App) {
     if live.directories.as_ref() == Some(&directories) && !live.replaced {
         return;
     }
-    let watch = file_watch::watch(&directories, cx, heard).ok();
+    let watch = file_watch::watch(&directories, cx, heard);
+    let unwatched = match &watch {
+        Ok(watch) => watch.unwatched(),
+        Err(error) => Some(error.0),
+    };
+    let watch = watch.ok();
     let watched = watch.is_some();
-    let whole = watch.as_ref().is_some_and(FileWatch::whole);
     let live = cx.global_mut::<LiveFiles>();
     live.directories = Some(directories);
     live.replaced = false;
@@ -131,11 +135,8 @@ fn follow(cx: &mut App) {
     if watched {
         live.watch = watch;
     }
-    if !whole {
-        tracing::warn!(
-            name: log_events::CONFIG_FILES_NOT_WATCHED,
-            "configuration files not watched"
-        );
+    if let Some(why) = unwatched {
+        tracing::warn!(name: log_events::CONFIG_FILES_NOT_WATCHED, some = watched, why);
         cx.set_global(FilesRead {
             text: NOT_WATCHED.to_owned(),
             wrong: true,

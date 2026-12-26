@@ -50,6 +50,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::databases::Held as Databases;
+use crate::fault::Fault;
 use crate::log_events;
 
 pub(super) mod content;
@@ -139,16 +140,20 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn failed(stage: &'static str) -> IndexError {
-    tracing::warn!(name: log_events::MESSAGE_INDEX_FAILED, stage);
+fn failed(stage: &'static str, error: &(dyn std::error::Error + 'static)) -> IndexError {
+    failed_by(stage, Fault::of(error).why)
+}
+
+fn failed_by(stage: &'static str, why: &'static str) -> IndexError {
+    tracing::warn!(name: log_events::MESSAGE_INDEX_FAILED, stage, why);
     IndexError
 }
 
 /// [`table::note_behind`], where a failure is logged: nothing else is left to
 /// be done.
 fn noted_behind(dir: &Path, anew: bool) {
-    if table::note_behind(dir, anew).is_err() {
-        let _logged = failed("note");
+    if let Err(error) = table::note_behind(dir, anew) {
+        let _logged = failed("note", &error);
     }
 }
 
@@ -241,7 +246,7 @@ impl Inner {
             {
                 noted_behind(dir, true);
             }
-            failed(stage)
+            failed(stage, &error)
         })
     }
 
@@ -282,7 +287,7 @@ impl Inner {
             this.worked(work(connection), stage)
         })
         .await
-        .map_err(|_ended| failed(stage))?
+        .map_err(|_ended| failed_by(stage, "panicked"))?
     }
 }
 
@@ -317,9 +322,16 @@ impl MessageIndex {
             opened
         })
         .await;
-        let Ok(Ok((connection, how))) = opened else {
-            let _logged = failed("open");
-            return Self::none();
+        let (connection, how) = match opened {
+            Ok(Ok(opened)) => opened,
+            Ok(Err(error)) => {
+                let _logged = failed("open", &error);
+                return Self::none();
+            }
+            Err(_ended) => {
+                let _logged = failed_by("open", "panicked");
+                return Self::none();
+            }
         };
         tracing::info!(
             name: log_events::MESSAGE_INDEX_OPENED,
@@ -467,14 +479,14 @@ impl MessageIndex {
             let kept = locked(&this.readers).pop();
             let mut connection = match kept {
                 Some(connection) => connection,
-                None => table::connect(path).map_err(|_e| failed("read"))?,
+                None => table::connect(path).map_err(|e| failed("read", &e))?,
             };
             let read = this.worked(work(&mut connection), "read")?;
             locked(&this.readers).push(connection);
             Ok(read)
         })
         .await
-        .map_err(|_ended| failed("read"))?
+        .map_err(|_ended| failed_by("read", "panicked"))?
     }
 }
 
@@ -640,7 +652,7 @@ impl Attendant {
         let rules = self
             .client
             .get_room(room)
-            .ok_or_else(|| failed("write"))?
+            .ok_or_else(|| failed_by("write", "unknown_room"))?
             .clone_info()
             .room_version_rules_or_default()
             .redaction;
@@ -712,11 +724,11 @@ impl Attendant {
     async fn stored(&self, room: &RoomId, kind: &str) -> Result<Vec<TimelineEvent>, IndexError> {
         let store = self.client.event_cache_store().lock().await;
         let (EventCacheStoreLockState::Clean(store) | EventCacheStoreLockState::Dirty(store)) =
-            store.map_err(|_locked| failed("stored"))?;
+            store.map_err(|_locked| failed_by("stored", "store_lock"))?;
         store
             .get_room_events(room, Some(kind), None)
             .await
-            .map_err(|_store| failed("stored"))
+            .map_err(|_store| failed_by("stored", "store"))
     }
 }
 
