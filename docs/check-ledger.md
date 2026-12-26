@@ -7197,6 +7197,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the lists name them.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, rustdoc of the buttons of bots, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
+  the cloud container.
+- **Change under test**: the same.
+- **What failed**: the module text of `kyubi-matrix`'s `buttons.rs`
+  linked two items that are not public.
+- **Cause**: rustdoc was run only after everything else.
+- **Bug**: none.
+- **Follow-up**: the two are named without a link.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, mutation pass over bot buttons, wrong check
 
 - **Check**: the independent mutation pass (D84) over component 170.

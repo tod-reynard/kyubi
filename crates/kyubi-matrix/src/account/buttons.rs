@@ -13,9 +13,9 @@
 //!
 //! A press that sends a command goes to the actor as a bot's command does
 //! (`Command::SendToBot`), with a [`Pressed`]. The actor reads the buttons
-//! again and asks the core again before it sends ([`Pressed::now`]). A
+//! again and asks the core again before it sends (`Pressed::now`). A
 //! button's press is under way until the event was sent or has left the send
-//! queue ([`UnderWay`]), and the core says when that is (`reported`).
+//! queue (`UnderWay`), and the core says when that is (`reported`).
 //!
 //! A message that another account's keys opened has no buttons: its row has no
 //! source of this account's.
