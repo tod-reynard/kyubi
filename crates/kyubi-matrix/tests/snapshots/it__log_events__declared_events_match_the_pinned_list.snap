@@ -112,6 +112,9 @@ config.schemas_not_written warn
 config.files_not_watched warn 
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
+decoder.started debug took_ms:number
+decoder.start_failed error failures:number,reason:string
+decoder.ended warn again:boolean,reason:string
 account.preview debug outcome:string
 account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string

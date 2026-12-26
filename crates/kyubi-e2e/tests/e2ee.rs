@@ -245,6 +245,7 @@ impl Account {
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,
             halt: None,
+            decoder: kyubi_decoder::Decoder::in_process(),
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await

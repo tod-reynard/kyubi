@@ -31,7 +31,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TARGET=${CARGO_TARGET_DIR:-$ROOT/target}
 cd "$ROOT"
 
-cargo build --workspace --bin kyubi --features kyubi/automation --profile "$profile" --locked
+cargo build --workspace --bin kyubi --bin kyubi-decoder --features kyubi/automation --profile "$profile" --locked
 exe=""
 if [ -f "$TARGET/$dir/kyubi.exe" ]; then
     exe=.exe
@@ -40,6 +40,8 @@ mkdir -p "$TARGET/kyubi-ctl/bin/$profile"
 # A local build replaces one `just ctl-fetch` installed; its marker goes.
 rm -f "$TARGET/kyubi-ctl/bin/$profile/fetched"
 cp "$TARGET/$dir/kyubi$exe" "$TARGET/kyubi-ctl/bin/$profile/kyubi$exe"
+# kyubi starts it from its own directory, for every received picture (D850).
+cp "$TARGET/$dir/kyubi-decoder$exe" "$TARGET/kyubi-ctl/bin/$profile/kyubi-decoder$exe"
 # The build-ID sidecar: the copy's SHA-256. `launch` notes it in the instance
 # root, and every later kyubi-ctl call adds "stale_build": true while the
 # sidecar names another build than the one running.

@@ -78,6 +78,7 @@ VIAddVersionKey "LegalCopyright" "The Kyubi contributors, GPL-3.0-or-later"
 ; Each file of the program, once.
 !macro EachFile DO
   !insertmacro ${DO} "kyubi.exe"
+  !insertmacro ${DO} "kyubi-decoder.exe"
   !insertmacro ${DO} "kyubi-tor.exe"
   !insertmacro ${DO} "commit"
   !insertmacro ${DO} "kyubi.png"
@@ -89,6 +90,7 @@ VIAddVersionKey "LegalCopyright" "The Kyubi contributors, GPL-3.0-or-later"
 !macro DeleteOfAppInstall
   Delete "$INSTDIR\SHA256SUMS"
   Delete "$INSTDIR\kyubi.pdb"
+  Delete "$INSTDIR\kyubi_decoder.pdb"
   Delete "$INSTDIR\kyubi_tor.pdb"
   ; It knows this one directory. Elsewhere such names are the user's own.
   ${If} $INSTDIR == "$LOCALAPPDATA\Programs\Kyubi"
@@ -105,6 +107,7 @@ VIAddVersionKey "LegalCopyright" "The Kyubi contributors, GPL-3.0-or-later"
     again:
     StrCpy $R0 0
     !insertmacro CheckFree "kyubi.exe"
+    !insertmacro CheckFree "kyubi-decoder.exe"
     !insertmacro CheckFree "kyubi-tor.exe"
     ${If} $R0 == 0
       Return

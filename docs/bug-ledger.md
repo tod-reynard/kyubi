@@ -65,16 +65,16 @@ found is answered under I or V, which would have come before it.
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 53: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B512, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 21: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 8: B1, B91, B251, B457, B759, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 23: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B692, B901, B903, B1023, B1072 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 24: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B692, B863, B901, B903, B1023, B1072 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 14: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012, B1080 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
-| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 11: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
+| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 12: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 21: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 41: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B571, B572, B583, B585, B586, B597, B673, B674, B690, B691, B693, B695, B696, B697, B730, B815, B900, B902, B904, B905, B1070, B1081, B1111, B1114 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 44: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B571, B572, B583, B585, B586, B597, B673, B674, B690, B691, B693, B695, B696, B697, B730, B815, B861, B862, B866, B900, B902, B904, B905, B1070, B1081, B1111, B1114 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 8: B58, B81, B211, B407, B474, B475, B532, B582 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 4: B65, B533, B800, B1041 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 8: B56, B71, B111, B116, B120, B216, B217, B671 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -10806,6 +10806,137 @@ found is answered under I or V, which would have come before it.
   a test yet. The calls now made were tried in five phases of a flash
   and after it had ended.
 - **Fixed by**: this entry's commit.
+
+### B860. 2026-12-23, the decoding process crashes on Linux when files come at once
+
+- **Found by**: `everyone_who_asks_gets_their_own` in
+  `crates/kyubi-decoder/tests/it/pictures.rs`, on its first run. Nothing
+  had landed.
+- **Where**: `kyubi-decoder`'s start and `kyubi-platform`'s
+  `confine_self`, unverified shell.
+- **What goes wrong**: a thread that was started but had not run yet
+  when the process confined itself then makes a system call the filter
+  refuses (`rseq`, in glibc 2.39), and glibc ends the process. 33 of 80
+  processes that were sent twelve files at once died this way.
+- **Since**: the commit before this entry's, on the same branch.
+- **Would have caught it first**: this test, or any that starts the
+  process often under load. No check in place looks for a race with the
+  C library.
+- **Regression test**: the same test. By hand, 160 processes under the
+  same load all answered after the fix.
+- **Fixed by**: this entry's commit: the threads say that they run
+  before the process is confined.
+
+### B861. 2026-12-25, on Linux a decoding process that crashes never ends
+
+- **Found by**: the `shell-reviewer`, before anything landed.
+- **Where**: `kyubi-platform`'s `confined/unix.rs`, unverified shell.
+- **What goes wrong**: Rust's handler for a fault asks the system for
+  its own handling back and runs the fault again. `seccomp` refuses the
+  asking, so the process faults for ever and takes a whole processor
+  core, until kyubi ends it after 15 seconds, or for good where kyubi is
+  gone. `abort` ends in the same loop.
+- **Since**: the process's first version, on the same branch.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), one for each way a process can
+  end, run in the confined process. The tests had a stand-in that ended
+  by itself, unconfined.
+- **Regression test**:
+  `confinement::a_confined_process_that_faults_ends` and
+  `a_confined_process_has_only_so_much_of_the_processor`.
+- **Fixed by**: this entry's commit.
+
+### B862. 2026-12-25, photos of 17 to 50 megapixels do not open in the viewer
+
+- **Found by**: the `shell-reviewer`, before anything landed.
+- **Where**: `kyubi-media`'s `sized.rs`, unverified shell.
+- **What goes wrong**: a picture was resized over a copy of 16 bytes a
+  pixel. In the main process that only took memory. The decoding process
+  has 768 MiB, ended, and the photo was refused.
+- **Since**: pictures go through the decoding process, on the same
+  branch.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)): the largest picture each limit
+  lets through, at every side kyubi asks for, in the real process. They
+  had small files alone.
+- **Regression test**: `pictures::large_photos_are_shown_in_the_viewer`
+  and `sized::tests::it_resizes_as_the_image_crate_does`.
+- **Fixed by**: this entry's commit: the resize goes row by row. A photo
+  of 20 megapixels is resized in 0.37 s where it took 1.28 s (one run
+  each, in a container).
+
+### B863. 2026-12-25, another program can keep a decoding process's pipe open
+
+- **Found by**: the `shell-reviewer`, before anything landed, by
+  reading.
+- **Where**: `kyubi-platform`'s `confined/windows.rs`, unverified shell.
+- **What goes wrong**: Windows gives a new process every handle that is
+  marked for inheriting at that moment. `kyubi-tor`, started while a
+  decoding process is, could get the ends of its pipes. Kyubi would then
+  wait for an answer after it had ended the process. macOS has the same
+  gap between making a pipe and marking it. Not seen to happen.
+- **Since**: the process's first version, on the same branch.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the places that start a
+  process. None is checked so.
+- **Regression test**: none: what would show it is a race of a few
+  microseconds inside the system's calls.
+- **Fixed by**: this entry's commit: `kyubi_platform::starting`.
+
+### B864. 2026-12-25, the decoding process does not try to start a program
+
+- **Found by**: the `shell-reviewer`, before anything landed.
+- **Where**: `kyubi-platform`'s `reach`, unverified shell.
+- **What goes wrong**: the attempt first opens the null device for the
+  program's input. In a confined process that fails, so the start itself
+  is never tried, and a process that could start programs but open no
+  file would be taken for a confined one. The filter did refuse it.
+- **Since**: the process's first version, on the same branch.
+- **Would have caught it first**: the confinement's tests with one
+  measure left out at a time, each of which must be reported. No family
+  covers that, and it does not exist.
+- **Regression test**: none beside the two tests of what is reached;
+  that the call is now made was seen with `strace`.
+- **Fixed by**: this entry's commit: the program gets what the process
+  has.
+
+### B865. 2026-12-25, one account's pictures delay another account's requests
+
+- **Found by**: the `shell-reviewer`, before anything landed.
+- **Where**: `kyubi-matrix`'s `avatars.rs` and `previews.rs`, unverified
+  shell.
+- **What goes wrong**: a request kept its place among an account's four
+  until its file was decoded, and the three processes are shared by all
+  accounts. Pictures made to take long, sent to one account, held up
+  what another account asked its server for, in another profile too. Two
+  servers that work together could see that.
+- **Since**: pictures go through the decoding process, on the same
+  branch.
+- **Would have caught it first**: account timing
+  ([T](#checks-the-entries-call-for)) with slow pictures in one profile.
+  It does not exist.
+- **Regression test**:
+  `pictures::tests::each_account_has_places_of_its_own` holds the
+  account's own places. None holds that a request's place is free before
+  its file is decoded.
+- **Fixed by**: this entry's commit.
+
+### B866. 2026-12-25, a thumbnail is refused for good where no decoding process starts
+
+- **Found by**: the `shell-reviewer`, before anything landed.
+- **Where**: `kyubi-ui`'s `picture.rs`, unverified shell.
+- **What goes wrong**: the thumbnails of modules took "no process starts
+  now" for "this is no picture" and never asked again. Each also kept
+  one of GPUI's few background threads while it waited.
+- **Since**: thumbnails go through the decoding process, on the same
+  branch.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)): each answer of the decoder at
+  each place that asks it.
+- **Regression test**:
+  `picture::tests::a_thumbnail_waits_for_a_decoder`.
+- **Fixed by**: this entry's commit: they are decoded one after another,
+  and asked for again.
 
 ### B880. 2026-12-23, a key file with a passphrase given up stays for good
 

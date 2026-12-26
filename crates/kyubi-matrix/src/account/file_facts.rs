@@ -720,6 +720,10 @@ fn is_redacted(json: &str) -> bool {
 
 /// What a file's bytes say, read on a blocking thread. A parser that
 /// panicked says nothing of the file, which is then not a clean one.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "TODO.md, \"Read what a received file gives away in the decoding process\""
+)]
 async fn read(bytes: Arc<Vec<u8>>) -> Option<Traces> {
     tokio::task::spawn_blocking(move || kyubi_media::traces(&bytes))
         .await

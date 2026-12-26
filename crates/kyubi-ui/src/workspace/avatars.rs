@@ -101,6 +101,10 @@ impl AvatarsUi {
 
     /// Takes an image `account`'s actor fetched. A PNG that does not decode
     /// is dropped, and the initials stay.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "kyubi wrote this PNG from pixels it got from the decoding process"
+    )]
     fn loaded(&mut self, account: usize, avatar: AvatarKey, image: &AvatarImage) {
         let decoded = kyubi_media::prepare(kyubi_media::ImageFormat::Png, &image.0);
         if let Ok(decoded) = decoded {

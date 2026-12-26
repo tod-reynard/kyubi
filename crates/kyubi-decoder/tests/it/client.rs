@@ -1,0 +1,119 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Kyubi's side of the decoding process against one that lies, hangs or
+//! falls over ([verification.md §153](../../../../docs/verification.md),
+//! the shell's half of DC-1 to DC-10).
+
+use std::time::{Duration, Instant};
+
+use kyubi_decoder::{Decoder, Kind, NotDecoded, Program};
+
+/// A decoder whose process reports as `mode` says and does what each file
+/// says.
+fn hostile(mode: &str) -> Decoder {
+    let program = Program::at(env!("CARGO_BIN_EXE_kyubi-decoder-hostile").into())
+        .with_arg(mode)
+        .with_limit(Duration::from_secs(3));
+    Decoder::new(program)
+}
+
+fn ask(decoder: &Decoder, file: &'static str) -> Result<(u32, u32), NotDecoded> {
+    decoder
+        .picture(Kind::Preview, 64, file.as_bytes())
+        .map(|image| image.dimensions())
+}
+
+/// A lie or an end is no picture, and the next file has its answer.
+#[test]
+fn a_process_that_lies_or_ends_costs_only_its_own_file() {
+    let decoder = hostile("honest");
+    assert_eq!(ask(&decoder, "fine"), Ok((1, 1)));
+    for file in [
+        "refuse", "end", "wide", "nothing", "endless", "short", "babble",
+    ] {
+        assert_eq!(ask(&decoder, file), Err(NotDecoded::Refused), "{file}");
+        assert_eq!(ask(&decoder, "fine"), Ok((1, 1)), "after {file}");
+    }
+}
+
+/// Three files are worked on at once, over all accounts, and no more: each
+/// process may take 768 MiB (D850).
+#[test]
+fn three_are_decoded_at_once() {
+    assert_eq!(kyubi_core::decoding::MOST_IN_HAND, 3);
+    let decoder = hostile("honest");
+    let from = Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| assert_eq!(ask(&decoder, "slow"), Ok((1, 1))));
+        }
+    });
+    // Each takes half a second, and the fourth waits for one of the others.
+    assert!(from.elapsed() >= Duration::from_secs(1));
+}
+
+/// What a process writes after its answer reaches nobody.
+#[test]
+fn what_follows_an_answer_is_no_ones() {
+    let decoder = hostile("honest");
+    assert_eq!(ask(&decoder, "more"), Ok((1, 1)));
+    assert_eq!(ask(&decoder, "fine"), Ok((1, 1)));
+}
+
+#[test]
+fn a_process_that_hangs_is_ended() {
+    let decoder = hostile("honest");
+    let from = Instant::now();
+    assert_eq!(ask(&decoder, "hang"), Err(NotDecoded::Refused));
+    let took = from.elapsed();
+    assert!(
+        took >= Duration::from_secs(6),
+        "it was asked twice: {took:?}"
+    );
+    assert!(took < Duration::from_secs(60), "{took:?}");
+    assert_eq!(ask(&decoder, "fine"), Ok((1, 1)));
+}
+
+/// A good picture beside files that end their processes is shown all the
+/// same: each has a process of its own (DC-10).
+#[test]
+fn a_good_picture_survives_its_neighbours() {
+    let decoder = hostile("honest");
+    std::thread::scope(|scope| {
+        let good = scope.spawn(|| ask(&decoder, "slow"));
+        let bad: Vec<_> = (0..6)
+            .map(|_| scope.spawn(|| ask(&decoder, "end")))
+            .collect();
+        assert_eq!(good.join().expect("it answers"), Ok((1, 1)));
+        for bad in bad {
+            assert_eq!(bad.join().expect("it answers"), Err(NotDecoded::Refused));
+        }
+    });
+}
+
+/// A process that does not report, or reports the wrong thing, is handed
+/// nothing, and the next one is not started at once.
+#[test]
+fn a_process_that_is_not_confined_is_handed_nothing() {
+    for mode in ["silent", "old", "reaches", "unknown"] {
+        let decoder = hostile(mode);
+        for _ in 0..3 {
+            assert_eq!(
+                ask(&decoder, "fine"),
+                Err(NotDecoded::Unavailable),
+                "{mode}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_program_that_is_not_there_is_no_picture_yet() {
+    let decoder = Decoder::new(Program::at("/no/such/kyubi-decoder".into()));
+    assert_eq!(ask(&decoder, "fine"), Err(NotDecoded::Unavailable));
+    assert_eq!(
+        ask(&Decoder::default(), "fine"),
+        Err(NotDecoded::Unavailable)
+    );
+}

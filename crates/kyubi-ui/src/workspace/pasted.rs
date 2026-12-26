@@ -239,6 +239,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test decodes a picture it made"
+    )]
     fn a_screenshot_is_opaque_and_a_broken_one_refused() {
         let png = bitmap_as_png(&bitmap(2)).expect("a bitmap reads");
         let item = kyubi_media::prepare(kyubi_media::ImageFormat::Png, &png)

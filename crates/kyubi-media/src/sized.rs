@@ -15,8 +15,9 @@
 //! alpha), so a transparent pixel's colour, usually black, does not bleed
 //! a dark fringe into an edge it borders.
 
-use image::imageops::FilterType;
-use image::{DynamicImage, Rgba32FImage, RgbaImage};
+use std::collections::VecDeque;
+
+use image::RgbaImage;
 
 use crate::MediaError;
 use crate::avatar::{BOUNDS, fit};
@@ -26,7 +27,7 @@ use crate::sniff::sniff;
 /// The filter a picture is made with for drawing: a cubic whose support
 /// covers every source pixel under a screen pixel, sharper than a tent and
 /// without Lanczos's ringing at a hard edge.
-const DRAWN: FilterType = FilterType::CatmullRom;
+const DRAWN: Filter = Filter::CatmullRom;
 
 /// What decoding a message's image for its preview may take: a photo of 50
 /// megapixels, which an encrypted room's sender gives without a thumbnail,
@@ -111,9 +112,8 @@ fn picture_within(
 
 /// `image` at `width` by `height` pixels (each at least 1, and no more than
 /// its own), in premultiplied alpha. What is more than twice the target is
-/// averaged down first: `filter` works in 16 bytes a pixel, too many for a
-/// whole photo.
-pub(crate) fn shrunk(image: RgbaImage, width: u32, height: u32, filter: FilterType) -> RgbaImage {
+/// averaged down first, which is quicker.
+pub(crate) fn shrunk(image: RgbaImage, width: u32, height: u32, filter: Filter) -> RgbaImage {
     let times = (image.width() / width.max(1)).min(image.height() / height.max(1));
     let image = if times > 1 {
         averaged(&image, times)
@@ -157,46 +157,193 @@ pub(crate) fn resample(
     image: &RgbaImage,
     width: u32,
     height: u32,
-    filter: FilterType,
+    filter: Filter,
     fit: Fit,
 ) -> RgbaImage {
     let (width, height) = (width.max(1), height.max(1));
     if image.dimensions() == (width, height) {
         return image.clone();
     }
-    let mut weighed = DynamicImage::ImageRgba8(image.clone()).into_rgba32f();
-    for pixel in weighed.pixels_mut() {
-        let [red, green, blue, alpha] = pixel.0;
-        pixel.0 = [red * alpha, green * alpha, blue * alpha, alpha];
+    let (from_width, from_height) = image.dimensions();
+    if from_width == 0 || from_height == 0 {
+        return RgbaImage::new(width, height);
     }
-    let weighed = DynamicImage::ImageRgba32F(weighed);
-    let sized = match fit {
-        Fit::Exact => weighed.resize_exact(width, height, filter),
-        Fit::Cover => weighed.resize_to_fill(width, height, filter),
-    };
-    unweigh(&sized.into_rgba32f())
+    match fit {
+        Fit::Exact => stretched(image, width, height, filter),
+        Fit::Cover => {
+            let (over_width, over_height) = covering((from_width, from_height), (width, height));
+            let mut sized = stretched(image, over_width, over_height, filter);
+            let (x, y) = ((over_width - width) / 2, (over_height - height) / 2);
+            image::imageops::crop(&mut sized, x, y, width, height).to_image()
+        }
+    }
 }
 
-/// Premultiplied pixels back to straight 8-bit ones. A cubic overshoots at
+/// The smallest size of `from`'s proportions with no side below `to`'s.
+fn covering(from: (u32, u32), to: (u32, u32)) -> (u32, u32) {
+    let wide = u64::from(to.0) * u64::from(from.1) >= u64::from(to.1) * u64::from(from.0);
+    // `edge` scaled by `of` over `by`, rounded, and at least `least`.
+    let scaled = |edge: u32, of: u32, by: u32, least: u32| {
+        let by = u64::from(by);
+        let size = (u64::from(edge) * u64::from(of) + by / 2) / by;
+        u32::try_from(size).unwrap_or(u32::MAX).max(least)
+    };
+    if wide {
+        (to.0, scaled(from.1, to.0, from.0, to.1))
+    } else {
+        (scaled(from.0, to.1, from.1, to.0), to.1)
+    }
+}
+
+/// The filters pictures are resized with.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Filter {
+    /// The cubic of Catmull and Rom.
+    CatmullRom,
+    /// A sinc cut off by a wider one, three pixels to each side.
+    Lanczos3,
+}
+
+impl Filter {
+    /// How far from its middle it reaches, in target pixels.
+    const fn support(self) -> f64 {
+        match self {
+            Self::CatmullRom => 2.,
+            Self::Lanczos3 => 3.,
+        }
+    }
+
+    /// Its weight at `x` target pixels from its middle.
+    fn at(self, x: f64) -> f64 {
+        let x = x.abs();
+        if x >= self.support() {
+            return 0.;
+        }
+        match self {
+            Self::CatmullRom if x < 1. => (1.5 * x - 2.5) * x * x + 1.,
+            Self::CatmullRom => ((-0.5 * x + 2.5) * x - 4.) * x + 2.,
+            Self::Lanczos3 => {
+                let sinc = |x: f64| {
+                    let x = x * std::f64::consts::PI;
+                    if x == 0. { 1. } else { x.sin() / x }
+                };
+                sinc(x) * sinc(x / 3.)
+            }
+        }
+    }
+}
+
+/// What one target pixel takes of a row or a column: the first source pixel
+/// and the weights from it on, whose sum is 1.
+struct Taken {
+    first: usize,
+    weights: Vec<f32>,
+}
+
+/// What each of `to` target pixels takes of `from` source pixels, both at
+/// least 1. `first` never falls from one to the next.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a place within `from`, which is a u32; a weight loses digits alone"
+)]
+fn takes(from: u32, to: u32, filter: Filter) -> Vec<Taken> {
+    let ratio = f64::from(from) / f64::from(to);
+    // Enlarging, a target pixel still takes what the filter spans.
+    let spread = ratio.max(1.);
+    let reach = filter.support() * spread;
+    (0..to)
+        .map(|at| {
+            let middle = (f64::from(at) + 0.5) * ratio;
+            let first = ((middle - reach).floor().max(0.) as u32).min(from - 1);
+            let last = ((middle + reach).ceil() as u32).clamp(first + 1, from);
+            let weights: Vec<f64> = (first..last)
+                .map(|source| filter.at((f64::from(source) + 0.5 - middle) / spread))
+                .collect();
+            let sum: f64 = weights.iter().sum();
+            Taken {
+                first: first as usize,
+                weights: weights.iter().map(|w| (w / sum) as f32).collect(),
+            }
+        })
+        .collect()
+}
+
+/// The weighed sum of what `pixels` gives.
+fn sum<'a>(weights: &[f32], pixels: impl Iterator<Item = &'a [f32; 4]>) -> [f32; 4] {
+    let mut sums = [0_f32; 4];
+    for (weight, pixel) in weights.iter().zip(pixels) {
+        for (sum, value) in sums.iter_mut().zip(pixel) {
+            *sum += value * weight;
+        }
+    }
+    sums
+}
+
+/// `image`, which has pixels, at exactly `width` by `height`, each at least
+/// one. It goes row by row and keeps only the rows one target row takes: the
+/// 16 bytes a pixel it works in are, for a whole photo, more than the
+/// decoding process has (B862).
+fn stretched(image: &RgbaImage, width: u32, height: u32, filter: Filter) -> RgbaImage {
+    let across = takes(image.width(), width, filter);
+    let down = takes(image.height(), height, filter);
+    let mut source = image.rows();
+    let mut weighed: Vec<[f32; 4]> = Vec::with_capacity(image.width() as usize);
+    // The rows from `top` on, as wide as the target.
+    let mut rows: VecDeque<Vec<[f32; 4]>> = VecDeque::new();
+    let mut top = 0;
+    let mut out = Vec::with_capacity(4 * width as usize * height as usize);
+    for Taken { first, weights } in &down {
+        while top < *first {
+            // A target row may take none of what lies between it and the one
+            // before.
+            if rows.pop_front().is_none() {
+                let _unused = source.next();
+            }
+            top += 1;
+        }
+        while rows.len() < weights.len()
+            && let Some(row) = source.next()
+        {
+            weighed.clear();
+            weighed.extend(row.map(|pixel| weigh(*pixel)));
+            let narrow = across
+                .iter()
+                .map(|Taken { first, weights }| sum(weights, weighed.iter().skip(*first)));
+            rows.push_back(narrow.collect());
+        }
+        for x in 0..width as usize {
+            let column = rows.iter().filter_map(|row| row.get(x));
+            out.extend(unweigh(sum(weights, column)).0);
+        }
+    }
+    RgbaImage::from_raw(width, height, out).unwrap_or_else(|| RgbaImage::new(width, height))
+}
+
+/// A pixel in premultiplied alpha, each part a fraction.
+fn weigh(pixel: image::Rgba<u8>) -> [f32; 4] {
+    let [red, green, blue, alpha] = pixel.0.map(|part| f32::from(part) / 255.);
+    [red * alpha, green * alpha, blue * alpha, alpha]
+}
+
+/// A premultiplied pixel back to a straight 8-bit one. A cubic overshoots at
 /// an edge, so alpha is clamped to `0..=1` and each colour to at most its
 /// alpha before dividing.
-fn unweigh(image: &Rgba32FImage) -> RgbaImage {
-    RgbaImage::from_fn(image.width(), image.height(), |x, y| {
-        let [red, green, blue, alpha] = image.get_pixel(x, y).0;
-        let alpha = if alpha.is_finite() {
-            alpha.clamp(0., 1.)
+fn unweigh(pixel: [f32; 4]) -> image::Rgba<u8> {
+    let [red, green, blue, alpha] = pixel;
+    let alpha = if alpha.is_finite() {
+        alpha.clamp(0., 1.)
+    } else {
+        0.
+    };
+    let colour = |weighed: f32| {
+        if alpha <= 0. || !weighed.is_finite() {
+            0
         } else {
-            0.
-        };
-        let colour = |weighed: f32| {
-            if alpha <= 0. || !weighed.is_finite() {
-                0
-            } else {
-                to_byte(weighed.clamp(0., alpha) / alpha)
-            }
-        };
-        image::Rgba([colour(red), colour(green), colour(blue), to_byte(alpha)])
-    })
+            to_byte(weighed.clamp(0., alpha) / alpha)
+        }
+    };
+    image::Rgba([colour(red), colour(green), colour(blue), to_byte(alpha)])
 }
 
 /// A fraction in `0..=1` as a byte, rounded to the nearest.
@@ -229,10 +376,15 @@ mod model_check {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test decodes a picture it made"
+)]
 mod tests {
+    use image::imageops::FilterType;
     use image::{DynamicImage, ImageFormat as Codec, Rgba, RgbaImage};
 
-    use super::{averaged, cover, inside, picture, preview};
+    use super::{Filter, Fit, averaged, cover, inside, picture, preview, resample};
     use crate::MediaError;
     use crate::decode::{Bounds, ImageFormat, dimensions, prepare_within};
     use crate::parts::webp_claims_fit;
@@ -256,6 +408,65 @@ mod tests {
                 sized.pixels().all(|p| p.0 == [10, 200, 30, 255]),
                 "{width}x{height}"
             );
+        }
+    }
+
+    /// Every pixel is what the `image` crate's resize gives over the whole
+    /// picture in premultiplied alpha, which takes 16 bytes a pixel (B862).
+    #[test]
+    fn it_resizes_as_the_image_crate_does() {
+        let mut state = 1_u32;
+        let mut any = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state.to_be_bytes()[0]
+        };
+        // Half of it opaque, and the rest anything but nearly transparent,
+        // where one step of alpha is many of a colour.
+        let noise = RgbaImage::from_fn(97, 61, |x, _| {
+            let alpha = if x % 2 == 0 { 255 } else { any() | 0x40 };
+            Rgba([any(), any(), any(), alpha])
+        });
+        let mut weighed = DynamicImage::ImageRgba8(noise.clone()).into_rgba32f();
+        for pixel in weighed.pixels_mut() {
+            let [red, green, blue, alpha] = pixel.0;
+            pixel.0 = [red * alpha, green * alpha, blue * alpha, alpha];
+        }
+        let weighed = DynamicImage::ImageRgba32F(weighed);
+        for (ours, theirs) in [
+            (Filter::CatmullRom, FilterType::CatmullRom),
+            (Filter::Lanczos3, FilterType::Lanczos3),
+        ] {
+            for (width, height) in [
+                (96, 60),
+                (50, 40),
+                (13, 47),
+                (7, 5),
+                (1, 1),
+                (97, 3),
+                (150, 20),
+                (201, 133),
+            ] {
+                for (fit, theirs) in [
+                    (Fit::Exact, weighed.resize_exact(width, height, theirs)),
+                    (Fit::Cover, weighed.resize_to_fill(width, height, theirs)),
+                ] {
+                    let ours = resample(&noise, width, height, ours, fit);
+                    let theirs = theirs.into_rgba32f();
+                    assert_eq!(ours.dimensions(), theirs.dimensions());
+                    for (ours, theirs) in ours.pixels().zip(theirs.pixels()) {
+                        let [red, green, blue, alpha] = theirs.0;
+                        let alpha = alpha.clamp(0., 1.);
+                        for (ours, theirs) in ours.0.into_iter().zip([red, green, blue]) {
+                            let theirs = theirs.clamp(0., alpha) / alpha.max(0.01) * 255.;
+                            assert!(
+                                (f32::from(ours) - theirs).abs() <= 1.5,
+                                "{width}x{height}: {ours} for {theirs}"
+                            );
+                        }
+                        assert!((f32::from(ours.0[3]) - alpha * 255.).abs() <= 1.);
+                    }
+                }
+            }
         }
     }
 
