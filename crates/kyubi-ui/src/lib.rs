@@ -63,7 +63,6 @@ mod module_rows;
 mod name_rank_tests;
 pub mod notify;
 pub mod os_contrast;
-pub mod os_window;
 pub mod paint;
 pub mod palette;
 pub mod paste_check;

@@ -32,6 +32,7 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
+use kyubi_matrix::account::reactions::unicode_emoji;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
@@ -45,9 +46,7 @@ use crate::assets::{Icon, icon};
 use crate::emoji_table::{self, TONES};
 use crate::live_region;
 use crate::snapshot::EmojiPickerSnap;
-use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
-};
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 
 /// The picker's actions.
 pub mod actions {
@@ -712,7 +711,7 @@ impl EmojiPicker {
                 .aria_label(heading.clone())
                 .h(scaled(CELL))
                 .px(scaled(6.))
-                .pb(spaced(4.))
+                .pb(scaled(4.))
                 .flex()
                 .items_end()
                 .text_size(scaled(11.5))
@@ -833,7 +832,7 @@ impl EmojiPicker {
             .items_center()
             .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.accent)
             .child(icon(Icon::Search, 14.).text_color(t.text_muted))
             .child(div().flex_1().child(Input::new(&self.filter)))
@@ -1001,7 +1000,7 @@ impl EmojiPicker {
                             },
                         )
                     })
-                    .child(icon(face, 14.))
+                    .child(icon(face, 14.).text_color(if here { t.text } else { t.text_muted }))
                     .child(name)
             }))
     }
@@ -1033,7 +1032,7 @@ impl EmojiPicker {
             .flex_row()
             .items_center()
             .gap(scaled(10.))
-            .border_t(OUTLINE)
+            .border_t_1()
             .border_color(t.divider)
             .map(|d| match selected {
                 // The rest is spoken as the choice moves.
@@ -1185,11 +1184,11 @@ impl Render for EmojiPicker {
             .flex_col()
             .gap(scaled(6.))
             .rounded(RADIUS_OVERLAY)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .bg(t.overlay)
             .text_color(t.text)
-            .floats()
+            .shadow_lg()
             .children(sides)
             .child(
                 div()
@@ -1228,7 +1227,17 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let workspace = cx.entity().downgrade();
-        let (recent, tone) = (self.recent_emoji.clone(), self.emoji_tone);
+        // Behind what was picked in this window, what the account sends most
+        // (D515).
+        let mut recent = self.recent_emoji.clone();
+        let used = self.accounts.get(at.account).map(|m| m.most_used.iter());
+        for emoji in used.into_iter().flatten().filter_map(|k| unicode_emoji(k)) {
+            let plain = emoji_table::toned(emoji, 0);
+            if !recent.contains(&plain) {
+                recent.push(plain);
+            }
+        }
+        let tone = self.emoji_tone;
         let tokens = self.tokens.clone();
         // The packs known by now are listed at once, and the picker gets the
         // rest as they come.

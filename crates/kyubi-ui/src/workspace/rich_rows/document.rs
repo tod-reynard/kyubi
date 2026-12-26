@@ -27,7 +27,7 @@ use super::super::Workspace;
 use super::super::text_select::{self, Picked};
 use super::{Block, BlockKind, Prepared, Presses, Spot, draw_table, prepare_within, steps};
 use crate::syntax::FILE_TIME;
-use crate::theme::{Tokens, scaled, spaced};
+use crate::theme::{Tokens, scaled};
 
 /// The widest a line of it is drawn: longer ones are hard to read.
 const COLUMN: f32 = 760.;
@@ -286,8 +286,8 @@ impl Workspace {
             .flex_row()
             .justify_center()
             .px(scaled(16.))
-            .pt(spaced(above))
-            .pb(spaced(if ix + 1 == document.len() { 24. } else { 0. }))
+            .pt(scaled(above))
+            .pb(scaled(if ix + 1 == document.len() { 24. } else { 0. }))
             .child(
                 div()
                     .w_full()

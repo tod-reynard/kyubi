@@ -306,7 +306,7 @@ fn instance(section: &Section, key: &str, value: &Value) -> Value {
     node
 }
 
-pub(crate) fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> WriteError {
+fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> WriteError {
     move |source| WriteError::Io { step, source }
 }
 
@@ -317,7 +317,7 @@ fn hash(text: &str) -> u64 {
 }
 
 /// The file's current text, or `None` if it does not exist.
-pub(crate) fn read_text(path: &Path) -> Result<Option<String>, WriteError> {
+fn read_text(path: &Path) -> Result<Option<String>, WriteError> {
     match std::fs::read(path) {
         Ok(bytes) => String::from_utf8(bytes)
             .map(Some)
@@ -330,7 +330,7 @@ pub(crate) fn read_text(path: &Path) -> Result<Option<String>, WriteError> {
 /// Writes `text` over `path` atomically: a temporary file in the same
 /// directory, synced, then renamed over the target. A symlink's target is
 /// written, and the old file's permissions are kept.
-pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), WriteError> {
+fn write_atomic(path: &Path, text: &str) -> Result<(), WriteError> {
     let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     let target = if is_link {
         std::fs::canonicalize(path).map_err(io("symlink resolution"))?

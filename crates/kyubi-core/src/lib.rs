@@ -138,6 +138,9 @@
 //! its first bytes, which of its frames is read next, and what a run does with
 //! its own ([`log_file`]). For the reactions to a message: which keys are shown
 //! as one, who is counted for it, and what a press on one does ([`reactions`]).
+//! For the quick reactions: which are offered and which one a key sends, how
+//! the most used are counted, and the moves in a menu with a row of them
+//! ([`quick_reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -163,6 +166,10 @@
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
+//!
+//! For the address that a homeserver saw: whether a line on the internet can
+//! have it, what a table says of it, which word its network gets, and which
+//! networks the user marked as their home network ([`address_facts`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -199,6 +206,8 @@ pub mod account_state;
 pub mod action_answer;
 
 pub mod add_account;
+
+pub mod address_facts;
 
 pub mod announce;
 
@@ -305,6 +314,7 @@ pub mod palette;
 pub mod person;
 
 pub mod pins;
+
 pub mod playing;
 
 pub mod poll;
@@ -312,6 +322,8 @@ pub mod poll;
 pub mod privacy_audit;
 
 pub mod profiles;
+
+pub mod quick_reactions;
 
 pub mod quiet;
 
@@ -345,8 +357,6 @@ pub mod saved_layouts;
 
 pub mod sealed_settings;
 
-pub mod see_through;
-
 pub mod send;
 
 pub mod send_queue;
@@ -363,8 +373,6 @@ pub mod status_bar;
 
 pub mod storage;
 
-pub mod strong_scheme;
-
 pub mod switch;
 
 pub mod switcher;
@@ -376,8 +384,6 @@ pub mod text_file;
 pub mod taskbar;
 
 pub mod theme;
-
-pub mod theme_lookup;
 
 pub mod thread_rules;
 

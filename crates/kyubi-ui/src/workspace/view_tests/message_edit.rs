@@ -30,6 +30,7 @@ use tokio::sync::oneshot;
 use super::super::Workspace;
 use super::super::context_menu_tests::{click, drawn, pick, right_click};
 use super::super::layouts::EDIT_ENDED;
+use super::super::one_place_tests::only_when_asked;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
 use super::super::read_only::REFUSED;
 use super::super::unsent::said;
@@ -145,7 +146,7 @@ fn edit_to(text: &str) -> Change {
 }
 
 /// The account's own text message `key`.
-fn own(key: u64) -> TimelineRow {
+pub(super) fn own(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
     row.own = true;
     row.source = Some(Arc::new(RowSource {
@@ -953,6 +954,156 @@ fn an_edit_left_behind_ends(cx: &mut TestAppContext) {
     assert_eq!(sent(&changes), []);
 }
 
+/// Room 1 as the preview, where message 1 is edited to say "better" over a
+/// draft.
+fn edited_preview(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    cx.dispatch_action(actions::OpenNavigator);
+    show(workspace, cx, 1);
+    let rows = vec![own(1)].into_iter().collect();
+    feed(workspace, cx, vec![VectorDiff::Reset { values: rows }]);
+    cx.simulate_keystrokes("i");
+    cx.simulate_input("half a thought");
+    cx.simulate_keystrokes("escape");
+    select(workspace, cx, 1);
+    cx.simulate_keystrokes("e ctrl-a");
+    cx.simulate_input("better");
+    cx.run_until_parked();
+}
+
+/// Goes to room `room` as a click on it does, and gives its panel.
+fn show(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, room: u64) -> PanelId {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.preview_room(0, RoomKey(room), true, window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.layout.panels().len(), 2, "the navigator and the room");
+        ws.layout.focused_panel()
+    })
+}
+
+/// Where only asking makes a tab, an edit waits in its room while another
+/// takes the room's place, follows its message to another row, and goes on
+/// when the room is back, with the draft it had put aside behind it.
+#[gpui::test]
+fn an_edit_waits_in_its_room(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    edited_preview(&workspace, cx);
+    let other = show(&workspace, cx, 2);
+    assert_eq!(state(&workspace, cx, other).0, None);
+    assert_eq!(draft(&workspace, cx, other, false), "");
+    workspace.update(cx, |ws, _| {
+        let carried = std::iter::once((1, 9)).collect();
+        ws.edits.carry(0, RoomKey(1), &carried);
+    });
+    let back = show(&workspace, cx, 1);
+    assert_eq!(state(&workspace, cx, back).0, Some(9));
+    assert_eq!(draft(&workspace, cx, back, false), "better");
+    cx.simulate_keystrokes("i enter");
+    cx.run_until_parked();
+    assert_eq!(sent(&changes), [(None, 9, edit_to("better"), false)]);
+    assert_eq!(state(&workspace, cx, back).0, None);
+    assert_eq!(draft(&workspace, cx, back, false), "half a thought");
+}
+
+/// An edit that was sent before another room took the place is over once it
+/// is queued, and waits on when it is refused. One in a preview that the
+/// user closes ends with it.
+#[gpui::test]
+fn an_edit_left_on_its_way_ends_with_its_answer(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (handle, _, owed) = Changing::slow();
+    let (workspace, cx) = workspace(cx, handle);
+    let answer = |cx: &mut VisualTestContext, answer| {
+        let done = owed.lock().expect("the answers").pop();
+        let _heard = done.expect("an edit waits for its answer").send(answer);
+        cx.run_until_parked();
+    };
+    edited_preview(&workspace, cx);
+    cx.simulate_keystrokes("enter");
+    show(&workspace, cx, 2);
+    answer(cx, Err(SendError::NotEditable));
+    let back = show(&workspace, cx, 1);
+    assert_eq!(state(&workspace, cx, back).0, Some(1));
+    assert_eq!(draft(&workspace, cx, back, false), "better");
+
+    cx.simulate_keystrokes("i enter");
+    show(&workspace, cx, 2);
+    answer(cx, Ok(()));
+    let back = show(&workspace, cx, 1);
+    assert_eq!(state(&workspace, cx, back).0, None);
+    assert_eq!(draft(&workspace, cx, back, false), "half a thought");
+
+    select(&workspace, cx, 1);
+    cx.simulate_keystrokes("e");
+    cx.run_until_parked();
+    cx.dispatch_action(actions::Close);
+    cx.run_until_parked();
+    let back = show(&workspace, cx, 1);
+    assert_eq!(state(&workspace, cx, back).0, None, "closed, so ended");
+}
+
+/// Another account in the same room gets nothing of an edit that waits, and
+/// an account that is removed takes its edit with it.
+#[gpui::test]
+fn an_edit_waits_for_its_own_account(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (one, _) = Changing::start(false, false);
+    let (two, _) = Changing::start(false, false);
+    let (workspace, cx) = workspace_of(cx, vec![one, two]);
+    edited_preview(&workspace, cx);
+    let look = |cx: &mut VisualTestContext, account| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.show_room(account, RoomKey(1), window, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).layout.focused_panel())
+    };
+    let other = look(cx, 1);
+    assert_eq!(state(&workspace, cx, other).0, None);
+    assert_eq!(draft(&workspace, cx, other, false), "");
+    let back = look(cx, 0);
+    assert_eq!(state(&workspace, cx, back).0, Some(1));
+    assert_eq!(draft(&workspace, cx, back, false), "better");
+
+    let _other = look(cx, 1);
+    workspace.update(cx, |ws, cx| {
+        assert!(ws.edits.waits_in(0, RoomKey(1)));
+        ws.account_removed(0, cx);
+        assert!(!ws.edits.waits_in(0, RoomKey(1)));
+    });
+}
+
+/// A room that is open in a tab too is gone to there, so the edit goes on
+/// there when the preview makes way.
+#[gpui::test]
+fn an_edit_goes_on_in_the_rooms_other_tab(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    edited_preview(&workspace, cx);
+    let preview = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let tab = split(&workspace, cx);
+    assert_eq!(draft(&workspace, cx, tab, false), "half a thought");
+    workspace.update_in(cx, |ws, window, cx| {
+        assert!(ws.layout.is_preview(preview) && !ws.layout.is_preview(tab));
+        ws.preview_room(0, RoomKey(2), true, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(state(&workspace, cx, tab).0, Some(1));
+    assert_eq!(draft(&workspace, cx, tab, false), "better");
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.activate_panel(tab.raw(), window, cx);
+    });
+    cx.simulate_keystrokes("i enter");
+    cx.run_until_parked();
+    assert_eq!(sent(&changes), [(None, 1, edit_to("better"), false)]);
+    assert_eq!(draft(&workspace, cx, tab, false), "half a thought");
+}
+
 /// A deletion that has to be confirmed after another layout was opened asks
 /// in no panel of it, whatever that panel's number is.
 #[gpui::test]
@@ -1168,6 +1319,9 @@ fn hidden_text_stays_hidden(cx: &mut TestAppContext) {
     assert_eq!(sent(&changes), [(None, 1, edit, false)]);
 }
 
+/// The number of a request that has not failed and takes long.
+const LATE: u64 = 99;
+
 /// Has the account say that request `id` of room 1, which does `what`, was
 /// refused, or that nothing holds the room back.
 fn hold(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, held: Option<(u64, What)>) {
@@ -1178,8 +1332,8 @@ fn hold(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, held: Option<
                 held: held.map(|(id, what)| Held {
                     id,
                     what,
-                    why: SendFailure::Other,
-                    retried: what == What::Unknown,
+                    why: (id != LATE).then_some(SendFailure::Other),
+                    retried: what == What::Unknown || id == LATE,
                 }),
             });
         }
@@ -1273,6 +1427,33 @@ fn what_was_not_sent_is_sent_again_or_given_up(cx: &mut TestAppContext) {
             (None, 0, Change::GiveUp { held: 7 }, true),
         ]
     );
+}
+
+/// D794: what takes long and has not failed is said with no way out, by
+/// button or key.
+#[gpui::test]
+fn what_takes_long_is_said_without_a_way_out(cx: &mut TestAppContext) {
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx, vec![own(1)], false);
+    hold(&workspace, cx, Some((LATE, What::Deletion)));
+    assert_eq!(unsent(&workspace, cx, panel), Some("deletion"));
+    assert_eq!(
+        bar(&workspace, cx),
+        "A message is still being deleted. Kyubi keeps trying. What you write after it waits."
+    );
+    let offered = cx.update(|window, cx| {
+        let all = Pressables::drawn(window, cx);
+        all.iter().any(|d| d.id.contains(".unsent."))
+    });
+    assert!(!offered);
+    for keys in ["g a", "g x"] {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+    }
+    assert_eq!(sent(&changes), []);
+    hold(&workspace, cx, None);
+    assert_eq!(unsent(&workspace, cx, panel), None);
 }
 
 /// A room has one queue for its timeline and its threads, so a thread's

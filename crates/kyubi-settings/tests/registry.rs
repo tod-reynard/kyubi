@@ -45,6 +45,7 @@ fn inventory_collects_every_first_setting() {
         "broadcast.confirm_accounts",
         "broadcast.preselect",
         "privacy.device_name",
+        "privacy.expect_vpn",
         "privacy.media.autoload",
         "privacy.media.autoload_other_servers",
         "privacy.media.check_own",
@@ -154,6 +155,7 @@ fn defaults_are_the_documented_ones() {
         ("broadcast.confirm_accounts", json!("ask")),
         ("broadcast.preselect", json!("room")),
         ("privacy.device_name", json!("")),
+        ("privacy.expect_vpn", json!(false)),
         ("privacy.media.autoload", json!("joined")),
         ("privacy.media.autoload_other_servers", json!(true)),
         ("privacy.media.check_own", json!("downloaded")),
@@ -740,5 +742,10 @@ fn free_text_says_whether_it_identifies_someone() {
             identifying.push(meta.key);
         }
     }
-    assert_eq!(identifying, ["accounts.marker_tag", "privacy.device_name"]);
+    let pinned = [
+        "accounts.marker_tag",
+        "privacy.device_name",
+        "timeline.quick_reactions",
+    ];
+    assert_eq!(identifying, pinned);
 }

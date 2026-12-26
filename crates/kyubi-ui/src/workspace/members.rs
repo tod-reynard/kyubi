@@ -108,7 +108,7 @@ use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::palette::fold;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, row_height, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The view name in accessibility IDs, and its key context.
 pub(super) const MEMBERS_VIEW: &str = "members";
@@ -469,9 +469,7 @@ const fn role_heading(role: MemberRole) -> &'static str {
 }
 
 /// How high one line of a members list is, in design pixels.
-fn member_line() -> f32 {
-    row_height(38., 30.)
-}
+const MEMBER_LINE: f32 = 38.;
 
 impl Default for PanelState {
     fn default() -> Self {
@@ -1487,7 +1485,7 @@ impl Workspace {
                     Ok(Ok(_)) if !this.still_asking(asked) => {}
                     Ok(Ok(room)) => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                     }
                     // The question is of the panel's account.
                     Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
@@ -1594,7 +1592,7 @@ impl Workspace {
                     }
                     Ok(Ok(room)) => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                     }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
@@ -1692,9 +1690,9 @@ impl Workspace {
     fn role_line(&self, role: MemberRole, count: usize) -> AnyElement {
         div()
             .w_full()
-            .h(scaled(member_line()))
+            .h(scaled(MEMBER_LINE))
             .px(scaled(12.))
-            .pb(spaced(3.))
+            .pb(scaled(3.))
             .flex()
             .flex_row()
             .items_end()
@@ -1804,7 +1802,7 @@ impl Workspace {
             .menu_of(Subject::Member { panel, member: key })
             .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
             .cursor_pointer()
-            .h(scaled(member_line()))
+            .h(scaled(MEMBER_LINE))
             .mx(scaled(6.))
             .px(scaled(6.))
             .flex()
@@ -1827,16 +1825,11 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(RADIUS_SMALL)
-                        .border(OUTLINE)
+                        .rounded(scaled(3.))
+                        .border_1()
                         .border_color(if marked { t.accent } else { t.border })
                         .when(marked, |d| {
-                            d.child(
-                                div()
-                                    .size(scaled(6.))
-                                    .rounded(crate::theme::shape::Corner::Small(1.))
-                                    .bg(t.accent),
-                            )
+                            d.child(div().size(scaled(6.)).rounded(scaled(1.)).bg(t.accent))
                         }),
                 )
             })
@@ -1986,7 +1979,7 @@ impl Workspace {
                 .aria_label(text)
                 .accessibility_id(format!("{id}.{part}"))
                 .px(scaled(12.))
-                .py(spaced(6.))
+                .py(scaled(6.))
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
                 .child(text)
@@ -2018,7 +2011,7 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .border_b(OUTLINE)
+                    .border_b_1()
                     .border_color(t.divider)
                     .child(
                         div()
@@ -2192,7 +2185,7 @@ impl Workspace {
                 )
                 .cursor_pointer()
                 .px(scaled(6.))
-                .py(spaced(2.))
+                .py(scaled(2.))
                 .rounded(RADIUS_CONTROL)
                 .text_size(scaled(11.))
                 .text_color(if on || waits { t.text } else { t.text_muted })
@@ -2263,7 +2256,7 @@ impl Workspace {
                 .items_center()
                 .gap(scaled(5.))
                 .rounded(RADIUS_CONTROL)
-                .border(OUTLINE)
+                .border_1()
                 .border_color(t.divider)
                 .child(
                     div()

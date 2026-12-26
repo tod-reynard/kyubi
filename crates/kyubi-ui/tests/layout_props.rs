@@ -17,6 +17,8 @@ use kyubi_core::layout::{
 };
 use proptest::prelude::*;
 
+#[path = "core/address_facts.rs"]
+mod address_facts;
 #[path = "layout/background.rs"]
 mod background;
 #[path = "core/do_answers.rs"]
@@ -37,6 +39,8 @@ mod jumps;
 mod playing;
 #[path = "layout/profiles.rs"]
 mod profiles;
+#[path = "core/quiet_props.rs"]
+mod quiet_props;
 #[path = "core/received.rs"]
 mod received;
 #[path = "layout/refusals.rs"]
@@ -51,6 +55,8 @@ mod row_readers;
 mod settings_search;
 #[path = "core/space_order.rs"]
 mod space_order;
+#[path = "core/status_bar_props.rs"]
+mod status_bar_props;
 #[path = "core/text_file.rs"]
 mod text_file;
 #[path = "layout/thread_places.rs"]

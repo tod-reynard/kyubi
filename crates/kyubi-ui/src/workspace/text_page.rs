@@ -42,9 +42,9 @@ use super::rich_rows::document::{self, Document};
 use super::status::StatusLine;
 use super::text_line::line;
 use super::text_select::{self, Picked, Said, Selectable};
+use crate::assets::MONO;
 use crate::clipboard;
 use crate::syntax::{self, FILE_TIME, Syntax};
-use crate::theme::fonts::code;
 use crate::theme::{Tokens, scaled};
 
 /// The size of the text, and the height of a row.
@@ -83,7 +83,7 @@ impl Width {
         let texts = window.text_system();
         let size = scaled(TEXT).to_pixels(rem);
         let advance = texts
-            .em_advance(texts.resolve_font(&font(code())), size)
+            .em_advance(texts.resolve_font(&font(MONO)), size)
             .map_or(f32::from(size) * 0.6, f32::from);
         Self {
             all: f32::from(window.viewport_size().width) - sides - edges,
@@ -644,7 +644,7 @@ impl MediaViewer {
             )
             .size_full()
             .track_scroll(&scroll)
-            .font_family(code())
+            .font_family(MONO)
             .text_size(scaled(TEXT))
             .line_height(scaled(ROW));
             (

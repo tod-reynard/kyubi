@@ -39,7 +39,7 @@ use crate::a11y::shortcut;
 use crate::accounts;
 use crate::assets::{Icon, MONO};
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The card's own actions, bound while it is open.
 pub mod actions {
@@ -464,7 +464,7 @@ impl Workspace {
             .flex_col()
             .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .bg(t.surface_raised)
             .child(

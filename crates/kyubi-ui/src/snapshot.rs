@@ -722,8 +722,6 @@ pub enum ModelSnap {
     Inbox(crate::workspace::InboxSnap),
     /// The privacy dashboard (D590).
     Privacy(crate::workspace::PrivacySnap),
-    /// The theme editor.
-    ThemeEditor(crate::workspace::ThemeEditorSnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.
@@ -1345,7 +1343,8 @@ pub struct CompletionSnap {
 pub struct UnsentSnap {
     /// `message`, `edit`, `deletion`, `reaction`, `vote` or `unknown`.
     pub what: &'static str,
-    /// Why it was not sent, as a row names it.
+    /// Why it was not sent, as a row names it, or `none` where it has not
+    /// failed and takes long (D794).
     pub failure: &'static str,
     /// Whether the account sends it again by itself.
     pub retried: bool,

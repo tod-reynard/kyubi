@@ -64,12 +64,12 @@ use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text, UNNAMED_PERSON};
-use crate::assets::{Icon, MONO};
+use crate::assets::{Icon, MONO, icon};
 use crate::clipboard;
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const PERSON_VIEW: &str = "person";
@@ -481,6 +481,8 @@ impl Workspace {
         } else {
             OpenKind::Target
         };
+        // An invitation's page may have the person followed with no view.
+        let viewed = self.person.views.keys().any(|(_, shown)| *shown == whom);
         if self
             .edited(window, cx, |l| l.open(from, facts, kind))
             .is_none()
@@ -499,7 +501,7 @@ impl Workspace {
                     .people
                     .insert(whom, Followed::Asked(Cause::Opened));
             }
-            Some(Followed::Read(details)) if details.profile_asked == Asked::No => {
+            Some(Followed::Read(details)) if !viewed || details.profile_asked == Asked::No => {
                 self.ask_person(whom, Cause::Opened, cx);
                 self.others_take_turns(whom, Cause::Opened, cx);
             }
@@ -546,8 +548,8 @@ impl Workspace {
     }
 
     /// Has account `index`'s actor, which is another than before, follow the
-    /// people shown of it. It reads its own store and asks the homeserver
-    /// for nothing.
+    /// people shown of it and those it is looked through for. It reads its
+    /// own store and asks the homeserver for nothing.
     pub(super) fn people_again(&self, index: usize) {
         for (account, person) in self.person.people.keys().filter(|whom| whom.0 == index) {
             let open = PersonCommand::Open {
@@ -556,10 +558,14 @@ impl Workspace {
             };
             let _sent = self.tell_person(*account, open);
         }
+        for who in self.looked_at_through(index) {
+            let _sent = self.tell_person(index, PersonCommand::Look { who });
+        }
     }
 
-    /// Follows everybody a person view shows, and stops following those none
-    /// shows any more.
+    /// Follows everybody a person view shows and everybody whose invitation
+    /// a page shows, and stops following those none shows any more. For a
+    /// page nothing is asked of a homeserver (D282).
     pub(super) fn reconcile_people(&mut self, cx: &mut Context<'_, Self>) {
         let open: Vec<(u64, Whom)> = self
             .layout
@@ -570,6 +576,12 @@ impl Workspace {
                 _ => None,
             })
             .collect();
+        // An invitation's page says what the accounts share with its sender.
+        let shown: HashSet<Whom> = open
+            .iter()
+            .map(|(_, whom)| *whom)
+            .chain(self.invitation_senders())
+            .collect();
         self.person.views.retain(|key, _| open.contains(key));
         for key in &open {
             self.person.views.entry(*key).or_default();
@@ -578,7 +590,7 @@ impl Workspace {
             .person
             .people
             .keys()
-            .filter(|whom| !open.iter().any(|(_, shown)| shown == *whom))
+            .filter(|whom| !shown.contains(*whom))
             .copied()
             .collect();
         for whom in gone {
@@ -586,16 +598,16 @@ impl Workspace {
             // A stopped actor follows nobody any more.
             let _stopped = self.tell_person(whom.0, PersonCommand::Close { person: whom.1 });
         }
-        for (_, whom) in &open {
-            if self.person.people.contains_key(whom) {
+        for whom in shown {
+            if self.person.people.contains_key(&whom) {
                 continue;
             }
-            let cause = if self.person.opened.contains(whom) {
+            let cause = if self.person.opened.contains(&whom) {
                 Cause::Opened
             } else {
                 Cause::Restored
             };
-            self.follow_person(*whom, cause, cx);
+            self.follow_person(whom, cause, cx);
         }
         self.person.opened.clear();
         self.reconcile_looks();
@@ -605,12 +617,13 @@ impl Workspace {
     /// Draws the window each minute while a view shows somebody's time, and
     /// never otherwise.
     fn reconcile_clock(&mut self, cx: &mut Context<'_, Self>) {
-        let ticks = self.person.people.values().any(|held| match held {
-            Followed::Read(details) => details
+        let mut viewed = self.person.views.keys().map(|(_, whom)| *whom);
+        let ticks = viewed.any(|whom| match self.person.people.get(&whom) {
+            Some(Followed::Read(details)) => details
                 .profile
                 .as_ref()
                 .is_some_and(|p| p.time_zone.is_some()),
-            Followed::Asked(_) | Followed::Unknown => false,
+            Some(Followed::Asked(_) | Followed::Unknown) | None => false,
         });
         if !ticks {
             self.person.clock = None;
@@ -666,7 +679,7 @@ impl Workspace {
     }
 
     /// What the account knows of `whom`, once its actor said.
-    fn person_details(&self, whom: Whom) -> Option<&PersonDetails> {
+    pub(super) fn person_details(&self, whom: Whom) -> Option<&PersonDetails> {
         match self.person.people.get(&whom)? {
             Followed::Read(details) => Some(details),
             Followed::Asked(_) | Followed::Unknown => None,
@@ -1056,7 +1069,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(room)) if here => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                     }
                     Ok(Ok(_)) if create => {
                         this.status = Some("The direct chat was started".into());
@@ -1176,7 +1189,7 @@ impl Workspace {
             .children(self.person_banner(p, whom, details))
             .child(
                 column()
-                    .pt(spaced(16.))
+                    .pt(scaled(16.))
                     .flex()
                     .flex_col()
                     .gap(scaled(16.))
@@ -1236,19 +1249,19 @@ impl Workspace {
         let spaces = self.shared_with(whom).map_or(0, |with| with.spaces.len());
         if spaces > 0 {
             let head = self.person_heading(p, "spaces", "Spaces you share", Some(spaces));
-            lines.insert(rooms, column().pt(spaced(16.)).child(head));
+            lines.insert(rooms, column().pt(scaled(16.)).child(head));
         }
         // They stand after the one child of all the rest, the spaces after
         // their heading.
         let at = selected.map(|at| if at < rooms { at + 1 } else { at + 2 });
         let body = div()
             .id(SharedString::from(format!("person-{p}-body")))
-            .pb(spaced(16.))
+            .pb(scaled(16.))
             .child(top)
             .children(lines)
             .children(self.many_shared(whom).then(|| {
                 let all = view.is_some_and(|v| v.rooms);
-                column().pt(spaced(8.)).flex().child(self.info_button(
+                column().pt(scaled(8.)).flex().child(self.info_button(
                     (PERSON_VIEW, p),
                     "all_rooms",
                     if all {
@@ -1317,7 +1330,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(6.))
-            .pb(spaced(4.))
+            .pb(scaled(4.))
             .text_size(scaled(13.))
             .child(
                 div()
@@ -1352,7 +1365,7 @@ impl Workspace {
                 .w_full()
                 .max_w(scaled(WIDTH))
                 .px(scaled(16.))
-                .pt(spaced(12.))
+                .pt(scaled(12.))
                 .flex()
                 .child(
                     div()
@@ -1540,7 +1553,7 @@ impl Workspace {
                     said("bio", "About", bio.clone())
                         .p(scaled(12.))
                         .rounded(RADIUS_CONTROL)
-                        .border(OUTLINE)
+                        .border_1()
                         .border_color(t.divider)
                         .bg(t.surface_raised)
                         .child(crate::emoji::text(bio))
@@ -1657,7 +1670,7 @@ impl Workspace {
                 .collect();
             let Text { drawn, label } = text;
             self.person_status(p, "device_names", label.into())
-                .py(spaced(4.))
+                .py(scaled(4.))
                 .child(id_text(drawn, &ids))
         });
         let most = if all { usize::MAX } else { FIRST };
@@ -1666,7 +1679,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(self.person_heading(p, "devices", "Devices", Some(details.devices.len())))
-            .children(note.map(|note| self.person_note(p, "devices_state", note).py(spaced(4.))))
+            .children(note.map(|note| self.person_note(p, "devices_state", note).py(scaled(4.))))
             .children(names)
             .children(
                 drawn
@@ -1676,7 +1689,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .pt(spaced(8.))
+                    .pt(scaled(8.))
                     .flex()
                     .flex_row()
                     .flex_wrap()
@@ -1729,23 +1742,23 @@ impl Workspace {
         let good =
             device.this || matches!(device.reads, DeviceReads::Reads | DeviceReads::OnRequest);
         let (mark, ink) = if good {
-            (Icon::Lock, Mark::Safe)
+            (Icon::Lock, t.success)
         } else {
-            (Icon::ShieldWarning, Mark::Careful)
+            (Icon::ShieldWarning, t.warning)
         };
         div()
             .id(SharedString::from(format!("person-{p}-device-{at}")))
             .role(Role::Paragraph)
             .aria_label(format!("{name}: {words}"))
             .accessibility_id(format!("kyubi.panel.{PERSON_VIEW}.{p}.device.{at}"))
-            .py(spaced(7.))
+            .py(scaled(7.))
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(10.))
-            .border_b(OUTLINE)
+            .border_b_1()
             .border_color(t.divider)
-            .child(mark_icon(t, mark, 15., ink, &t.grounds()))
+            .child(icon(mark, 15.).text_color(ink))
             .child(
                 div()
                     .flex_1()
@@ -1846,7 +1859,7 @@ impl Workspace {
         Some(
             div()
                 .child(self.person_heading(p, "rooms", "Rooms you share", Some(count)))
-                .children(note.map(|note| self.person_note(p, "rooms_state", note).py(spaced(4.)))),
+                .children(note.map(|note| self.person_note(p, "rooms_state", note).py(scaled(4.)))),
         )
     }
 

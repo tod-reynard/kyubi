@@ -182,23 +182,13 @@ fn schemas_are_written_only_when_they_change() {
     let _clean = std::fs::remove_dir_all(&dir);
     let first = kyubi_settings::schema::write_schemas(&registry(), &dir)
         .expect("the schemas should be written");
+    assert_eq!(first.len(), 4);
     assert!(first.iter().all(|(_, changed)| *changed));
-    let expected = [
-        SchemaFile::Application,
-        SchemaFile::Profile,
-        SchemaFile::Account,
-        SchemaFile::Policy,
-    ]
-    .map(|file| (file.file_name(), schema(file)));
-    let theme = ("theme.schema.json", kyubi_settings::theme::theme_schema());
-    let expected: Vec<_> = expected.into_iter().chain([theme]).collect();
-    let names: Vec<_> = first.iter().map(|(name, _)| *name).collect();
-    assert_eq!(names, expected.iter().map(|(n, _)| *n).collect::<Vec<_>>());
-    for (name, schema) in &expected {
-        let text = std::fs::read_to_string(dir.join("schemas").join(name))
+    for (file, _) in &first {
+        let text = std::fs::read_to_string(dir.join("schemas").join(file.file_name()))
             .expect("the schema file exists");
         let value: Value = serde_json::from_str(&text).expect("it is JSON");
-        assert_eq!(value, *schema);
+        assert_eq!(value, schema(*file));
     }
     let second = kyubi_settings::schema::write_schemas(&registry(), &dir)
         .expect("the schemas should be checked");

@@ -22,7 +22,7 @@ use crate::accounts::Text;
 use crate::actions;
 use crate::live_region;
 use crate::palette::fold;
-use crate::theme::{OUTLINE, Tokens, scaled, shape::Depth as _};
+use crate::theme::{Tokens, scaled};
 
 /// How many rooms the picker shows at once.
 const SHOWN: usize = 12;
@@ -234,10 +234,10 @@ impl Render for RoomPicker {
             .gap_1()
             .p_2()
             .bg(t.overlay)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .rounded_md()
-            .floats()
+            .shadow_lg()
             .on_action(
                 cx.listener(|this, _: &actions::palette::SelectNext, _, cx| this.step(true, cx)),
             )

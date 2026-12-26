@@ -58,10 +58,10 @@ use super::{PanelKind, Workspace, trust_mark};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::clipboard;
-use crate::scroll::scrolled;
+use crate::scroll::{past_inset, scrolled};
 use crate::snapshot::ModelSnap;
 use crate::syntax::{Syntax, pretty_json};
-use crate::theme::{OUTLINE, scaled, shape::Depth as _, spaced};
+use crate::theme::scaled;
 
 /// The source panel's view name, in snapshots and accessibility IDs.
 pub(super) const SOURCE_VIEW: &str = "source";
@@ -614,10 +614,9 @@ impl Workspace {
             .items_center()
             .gap(scaled(6.))
             .px(scaled(9.))
-            .py(spaced(3.))
+            .py(scaled(3.))
             .rounded(crate::theme::RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
+            .border_1()
             .border_color(t.border)
             .bg(t.surface_raised)
             .hover(|d| d.bg(t.hover))
@@ -646,7 +645,7 @@ impl Workspace {
             Some(source) => (encryption_text(source), sections(source, sent)),
             None => (NOT_HELD.to_owned(), Vec::new()),
         };
-        div()
+        past_inset(div())
             .flex()
             .flex_col()
             .flex_1()
@@ -718,7 +717,7 @@ impl Workspace {
                                     )),
                             )
                     }));
-                let json = scrolled(format!("source-json-{p}-scroll"), frame, json);
+                let json = scrolled(format!("source-json-{p}-scroll"), frame, json).past_inset();
                 d.child(match self.source.scroll_of(p, context) {
                     Some(handle) => json.track(handle),
                     None => json,

@@ -412,6 +412,11 @@ pub const ACCOUNT_PREVIEW: &str = "account.preview";
 /// `outcome` is `loaded`, `not_loaded` (only when it is opened), `held`,
 /// `too_large`, `not_text` or `failed`.
 pub const ACCOUNT_TEXT_PREVIEW: &str = "account.text_preview";
+/// The store took the counts of the reactions the account sent, or deleted
+/// them (D516).
+pub const ACCOUNT_REACTION_USES_WRITTEN: &str = "account.reaction_uses_written";
+/// The store did not take those counts, or did not delete them.
+pub const ACCOUNT_REACTION_USES_FAILED: &str = "account.reaction_uses_failed";
 /// A room's image packs were read from the account's store; `packs` counts
 /// them.
 pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
@@ -441,9 +446,6 @@ pub const ACCOUNT_FILE_LOOKED_AT: &str = "account.file_looked_at";
 /// An own picture was downloaded to be looked at; `outcome` is `fetched`,
 /// `too_large` or `failed`.
 pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
-/// A check of the account's older pictures that the user started has ended
-/// (D584): how many it had left, and whether the user stopped it.
-pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -1196,14 +1198,19 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("outcome", "string")],
     },
     EventDecl {
-        name: ACCOUNT_OLDER_PICTURES_CHECKED,
-        level: "info",
-        fields: &[("left", "number"), ("stopped", "boolean")],
-    },
-    EventDecl {
         name: ACCOUNT_TEXT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_REACTION_USES_WRITTEN,
+        level: "debug",
+        fields: &[],
+    },
+    EventDecl {
+        name: ACCOUNT_REACTION_USES_FAILED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_IMAGE_PACKS,

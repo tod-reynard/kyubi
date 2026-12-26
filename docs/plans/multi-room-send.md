@@ -257,8 +257,7 @@ has (RL-3).
   `m.mentions.room` in every target, and the summary line says how many
   rooms it notifies whole; a room where the account lacks the
   `notifications.room` power level is marked "@room will not notify
-  here", and still receives the message. Built on 2026-12-23
-  ([D236](../architecture.md#decision-records)).
+  here", and still receives the message.
 - **Attachments go as the text does**
   ([Q410](#q410-what-else-may-a-broadcast-carry), answered). The file
   goes through `kyubi-media`'s processing and the attachment review

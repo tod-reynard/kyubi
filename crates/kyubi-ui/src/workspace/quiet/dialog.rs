@@ -19,9 +19,7 @@ use super::{Subject, Workspace};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::snapshot::QuietDialogSnap;
-use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
-};
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 
 /// The dialog's key context.
 const CONTEXT: &str = "QuietDialog";
@@ -234,7 +232,7 @@ impl Dialog {
             }))
             .cursor_pointer()
             .px(scaled(9.))
-            .py(spaced(5.))
+            .py(scaled(5.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(13.))
             .text_color(t.text)
@@ -297,10 +295,10 @@ impl Render for Dialog {
             .gap(scaled(9.))
             .p(scaled(13.))
             .bg(t.overlay)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .floats()
+            .shadow_lg()
             // A press outside closes the dialog and then acts where it
             // fell, as it does for the palette (B70).
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))
@@ -325,9 +323,9 @@ impl Render for Dialog {
             .flex_row()
             .items_start()
             .justify_center()
-            .pt(spaced(80.))
+            .pt(scaled(80.))
             .px(scaled(12.))
-            .pb(spaced(12.))
+            .pb(scaled(12.))
             .child(dialog)
     }
 }

@@ -359,7 +359,9 @@ impl OwnKeys {
 /// - IR-21: a `Wait` begins exactly where a request is wanted and neither a
 ///   wait nor a request is under way any more, and at `Online` in place of a
 ///   wait that is: 5 s for a return and before the first request that counts,
-///   30 s before the second. No other reading begins a wait again.
+///   30 s before the second. No other reading begins a wait that is going
+///   again; one that ended because its request was not wanted for a while
+///   begins from the start.
 /// - IR-22: the count is 0 at a reading as verified and as long as a return is
 ///   owed a request, one more at an `Ask` that the account may sign after, and
 ///   else as it was. So of these there are two, and no third until the device

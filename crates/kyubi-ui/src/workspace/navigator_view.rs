@@ -38,7 +38,6 @@ use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::nav_style::LatestLine;
 use super::navigator::{NavRow, OpenRoom};
-use super::pointing::Shows as _;
 use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
@@ -46,18 +45,13 @@ use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
 use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
-use crate::theme::{Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, row_height, scaled, spaced};
+use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
-use kyubi_settings::theme::Token;
 
 /// The height of a row of the tree, in design pixels.
-fn high() -> f32 {
-    row_height(27., 20.)
-}
+const ROW: f32 = 27.;
 /// The height of a row that shows the room's latest message (D175).
-fn preview_row() -> f32 {
-    row_height(46., 36.)
-}
+const PREVIEW_ROW: f32 = 46.;
 /// The size of a row's avatar, and of one beside two lines.
 const AVATAR: f32 = 19.;
 const PREVIEW_AVATAR: f32 = 32.;
@@ -217,14 +211,14 @@ impl Workspace {
             .flex_col()
             .size_full()
             .min_h_0()
-            .child(self.render_accounts(panel))
+            .child(self.render_accounts(p))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_1()
                     .min_h_0()
-                    .child(self.render_space_rail(panel, &label))
+                    .child(self.render_space_rail(p, &label))
                     .child(
                         div()
                             .flex()
@@ -232,9 +226,7 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .relative()
-                            .bg(self.navigator_ground(panel, t.surface))
-                            .when(!self.shows_through(panel), |d| d.children(t.grain()))
+                            .bg(t.surface)
                             .map(|d| match self.render_create_join(p, cx) {
                                 Some(dialog) => d.child(dialog),
                                 None => d
@@ -257,22 +249,11 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// `ground` as a navigator is painted in it, which something may show
-    /// through (D884).
-    fn navigator_ground(&self, panel: PanelId, ground: Hsla) -> Hsla {
-        if self.shows_through(panel) {
-            self.tokens.through(ground)
-        } else {
-            ground
-        }
-    }
-
     /// The accounts along the top, each its avatar: the browsed one framed
     /// and underlined in its marker's colour, one that does not sync framed
     /// with dashes, a dot on one with an open panel, a count on one with
     /// mentions, a shield on one whose encryption needs care.
-    fn render_accounts(&self, panel: PanelId) -> AnyElement {
-        let p = panel.raw();
+    fn render_accounts(&self, p: u64) -> AnyElement {
         let t = &self.tokens;
         let panels = self.account_panels();
         let live = self.live_accounts();
@@ -289,10 +270,10 @@ impl Workspace {
             .items_center()
             .gap(scaled(5.))
             .px(scaled(7.))
-            .pt(spaced(6.))
-            .pb(spaced(7.))
-            .bg(self.navigator_ground(panel, t.background))
-            .border_b(OUTLINE)
+            .pt(scaled(6.))
+            .pb(scaled(7.))
+            .bg(t.background)
+            .border_b_1()
             .border_color(t.divider)
             .child(
                 div()
@@ -387,7 +368,7 @@ impl Workspace {
             .left(scaled(6.5))
             .right(scaled(6.5))
             .h(scaled(2.5))
-            .rounded(crate::theme::shape::Corner::Small(2.))
+            .rounded(scaled(2.))
             .bg(indicator)
             .debug_selector(|| format!("rail-{p}-{}-indicator", i + 1));
         let shield = div()
@@ -397,7 +378,7 @@ impl Workspace {
             .p(scaled(1.))
             .rounded_full()
             .bg(t.background)
-            .child(icon(Icon::ShieldWarning, 11.).text_color(t.mark(Mark::Careful, t.background)));
+            .child(icon(Icon::ShieldWarning, 11.).text_color(t.warning));
         div()
             .id(SharedString::from(format!("rail-{p}-{}", i + 1)))
             .role(Role::Tab)
@@ -425,9 +406,7 @@ impl Workspace {
             .p(scaled(3.5))
             .rounded(RADIUS_ACCOUNT)
             .debug_selector(|| format!("rail-{p}-{}", i + 1))
-            .when(selected, |d| {
-                d.bg(t.surface_raised).shows(Token::SurfaceRaised)
-            })
+            .when(selected, |d| d.bg(t.surface_raised))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
             .when(!syncing, |d| d.child(edge))
             .child(
@@ -495,7 +474,6 @@ impl Workspace {
                     .justify_center()
                     .rounded_full()
                     .bg(t.highlight_badge)
-                    .shows(Token::HighlightBadge)
                     .text_color(t.on_accent)
                     .font_family(MONO)
                     .font_weight(FontWeight::SEMIBOLD)
@@ -522,7 +500,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(crate::theme::shape::Corner::Small(4.))
+            .rounded(scaled(4.))
             .bg(back)
             .text_color(ink)
             .font_family(MONO)
@@ -540,9 +518,8 @@ impl Workspace {
             .px(scaled(5.))
             .flex()
             .items_center()
-            .rounded(crate::theme::shape::Corner::Small(4.))
+            .rounded(scaled(4.))
             .bg(t.unread_badge)
-            .shows(Token::UnreadBadge)
             .text_color(t.text)
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(scaled(10.))
@@ -560,8 +537,7 @@ impl Workspace {
     /// The browsed account's spaces down the side: first the rooms outside
     /// any space, then the direct messages, then each top-level space's avatar. A dot says a room in
     /// the space is unread, in the accent where one mentions the account.
-    fn render_space_rail(&self, panel: PanelId, label: &str) -> AnyElement {
-        let p = panel.raw();
+    fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
         let t = &self.tokens;
         let account = self.nav.account;
         let marked = self.marked_rooms(account);
@@ -610,8 +586,8 @@ impl Workspace {
             .flex_none()
             .w(scaled(RAIL))
             .h_full()
-            .bg(self.navigator_ground(panel, t.background))
-            .border_r(OUTLINE)
+            .bg(t.background)
+            .border_r_1()
             .border_color(t.divider);
         let tabs = div()
             .id(SharedString::from(format!("navtabs-{p}")))
@@ -619,7 +595,7 @@ impl Workspace {
             .aria_label(format!("Spaces of {label}"))
             .flex()
             .flex_col()
-            .py(spaced(6.))
+            .py(scaled(6.))
             .gap(scaled(2.))
             .children(pinned)
             .when(divided, |d| {
@@ -637,7 +613,7 @@ impl Workspace {
                 d.child(
                     div()
                         .flex_none()
-                        .pt(spaced(4.))
+                        .pt(scaled(4.))
                         .flex()
                         .justify_center()
                         .child(self.icon_button(
@@ -743,7 +719,7 @@ impl Workspace {
                     .id("tile")
                     .p(scaled(2.))
                     .rounded(RADIUS_ACCOUNT)
-                    .when(selected, |d| d.bg(t.selection).shows(Token::Selection))
+                    .when(selected, |d| d.bg(t.selection))
                     .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
                     .debug_selector(|| format!("navtab-{p}-{key}-tile"))
                     .child(face),
@@ -843,7 +819,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b(OUTLINE)
+            .border_b_1()
             .border_color(t.divider)
             .children(avatar)
             .child(
@@ -1039,7 +1015,7 @@ impl Workspace {
         };
         let empty = div()
             .px(scaled(12.))
-            .py(spaced(10.))
+            .py(scaled(10.))
             .flex()
             .flex_col()
             .items_start()
@@ -1106,7 +1082,7 @@ impl Workspace {
             .min_h_0()
             // What an empty list says is cut where the window is too low.
             .overflow_hidden()
-            .py(spaced(3.))
+            .py(scaled(3.))
             .map(|d| {
                 if count == 0 {
                     d.child(empty)
@@ -1165,9 +1141,9 @@ impl Workspace {
         let named = room.and(self.identity(as_name, face.seed));
         let preview = self.nav_style().rows == RoomRows::Preview;
         let (height, size) = if preview {
-            (preview_row(), PREVIEW_AVATAR)
+            (PREVIEW_ROW, PREVIEW_AVATAR)
         } else {
-            (high(), AVATAR)
+            (ROW, AVATAR)
         };
         let latest = self.nav_latest(row.room);
         let avatar = self
@@ -1258,7 +1234,7 @@ impl Workspace {
             .top(scaled(4.))
             .bottom(scaled(4.))
             .w(scaled(2.5))
-            .rounded(crate::theme::shape::Corner::Small(2.))
+            .rounded(scaled(2.))
             .bg(room
                 .and(self.identity(Element::RoomListIndicator, face.seed))
                 .unwrap_or(t.link))
@@ -1333,15 +1309,15 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {
                 transparent_black()
             })
             .map(|d| match (open_here, selected) {
-                (true, _) => d.bg(t.selection).shows(Token::Selection),
-                (false, true) => d.bg(t.hover).shows(Token::Hover),
+                (true, _) => d.bg(t.selection),
+                (false, true) => d.bg(t.hover),
                 (false, false) => d.hover(|d| d.bg(t.hover)),
             })
             .child(fold)
@@ -1426,14 +1402,14 @@ impl Workspace {
             .role(Role::Group)
             .aria_label("On screen")
             .px(scaled(5.))
-            .pt(spaced(6.))
-            .pb(spaced(8.))
+            .pt(scaled(6.))
+            .pb(scaled(8.))
             .flex()
             .flex_col()
             .child(
                 div()
                     .px(scaled(7.))
-                    .pb(spaced(3.))
+                    .pb(scaled(3.))
                     .text_size(scaled(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text_muted)
@@ -1443,7 +1419,7 @@ impl Workspace {
         let frame = div()
             .flex_none()
             .max_h(scaled(190.))
-            .border_t(OUTLINE)
+            .border_t_1()
             .border_color(t.divider);
         Some(scrolled(format!("onscreen-{p}-scroll"), frame, list).into_any_element())
     }

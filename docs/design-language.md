@@ -2,9 +2,9 @@
 
 Kyubi's design language is **Suzuri**, chosen on 2026-12-16
 ([D91](architecture.md#decision-records)). The living visual
-specification, brand marks and interactive mockups live directly under
-[design/](design/README.md) (opened in a browser via
-[design/index.html](design/index.html) and
+specification, brand marks, canonical theme files, and interactive
+mockups live directly under [design/](design/README.md) (opened in a
+browser via [design/index.html](design/index.html) and
 [design/mockups/workspace.html](design/mockups/workspace.html)) and are
 edited in place from 2026-12-17 onward. The first part of this document
 summarises how `crates/kyubi-ui` implements the design; the rest keeps
@@ -52,15 +52,14 @@ surfaces, from `background` at the window's edges to `overlay` on top.
 
 The values are the tokens of
 [Theme files and tokens](ui-and-keyboard.md#theme-files-and-tokens), in
-Kyubi's own
-[theme.toml](../crates/kyubi-ui/assets/themes/kyubi/theme.toml), which
-the app reads as it reads any other theme. gpui-component's own theme is
-set from the same tokens, so its inputs and tooltips match. The file has
-the two high-contrast schemes too, and `appearance.contrast` chooses
-them ([D400](architecture.md#decision-records)). Other themes change the
-colours described here ([D880](architecture.md#decision-records)), but
-not those of the marks for encryption and verification
-([D885](architecture.md#decision-records)).
+`theme.rs`, from the canonical
+[kyubi-dark.toml](design/themes/kyubi-dark.toml) and
+[kyubi-light.toml](design/themes/kyubi-light.toml).
+gpui-component's own theme is set from the same tokens, so its inputs
+and tooltips match. The two high-contrast themes are built from their
+files in [design/themes/](design/themes/) too, and `appearance.contrast`
+chooses them ([D400](architecture.md#decision-records)). A test holds
+every token of the four to its file.
 
 Text is Source Sans 3 at 13.5; code, times, key caps and counts of votes
 are Source Code Pro ([D97](architecture.md#decision-records)), and so is
@@ -73,8 +72,6 @@ same on every system. Emoji are drawn in an emoji face, the system's or
 one of the four bundled ones, as `appearance.emoji` says
 ([D133](architecture.md#decision-records)). Panels are square with 1 px
 dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
-These are the values of Kyubi's own theme, and others change them
-([D886](architecture.md#decision-records)).
 
 Icons are Lucide's outlines, as thick as Lucide draws them unless
 `appearance.icon_stroke` says otherwise, and in the colour of the text

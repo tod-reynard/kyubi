@@ -19,7 +19,7 @@ use kyubi_core::keys::{EntryLabel, KeyGroup, PendingBinding, WhichKeyEntry};
 use crate::assets::{Icon, icon};
 use crate::features::{PaletteOffer, palette_offer};
 use crate::palette::catalogue::words_for;
-use crate::theme::{OUTLINE, Tokens, scaled, shape::Depth as _, spaced};
+use crate::theme::{Tokens, scaled};
 use crate::workspace::key_tip::key_cap;
 
 /// The overlay's show delay, `keyboard.which_key_delay`'s proposed default.
@@ -313,12 +313,12 @@ impl Render for WhichKey {
             .flex_col()
             .gap(scaled(8.))
             .px(scaled(14.))
-            .py(spaced(10.))
+            .py(scaled(10.))
             .bg(t.overlay)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .rounded(crate::theme::RADIUS_OVERLAY)
-            .floats()
+            .shadow_lg()
             .child(
                 div()
                     .flex()

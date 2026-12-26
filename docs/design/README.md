@@ -1,7 +1,7 @@
 # Kyubi design specification
 
 This directory holds Kyubi's **living design specification**: brand
-assets, theme files, chrome and avatar rules, a token showcase
+assets, canonical theme files, chrome and avatar rules, a token showcase
 ([index.html](index.html)), and an interactive offline workspace mockup
 ([mockups/workspace.html](mockups/workspace.html)).
 
@@ -83,18 +83,16 @@ name, icon URL, device display name, or custom User-Agent over the wire.
 
 ## Colour tokens and built-in themes
 
-Kyubi's own colours are in its
-[theme.toml](../../crates/kyubi-ui/assets/themes/kyubi/theme.toml), the
-file the app itself reads ([D880](../architecture.md#decision-records)).
-Its `light` and `dark` schemes are held to WCAG 2.2 AA (`>= 4.5:1` text,
-`>= 3.0:1` UI) and the two high-contrast ones to AAA (`>= 7.0:1` text,
-`>= 4.5:1` UI). The ports of other themes are beside it. Two sketches
-stay in [themes/](themes/):
+Canonical theme definitions live in [themes/](themes/):
 
-| File | Role | Builds on |
+| File | Role | Contrast target |
 |---|---|---|
-| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Sketch in the first form of theme files, which D880 replaced (cards & bubbles) | `kyubi-dark` |
-| [themes/iron-98.toml](themes/iron-98.toml) | Sketch in the first form of theme files, which D880 replaced (inset bevels) | `kyubi-light` |
+| [themes/kyubi-dark.toml](themes/kyubi-dark.toml) | Built-in dark mode (default, D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
+| [themes/kyubi-light.toml](themes/kyubi-light.toml) | Built-in light mode (D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
+| [themes/kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml) | Built-in high-contrast dark mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
+| [themes/kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml) | Built-in high-contrast light mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
+| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Illustrative runtime-theming child (cards & bubbles) | Inherits `kyubi-dark` |
+| [themes/iron-98.toml](themes/iron-98.toml) | Illustrative runtime-theming child (inset bevels & gradient warning demo) | Inherits `kyubi-light` |
 
 ### Account colours
 
@@ -106,9 +104,9 @@ are in this file's history.
 
 ### Computed WCAG 2.2 contrast ratios
 
-Checked on 2026-12-17 from the four files that Kyubi's `theme.toml`
-replaced on 2026-12-25 with the same values (every figure is a
-worst-case minimum across the applicable surfaces):
+Checked on 2026-12-17 directly from the four built-in TOML files in
+[themes/](themes/) (every figure is a worst-case minimum across the
+applicable surfaces):
 
 | Check | `kyubi-dark` | `kyubi-light` | `hc-dark` | `hc-light` |
 |---|---|---|---|---|
@@ -265,12 +263,8 @@ data.
 Key query parameters on `mockups/workspace.html`:
 
 - `?frameless=1` hides the top mockup control bar for clean captures.
-- `?theme=dark|light|hc-dark|hc-light` selects a colour scheme.
-- `?look=kyubi|gruvbox|aizome|iron|terminal|system|clear` chooses a
-  theme ([plan](../plans/runtime-theming.md)). Their values are sketches
-  until each is built.
-- `?scene=theming&tab=colours|shape|text|icons|window` opens the theme
-  editor at a tab.
+- `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
+- `?style=flush|cards|iron98|irc` applies a declarative style recipe.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
 - `?scene=single|split|threads|redact|video|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
@@ -297,10 +291,8 @@ Key query parameters on `mockups/workspace.html`:
 | Background tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
-| Theme editor — Kyubi | [mockups/workspace-theme-editor-dark.png](mockups/workspace-theme-editor-dark.png) | The editor beside a live room, a colour open with its contrast |
-| Theme editor — Aizome | [mockups/workspace-theme-editor-aizome.png](mockups/workspace-theme-editor-aizome.png) | Round corners, gaps, shadows and grain; the Shape tab |
-| Theme editor — Iron 98 | [mockups/workspace-theme-editor-iron98.png](mockups/workspace-theme-editor-iron98.png) | Raised edges and square corners; the lock keeps Kyubi's colour on its own ground |
-| Theme editor — System | [mockups/workspace-theme-editor-system.png](mockups/workspace-theme-editor-system.png) | A see-through window, the system's accent colour and font; the Window tab |
+| Runtime theming — Cards | [mockups/workspace-theming-cards.png](mockups/workspace-theming-cards.png) | `suzuri-floating-cards.toml` live recipe |
+| Runtime theming — Iron 98 | [mockups/workspace-theming-iron98.png](mockups/workspace-theming-iron98.png) | `iron-98.toml` inset bevels and gradient contrast warning |
 | Localisation (Polski) | [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Fluent plural forms, bidi isolation, and wire barrier |
 | Plugins (exploratory) | [mockups/workspace-plugins-dark.png](mockups/workspace-plugins-dark.png) | Capability-scoped WASM plugin permissions |
 | AI Agent — Right dock | [mockups/workspace-ai-dock-dark.png](mockups/workspace-ai-dock-dark.png) | VS Code-style right dock, `/ai` composer bar, NanoGPT Private Mode (EHBP), wire inspector and de-obfuscated approval card |

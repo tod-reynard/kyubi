@@ -217,7 +217,8 @@ Work remaining for M6, M7 and beyond is tracked in [TODO.md](TODO.md)
 and [docs/open-questions.md](docs/open-questions.md). Notable gaps
 today:
 
-- Platform icons and mascot art, and showing images in the timeline.
+- Platform icons and mascot art, high-contrast themes, theme files, and
+  showing images in the timeline.
 - User keymap file loading, named/saved layouts, and palette entries for
   actions that take arguments.
 - Remaining accessibility click handlers, splitters, masked password

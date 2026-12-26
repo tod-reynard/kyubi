@@ -35,9 +35,7 @@ use crate::actions::{self, RegionArg, Side};
 use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
 use crate::live_region;
-use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled, shape::Depth as _, spaced,
-};
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::workspace::Workspace;
 use crate::workspace::forward::{Tick, actions as forward};
 use crate::workspace::key_tip::key_cap;
@@ -45,9 +43,7 @@ use crate::workspace::switcher::{Destination, How, Places};
 use catalogue::Row;
 
 /// The height of an entry, at the interface's own size.
-fn entry_height() -> f32 {
-    row_height(28., 18.)
-}
+const ROW_HEIGHT: f32 = 28.;
 
 /// How many entries are in view at once; the list scrolls to the others.
 const IN_VIEW: f32 = 12.;
@@ -223,8 +219,6 @@ pub struct Offer {
     pub profiles: Vec<(String, String)>,
     /// The layouts the profile saved, by name (D480).
     pub layouts: Vec<String>,
-    /// The themes that are not chosen, by id and by what they are called.
-    pub themes: Vec<(String, String)>,
     /// Whether a layout was replaced, which can come back.
     pub replaced: bool,
     /// The places it lists; empty for the actions and the reactions.
@@ -284,6 +278,8 @@ pub struct Offer {
     pub muted_accounts: Vec<usize>,
     /// The reactions the focused timeline's selected message has.
     pub reactions: Vec<String>,
+    /// The user's own quick reactions there: each one's place and name.
+    pub quick_reactions: Vec<(usize, String)>,
     /// Whether an invite of the focused timeline's room failed and waits
     /// for a choice.
     pub failed_invite: bool,
@@ -305,7 +301,6 @@ impl Offer {
             listing: Listing::Actions,
             query: None,
             layouts: Vec::new(),
-            themes: vec![("kyubi".to_owned(), "Kyubi".to_owned())],
             replaced: true,
             places: Places::default(),
             accounts: Vec::new(),
@@ -333,6 +328,7 @@ impl Offer {
             muted: true,
             muted_accounts: Vec::new(),
             reactions: Vec::new(),
+            quick_reactions: Vec::new(),
             failed_invite: true,
             status_bar: kyubi_settings::groups::StatusBar::default(),
             own_settings: [true; 2],
@@ -820,7 +816,7 @@ impl Palette {
                 });
             })
             .w_full()
-            .h(scaled(entry_height()))
+            .h(scaled(ROW_HEIGHT))
             .flex()
             .flex_row()
             .items_center()
@@ -939,9 +935,9 @@ impl Palette {
             .gap_x(scaled(14.))
             .gap_y(scaled(4.))
             .px(scaled(9.))
-            .pt(spaced(6.))
-            .pb(spaced(2.))
-            .border_t(OUTLINE)
+            .pt(scaled(6.))
+            .pb(scaled(2.))
+            .border_t_1()
             .border_color(t.divider)
             .text_size(scaled(11.))
             .text_color(t.text_muted)
@@ -1052,7 +1048,7 @@ impl Render for Palette {
         // Its own height rather than `ListSizingBehavior::Infer` under a
         // maximum: a box around an inferred list is as tall as every entry
         // (B116). It gives way in a window too short for it.
-        .h(scaled(entry_height() * in_view))
+        .h(scaled(ROW_HEIGHT * in_view))
         .min_h_0();
         // Said rather than leaving the list empty.
         let nothing = (listed == 0).then(|| {
@@ -1061,7 +1057,7 @@ impl Render for Palette {
                 .role(Role::Status)
                 .aria_label(NOTHING)
                 .px(scaled(9.))
-                .py(spaced(5.))
+                .py(scaled(5.))
                 .text_color(t.text_muted)
                 .child(NOTHING)
         });
@@ -1109,10 +1105,10 @@ impl Render for Palette {
             .gap(scaled(6.))
             .p(scaled(7.))
             .bg(t.overlay)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .floats()
+            .shadow_lg()
             .occlude()
             // A press outside closes the palette, as `escape` does, and then
             // acts where it fell. Left open, the palette would hold the keys
@@ -1173,7 +1169,7 @@ impl Render for Palette {
                     .flex_row()
                     .items_center()
                     .gap(scaled(9.))
-                    .border_b(OUTLINE)
+                    .border_b_1()
                     .border_color(t.divider)
                     .child(icon(Icon::Search, 14.).text_color(t.text_muted))
                     .child(div().flex_1().child(Input::new(&self.input))),

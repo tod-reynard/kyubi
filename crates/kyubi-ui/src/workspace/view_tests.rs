@@ -166,6 +166,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         tab_rooms_for: None,
         space_children: Vec::new(),
         own_profile: None,
+        most_used: Vec::new(),
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {
@@ -2004,6 +2005,7 @@ mod threads;
 mod room_sidebar;
 
 /// Reactions to a thread's messages (`thread_reactions.rs`).
+mod thread_paging;
 mod thread_reactions;
 
 /// The event panel's "in thread" link, reopening, pool marks and paging
@@ -2039,7 +2041,7 @@ mod status_bar;
 mod space_order;
 
 /// The person view (`view_tests/person.rs`, D440).
-mod person;
+pub(super) mod person;
 
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).
@@ -2879,7 +2881,8 @@ impl AccountHandle for PageHolding {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         match command {
-            Command::Paginate { room, done } => {
+            Command::Paginate { room, done }
+            | Command::Threads(ThreadCommand::Page { room, done, .. }) => {
                 let answer: Answer = Box::new(move |outcome| {
                     let _answered = done.send(outcome);
                 });

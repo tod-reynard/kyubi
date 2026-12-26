@@ -29,16 +29,17 @@ use super::membership::InvitationWords;
 use super::membership::actions::{AcceptInvitation, DeclineInvitation};
 use super::membership_view::waiting_text;
 use super::nav_style::LatestLine;
+use super::status_bar::Ways;
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::notify::actions::{
-    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, RowArg, Select, SetFilter,
-    SetTab, SplitArg, SplitSelected, TabArg, ToggleInbox, ToggleRead, WriteSelected,
+    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, OpenInbox, RowArg, Select,
+    SetFilter, SetTab, SplitArg, SplitSelected, TabArg, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
@@ -147,7 +148,7 @@ impl Workspace {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .py(spaced(3.))
+                    .py(scaled(3.))
                     .map(|d| {
                         if count == 0 {
                             d.child(empty)
@@ -361,9 +362,9 @@ impl Workspace {
                 .flex_none()
                 .m(scaled(8.))
                 .px(scaled(12.))
-                .py(spaced(10.))
+                .py(scaled(10.))
                 .rounded(RADIUS_CONTROL)
-                .border(OUTLINE)
+                .border_1()
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()
@@ -499,7 +500,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {
@@ -905,7 +906,7 @@ impl Workspace {
             .px(scaled(4.))
             .flex()
             .items_center()
-            .rounded(crate::theme::shape::Corner::Small(4.))
+            .rounded(scaled(4.))
             .bg(t.highlight_badge)
             .text_color(t.on_accent)
             .font_family(MONO)
@@ -957,7 +958,7 @@ impl Workspace {
             .top(scaled(4.))
             .bottom(scaled(4.))
             .w(scaled(2.5))
-            .rounded(crate::theme::shape::Corner::Small(2.))
+            .rounded(scaled(2.))
             .bg(t.highlight_badge)
             .debug_selector(|| format!("inbox-{p}-mention-{event}"));
         let mut body = Vec::new();
@@ -1040,7 +1041,10 @@ impl Workspace {
             label,
             "Inbox",
             ViewKind::Notifications,
-            Box::new(ToggleInbox),
+            Ways {
+                open: Box::new(OpenInbox),
+                toggle: Box::new(ToggleInbox),
+            },
         )
         .child(icon(Icon::Inbox, 13.).text_color(ink))
         .when(waiting > 0, |d| {

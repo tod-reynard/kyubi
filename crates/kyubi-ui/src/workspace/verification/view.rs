@@ -29,7 +29,7 @@ use super::{AccountCrypto, CryptoMark, FLOW_ACTIONS, FlowRow, VERIFICATION_VIEW,
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::scrolled;
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced, tinted};
+use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::workspace::Workspace;
 use crate::workspace::identity::Element;
 use crate::workspace::navigator_view::tip;
@@ -177,13 +177,7 @@ impl Workspace {
                 .id(SharedString::from(id))
                 .flex_none()
                 .tooltip(tip(format!("This account: {}", words.join(", "))))
-                .child(mark_icon(
-                    &self.tokens,
-                    Icon::ShieldWarning,
-                    15.,
-                    Mark::Careful,
-                    &self.tokens.grounds(),
-                ))
+                .child(icon(Icon::ShieldWarning, 15.).text_color(self.tokens.warning))
         })
     }
 
@@ -208,7 +202,7 @@ impl Workspace {
                 .role(Role::Alert)
                 .aria_label(text.clone())
                 .accessibility_id(part(p, "trouble"))
-                .text_color(t.mark(Mark::Careful, t.surface))
+                .text_color(t.warning)
                 .child(text)
         });
         let body = div()
@@ -248,6 +242,7 @@ impl Workspace {
             div().size_full().min_h_0(),
             body,
         )
+        .past_inset()
         .into_any_element()
     }
 
@@ -259,8 +254,8 @@ impl Workspace {
             state.device == DeviceStatus::Unverified && state.may(RecoveryAct::VerifyDevice);
         let (which, colour) = match state.device {
             DeviceStatus::Unknown => (Icon::ShieldWarning, t.text_muted),
-            DeviceStatus::Verified => (Icon::Lock, t.mark(Mark::Safe, t.surface)),
-            DeviceStatus::Unverified => (Icon::ShieldWarning, t.mark(Mark::Careful, t.surface)),
+            DeviceStatus::Verified => (Icon::Lock, t.success),
+            DeviceStatus::Unverified => (Icon::ShieldWarning, t.warning),
         };
         // One verification between the account's devices at a time, whoever
         // asked: while one goes on, its row has the buttons, and the actor
@@ -386,9 +381,9 @@ impl Workspace {
                     .flex_col()
                     .gap(scaled(10.))
                     .px(scaled(12.))
-                    .py(spaced(10.))
+                    .py(scaled(10.))
                     .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
+                    .border_1()
                     .border_color(if selected { t.link } else { t.divider })
                     .when(row.live(), |d| d.bg(t.surface_raised))
                     .when(!row.live(), |d| d.text_color(t.text_muted))
@@ -523,9 +518,9 @@ impl Workspace {
             .flex_col()
             .gap(scaled(10.))
             .px(scaled(12.))
-            .py(spaced(10.))
+            .py(scaled(10.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .bg(t.surface_raised)
             .child(
@@ -587,8 +582,6 @@ impl Workspace {
     pub(in crate::workspace) fn render_verify_banner(&self, p: u64) -> Option<AnyElement> {
         let t = &self.tokens;
         let (text, button) = self.verify_banner()?;
-        let ground = tinted(t.surface, t.mark(Mark::Careful, t.surface), 0.1);
-        let careful = t.mark(Mark::Careful, ground);
         Some(
             div()
                 .id(SharedString::from(format!("navigator-verify-{p}")))
@@ -599,18 +592,18 @@ impl Workspace {
                 .mx(scaled(8.))
                 .mt(scaled(8.))
                 .px(scaled(9.))
-                .py(spaced(8.))
+                .py(scaled(8.))
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
                 .gap(scaled(8.))
                 .rounded(RADIUS_CONTROL)
-                .border(OUTLINE)
-                .border_color(t.faint(careful, 0.45))
-                .bg(ground)
+                .border_1()
+                .border_color(t.faint(t.warning, 0.45))
+                .bg(t.warning.opacity(0.1))
                 .text_size(scaled(12.5))
-                .child(icon(Icon::ShieldWarning, 14.).text_color(careful))
+                .child(icon(Icon::ShieldWarning, 14.).text_color(t.warning))
                 .child(div().flex_1().min_w(scaled(90.)).child(text))
                 .child(self.text_button(
                     p,

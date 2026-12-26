@@ -6492,14 +6492,15 @@ as not built; what D252 says of one room stands.
   "Send". No composer and no draft is touched.
 - **What is sent** follows D252: nothing names the room or the sender it
   came from, nobody is mentioned, and an emote becomes a text. A person
-  the message links to is only a name (D410); a link to a room stays,
-  since it is often what the message is about. The row is read when the
-  message is sent, and once more after a question: a message deleted or
-  edited meanwhile is refused. A text without formatting goes as it is.
-  One with formatting is written as Markdown and read as such in every
-  room, whatever `composer.markdown` says there: the setting is about
-  what is typed, and no room is opened to read it. A message that no
-  Markdown hides again is refused.
+  the message links to is only a name, as in any message to several
+  rooms (D410); a link to a room stays, since it is often what the
+  message is about. The row is read when the message is sent, and once
+  more after a question: a message deleted or edited meanwhile is
+  refused. A text without formatting goes as it is. One with formatting
+  is written as Markdown and read as such in every room, whatever
+  `composer.markdown` says there: the setting is about what is typed,
+  and no room is opened to read it. A message that no Markdown hides
+  again is refused.
 - **A file is reviewed once,** in the first ticked room that can receive
   it, which opens for it as in D252. The review names all the rooms and
   the accounts, and its button sends to them by D232: each account
@@ -6515,53 +6516,6 @@ newcomer finds it, and every rule that keeps a broadcast from linking
 accounts or reaching a room twice already exists. Opening the
 broadcast's own picker instead would have replaced the list, and its
 order, at the first tick.
-
-### D236. A mention stays one in a message to several rooms (accepted; the choices listed as proposed are proposed)
-
-Built on 2026-12-23. It carries out what the owner answered to
-[Q407](open-questions.md#for-the-user) and D132 records, and supersedes
-D410's line that a message to several rooms calls nobody.
-
-- **People and rooms are links** in every target, and a person is in the
-  message's `m.mentions` too. The homeserver notifies only members, so
-  elsewhere a person is a link and no more. That a link tells a room of
-  somebody it may not know was weighed in Q407.
-- **`@room` is `@room`** in every target. Where the account may not
-  notify the room, the message goes without that effect, and the
-  picker's row says so. The word typed out, without taking it from the
-  menu, is text, as in any message.
-- **The composer's account makes the links.** A mention in a draft holds
-  a key that only this account can read; to another one it is somebody
-  else. So the account's actor turns the keys into links before the
-  rooms are offered (`BroadcastCommand::Carry`), and no key is in what
-  is handed to the accounts. If the account does not answer, nothing is
-  sent, since names would notify nobody (**proposed**).
-- **What notifies is said before it goes** (**proposed**). A message
-  notifies people in a target when it mentions a person, and everyone
-  there when it holds `@room` and the account may notify that room. The
-  picker and the question say in how many rooms `@room` may notify
-  everyone, and how many people are mentioned. A send goes on without a
-  question only when nothing it notifies now, in any target, is missing
-  from what was last shown for that target. So a flag and a second try,
-  which show no list, ask first when the message notifies somebody, also
-  through one account; and when a room's level changes after the picker
-  or the question was drawn, so that `@room` would now notify a room
-  that was said to stay quiet, the question is asked with the new
-  counts. Fewer notifications than shown ask nothing.
-  `broadcast.confirm_accounts` does not silence it, as it does not
-  silence a room's own `composer.confirm_send`. The rule is BR-15 of
-  [component 49](verification.md#49-sending-to-several-rooms).
-- **The links are the account's** (**proposed**). They hold user and
-  room IDs, so for a message to several rooms the interface holds what
-  D410 says it does not; it never prints them. When the account the
-  message was written in is removed, a message that waits to be sent
-  again keeps the names alone, which notify nobody.
-- **What stays.** A custom emoji goes out as its name (D512), a file's
-  caption mentions nobody, and a forwarded message calls nobody (D410,
-  D235).
-
-Reason: the owner chose it. The rest keeps a message that is written
-once from notifying more people than its writer saw.
 
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
@@ -6767,7 +6721,7 @@ Built on 2026-12-22, on top of [D250](#decision-records).
 - **Not said: a homeserver that answers a deletion with a fault of its
   own** (5xx or 429). The SDK repeats a redaction for up to 15 minutes
   before it calls it failed, and the room's other sends wait as
-  "sending" meanwhile (B208, open).
+  "sending" meanwhile (B208; said since D794).
 - **Send again** repeats that request and switches the room's queue on.
   It is a send, so it takes the send-as permit and asks where
   `composer.confirm_send` asks. A request whose connection was lost may
@@ -6983,9 +6937,10 @@ asked about, or never end (B220).
   left, and is left on its own from its own row.
 
 Reason: a request that ends a membership may name only the room the user
-saw in the question. Reported upstream: not yet; `TODO.md` has the item.
+saw in the question. Reported upstream: by the owner, as told on
+2026-12-25; `TODO.md` has the item for the answer.
 
-### D282. An invitation says what this device knows of its sender (accepted; the choices listed as proposed are proposed)
+### D282. An invitation says what this device knows of its sender (accepted; the choices listed as proposed are proposed; *One account* superseded by D283 on 2026-12-26)
 
 The owner asked on 2026-12-23 for an invitation to show what helps to
 judge who sent it. Its page named the sender and their reason, and
@@ -7039,6 +6994,46 @@ JL-8 to JL-10).
 Reason: an invitation is the one thing a stranger can put before the
 user unasked, and everything on it is theirs to write. What the account
 itself knows of the sender is not.
+
+### D283. An invitation's page looks through every account of its profile (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the rooms and the spaces shared with
+the sender on an invitation, and in the person panel for those of every
+account of the profile (D442). This record brings the two together and
+replaces D282's *One account*. The rest of D282 stands.
+
+- **The page lists what the person panel would**: the rooms and spaces
+  any account of the profile shares with the sender, each once. Where
+  the profile has several accounts, each row has a badge for each one in
+  it, and the page never uses or hints at an account of another profile
+  (D134).
+- **It still asks nobody.** The page has the sender followed as a panel
+  that came back with its window does (D441): each account reads its own
+  store. Only opening the sender's profile asks the homeservers, each
+  account in its turn, and it does so each time it is opened. What they
+  answer then stands on the page too, and is dropped once neither the
+  page nor a person panel shows them. To know what its homeserver can be
+  asked, the invited account may renew that server's `/versions` answer,
+  a request that names nobody.
+- **It says how much is known.** "This device knows of no room or space
+  you share with them" stands there only once every account it looks
+  through has read its store. A paused account reads nothing, so the
+  page then says that one of the accounts has not been read, and the
+  person panel does too.
+- **Whether anybody can join a room**, and so its place in the list, is
+  taken from the account the room's name is taken from: the invited one
+  where it is in the room.
+- **A row is not a button** (**proposed**). The page is there to answer
+  the invitation, and the sender's profile, one key away, opens rooms.
+- **A list of invitations counts for the invited account alone**
+  (**proposed**). To follow the sender of each would have every account
+  read all its rooms again for each of them whenever one changes, and a
+  stranger can send any number. The list therefore says "This account
+  knows of no room in common".
+
+Reason: somebody the user knows from one account often writes to
+another, and a page that then says "no room in common" makes a friend
+look like a stranger.
 
 ### D290. What a re-encoded picture is written with (accepted; the choices listed as proposed are proposed)
 
@@ -7654,7 +7649,7 @@ Proposed with [D340](#decision-records), on the same day.
 Reason: seven rules of the core and any number of push rules can silence
 a message, and until now none of them said so.
 
-### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed)
+### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed; its first and third points superseded by D615 on 2026-12-25)
 
 The one-time audit of the core's specifications found three live faults
 in how threads open
@@ -8625,7 +8620,7 @@ SL-9). Built on 2026-12-22 as follows.
 - **A message to several rooms calls nobody.** Its mentions go out as
   their names (D132, **proposed**): whom a pill names is a person of one
   account's room, who may not be in the others, and a link would tell
-  those rooms of the first. *Superseded by D236 on 2026-12-23.*
+  those rooms of the first.
 
 Reason: a mention that is a range the user can edit into would name one
 person and link another. The text field already keeps atomic tokens with
@@ -8650,7 +8645,8 @@ how they are drawn, not how they are chosen).
 - **The most recent first.** What was picked in this window since it
   opened stands first, and common ones fill the two rows behind it. It
   is kept in memory only (**proposed**): what a person reacts with is
-  about them, and a file of it would need a reason.
+  about them, and a file of it would need a reason. (Since D515 the
+  account's most used reactions, which D516 keeps, stand behind it.)
 - **`:` completes the same emoji** by short code in the composer (D410).
 - **The filter** matches a name or a short code that holds what was
   typed, best first by the core's `rank`. Letters scattered over a name,
@@ -11058,6 +11054,84 @@ ones alike.
 Reason: the owner's request. A small emoji is hard to tell apart and its
 name says what the sender meant; the code is what to type for it.
 
+### D515. The quick reactions are a list of the user's own, and the ones they use most stand behind it (accepted; the choices listed as proposed are proposed)
+
+The quick reactions were three emoji in the source: thumbs up, a heart
+and thumbs down, on `l`, `h` and `d` and under an image in the media
+viewer. The owner asked on 2026-12-25 to choose them, to be offered what
+they use most, or both.
+
+- **Two settings.** `timeline.quick_reactions` is the list, by default
+  the three there were. `timeline.most_used_reactions` is how many of
+  the most used stand behind it, from 0 to 6, by default 3
+  (**proposed**). Both can be set for all profiles, a profile, an
+  account, a space or a room.
+- **The keys follow the list alone.** `timeline::QuickReact` sends the
+  `nth` of it, and the `kyubi` preset has the first three on `l`, `h`
+  and `d`. A key whose reaction changed by itself as habits do would
+  send the wrong one, so what is used most gets buttons and no key.
+- **An entry** is an emoji, or the name of one, with or without colons:
+  `:tada:`. A name that is no emoji of Unicode's is looked up among the
+  custom emoji of the room, by the first pack that has it. An address of
+  a picture is not taken: it names a homeserver, and a settings file is
+  plain text.
+- **Places stay.** An entry that is no emoji, or a custom one the room
+  does not have, shows no button, and its key says so. Those behind it
+  keep their keys. The first eight entries count. An entry that means
+  the same as one before it is shown once.
+- **Where they are offered.** Under an image in the media viewer, those
+  the message does not have yet, since the others stand beside them as
+  its reactions. At the top of a message's menu, all of them, the ones
+  the account has sent marked, since a press takes those back (D513).
+  The menu opens on its first entry as before, so that `enter` never
+  sends a reaction nobody pointed at; `up` from there goes to the emoji.
+  They stand in one line, and the menu is as wide as that line needs.
+  The buttons over a message are no part of this.
+- **In the picker** the account's most used emoji stand behind what was
+  picked in this window, before the common ones.
+- **What is used most** is counted as D516 says.
+
+Reason: a fixed list is learnt by the fingers and a changing one is
+right without being set up. Each is wrong in the other's place.
+
+### D516. How often each reaction was sent is counted per account and kept sealed (accepted; the choices listed as proposed are proposed)
+
+D411 kept recently picked emoji in memory only, since a file of them
+would need a reason. Offering the most used ones is that reason.
+
+- **What counts.** Each reaction the account sends from this computer,
+  however it was chosen. Taking one back counts nothing, and neither
+  does what is sent elsewhere. Only an emoji of Unicode's or a custom
+  one is counted, never another text.
+- **Per account.** Accounts never share counts, also in one profile: a
+  reaction offered in one account because another one uses it could tell
+  others that both are one person.
+- **Habits change.** The counts are halved when one reaches 64, so that
+  what was used long ago gives way (**proposed**). Of two used equally
+  often, the one used last stands first. 64 reactions are kept
+  (**proposed**).
+- **Where.** One value in the account's own store, sealed under its
+  store key for this purpose alone, as its drafts are (D412). It holds
+  no room, message, person or time. It goes with the account's data.
+- **A settings file that cannot be read** has said nothing: the next
+  broader value holds until it can, as for any setting without a safest
+  value (D147). Counts made meanwhile go once the 0 is read again.
+- **Off means gone.** Where `timeline.most_used_reactions` is 0 for a
+  room, what is sent there is not counted. Where it is 0 for the account
+  as a whole, the stored counts are deleted and nothing is counted in
+  any of its rooms, also in one with a value of its own.
+- **Nothing is sent.** Neither the settings nor the counts leave the
+  computer. A name in the list that needs a room's packs asks the
+  homeserver for them once the room is opened, as a message with a
+  custom emoji does (D511): the user set it. A most used custom emoji is
+  only looked up in what the account holds, since nobody chose to ask.
+  The picture of either is fetched when a message's menu or the media
+  viewer first draws it.
+
+Reason: which emoji a person sends says something about them, so it is
+kept as their drafts are, only as much as the ranking needs, and not at
+all where they turn it off.
+
 ### D520. A room opens at the first unread message (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that rooms open at the unread mark. Until
@@ -11768,54 +11842,6 @@ Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
 
-### D584. The user can have older pictures downloaded and checked (accepted; the choices listed as proposed are proposed)
-
-D581 looks only at what is on this computer, so most photos sent from
-other clients are not checked. The owner chose that on 2026-12-23
-([Q870](open-questions.md#for-the-user)) and asked for the download as
-something the user starts, with a button in the privacy dashboard.
-
-- **What it covers.** One account's own pictures, by D581's meaning of
-  the word, in the messages kyubi has stored for the account's rooms: it
-  asks the server for no older message. Newest first in each room. These
-  are the pictures it found there when it was started: one that is sent
-  or drawn later is not covered, also while the check runs. A picture
-  that is on this computer is read at once and downloaded by nobody; one
-  that is not is downloaded, read, and kept in the account's media
-  cache, as under `fetch`.
-- **What stays as it is.** A room whose `privacy.media.check_own` is
-  `never` is left out: the user said so there. One whose setting cannot
-  be read is left out of the downloads, since kyubi cannot tell. At most
-  8 MiB for a picture, each asked for once in a check, one at a time,
-  and nothing for a message that was deleted. A picture whose download
-  failed is asked for again only when the user starts another check
-  after that: with no connection the whole check fails, and only the
-  user knows when it is worth another try. One that is too large is the
-  same at every try, so no check asks for it again. The setting, the
-  room and the message are looked at again before each download.
-- **What the user's press changes.** While the check runs, `downloaded`
-  counts as `fetch` for the pictures it covers, and for no other. The
-  press is also the click that a room asks for where media loads only on
-  one. Both hold for the check's own downloads: a message that is drawn
-  downloads only what it would without a check.
-- **It is quicker than `fetch`.** The waits of D581 hide a habit the
-  user did not ask for. Here the button has said that the server sees
-  the downloads, and a hundred pictures would take about four and a half
-  hours on average. So each download waits two to ten seconds, drawn at
-  random (**proposed**): enough not to be a burst.
-- **The user sees how far it is and can stop it.** The dashboard says
-  how many pictures a check would download, and never that the rest are
-  clean. While the check runs, it says how many are left. A stop starts
-  no further download; one that is under way ends. The check also ends
-  when the account stops, and is not taken up again by itself.
-- **Actions.** `media::CheckOlderPhotos` and
-  `media::StopCheckingPhotos`, each for one account, so the palette and
-  `kyubi-ctl` have them too (D25). What was found counts in D581's tally
-  and in the line under each message.
-
-Reason: only the user can weigh what the server learns against what a
-check would find, and the button is where they can be told both.
-
 ### D590. The privacy dashboard: one view of what the profile's accounts give away (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for the privacy dashboard to be built, by
@@ -12337,6 +12363,57 @@ This supersedes the part of D303's last point that says so.
 
 Reason: someone who reads a thread expects its messages to behave as
 those of the room it hangs in.
+
+### D615. A thread opens in the split that is there (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 that a thread open in an existing split
+instead of a new one. Under D330 the first thread of each timeline made
+a split of its own, whatever stood beside the timeline, so with two
+rooms side by side, or after going on to the next room, a third column
+appeared. This supersedes D330's first point ("The first thread splits,
+always") and its third ("Where the split does not fit, a tab"); the rest
+of D330 stands.
+
+- **Only a centre that is not split is split.** The first thread from a
+  timeline in the centre that has no thread place opens in another tab
+  group of the centre, and in a new group to the right only when the
+  timeline's group is the centre's only one.
+- **Threads gather** (proposed). Of several other groups the thread goes
+  to the most recently used one that holds a timeline's thread panel,
+  not counting a thread that was kept or moved, and without one to the
+  most recently used. A thread never opens over its own room, so two
+  rooms side by side have their threads in each other's group. It is a
+  tab after the active one there and in front of it, so a room that
+  stood there is one press on its tab away.
+- **The group becomes the thread place in the same edit**, as before, so
+  the timeline's next thread takes the first one's place and one undo
+  takes back both.
+- **The next room goes on with the thread place** (proposed). A timeline
+  previewed in place of another, from the navigator or by back and
+  forward, takes over that room's thread place, and the thread panel in
+  it is then the new room's: it stays on screen until the new room's
+  first thread takes its place. A thread that was kept (`shift-p`) or
+  moved stays, as with the same room's next thread.
+- **`threads.open_in` stays as it is.** `split` means this rule, `tab`
+  the tab beside the room. No setting brings D330's third column back.
+- **The case without room is gone.** A new group is made only beside the
+  centre's one group, where a split always fits.
+
+Reason: a column for each room's threads leaves none of them wide enough
+to read, and the user who made a split has said where the second thing
+goes. What D330 guarded against, a thread that covers a conversation, is
+what the owner asks for; the conversation keeps its tab. Without the
+fourth point, someone who clicks from room to room would gather a thread
+tab for each, which D200 rules out.
+
+In the fourth point a "timeline" is a room's or a thread's, as the core
+has one role for both: a thread that back leads to in the room's place
+hands the thread place on to the room that comes after it.
+
+Not chosen: a third value of `threads.open_in` for a split of its own,
+which `ctrl-w` and a drag give already; and closing the last room's
+thread when the next room is previewed, which takes away what may be
+being read beside it.
 
 ### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
 
@@ -13490,6 +13567,32 @@ who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
 
+### D794. A request that takes long is said over the composer (proposed)
+
+matrix-sdk repeats a deletion for up to 15 minutes while the homeserver
+answers it with a fault of its own (B208), and what is written after it
+stays "sending" without a word. D251 left that unsaid.
+
+- **After 15 seconds** in which the same request was the room's first,
+  nothing failed and no file was being uploaded before it, the bar over
+  the composer says that it is still on its way, that kyubi keeps trying
+  and that what is written after it waits. It offers no button: the SDK
+  can neither send such a request again nor take it back. It goes once
+  the request is out, and once it has failed the bar says that with
+  D251's ways out.
+- **The account does not wait with it.** A message taken back while it
+  is on its way is redacted by the SDK with the room's queue locked.
+  Kyubi waits 5 seconds for that lock before it sends, edits or deletes
+  something in the room, and then refuses with the reason. A room that
+  is opened meanwhile opens as soon as the lock is free. Every other
+  room goes on as always.
+- **Which and when** is the core's (ME-13).
+
+Reason: 15 seconds are longer than a message takes over Tor and shorter
+than the user takes to wonder. A limit on the SDK's own repeating needs
+a change upstream (`sdk-redaction-retry`), or one for all requests of
+the client, which would change when a sync gives up (D107).
+
 ### D800. Kyubi comes as an installer for Windows and an AppImage for Linux (accepted for the kinds, D826; the tools and details proposed)
 
 The owner chose on 2026-12-23 that a first release is usable and
@@ -13621,6 +13724,43 @@ Reason: looking leaves nothing behind, and what goes on there cannot end
 unseen. Making it an ordinary tab from the start would put a tab bar
 before everybody who only looked. The shell has no rule of its own about
 what still runs: the core says it (KV-1, IR-10).
+
+### D812. What stands at the window's edge takes its last pixel (accepted)
+
+A pointer thrown at the edge of a maximized window stops there, which
+makes a target at the edge the easiest one to hit. Kyubi wasted it: a
+tab group's one-pixel frame, a scroll bar's inset and the space round
+the window bar's buttons owned the outermost pixels. The owner asked for
+these targets on 2026-12-25.
+
+- **The window bar's controls are as high as the bar**, with the same
+  drawing inside.
+- **Along the other sides the pointer is moved inwards**: a listener
+  before all others stops an event in a narrow band and sends it again
+  from just inside. The media viewer has a band at the top as well. A
+  side the app itself resizes the window by has none.
+- **A selection of text is not moved** once it began elsewhere.
+
+Reason: one rule for the window covers every panel, those not yet
+written too, and changes no drawing. Extending each control by itself
+would have to be remembered for each new one, and cannot reach through a
+frame. The window bar is not done the same way because Windows asks what
+is under the pointer there before it sends a press, to move, snap and
+close the window.
+
+### D813. The log opens with a chord in the default keys (accepted)
+
+The owner asked for a log button in the status bar on 2026-12-25. There
+was one (D436), but nobody could see it: its icon was drawn without a
+colour, which GPUI does not draw at all (B822). Its tooltip had no key
+either, since only Vim's keys reached the log.
+
+- **`secondary-shift-l` runs `workspace::OpenLog`** in the `kyubi`
+  preset, beside `secondary-shift-m` for the inbox. The `standard`
+  preset keeps the chord for the right dock.
+- **The tooltip of a button that shows a view** has the toggle's key, or
+  while the view is not shown the key that opens it.
+- **A test reads the sources**: every icon names its colour.
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
@@ -14337,356 +14477,198 @@ Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
 
-### D880. A theme is a directory, and the user's own values win over it (accepted; the names of the settings are proposed)
+### D930. Received SVG pictures are drawn, whole, each in a decoding process with a short time limit; Mermaid stays code (accepted; the choices listed as proposed are proposed)
 
-The owner's request and answer of 2026-12-25. It replaces the form of
-theme files that [runtime-theming.md](plans/runtime-theming.md) proposed
-until then: one file for one mode, chosen by `light_theme` and
-`dark_theme`.
+The owner chose on 2026-12-25 that kyubi draws SVG pictures that people
+send, once the decoding process exists, and that a Mermaid diagram stays
+the code it was sent as. The measurements are in
+[the research of that day](research/2026-12-25-svg-and-mermaid.md).
 
-- **A theme is a directory** `<config>/themes/<id>/` with one
-  `theme.toml`, `theme.jsonc` or `theme.yaml`, and the files it brings,
-  such as fonts, icons and images. A generated JSON Schema gives
-  completion and marks mistakes.
-- **One theme holds four colour schemes**: `light`, `dark`,
-  `light_high_contrast` and `dark_high_contrast`. `appearance.mode` and
-  `appearance.contrast` choose among them as before (D400).
-- **Each value is looked up on its own**: first the user's own value
-  (`appearance.custom`), then the theme that part is taken from
-  (`appearance.from`), then the chosen theme (`appearance.theme`), and
-  last Kyubi's own theme, which has every value. A theme may extend
-  another (D881).
-- **Mode, contrast and zoom are the user's alone.** No theme sets them.
-- **Saving a bundled theme writes a copy** with the same id in the
-  user's directory. It holds what the user changed and extends the
-  bundled theme, and is used in its place.
-- **Kyubi's own colours are a theme like the others**, in the same
-  format, and are bundled in the program.
+- **Only the decoding process reads an SVG**
+  ([D841](#decision-records)), a new process for each file, with resvg.
+  It answers with pixels. Received bytes never reach GPUI's own SVG or
+  image elements, which run in the main process and open local files
+  that an SVG names.
+- **An SVG reaches nothing outside itself.** Links to files and
+  addresses are refused by kyubi's own resolver, and the process could
+  not follow them. A picture embedded in the SVG is drawn.
+- **No list of allowed elements** (**proposed**). Everyday files use
+  styles, `use`, clip paths and text, and a list that keeps out every
+  slow file would refuse many of them. What a hostile file can do is
+  crash or hold up a process that has nothing but that file. This rests
+  on each picture having a process of its own. If several come to share
+  one, the list is needed.
+- **Two seconds, once** (**proposed**). An SVG that takes longer, or
+  whose process ends without an answer, is shown as a file, and is not
+  tried again by itself, whatever other pictures get, since tiny files
+  that never finish are easy to make. The slowest of 1,508 everyday
+  files took 0.12 s at 1,024 px, and of 257 at 3,840 px 0.9 s.
+- **At most 1 MiB, not compressed** (**proposed**). The largest everyday
+  file had 452 kB.
+- **Kyubi chooses the size in pixels**, from the space on screen and the
+  shape the process reports, never from the size the file asks for. A
+  larger view is drawn anew.
+- **Text is drawn with kyubi's own fonts** (**proposed**), since the
+  process can open no others. It can look different from what the sender
+  saw.
+- **Avatars are not covered.** One is drawn unasked, in many places, for
+  everybody in a room, so SVG avatars would keep to a strict profile as
+  well. That is for their own record.
+- **Mermaid is not drawn.** The code stays readable and can be copied.
+  mermaid.js needs a browser engine. The one Rust port that withstood
+  hostile diagrams is ten months old, is released weekly, and made a
+  test program of 27 MB with three kinds of diagram
+  ([D842](#decision-records)).
 
-Reason: the owner wants one theme to give the whole look, in light and
-dark, and to mix parts of several. Looking up single values makes a
-small theme possible, and lets a corrected bundled theme reach a user
-who changed one colour of it.
+Reason: an SVG picture is an ordinary thing to send, and today it is a
+file that has to be opened in a browser, which runs its scripts. resvg
+runs none. It does crash and hang on crafted files, so what makes it
+safe is where it runs and for how long, not trust in it. Three of its
+faults are reported (upstream wait `resvg-hostile-files`). Their fixes
+will not loosen the limits, since resvg does not bound its own work.
 
-### D881. How the themes that give a value are found (accepted)
+### D960. A setting has previews become tabs only when that is asked for (accepted; the choices listed as proposed are proposed)
 
-- **An id names the user's own theme before the bundled one.** Only
-  inside the user's own theme `x` does `extends = "x"` name the bundled
-  `x`, since a theme cannot extend itself.
-- **A theme extends at most one other, and a chain has at most eight
-  themes.** At a missing theme, a circle or a ninth theme the chain
-  stops. What was found up to there is used, and the user is told.
-- **The order of the themes** for a part is: the theme it is taken from,
-  with what that extends; then the chosen theme, with what that extends;
-  then Kyubi's bundled theme. A theme that comes up twice counts where
-  it comes first.
-- **For each value the first theme that sets it wins.**
+Under [D99](#decision-records) writing in a preview makes it a tab. The
+owner asked on 2026-12-25 for an option without that: a mode in which a
+preview never becomes an ordinary tab by itself, not even by typing in
+the composer, so that there are no tabs but those the user asks for. It
+is a choice beside D99, which stays the default, and beside the answer
+to [Q500](open-questions.md#for-the-user).
 
-Reason: every answer is a whole look, whatever is wrong with a file, so
-a mistake in a theme never leaves a window without colours. Eight is
-more than any theme needs, and keeps reading them bounded.
+- **`tabs.keep_previews`** is `when-used`, the default and D99's rules,
+  or `when-asked`. It is the profile's at the narrowest, since the
+  preview is the window's.
+- **What asks for a tab** is a double click, "Open in new tab",
+  `navigator::OpenTab`, `panel::KeepOpen` with its pin, a split, moving
+  or dragging the panel, and changing the navigator's target link.
+  Nothing else does with `when-asked`: no draft, message, reaction, edit
+  or sticker, no change in a room's Manage view, and nothing done in a
+  verification ([D811](#decision-records)).
+- **What leads to a room leads to the one place** (**proposed**). A
+  link, a notification, a search result, the inbox, a new chat or a
+  joined room would open a tab under the usual rules. With `when-asked`
+  it takes the place of the navigator's preview, and a list of rooms
+  other than the navigator has no preview of its own. A room that is
+  open in a tab is gone to there.
+- **Nothing that was written is lost.** A draft is its room's already
+  (D412). An edit that was not sent, and the changes in a Manage view
+  that were not saved, wait in memory and go on in the next panel of
+  their room, or at once in a tab that shows the room too. A save that
+  is under way goes on, and what it did is no change any more there. An
+  edit can be sent only once its message is loaded again, as in any
+  panel; its text stays until then. A recovery key that is shown waits
+  for the account's next verification panel, and the notice says so,
+  because nothing could show it again. When the user closes the panel,
+  all three end as they do in a tab. An open question, an open field for
+  a recovery key and a dialog end with the preview, as they did
+  (**proposed**).
+- **A request to verify that arrives opens no panel** behind the room
+  with `when-asked`: the notice alone says it (**proposed**).
+- **Views beside a room are as before.** Room info, a search, members, a
+  person, a thread or a message's source open from a room in a split
+  beside it. A second one there is another tab of that split, also with
+  `when-asked`. To have it replace the first, the core would need a
+  preview for each split ([TODO.md](../TODO.md)).
 
-### D882. A theme is a stranger's file and is held within limits (accepted)
+Reason: someone who comes from an app without tabs never wants one to
+appear, and D99's rule makes one the first time they write in two rooms.
+D99 made a tab because the preview could not keep what was in it. Where
+the content waits with its room instead, that reason is gone.
 
-- **No code, no shaders and no network.** A theme holds values and
-  files. A web address in it is an error, and a path in it stays inside
-  its directory.
-- **The colours of security marks are Kyubi's.** A lock, a shield, a key
-  and a warning about encryption take their icon and their colour from
-  Kyubi's own theme in the same scheme. Where that colour lacks contrast
-  on the theme's surfaces, the core moves it towards white or black
-  until it has it (D883).
-- **Matrix identifiers keep Kyubi's code face** (D123) unless the user
-  chooses another. A theme cannot.
-- **Sizes and opacities have bounds**, and images and fonts a theme
-  brings are read only in the locked-down process (D841).
+### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
-Reason: themes are passed around in chat rooms. One that hides an
-unencrypted room, or that draws two different user IDs alike, would be
-an attack that looks like a taste.
+2026-12-25, for the third part of the privacy dashboard
+([plan](plans/privacy-dashboard.md)).
 
-### D883. A colour is made readable by mixing in white or black (accepted)
+- **Nobody is asked.** An address that a homeserver saw is looked up in
+  a table that comes with Kyubi. Asking a service on the web would tell
+  it the address of each account, one after another from one computer
+  (D11, D16), and fetching a table would tell a third party that this
+  computer runs Kyubi.
+- **The data** is `user-country` and `origin-asn` of
+  [sapics/ip-location-db](https://github.com/sapics/ip-location-db),
+  which are made from public routing data, geofeeds and measurements and
+  dedicated to the public domain (PDDL 1.0, read 2026-12-25). Which
+  networks sell hosting or a VPN comes from the hand-kept lists of
+  networks in [X4BNet/lists_vpn](https://github.com/X4BNet/lists_vpn)
+  (`input/datacenter/ASN.txt` and `input/vpn/ASN.txt`, MIT). The lists
+  of addresses that project generates are left out, since they rest on
+  data under CC BY-SA 4.0.
+- **The form** is one compressed file of about 3 MB, made by a script
+  from the published files and committed with their checksums and date.
+  IPv6 is kept to its first 64 bits, the part that names a connection.
+- **It ages** until the next release brings a newer one (**proposed**:
+  no download of its own). The dashboard gives the table's date.
+- **It is read when a line needs it**, off the interface's thread, and
+  dropped again. Neither the address nor what was found is logged.
 
-Where Kyubi has to change a colour so that it can be read, the core
-mixes white or black into it, in steps of 1/255 in sRGB, and takes the
-fewest steps that give it the contrast asked for on every surface it is
-drawn on. With as many steps either way it takes white. A colour that
-has the contrast is not changed. Where neither way reaches it, the
-answer says so, and the caller draws the theme's text colour instead.
+### D981. What the dashboard says about an address is what is known, no more (accepted; the choices listed as proposed are proposed)
 
-It is used for the security marks (D882), and later for the system's
-accent colour, for high-contrast schemes a theme leaves out and for the
-theme editor's "Fix it".
+- **One of six words for the kind of network**: the user's
+  *home network* (D982); a *VPN network*; a *hosting network*;
+  *no known VPN or hosting network*, which most often is a connection at
+  home or of a phone; *not public*, for an address no line on the
+  internet has, which a homeserver behind a proxy of its own reports;
+  and *unknown*. The first that holds, in this order, except that an
+  address that is not public is never anything else. Kyubi never says
+  that an address is residential: the list of hosting networks is short,
+  and a VPN may sell addresses of home connections.
+- **For an account over Tor** the network is the exit's, which the line
+  says, and only the home network means anything there.
+- **The country, the network's name and its number are masked with the
+  address** (**proposed**), against the plan and the mockup, which leave
+  the country readable. For an account that connects directly they say
+  where the user is and who sells them their connection, and D591 masks
+  the whole address for that reason. The word for the kind stays.
+- **The core decides** (`kyubi_core::address_facts`,
+  [verification.md §167](verification.md#167-what-an-address-says)): it
+  reads the table, any bytes in it, and gives the word.
 
-Reason: mixing in white or black keeps the HSV hue but for rounding, so
-a red stays a red, and needs only whole numbers, so it can be proved.
+### D982. A finding when the homeserver saw the user's home connection (accepted; the choices listed as proposed are proposed)
 
-### D884. See-through windows are for themes that ask for them (accepted)
+- **The user marks a network as their home network** with a button on an
+  account's line, or `privacy::MarkHomeNetwork`, and takes the mark off
+  the same way. What is kept is the network's number, with the profile's
+  dismissals in the sealed `windows.enc` (D593), never an address; the
+  dismissal of a finding has the network by a hash alone. A network is a
+  whole provider, so a neighbour of the same provider counts too. Any
+  account of the profile whose homeserver saw a marked network is a
+  finding, whatever its route: it may have been seen before it was moved
+  to Tor.
+- **`privacy.expect_vpn`** (account scope, default off) says that an
+  account is only to be seen through a VPN on this computer or a proxy.
+  With it, *no known VPN or hosting network* is the same finding. It
+  means nothing for an account over Tor, which fails closed (D6).
+- **An address is judged by how the account connected when it was
+  checked.** After a change of the connection the line says that the
+  address is from before, and the finding stays until the next *Check*.
+- **It is High**: it says where the user is to people outside. One
+  finding for each account, with the date the homeserver gives, since
+  the sighting may be older than the VPN. A new *Check* that sees
+  another network takes it away.
+- **A dismissal ends with the sighting.** When a later *Check* no longer
+  gives the finding, its dismissal goes too, so that a VPN that drops a
+  second time is told again, if a check in between saw it working. The
+  same network in two checks after one another is one sighting, however
+  far apart they are. This is stricter than D593, whose other findings
+  stay dismissed until they get worse.
+- **A finding is a sign, not proof.** An unknown network raises none.
+  The finding's words say that a small or new VPN may be missing from
+  the list.
 
-- **A theme names an effect, not a system's feature**: `solid`,
-  `wallpaper` (Mica), `blur` (acrylic, the blur of macOS and of Wayland)
-  or `glass` (Liquid Glass, later). Each system draws the nearest it
-  has, and a solid window where it has none.
-- **No bundled theme but those made to show it is see-through**, since
-  `gpui` 0.3.0 turns subpixel text off for the whole of a window that is
-  not opaque (`should_use_subpixel_rendering` in its `src/window.rs`,
-  read 2026-12-25).
-- **Only the window bar, the navigator and the status bar are
-  see-through**, and the window is solid in high contrast and where the
-  system's transparency is off. How much of the theme's colour covers
-  what is behind them is D1000's.
+### D983. A press on a hidden address shows it (accepted)
 
-Reason: messages have to be read, and what lies behind a window is never
-under a theme's control.
+2026-12-26, amends D591, whose one button at the top of the dashboard
+showed every address and went unseen.
 
-### D885. Security marks are no values of a theme, and Kyubi's theme is always the last (accepted)
-
-Settles Q1170 and Q1171, which came up with the spec of the lookup, and
-fills in D881 to D883.
-
-- **A mark's colour cannot be set.** The colours of the security marks
-  (safe, careful, broken) are not among the values that a theme or
-  `appearance.custom` holds. They are `success`, `warning` and `danger`
-  of Kyubi's bundled theme in the same scheme, whatever the interface
-  uses for those. A theme's own `danger` still colours an ordinary
-  error.
-- **A mark is made readable on the one surface it is drawn on**, at
-  4.5:1, which one of white and black always has on a single surface. In
-  high contrast it is made to have 7:1, or where no mix has that, 4.5:1.
-  So a mark always has a colour, and never needs D883's way out.
-- **Over several surfaces it takes one colour that serves them all**,
-  such as a row's icon that can lie on the hovered and the chosen row.
-  Where no colour does, the mark gets a small ground of its own in the
-  row's surface and is made readable on that.
-- **A mark is told by its icon and its words, never by colour alone.**
-  On a mid-grey surface the three marks can be moved so far towards
-  white or black that they look the same.
-- **Kyubi's bundled theme is found by the core**, by its name among the
-  bundled themes. A folder that calls itself `kyubi` is the user's own
-  theme of that name and never counts as the last one.
-- **A theme that extends another brings all of it.** Where a part is
-  taken from a theme that extends `kyubi`, Kyubi's values come before
-  the chosen theme's (D881). A theme that means no more than "the rest
-  is Kyubi's" therefore extends nothing. The bundled themes do so.
-
-Reason: which values a theme may not touch is safest as values it has no
-name for, and a lock that a badly chosen surface can hide is the attack
-that D882 rules out.
-
-### D886. What a theme says of shape is a value for a setting (accepted; the choices listed as proposed are proposed)
-
-Fills in D880 for everything in a theme that is not a colour.
-
-- **A theme gives settings, from a fixed list.** `[shape]` holds
-  `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised` and
-  `focus_border`, `[fonts]` holds `interface` and `code`, and `[icons]`
-  holds `lines` and `emoji`. Each stands for one setting under
-  `appearance` (`kyubi_settings::theme::Given`). No other setting can be
-  named, so a theme never touches the network, privacy, notifications or
-  keys.
-- **The theme's value takes the place of the default.** Every layer of
-  settings lies above it: the user's files, the session and a policy.
-  The settings editor says "From the theme" beside such a value, and
-  resetting the setting goes back to it.
-- **The bounds are the setting's own.** One check serves both, so a
-  theme can set nothing that the user could not.
-- **Per part, from another theme**: `appearance.from.shape`, `.fonts`
-  and `.icons`, beside the colours'.
-- **Spacing changes heights alone** (**proposed**), from 70% to 150%.
-  Widths stay, so that a name isn't cut because of a theme.
-- **Gaps turn panels into cards** (**proposed**): each group of tabs and
-  each dock has its own corners, and the gap is the divider that is
-  dragged. A maximized window has no gap at the screen's edges, where a
-  pointer finds things without aiming (D812).
-- **Pictures keep telling people from rooms** (**proposed**). People are
-  round in every theme. A room's corners follow the theme up to 30% of
-  its size, so that it never looks like a person.
-
-Reason: a user who wants less rounding shouldn't have to know whether
-the default or the theme rounds, and a second kind of value would need
-its own files, editor and rules for who wins.
-
-### D887. The icons a theme brings are read by Kyubi and written anew (accepted)
-
-- **`icons/<name>.svg`** in the theme's directory takes the place of the
-  bundled icon of that name. The names are those of the files in
-  `crates/kyubi-ui/assets/icons`, such as `search`.
-- **Kyubi reads the file itself** and hands on an SVG that it wrote from
-  what it read: lines, circles, rectangles, paths and groups, their
-  widths and opacities. Anything else refuses the icon, among it styles,
-  text, links to files or addresses, transforms, entities and exponents.
-  A file has at most 16 KiB, 64 shapes and 4,000 numbers, none above
-  4,096. The library that draws SVG therefore never sees a stranger's
-  text, which is what D930 found it unfit for.
-- **One colour.** An icon takes the colour of the text it stands with,
-  as Lucide's do, and its lines follow `appearance.icon_stroke`.
-- **The marks stay Kyubi's** (D885): the lock, the shield, the key and
-  Kyubi's own mark can't be replaced. A theme that tries is told so.
-
-Reason: an icon needs a small, plain part of SVG, small enough to read
-strictly in the main process. Received pictures still go to the
-locked-down one (D841).
-
-### D888. Fonts are chosen by name, and identifiers keep Kyubi's face (accepted; the choices listed as proposed are proposed)
-
-- **`appearance.fonts.interface` and `.code`** name a family that Kyubi
-  brings or the system has, however it is cased. Code is that in
-  messages and in text files.
-- **A font that isn't there is named** in the status bar, and Kyubi's
-  own stands in for it. A name that is on one system and not on another
-  is ordinary for a theme that is shared.
-- **Matrix identifiers, keys and times keep Kyubi's own face** (D123),
-  whatever either setting says. This narrows D882, which let the user
-  change it: one that draws two IDs alike is a trap for the user too.
-- **Font files that a theme brings wait** for the locked-down process
-  (D850), which has to clean them first.
-- **A list of more than 12 values has a field to find one** in the
-  settings editor (**proposed**). A system has hundreds of fonts. The
-  matches are ordered as every search orders them (D551).
-
-Reason: a font by name is one the user installed, so it needs no new
-trust, and it covers most of what is asked of a theme or a reader with
-dyslexia.
-
-### D889. The theme editor draws a draft, and saving writes the user's own theme (accepted; the choices listed as proposed are proposed)
-
-- **A change is a draft.** It is drawn at once in the whole window, over
-  the user's own values too, and is in no file until it is saved. It
-  outlives the panel, and not the window. It stays while another theme
-  is chosen, and is marked as changed there.
-- **Saving writes into the theme that the part comes from.** For a theme
-  that comes with Kyubi this makes the user's own one of the same name,
-  which extends it, holds only what was changed and is used in its place
-  (D880). For the user's own it changes those lines alone and leaves the
-  comments and the order of the file. "Save as a new theme" extends
-  instead, and uses the new theme.
-- **The user's own setting for a saved value goes**, in the
-  application's and the profile's file: it would win over the theme
-  (D880) and hide what was just saved. Others stay. A value that the
-  machine's policy or the environment holds can't be changed in the
-  editor.
-- **What no theme can say is saved at once**, as everywhere else: which
-  theme is chosen, light or dark, the contrast, and which theme a part
-  comes from.
-- **Putting a copy aside** moves its folder to `themes/.aside`. Nothing
-  the user made is deleted.
-- **The editor stays readable.** It draws its own text and edges in
-  colours made readable on its surfaces (D883), whatever is chosen.
-- **A colour has three sliders** (**proposed**): lightness,
-  colourfulness and hue in OKLCH, in which a step looks alike in every
-  colour. A colour that the screen can't show becomes the nearest it
-  can.
-- **It opens in the right dock** (**proposed**), beside what it changes.
-- **Pointing at a colour** (**proposed**) frames what is drawn in it and
-  names it. The click reaches nothing else in the window.
-
-Reason: a theme is judged by looking at one's own rooms, so changes have
-to show at once, and trying must cost nothing. A copy that holds the
-changes alone takes what Kyubi later mends in the original.
-
-### D1000. How see-through a part of the window is, is decided by what has to be read on it (accepted; the choices listed as proposed are proposed)
-
-Fills in D884 and settles Q1172.
-
-- **Text is read whatever is behind the window.** Text, secondary text,
-  links and errors keep 4.5:1 on the window bar, the navigator and the
-  status bar over every colour that can be behind them, and not only
-  over black and white: a grey can hide what both of those show. Where
-  the wanted opacity is too low for that, more of the theme's colour
-  covers what is behind, up to all of it. That is the core's answer
-  (component 171, `kyubi_core::see_through`). In Kyubi's own colours at
-  least 83 to 93 percent are covered.
-- **The user can turn that off** with `appearance.window.keep_readable`,
-  and then the opacity is what they or the theme say, from 30 percent. A
-  theme can't turn it off.
-- **A security mark is readable either way.** It takes the nearest
-  colour that has 4.5:1 there over everything that can be behind it, and
-  where there is none, a small solid ground of its own (D885). So a mark
-  is never the reason that a window is solid.
-- **`wallpaper` becomes the blur where the system has no Mica**, `blur`
-  and `glass` never become Mica, and all of them become solid where the
-  system draws none. The window is also solid in high contrast and where
-  the system's transparency is off or can't be read. Linux has no such
-  setting, so there the theme or the user decides.
-- **With gaps between panels only the two bars are see-through**
-  (**proposed**). The gap's colour covers the corners of the panels
-  (D886), which only works in one solid colour.
-- **A dock that lies over the centre is solid**, the navigator in it
-  too, or the messages under it would show through.
-
-Reason: the desktop behind a window is the one surface that neither the
-theme nor Kyubi knows, so what is promised about it has to hold for
-every colour.
-
-### D1001. The system's accent colour is a choice, and is made readable (accepted)
-
-- **`appearance.window.system_accent`, which a theme can give, takes the
-  accent colour of the system's settings**: `UISettings` on Windows,
-  `controlAccentColor` on macOS and the settings portal on Linux. Off by
-  default. Where the system has none, the theme's stays.
-- **It colours the accent, the focus ring and links**, each as the
-  nearest colour that has 3:1, for links 4.5:1, on all four surfaces.
-  Text on the accent is made readable in turn. Where that can't be done
-  the theme's accent stays.
-- **The user's own accent colour wins over it**, in `appearance.custom`
-  and in the theme editor. High contrast keeps the scheme's own.
-- **The colour leaves the computer nowhere**: it is no part of a log
-  line or a report.
-
-Reason: it is the one colour a user has already chosen for everything on
-their computer, and it was never chosen to be read on Kyubi's surfaces.
-
-### D1002. A grain lies under the content and gives way to the text (accepted; the choices listed as proposed are proposed)
-
-- **`appearance.window.grain`, which a theme can give, is a fine noise**
-  of black and white specks on a panel's surface, from 0 to 20 percent
-  strong. It lies under what is in the panel: never on pictures, text or
-  marks.
-- **To the core a grain is a colour that shows through the surface**
-  (D1000), so with `keep_readable` it is never so strong that a speck
-  hides text. High contrast has none.
-- **Kyubi makes it itself**, as one tile of 256 by 256 device pixels
-  that is laid out on one grid for the whole window (**proposed**). A
-  theme brings no picture for it.
-
-Reason: `gpui` 0.3.0 draws neither noise nor tiles, and a tile that is
-always the same costs a few quads a frame.
-
-### D1003. A high-contrast scheme that a theme leaves out is made from its ordinary one (accepted; the shares and the marks of rows are proposed)
-
-- **Which value counts** stays as in D881: the user's own, then the
-  high-contrast schemes of the theme and of what it extends. Where one
-  of those themes sets the ordinary scheme of the same brightness, a
-  value that no high-contrast scheme of theirs has comes from that one,
-  made stronger. Otherwise it comes from Kyubi's own high-contrast
-  scheme.
-- **The whole ordinary scheme is made stronger at once**, with Kyubi's
-  ordinary values where the themes set none, so that all of it fits
-  together.
-- **Made stronger** means: every ground is mixed two thirds of the way
-  to white in a light scheme and to black in a dark one (**proposed**).
-  Text and names are then moved by the fewest steps to 7:1 on every
-  ground, the lines of controls to 4.5:1, and so are the text of what is
-  unavailable and the lines between rows. What is filled with a colour
-  has 7:1 on every ground, and its text 7:1 on it. A theme's hues stay
-  where they were.
-- **Rows are marked anew** (**proposed**). Two grounds come closer
-  together by that mix. So what goes into it is not the theme's ground
-  of a selected row but the middle between its surface and its accent
-  colour, for a mention between surface and warning, and for a row under
-  the pointer, an unread badge and a hidden spoiler between surface and
-  border. In the bundled themes a selected row then has 1.15:1 to 1.44:1
-  to its surface, about what Kyubi's own high-contrast schemes have.
-  Taking the accent whole would mark rows more strongly, but would push
-  all text so far that text and muted text become one colour and red
-  turns pink.
-- **It always works**, whatever colours the theme has, which the core
-  proves (component 172). So no theme can leave someone who needs
-  contrast without it, and a theme's author has to write two schemes
-  instead of four. A high-contrast scheme that a theme has only in part
-  is its author's to check, as is a colour of the user's own; what falls
-  short of 4.5:1 is named, as in any scheme (BC-1).
-
-Reason: until now a theme without such a scheme lost all of its look
-where the system asks for contrast. WCAG 2.2's 7:1 (SC 1.4.6) is what
-Kyubi's own high-contrast schemes hold (D400).
+- **The address says what it is**: "IP", ten dots and an eye, as a
+  password field has. A press anywhere on it, or `v`, shows the address
+  of that account alone, and the next one hides it. Its tooltip says why
+  it is hidden: it tells roughly where the user is, to whoever sees the
+  screen or a screenshot.
+- **The addresses bound to an account** have the same behind "Show them"
+  on their finding.
+- **Every account's at once** is still there with several accounts:
+  "Show all addresses", or `shift-v`.
+- All are hidden again when the window loses the focus, as D591 says.

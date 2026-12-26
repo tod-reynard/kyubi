@@ -34,7 +34,7 @@ use super::previews::in_words;
 use super::status::StatusLine;
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
-use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// How often the bar of a sound that plays moves.
 const MOVES: Duration = Duration::from_millis(250);
@@ -328,7 +328,7 @@ impl Workspace {
             .flex_none()
             .cursor_pointer()
             .p(scaled(8.))
-            .rounded(PILL)
+            .rounded_full()
             .bg(t.background)
             .hover(move |d| d.bg(hover))
             .child(icon(which, 18.).text_color(t.text));
@@ -336,7 +336,7 @@ impl Workspace {
         let bar = div()
             .id(SharedString::from(format!("sound-bar-{p}-{}", key.0)))
             .debug_selector(|| format!("sound-bar-{p}-{}", key.0))
-            .py(spaced(6.))
+            .py(scaled(6.))
             .child(track(bar, (part(at, length.unwrap_or(0)), 0.), t));
         let bar = if page.is_some() {
             bar.cursor_pointer().on_mouse_down(
@@ -366,9 +366,9 @@ impl Workspace {
             .items_center()
             .gap(scaled(10.))
             .px(scaled(10.))
-            .py(spaced(7.))
+            .py(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.divider)
             .bg(t.surface_raised)
             .child(button)

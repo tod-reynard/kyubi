@@ -821,8 +821,8 @@ footer {
       <a href="mockups/workspace.html?scene=tasks">Background tasks dock</a> &middot;
       <a href="mockups/workspace.html?scene=privacy">Privacy dashboard</a> &middot;
       <a href="mockups/workspace.html?scene=vpn">VPN proxy pools</a> &middot;
-      <a href="mockups/workspace.html?scene=theming">Theme editor</a> &middot;
-      <a href="mockups/workspace.html?scene=theming&amp;look=iron&amp;theme=light&amp;tab=shape">Iron 98 theme</a> &middot;
+      <a href="mockups/workspace.html?scene=theming&amp;style=cards">Floating Cards theme</a> &middot;
+      <a href="mockups/workspace.html?scene=theming&amp;style=iron98">Iron 98 bevel theme</a> &middot;
       <a href="mockups/workspace.html?scene=i18n&amp;locale=pl">i18n (Polski)</a> &middot;
       <a href="mockups/workspace.html?scene=plugins">Plugins (exploratory)</a> &middot;
       <a href="mockups/workspace.html?scene=ai&amp;ai=injection&amp;place=split&amp;provider=local-qwen4">AI injection guard (split)</a>
@@ -943,7 +943,7 @@ footer {
 
 const THEMES = {
   dark: {
-    file: 'dark in crates/kyubi-ui/assets/themes/kyubi/theme.toml',
+    file: 'themes/kyubi-dark.toml',
     name: 'kyubi-dark',
     grade: 'AA',
     surfaces: { background: '#111415', surface: '#171B1D', surface_raised: '#1F2427', overlay: '#252B2E', border: '#717E84', divider: '#293034' },
@@ -953,7 +953,7 @@ const THEMES = {
     users: ['#ED8A8A','#ED8D6D','#E3984D','#C9A740','#B2B24B','#A0B858','#8FBA65','#81BD6D','#77BF77','#6DC282','#59C28D','#3FC4A3','#08C2C2','#37BAE6','#68B0F7','#8CA7FA','#A0A0FA','#B19BF2','#BE95E8','#CC90E0','#D68DD6','#DB8CC8','#E68AB8','#EB88A1'],
   },
   light: {
-    file: 'light in crates/kyubi-ui/assets/themes/kyubi/theme.toml',
+    file: 'themes/kyubi-light.toml',
     name: 'kyubi-light',
     grade: 'AA',
     surfaces: { background: '#E7ECEC', surface: '#F7F9F9', surface_raised: '#FFFFFF', overlay: '#FFFFFF', border: '#6F7C81', divider: '#D3DCDC' },
@@ -963,7 +963,7 @@ const THEMES = {
     users: ['#9C3535','#993B1C','#8F4700','#755902','#636300','#4E6900','#3B6E09','#2E6E18','#227022','#12702A','#007038','#006E52','#006B6B','#00678A','#175EA6','#3D58A8','#5151A8','#614BA3','#704699','#7C428F','#853D85','#8C3B78','#943565','#99344D'],
   },
   'hc-dark': {
-    file: 'dark_high_contrast in crates/kyubi-ui/assets/themes/kyubi/theme.toml',
+    file: 'themes/kyubi-high-contrast-dark.toml',
     name: 'kyubi-high-contrast-dark',
     grade: 'AAA',
     surfaces: { background: '#07090A', surface: '#0D1011', surface_raised: '#151A1C', overlay: '#1A2023', border: '#9CAAB0', divider: '#364045' },
@@ -973,7 +973,7 @@ const THEMES = {
     users: ['#FFB2B2','#FFB69E','#FFBA75','#E6C86E','#D1D175','#C0D67C','#B2DB88','#A5DE92','#9BDE9B','#90E0A4','#7FE3B1','#6DE3C5','#5FE3E3','#6BDAFF','#9ECFFF','#B8C9FF','#B8B8FF','#C9B8FF','#DBB8FF','#E8B4FA','#F2AEF2','#FCACE8','#FFADD6','#FFB2C6'],
   },
   'hc-light': {
-    file: 'light_high_contrast in crates/kyubi-ui/assets/themes/kyubi/theme.toml',
+    file: 'themes/kyubi-high-contrast-light.toml',
     name: 'kyubi-high-contrast-light',
     grade: 'AAA',
     surfaces: { background: '#EBF0F0', surface: '#FFFFFF', surface_raised: '#FFFFFF', overlay: '#FFFFFF', border: '#4C585D', divider: '#B0BDC2' },

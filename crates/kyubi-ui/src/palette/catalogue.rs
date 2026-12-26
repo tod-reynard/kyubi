@@ -70,7 +70,6 @@ const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
 const PRIVACY: &str = "Privacy";
-const THEME: &str = "Theme";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
@@ -95,7 +94,6 @@ const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_PRIVACY: &str = "PrivacyDashboard";
-const IN_THEME: &str = "ThemeEditor";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
@@ -284,35 +282,6 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
-    each(APP, ANYWHERE, "appearance::SelectTheme", themes),
-    found_by(
-        APP,
-        ANYWHERE,
-        "appearance::UseKyubiTheme",
-        "Use Kyubi's own theme",
-        "colours look reset default",
-    ),
-    found_by(
-        APP,
-        ANYWHERE,
-        "appearance::RemoveOwnColours",
-        "Remove your own colours",
-        "theme look reset custom",
-    ),
-    found_by(
-        APP,
-        ANYWHERE,
-        "appearance::OpenThemesFolder",
-        "Open the folder of your themes",
-        "colours look file add install",
-    ),
-    found_by(
-        APP,
-        ANYWHERE,
-        "appearance::ReloadThemes",
-        "Read your themes again",
-        "reload refresh colours look file",
-    ),
     found_by(
         APP,
         ANYWHERE,
@@ -419,62 +388,6 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the privacy dashboard",
         "security audit exposure findings sessions address",
     ),
-    found_by(
-        GO,
-        ANYWHERE,
-        "theme_editor::Open",
-        "Edit the theme",
-        "editor colours colors fonts icons corners shape appearance",
-    ),
-    each(THEME, IN_THEME, "theme_editor::ShowTab", theme_tabs),
-    one(
-        THEME,
-        IN_THEME,
-        "theme_editor::Edit",
-        "Type or choose the selected value",
-    ),
-    one(
-        THEME,
-        IN_THEME,
-        "theme_editor::Fix",
-        "Make the selected colour readable",
-    ),
-    one(
-        THEME,
-        IN_THEME,
-        "theme_editor::PointAt",
-        "Point at a colour in the window",
-    ),
-    one(
-        THEME,
-        IN_THEME,
-        "theme_editor::Reset",
-        "Take back the change of the selected value",
-    ),
-    one(
-        THEME,
-        IN_THEME,
-        "theme_editor::UndoAll",
-        "Take back every change that is not saved",
-    ),
-    one(
-        THEME,
-        IN_THEME,
-        "theme_editor::Save",
-        "Save the changes in your own theme",
-    ),
-    one(
-        THEME,
-        IN_THEME,
-        "theme_editor::SaveAsNew",
-        "Save the changes as a new theme",
-    ),
-    one(
-        THEME,
-        IN_THEME,
-        "theme_editor::PutAside",
-        "Put your own copy of the theme aside",
-    ),
     each(PRIVACY, IN_PRIVACY, "privacy::Fix", fix_findings),
     one(
         PRIVACY,
@@ -497,8 +410,20 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         PRIVACY,
         IN_PRIVACY,
+        "privacy::ToggleAddress",
+        "Show or hide the selected account's IP address",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
         "privacy::ToggleAddresses",
-        "Show or hide the addresses",
+        "Show or hide the addresses of every account",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::MarkHomeNetwork",
+        "Mark the selected account's network as my home network, or take the mark off",
     ),
     one(
         PRIVACY,
@@ -657,6 +582,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Mention the selected message's sender",
         "ping @",
     ),
+    each(MESSAGE, REACTABLE, "timeline::QuickReact", quick_reactions),
     each(
         MESSAGE,
         REACTABLE,
@@ -756,20 +682,6 @@ pub(crate) const ROWS: &[Row] = &[
         "media::ShowExposed",
         "Go to your newest file that gives something away",
         "metadata exif location own privacy",
-    ),
-    found_by(
-        GO,
-        ANYWHERE,
-        "media::CheckOlderPhotos",
-        "Download and check your older photos for what they give away",
-        "metadata exif location own privacy pictures scan",
-    ),
-    found_by(
-        GO,
-        ANYWHERE,
-        "media::StopCheckingPhotos",
-        "Stop checking your older photos",
-        "metadata exif cancel download pictures scan",
     ),
     one(
         MESSAGE,
@@ -1782,7 +1694,6 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
-    ("theme_editor::SelectFirst", "Go to the first value"),
     ("source::ScrollToTop", "Go to the top"),
     ("media_viewer::Top", "Go to the top"),
     ("tab_group::FocusDown", "Go to the group below"),
@@ -1986,18 +1897,6 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     .collect()
 }
 
-fn themes(offer: &Offer) -> Vec<Filled> {
-    let themes = offer.themes.iter().cloned();
-    themes
-        .map(|(theme, name)| {
-            filled(
-                appearance::SelectTheme { theme },
-                format!("Use the theme {name}"),
-            )
-        })
-        .collect()
-}
-
 fn theme_modes(_: &Offer) -> Vec<Filled> {
     use appearance::{Mode, SetMode};
     [
@@ -2057,19 +1956,6 @@ fn fix_findings(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(way, title)| filled(Fix { finding: None, way }, title))
-    .collect()
-}
-
-fn theme_tabs(_: &Offer) -> Vec<Filled> {
-    use crate::workspace::theme_editor_actions::{ShowTab, TabArg};
-    [
-        (TabArg::Colours, "Show the theme's colours"),
-        (TabArg::Shape, "Show the theme's shape"),
-        (TabArg::Text, "Show the theme's fonts"),
-        (TabArg::Icons, "Show the theme's icons"),
-    ]
-    .into_iter()
-    .map(|(tab, title)| filled(ShowTab { tab }, title))
     .collect()
 }
 
@@ -2337,6 +2223,16 @@ fn reveal_room(offer: &Offer) -> Vec<Filled> {
         .room
         .then(|| filled(navigator::RevealFocused, "Show this room in the navigator"))
         .into_iter()
+        .collect()
+}
+
+fn quick_reactions(offer: &Offer) -> Vec<Filled> {
+    let quick = offer.quick_reactions.iter();
+    quick
+        .map(|(nth, name)| {
+            let title = format!("React to the selected message with {name}");
+            filled(accounts::QuickReact { nth: *nth }, title)
+        })
         .collect()
 }
 

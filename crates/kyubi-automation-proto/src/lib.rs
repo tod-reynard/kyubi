@@ -1343,25 +1343,6 @@ pub enum PanelModel {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         leaving: Option<Box<LeavingSnapshot>>,
     },
-    /// The theme editor (D889).
-    ThemeEditor {
-        /// The id of the theme that the tab's part comes from.
-        theme: String,
-        /// Whether that is the user's own.
-        own: bool,
-        /// `colours`, `shape`, `text` or `icons`.
-        tab: String,
-        /// The slider the keys move: `lightness`, `colourfulness` or `hue`.
-        slider: String,
-        /// `field`, `choices` or `name`, while one is open.
-        open: Option<String>,
-        /// Whether a click in the window selects the colour drawn there.
-        pointing: bool,
-        /// How many changes are not saved.
-        unsaved: usize,
-        /// The values of the tab, in order.
-        rows: Vec<ThemeRowSnapshot>,
-    },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
     Privacy {
@@ -1510,23 +1491,6 @@ pub struct NewTabEntrySnapshot {
     pub room: Option<String>,
     /// A room's name, or a length marker; a view's title.
     pub name: String,
-}
-
-/// One value of the theme editor.
-#[derive(Serialize, Deserialize, schemars::JsonSchema)]
-pub struct ThemeRowSnapshot {
-    /// What `theme_editor::Select` takes.
-    pub name: String,
-    /// What it is called.
-    pub title: String,
-    /// Its value as text.
-    pub value: String,
-    /// Whether it is changed and not saved.
-    pub changed: bool,
-    /// Whether it is a colour that is hard to read.
-    pub hard_to_read: bool,
-    /// Whether it is selected.
-    pub selected: bool,
 }
 
 /// One account of the privacy dashboard's table.
@@ -1716,14 +1680,24 @@ pub struct AddAccountSnapshot {
     pub left: Option<String>,
 }
 
-/// The rooms, or the spaces, the account shares with the sender of an
-/// invitation, as far as the device knows.
+/// The rooms, or the spaces, the profile's accounts share with the sender of
+/// an invitation, as far as the device knows.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InCommonSnapshot {
     /// How many there are.
     pub all: usize,
-    /// `room:<k>`: those the page lists, in its order.
-    pub listed: Vec<String>,
+    /// Those the page lists, in its order.
+    pub listed: Vec<CommonRoomSnapshot>,
+}
+
+/// One of them, by its number in the window.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CommonRoomSnapshot {
+    /// `shared:<k>`, as a person view gives it.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `acct:<n>`: the accounts in it.
+    pub accounts: Vec<String>,
 }
 
 /// What a panel says of a room the account was removed from or banned from,
@@ -1763,9 +1737,9 @@ pub struct InvitationSnapshot {
     pub verified: Option<String>,
     /// Whether the invitation says that the room is encrypted.
     pub encrypted: bool,
-    /// The rooms the account shares with them.
+    /// The rooms the profile's accounts share with them.
     pub rooms: InCommonSnapshot,
-    /// The spaces the account shares with them.
+    /// The spaces the profile's accounts share with them.
     pub spaces: InCommonSnapshot,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,

@@ -29,20 +29,20 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
     BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
-    CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
-    DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
-    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
-    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
-    LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot,
-    MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
-    PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot,
-    PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
-    Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
-    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThemeRowSnapshot,
+    CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot,
+    CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletionSnapshot, DeviceSnapshot,
+    DevicesSnapshot, Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode,
+    FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
+    HintSnapshot, InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot,
+    LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
+    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
+    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
+    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
+    ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
     ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
@@ -1428,10 +1428,17 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
     }
 }
 
-fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
+fn common_snapshot(common: &kyubi_ui::workspace::CommonSnap) -> InCommonSnapshot {
     InCommonSnapshot {
-        all: *all,
-        listed: listed.iter().map(|room| format!("room:{room}")).collect(),
+        all: common.all,
+        listed: common
+            .listed
+            .iter()
+            .map(|(room, accounts)| CommonRoomSnapshot {
+                reference: format!("shared:{room}"),
+                accounts: accounts.iter().map(|n| format!("acct:{n}")).collect(),
+            })
+            .collect(),
     }
 }
 
@@ -2429,27 +2436,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .leaving
                 .as_deref()
                 .map(|q| Box::new(leaving_snapshot(q))),
-        },
-        ModelSnap::ThemeEditor(editor) => PanelModel::ThemeEditor {
-            theme: editor.theme.clone(),
-            own: editor.own,
-            tab: editor.tab.to_owned(),
-            slider: editor.slider.to_owned(),
-            open: editor.open.map(str::to_owned),
-            pointing: editor.pointing,
-            unsaved: editor.unsaved,
-            rows: editor
-                .rows
-                .iter()
-                .map(|row| ThemeRowSnapshot {
-                    name: row.name.to_owned(),
-                    title: row.title.clone(),
-                    value: row.value.clone(),
-                    changed: row.changed,
-                    hard_to_read: row.hard_to_read,
-                    selected: row.selected,
-                })
-                .collect(),
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),

@@ -53,9 +53,6 @@ enum Class {
     /// The one hand-over of a link to the operating system's browser, on
     /// the core's `Confirm` (inventory row 9).
     LinkOpener,
-    /// A folder Kyubi made, shown in the file manager: no address, no
-    /// browser (rust.md, `open_with_system`).
-    OwnFolder,
     /// The one reader of the OS time zone: the display formatter of a
     /// timeline row's accessible label, which never leaves the machine.
     OsTimeZone,
@@ -178,11 +175,6 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-ui/src/workspace/link_opener.rs",
         "open_in_browser",
         Class::LinkOpener,
-    ),
-    (
-        "crates/kyubi-ui/src/workspace/commands.rs",
-        "show_folder",
-        Class::OwnFolder,
     ),
     (
         "crates/kyubi-ui/src/workspace/labels.rs",

@@ -5961,7 +5961,7 @@ impl fmt::Debug for crate::timeline_list::EventOpen {
     }
 }
 
-// What a file gives away (MX-1 to MX-15): kinds, settings, a size and counts.
+// What a file gives away (MX-1 to MX-11): kinds, settings, a size and counts.
 // No value a file holds comes to the core, so none can be written here. The
 // files a queue holds are left out of what it writes.
 debug_variants!(crate::exposure::TraceKind {
@@ -5982,11 +5982,6 @@ debug_variants!(crate::exposure::CheckOwn {
     Fetch
 });
 debug_variants!(crate::exposure::Look { No, Here, Fetch });
-debug_variants!(crate::exposure::End {
-    Arrived,
-    TooLarge,
-    Failed
-});
 debug_variants!(crate::exposure::TagGroup {
     Image,
     Exif,
@@ -6010,30 +6005,6 @@ debug_variants!(crate::exposure::TrackTag {
 impl fmt::Debug for crate::exposure::Checks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Checks").finish_non_exhaustive()
-    }
-}
-
-impl fmt::Debug for crate::exposure::Tried {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::No => f.write_str("No"),
-            Self::Running => f.write_str("Running"),
-            Self::Done => f.write_str("Done"),
-            Self::Failed { check } => f.debug_struct("Failed").field("check", check).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::exposure::Asker {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Drawn { newest } => f.debug_struct("Drawn").field("newest", newest).finish(),
-            Self::Older { check, runs } => f
-                .debug_struct("Older")
-                .field("check", check)
-                .field("runs", runs)
-                .finish(),
-        }
     }
 }
 
@@ -7521,7 +7492,7 @@ impl fmt::Debug for crate::identity_reset::SaferWays {
     }
 }
 
-// Sending to several rooms (BR-1 to BR-15). The numbers are interned and name
+// Sending to several rooms (BR-1 to BR-14). The numbers are interned and name
 // nothing, but a list of targets ties accounts together: a selection, a plan, a
 // question and a run print how many they hold, never which.
 impl fmt::Debug for crate::broadcast::Target {
@@ -7566,15 +7537,6 @@ impl fmt::Debug for crate::broadcast::TargetFacts {
             .field("may_send_encrypted", &self.may_send_encrypted)
             .field("threads_active", &self.threads_active)
             .field("online", &self.online)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::broadcast::Calls {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Calls")
-            .field("people", &self.people)
-            .field("everyone", &self.everyone)
             .finish()
     }
 }
@@ -8750,7 +8712,7 @@ impl fmt::Debug for crate::text_file::RowModel {
     }
 }
 
-// The privacy audit (PD-1 to PD-16). What stands for an address, a name or a
+// The privacy audit (PD-1 to PD-19). What stands for an address, a name or a
 // server, and the time a device was seen, are not printed, and neither is the
 // number an account or a device has beyond this start of the app (D22, D30).
 debug_variants!(crate::privacy_audit::Severity { High, Medium, Info });
@@ -8793,6 +8755,7 @@ debug_variants!(crate::privacy_audit::Kind {
     Bound,
     PlainChats,
     Pictures,
+    HomeNetwork,
     Relaxed
 });
 
@@ -8814,6 +8777,7 @@ impl fmt::Debug for crate::privacy_audit::AccountFacts {
             .field("places", &self.places)
             .field("others", &self.others)
             .field("pool", &self.pool)
+            .field("sighting", &self.sighting)
             .finish_non_exhaustive()
     }
 }
@@ -8942,6 +8906,11 @@ impl fmt::Debug for crate::privacy_audit::Finding {
                 .field("account", account)
                 .field("places", places)
                 .field("others", others)
+                .finish(),
+            Self::HomeNetwork { account, marked } => f
+                .debug_struct("HomeNetwork")
+                .field("account", account)
+                .field("marked", marked)
                 .finish(),
             Self::Relaxed {
                 setting,
@@ -10098,6 +10067,48 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
+// What an address says (AF-1 to AF-11). An address and a network's number are
+// not printed (D22, D980), only what kind each is.
+debug_variants!(crate::address_facts::NetworkKind {
+    Home,
+    Vpn,
+    Hosting,
+    Other,
+    NotPublic,
+    Unknown
+});
+
+debug_variants!(crate::address_facts::Sighting { Home, Unexpected });
+
+debug_variants!(crate::address_facts::Marking {
+    Marked,
+    Already,
+    Full
+});
+
+debug_model!(
+    crate::address_facts::RangeModel => "RangeModel",
+    crate::address_facts::Table => "Table",
+    crate::address_facts::Place => "Place",
+);
+
+impl fmt::Debug for crate::address_facts::Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::V4(_) => "V4(..)",
+            Self::V6(_) => "V6(..)",
+        })
+    }
+}
+
+impl fmt::Debug for crate::address_facts::HomeNetworks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HomeNetworks")
+            .field("count", &self.numbers().len())
+            .finish()
+    }
+}
+
 // The decoding process (DC-1 to DC-10): variants, flags, sizes and counts,
 // which name no account, room or file. Permits show nothing.
 debug_variants!(crate::decoding::Unfit {
@@ -10171,6 +10182,41 @@ impl fmt::Debug for crate::decoding::Starts {
         f.debug_struct("Starts")
             .field("failures", &self.failures())
             .finish()
+    }
+}
+
+// The quick reactions (QR-1 to QR-10): the shell's own numbers, places and
+// counts, never an emoji.
+debug_variants!(crate::quick_reactions::Counting {
+    Count,
+    Skip,
+    Forget
+});
+
+impl fmt::Debug for crate::quick_reactions::Use {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Use")
+            .field("key", &self.key)
+            .field("count", &self.count)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quick_reactions::Offered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offered")
+            .field("key", &self.key)
+            .field("nth", &self.nth)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quick_reactions::MenuPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Quick(cell) => f.debug_tuple("Quick").field(cell).finish(),
+            Self::Entry(entry) => f.debug_tuple("Entry").field(entry).finish(),
+        }
     }
 }
 

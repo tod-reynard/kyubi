@@ -4,7 +4,7 @@
 //! what they hold is shown, and when kyubi says something of it by itself.
 //!
 //! Component 125 of [verification.md](../../../docs/verification.md),
-//! properties MX-1 to MX-15 (D580 to D582, D584). The shell
+//! properties MX-1 to MX-11 (D580 to D582). The shell
 //!
 //! - asks [`look`] of each message with a file that is drawn, and reads the
 //!   file, or downloads it for this alone, only as the answer says;
@@ -19,18 +19,6 @@
 //!   for the note a moderator sees, and [`may_tell`] for the draft to the
 //!   sender;
 //! - counts for the privacy dashboard with [`tally`].
-//!
-//! While a check of older pictures that the user started runs (D584), the shell
-//! asks [`check_own_counted`] what the setting counts as for a picture the check
-//! covers, gives that to [`look`], and waits [`older_wait_ms`] before each
-//! download. It asks so only for the check's own list: the list of messages that
-//! are drawn asks as if no check ran, also for a picture one covers. Such a
-//! check has a [`Checks`] of its own, and [`Checks::left`] says how many of its
-//! pictures are left.
-//!
-//! Right before each download for a look alone, a check's or not, the shell asks
-//! [`may_fetch`], with what it keeps of the file as a [`Tried`]. When the
-//! download has ended, [`kept_after`] says what it keeps from then on.
 //!
 //! No text and no value comes here, only which kinds of thing a file holds. A
 //! list of kinds may name one more than once and in any order: only which are
@@ -407,108 +395,6 @@ pub closed spec fn spec_check_wait_ms(random: u64) -> int {
     30_000 + random as int % 270_001
 }
 
-/// MX-12. What `check_own` counts as for one picture. `covered` says that a
-/// check the user started runs and covers it.
-pub closed spec fn spec_check_own_counted(check_own: Option<CheckOwn>, covered: bool) -> Option<
-    CheckOwn,
-> {
-    match check_own {
-        Some(CheckOwn::Downloaded) if covered => Some(CheckOwn::Fetch),
-        other => other,
-    }
-}
-
-/// MX-13. The wait before a download of a check the user started, in
-/// milliseconds.
-pub closed spec fn spec_older_wait_ms(random: u64) -> int {
-    2_000 + random as int % 8_001
-}
-
-/// MX-14. Whether a download for a look alone may start: one at a time, as
-/// [`look`] says, by who asks for it.
-pub closed spec fn spec_may_fetch(how: Look, tried: Tried, asker: Asker, busy: bool) -> bool {
-    &&& how is Fetch
-    &&& !busy
-    &&& match asker {
-        Asker::Drawn { .. } => tried is No,
-        Asker::Older { check, runs } => runs && match tried {
-            Tried::No => true,
-            Tried::Failed { check: failed } => failed < check,
-            Tried::Running | Tried::Done => false,
-        },
-    }
-}
-
-/// MX-14. The number a download is kept under when it fails: that of the check
-/// it was for, and for a message that is drawn that of the newest check when the
-/// download was started, so that only a later check tries it again.
-pub closed spec fn spec_number(asker: Asker) -> u64 {
-    match asker {
-        Asker::Drawn { newest } => newest,
-        Asker::Older { check, .. } => check,
-    }
-}
-
-/// MX-14. What the shell keeps of a file whose download has ended.
-pub closed spec fn spec_kept_after(asker: Asker, end: End) -> Tried {
-    match end {
-        End::Failed => Tried::Failed { check: spec_number(asker) },
-        End::Arrived | End::TooLarge => Tried::Done,
-    }
-}
-
-/// MX-14. What the shell keeps of one file after some calls, in order, from
-/// when no download was started for it: [`Tried::Running`] as soon as one may
-/// start, and what [`kept_after`] says when it ends.
-pub closed spec fn spec_kept(calls: Seq<FetchCall>) -> Kept
-    decreases calls.len(),
-{
-    if calls.len() == 0 {
-        Kept { tried: Tried::No, asker: Asker::Drawn { newest: 0 } }
-    } else {
-        let before = spec_kept(calls.drop_last());
-        match calls.last() {
-            FetchCall::Asked { how, asker, busy } => if spec_may_fetch(
-                how,
-                before.tried,
-                asker,
-                busy,
-            ) {
-                Kept { tried: Tried::Running, asker }
-            } else {
-                before
-            },
-            FetchCall::Ended { end } => if before.tried is Running {
-                Kept { tried: spec_kept_after(before.asker, end), ..before }
-            } else {
-                before
-            },
-        }
-    }
-}
-
-/// MX-14. Whether the call at `at` starts a download of the file.
-pub closed spec fn spec_starts(calls: Seq<FetchCall>, at: int) -> bool {
-    match calls[at] {
-        FetchCall::Asked { how, asker, busy } => spec_may_fetch(
-            how,
-            spec_kept(calls.take(at)).tried,
-            asker,
-            busy,
-        ),
-        FetchCall::Ended { .. } => false,
-    }
-}
-
-/// MX-15. How many files of a queue have not ended: those that wait, and the
-/// one under way.
-pub closed spec fn spec_left(checks: ChecksModel) -> nat {
-    match checks.running {
-        Some(_) => checks.queued.len() + 1,
-        None => checks.queued.len(),
-    }
-}
-
 /// The most bytes a picture of the account's own has, as declared and as it
 /// arrives, when it is downloaded only to be looked at (D581): 8 MiB, as for a
 /// preview without a click. [`look`] sees only what is declared; the shell
@@ -615,9 +501,7 @@ pub struct LookFacts {
     /// The size its event declares, in bytes; `None` when it declares none.
     pub size: Option<u64>,
     /// `egress::media_loads` lets the room's media load without a click. It is
-    /// asked with `clicked: false`, also while the details are open. Only a
-    /// check the user started, while it runs and for its own list, asks with
-    /// `clicked: true`, since starting it is the click (D584).
+    /// asked with `clicked: false`, also while the details are open.
     pub loads: bool,
     /// The message is still being sent, so that the server has nothing to
     /// download yet.
@@ -635,83 +519,6 @@ pub enum Look {
     Fetch,
 }
 
-/// What the shell keeps of a file of the account's own: whether a download for
-/// a look alone was started for it, and what came of it. It keeps one for each
-/// file for as long as the account's actor lives, whoever asked for the
-/// download, and nothing but a download changes it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tried {
-    /// None was started.
-    No,
-    /// One is under way.
-    Running,
-    /// One arrived, or was too large. Another would bring the same.
-    Done,
-    /// The last one failed.
-    Failed {
-        /// The number of the check it was for; for a message that is drawn, that
-        /// of the newest check started when the download was. Only a check with
-        /// a higher number tries the file again.
-        check: u64,
-    },
-}
-
-/// How a download for a look alone ended.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum End {
-    /// It arrived whole.
-    Arrived,
-    /// It brought more than [`OWN_FETCH_BYTES`], and nothing of it was kept.
-    TooLarge,
-    /// It failed in any other way.
-    Failed,
-}
-
-/// For whom a file would be downloaded to be looked at.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Asker {
-    /// For a message that is drawn, under `fetch` (D581).
-    Drawn {
-        /// The number of the newest check of older pictures started since the
-        /// account's actor started, whether it runs or not; 0 before the first.
-        newest: u64,
-    },
-    /// For a check of older pictures that the user started (D584).
-    Older {
-        /// The number of the check: 1 for the first since the account's actor
-        /// started, and one more for each that follows.
-        check: u64,
-        /// It runs: it has neither been stopped nor ended.
-        runs: bool,
-    },
-}
-
-/// What is kept of one file, for the properties of a whole run of calls.
-pub ghost struct Kept {
-    /// What [`may_fetch`] is told.
-    pub tried: Tried,
-    /// For whom the last download was started, as [`may_fetch`] was told.
-    pub asker: Asker,
-}
-
-/// One thing that happens to a file, for the properties of a whole run of them.
-pub ghost enum FetchCall {
-    /// [`may_fetch`] is asked, and the download is started if it says so.
-    Asked {
-        /// What [`look`] says of the file then.
-        how: Look,
-        /// Who asks.
-        asker: Asker,
-        /// Whether a download for a look is under way for the account.
-        busy: bool,
-    },
-    /// The download under way has ended, and what [`kept_after`] says is kept.
-    Ended {
-        /// How it ended.
-        end: End,
-    },
-}
-
 /// How many of the account's own files were looked at, and what they hold.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Tally {
@@ -725,11 +532,9 @@ pub struct Tally {
 
 /// The account's own pictures that are to be downloaded to be looked at
 /// (D581): those that wait, the one under way, and those a download was started
-/// for. Each account has one for the messages that are drawn, for as long as its
-/// actor lives, and one more for each check of older pictures, until that ends
-/// (D584). A new one starts empty, and none knows of another: that a file is
-/// not downloaded for both is [`may_fetch`]'s. A file is named by a number that
-/// the shell gives it, the same one for as long as the `Checks` lives.
+/// for. Each account has one for as long as its actor lives, and a new one
+/// starts empty. A file is named by a number that the shell gives it, the same
+/// one for as long as the `Checks` lives.
 pub struct Checks {
     /// Those that wait, the oldest first.
     queued: Vec<u64>,
@@ -827,10 +632,9 @@ impl Checks {
     }
 
     /// Takes the file whose turn it is. The shell then waits
-    /// [`check_wait_ms`], or [`older_wait_ms`] for a check the user started,
-    /// asks `egress::media_loads` and [`look`] once more and then
-    /// [`may_fetch`], downloads the file if that allows it, and calls
-    /// [`Checks::ended`] with the same number, whatever came of it.
+    /// [`check_wait_ms`], asks [`look`] and `egress::media_loads` once more,
+    /// downloads the file if they still allow it, and calls [`Checks::ended`]
+    /// with the same number, whatever came of it.
     ///
     /// - MX-10: `None` while one is under way, and when nothing is queued.
     ///   Otherwise the one that was queued first, which is then under way. No
@@ -914,31 +718,6 @@ impl Checks {
             }
         }
     }
-
-    /// Counts the files that have not ended, for what the user sees of a check
-    /// they started.
-    ///
-    /// - MX-15: those that wait, and the one under way. A count that no `usize`
-    ///   holds, which no memory holds either, is the largest there is.
-    /// - MX-8: the function has no precondition and never panics.
-    pub fn left(&self) -> (n: usize)
-        ensures
-            spec_left(self@) <= usize::MAX ==> n == spec_left(self@),
-            spec_left(self@) > usize::MAX ==> n == usize::MAX,
-            // MX-15. In the lists,
-            self@.running is None ==> n == self@.queued.len(),
-            self@.running is Some && self@.queued.len() < usize::MAX ==> n == self@.queued.len()
-                + 1,
-            // and none exactly when nothing waits and nothing is under way.
-            n == 0 <==> self@.queued == Seq::<u64>::empty() && self@.running is None,
-    {
-        assert(self@.queued.len() == 0 <==> self@.queued =~= Seq::<u64>::empty());
-        if self.running.is_some() {
-            self.queued.len().saturating_add(1)
-        } else {
-            self.queued.len()
-        }
-    }
 }
 
 /// Whether `list` holds the file `id`.
@@ -1014,21 +793,6 @@ pub fn check_wait_ms(random: u64) -> (r: u64)
         random <= 270_000 ==> r == random + 30_000,
 {
     30_000 + random % 270_001
-}
-
-/// Decides how long the shell waits before each download of a check the user
-/// started, in milliseconds, from a number it drew from the operating system.
-///
-/// - MX-13: from two to ten seconds, both included, and each wait between them
-///   is some number's.
-/// - MX-8: the function has no precondition and never panics.
-pub fn older_wait_ms(random: u64) -> (r: u64)
-    ensures
-        r == spec_older_wait_ms(random),
-        2_000 <= r <= 10_000,
-        random <= 8_000 ==> r == random + 2_000,
-{
-    2_000 + random % 8_001
 }
 
 /// Decides which kind of thing an EXIF tag gives away, by the directory it
@@ -1376,107 +1140,6 @@ fn checks_own(check_own: Option<CheckOwn>) -> (r: bool)
     match check_own {
         Some(CheckOwn::Never) => false,
         Some(CheckOwn::Downloaded | CheckOwn::Fetch) | None => true,
-    }
-}
-
-/// Decides what `privacy.media.check_own` counts as for one picture. `covered`
-/// says that a check the user started runs now and covers the picture, and that
-/// the question is of that check's own list (D584). The list of messages that
-/// are drawn always asks with `false`, also for such a picture. The shell gives
-/// the answer to [`look`] as `check_own`.
-///
-/// - MX-12: `downloaded` counts as `fetch` for a picture that is covered.
-///   Nothing else changes: `never`, `fetch` and a setting that cannot be read
-///   stay what they are, and so does every setting for any other picture.
-/// - MX-8: the function has no precondition and never panics.
-pub fn check_own_counted(check_own: Option<CheckOwn>, covered: bool) -> (r: Option<CheckOwn>)
-    ensures
-        r == spec_check_own_counted(check_own, covered),
-        // MX-12. Another answer than the setting, exactly when,
-        r != check_own <==> covered && check_own == Some(CheckOwn::Downloaded),
-        // and which.
-        r != check_own ==> r == Some(CheckOwn::Fetch),
-{
-    match check_own {
-        Some(CheckOwn::Downloaded) if covered => Some(CheckOwn::Fetch),
-        other => other,
-    }
-}
-
-/// Decides whether a file is downloaded now to be looked at. The shell asks it
-/// right before each such download, after the wait, for a message that is drawn
-/// and for a check of older pictures alike. `how` is what [`look`] says of the
-/// file now, `tried` what the shell keeps of it, `asker` who asks, and `busy`
-/// says that a download for a look is under way for the account, whoever asked
-/// for it. If the answer is yes, the shell keeps [`Tried::Running`] of the file
-/// before anything else can ask.
-///
-/// - MX-14: only where [`look`] says so, one at a time for the account, and
-///   nothing for a check that was stopped. A file for which none was started
-///   may be downloaded; one whose download failed only for a check with a
-///   higher number than the failure is kept under ([`kept_after`]); and one
-///   that is under way, arrived or was too large never.
-/// - MX-8: the function has no precondition and never panics.
-pub fn may_fetch(how: Look, tried: Tried, asker: Asker, busy: bool) -> (r: bool)
-    ensures
-        r == spec_may_fetch(how, tried, asker, busy),
-        // MX-14. By what is kept of the file. Never tried,
-        tried is No ==> (r <==> {
-            &&& how is Fetch
-            &&& !busy
-            &&& asker is Older ==> asker->runs
-        }),
-        // failed,
-        tried is Failed ==> (r <==> {
-            &&& how is Fetch
-            &&& !busy
-            &&& asker is Older
-            &&& asker->runs
-            &&& asker->check > tried->check
-        }),
-        // and under way, here or too large.
-        tried is Running || tried is Done ==> !r,
-{
-    if busy || !matches!(how, Look::Fetch) {
-        return false;
-    }
-    match asker {
-        Asker::Drawn { .. } => matches!(tried, Tried::No),
-        Asker::Older { check, runs } => runs && match tried {
-            Tried::No => true,
-            Tried::Failed { check: failed } => failed < check,
-            Tried::Running | Tried::Done => false,
-        },
-    }
-}
-
-/// Says what the shell keeps of a file from the end of its download on, in place
-/// of [`Tried::Running`]. `asker` is the one [`may_fetch`] was told when the
-/// download was started, and `end` how it ended.
-///
-/// - MX-14: a failure is kept with the number of the check the download was for,
-///   or for a message that is drawn with that of the newest check when it was
-///   started. So no check tries again what failed for itself, nor what was
-///   started for a drawn message after the check was. A file that arrived, or
-///   that is too large, is done with: another download would bring the same.
-/// - MX-8: the function has no precondition and never panics.
-pub fn kept_after(asker: Asker, end: End) -> (r: Tried)
-    ensures
-        r == spec_kept_after(asker, end),
-        // MX-14. A failure, and nothing else, is kept as one,
-        r is Failed <==> end is Failed,
-        // under the number the asker holds;
-        end is Failed && asker is Older ==> r == (Tried::Failed { check: asker->check }),
-        end is Failed && asker is Drawn ==> r == (Tried::Failed { check: asker->newest }),
-        // and what arrived or is too large is done with.
-        end is Arrived || end is TooLarge ==> r is Done,
-{
-    match end {
-        End::Failed => match asker {
-            Asker::Drawn { newest } => Tried::Failed { check: newest },
-            Asker::Older { check, .. } => Tried::Failed { check },
-        },
-        End::Arrived | End::TooLarge => Tried::Done,
     }
 }
 
@@ -2365,239 +2028,6 @@ pub proof fn lemma_mx11_every_wait_is_reached(wait: u64)
         spec_check_wait_ms(0) == 30_000,
         spec_check_wait_ms(270_000) == 300_000,
         spec_check_wait_ms(270_001) == 30_000,
-{
-}
-
-/// MX-12, with MX-3 and MX-4. What a check that the user started changes of how
-/// a file is looked at. For a picture it covers the shell asks whether media
-/// loads as if the user had clicked, `loads_clicked`, which allows whatever is
-/// allowed without a click (EG-24). An own picture that would only be read if
-/// it is here is then downloaded, within every other bound of MX-3, under
-/// `downloaded`, and under `fetch` where media waits for a click. No other look
-/// changes, and no warning.
-pub proof fn lemma_mx12_what_a_started_check_changes(
-    facts: LookFacts,
-    covered: bool,
-    loads_clicked: bool,
-    hidden: bool,
-    kinds: Seq<TraceKind>,
-)
-    requires
-        facts.loads ==> loads_clicked,
-    ensures
-        ({
-            let counted = spec_check_own_counted(facts.check_own, covered);
-            let loads = if covered {
-                loads_clicked
-            } else {
-                facts.loads
-            };
-            let before = spec_look(facts);
-            let during = spec_look(LookFacts { check_own: counted, loads: loads, ..facts });
-            // It only ever turns "if it is here" into a download,
-            &&& during != before ==> before is Here
-                && during is Fetch
-            // and does so exactly when.
-            &&& during != before <==> {
-                &&& covered
-                &&& facts.own
-                &&& facts.image
-                &&& !facts.pending
-                &&& facts.size is Some
-                &&& facts.size->0 <= 8_388_608
-                &&& loads_clicked
-                &&& {
-                    ||| facts.check_own == Some(CheckOwn::Downloaded)
-                    ||| facts.check_own == Some(CheckOwn::Fetch) && !facts.loads
-                }
-            }
-            // Nobody else's file is downloaded, and none where the setting is
-            // `never` or cannot be read.
-            &&& !facts.own ==> !(during is Fetch)
-            &&& facts.check_own == Some(CheckOwn::Never) || facts.check_own is None ==> !(
-            during is Fetch)
-            // The user is warned as without it.
-            &&& spec_warns(facts.own, counted, hidden, kinds) == spec_warns(
-                facts.own,
-                facts.check_own,
-                hidden,
-                kinds,
-            )
-        }),
-{
-}
-
-/// MX-13. Every wait from two to ten seconds is reached, to the millisecond,
-/// and the numbers beside the ends. Each is shorter than any wait of MX-11.
-pub proof fn lemma_mx13_every_wait_is_reached(wait: u64, random: u64, other: u64)
-    requires
-        2_000 <= wait <= 10_000,
-    ensures
-        spec_older_wait_ms((wait - 2_000) as u64) == wait,
-        spec_older_wait_ms(0) == 2_000,
-        spec_older_wait_ms(8_000) == 10_000,
-        spec_older_wait_ms(8_001) == 2_000,
-        spec_older_wait_ms(random) < spec_check_wait_ms(other),
-{
-}
-
-/// MX-14, for the lemma below. From the call after a start on, a file is never
-/// again as if no download was started for it, what is under way or failed is
-/// kept under no lower number, and a failure was one of the calls since.
-proof fn lemma_kept_since_a_start(calls: Seq<FetchCall>, first: int, n: int)
-    requires
-        0 <= first < n <= calls.len(),
-        spec_starts(calls, first),
-    ensures
-        ({
-            let kept = spec_kept(calls.take(n));
-            &&& !(kept.tried is No)
-            &&& kept.tried is Running ==> spec_number(calls[first]->asker) <= spec_number(
-                kept.asker,
-            )
-            &&& kept.tried is Failed ==> {
-                &&& spec_number(calls[first]->asker) <= kept.tried->check
-                &&& exists|k: int|
-                    first < k < n && (#[trigger] calls[k]) == (FetchCall::Ended {
-                        end: End::Failed,
-                    })
-            }
-        }),
-    decreases n,
-{
-    assert(calls.take(n).drop_last() =~= calls.take(n - 1));
-    assert(calls.take(n).last() == calls[n - 1]);
-    if n > first + 1 {
-        lemma_kept_since_a_start(calls, first, n - 1);
-    }
-}
-
-/// MX-14. Over any calls for one file, in any order and whoever asks: a second
-/// download is started only for a check that runs, and only after a download
-/// failed in between. The check's number is higher than that of the check the
-/// first one was for, or, if that was for a message that is drawn, than that of
-/// the newest check known then. So a message that is drawn starts one at the
-/// most, and so does each check; and no check tries again what was started for a
-/// drawn message after the check was.
-pub proof fn lemma_mx14_a_second_download_needs_a_failure_and_a_later_check(
-    calls: Seq<FetchCall>,
-    first: int,
-    second: int,
-)
-    requires
-        0 <= first < second < calls.len(),
-        spec_starts(calls, first),
-        spec_starts(calls, second),
-    ensures
-        calls[second]->asker is Older,
-        calls[second]->asker->runs,
-        calls[first]->asker is Older ==> calls[first]->asker->check < calls[second]->asker->check,
-        calls[first]->asker is Drawn ==> calls[first]->asker->newest < calls[second]->asker->check,
-        exists|k: int|
-            first < k < second && (#[trigger] calls[k]) == (FetchCall::Ended { end: End::Failed }),
-{
-    lemma_kept_since_a_start(calls, first, second);
-}
-
-/// MX-14, in values. A picture whose download failed for its message, and what
-/// drawing it again, a first check, a stop and a second check then start; and
-/// one whose download for its message failed while the first check ran. A press
-/// alone starts nothing for a message that is drawn.
-pub proof fn lemma_mx14_a_picture_in_values()
-    ensures
-        ({
-            let drawn = Asker::Drawn { newest: 0 };
-            let drawn_later = Asker::Drawn { newest: 1 };
-            let first = Asker::Older { check: 1, runs: true };
-            let first_stopped = Asker::Older { check: 1, runs: false };
-            let second = Asker::Older { check: 2, runs: true };
-            let failed_drawn = spec_kept_after(drawn, End::Failed);
-            let failed_first = spec_kept_after(first, End::Failed);
-            let failed_later = spec_kept_after(drawn_later, End::Failed);
-            // What is kept of each failure, and of the other two ends.
-            &&& failed_drawn == (Tried::Failed { check: 0 })
-            &&& failed_first == (Tried::Failed { check: 1 })
-            &&& failed_later == (Tried::Failed { check: 1 })
-            &&& spec_kept_after(first_stopped, End::Failed) == failed_first
-            &&& spec_kept_after(drawn, End::Arrived) == Tried::Done
-            &&& spec_kept_after(first, End::Arrived) == Tried::Done
-            &&& spec_kept_after(drawn, End::TooLarge) == Tried::Done
-            &&& spec_kept_after(first, End::TooLarge)
-                == Tried::Done
-            // It is drawn, and drawn again after its download failed.
-            &&& spec_may_fetch(Look::Fetch, Tried::No, drawn, false)
-            &&& !spec_may_fetch(Look::Fetch, Tried::Running, drawn, false)
-            &&& !spec_may_fetch(
-                Look::Fetch,
-                failed_drawn,
-                drawn,
-                false,
-            )
-            // The first check tries it, once.
-            &&& spec_may_fetch(Look::Fetch, failed_drawn, first, false)
-            &&& !spec_may_fetch(Look::Fetch, Tried::Running, first, false)
-            &&& !spec_may_fetch(
-                Look::Fetch,
-                failed_first,
-                first,
-                false,
-            )
-            // Stopped before its turn, the check starts nothing, also for a
-            // picture never tried, and what is drawn is as before the press.
-            &&& !spec_may_fetch(Look::Fetch, failed_drawn, first_stopped, false)
-            &&& !spec_may_fetch(Look::Fetch, Tried::No, first_stopped, false)
-            &&& !spec_may_fetch(Look::Fetch, failed_drawn, drawn_later, false)
-            &&& spec_may_fetch(
-                Look::Fetch,
-                Tried::No,
-                drawn_later,
-                false,
-            )
-            // One that failed for its message while the first check ran is tried
-            // neither by that check nor when it is drawn again.
-            &&& !spec_may_fetch(Look::Fetch, failed_later, first, false)
-            &&& !spec_may_fetch(
-                Look::Fetch,
-                failed_later,
-                drawn_later,
-                false,
-            )
-            // The second check tries it whichever download failed, and nothing
-            // that arrived or was too large.
-            &&& spec_may_fetch(Look::Fetch, failed_drawn, second, false)
-            &&& spec_may_fetch(Look::Fetch, failed_first, second, false)
-            &&& spec_may_fetch(Look::Fetch, failed_later, second, false)
-            &&& !spec_may_fetch(Look::Fetch, Tried::Done, second, false)
-            &&& !spec_may_fetch(
-                Look::Fetch,
-                Tried::Done,
-                drawn,
-                false,
-            )
-            // Nothing beside another download, and nothing `look` forbids.
-            &&& !spec_may_fetch(Look::Fetch, Tried::No, drawn, true)
-            &&& !spec_may_fetch(Look::Fetch, Tried::No, second, true)
-            &&& !spec_may_fetch(Look::Here, Tried::No, second, false)
-            &&& !spec_may_fetch(Look::No, Tried::No, second, false)
-        }),
-{
-}
-
-/// MX-15, with MX-10. What each call changes of how many are left: a new file
-/// is one more, taking one changes nothing, and the end of the one under way is
-/// one less, whatever came of it. Where none is left, none is given out.
-pub proof fn lemma_mx15_what_each_call_changes(checks: ChecksModel, id: u64, asked_server: bool)
-    ensures
-        checks.queued.contains(id) || checks.asked.contains(id) || checks.running == Some(id)
-            ==> spec_left(spec_after_want(checks, id)) == spec_left(checks),
-        !checks.queued.contains(id) && !checks.asked.contains(id) && checks.running != Some(id)
-            ==> spec_left(spec_after_want(checks, id)) == spec_left(checks) + 1,
-        spec_left(spec_after_next(checks)) == spec_left(checks),
-        checks.running == Some(id) ==> spec_left(spec_after_end(checks, id, asked_server)) + 1
-            == spec_left(checks),
-        checks.running != Some(id) ==> spec_left(spec_after_end(checks, id, asked_server))
-            == spec_left(checks),
-        spec_left(checks) == 0 ==> spec_given(checks) is None,
 {
 }
 

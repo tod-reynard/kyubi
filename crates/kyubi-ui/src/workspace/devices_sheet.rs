@@ -36,8 +36,8 @@ use super::staged::InPlace as _;
 use super::{Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
-use crate::assets::Icon;
-use crate::theme::{Mark, mark_icon, scaled, spaced};
+use crate::assets::{Icon, icon};
+use crate::theme::scaled;
 
 /// The list's actions.
 pub mod actions {
@@ -550,14 +550,9 @@ impl Workspace {
             None => format!("{name}: {words}"),
         };
         let (mark, ink) = if device.signed == Some(true) {
-            (Icon::Lock, Mark::Safe)
+            (Icon::Lock, t.success)
         } else {
-            (Icon::ShieldWarning, Mark::Careful)
-        };
-        let ground = if chosen {
-            &[t.selection][..]
-        } else {
-            &t.grounds()
+            (Icon::ShieldWarning, t.warning)
         };
         div()
             .id(SharedString::from(format!("{base}-device-{at}")))
@@ -567,7 +562,7 @@ impl Workspace {
             .aria_position_in_set(at + 1)
             .aria_size_of_set(total)
             .px(scaled(8.))
-            .py(spaced(6.))
+            .py(scaled(6.))
             .rounded(crate::theme::RADIUS_CONTROL)
             .when(chosen, |d| d.bg(t.selection))
             .flex()
@@ -579,7 +574,7 @@ impl Workspace {
                 Some(p),
                 Box::new(actions::Select { place: at + 1 }),
             )
-            .child(mark_icon(t, mark, 15., ink, ground))
+            .child(icon(mark, 15.).text_color(ink))
             .child(
                 div()
                     .flex_1()

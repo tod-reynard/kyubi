@@ -4990,7 +4990,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "wayland-client",
  "zbus 5.19.0",
  "zeroize",
 ]
@@ -5204,6 +5203,7 @@ dependencies = [
  "apple-native-keyring-store",
  "argon2",
  "blake3",
+ "brotli-decompressor",
  "chacha20poly1305",
  "comrak",
  "emojis",
@@ -5321,7 +5321,6 @@ dependencies = [
  "notify",
  "notify-debouncer-full",
  "proptest",
- "roxmltree 0.21.2",
  "schemars",
  "serde",
  "serde-saphyr 2.2.0",

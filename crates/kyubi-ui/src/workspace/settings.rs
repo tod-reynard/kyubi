@@ -372,7 +372,6 @@ impl Workspace {
     ) {
         // A report that came after its editor closed is an old one by now.
         self.drop_reports(cx);
-        crate::theme::fonts::know_installed(cx);
         let mut field = |role, label: &'static str, id: &str, empty: &'static str| {
             let id = format!("kyubi.panel.settings.{panel}.{id}");
             cx.new(|cx| {
@@ -401,17 +400,6 @@ impl Workspace {
                 cx.notify();
             },
         );
-        let finding = cx.subscribe(&input, move |this: &mut Self, input, event, cx| {
-            if !matches!(event, InputEvent::Change) {
-                return;
-            }
-            let text = input.read(cx).value().to_string();
-            if let Some(editor) = this.editors.get_mut(&panel) {
-                editor.seek(&text);
-            }
-            this.data_revision += 1;
-            cx.notify();
-        });
         self.editors.insert(
             panel,
             EditorState::new(
@@ -421,7 +409,7 @@ impl Workspace {
                 },
                 input,
                 search,
-                [searching, finding],
+                searching,
             ),
         );
         self.report_room(panel, of, cx);
@@ -679,7 +667,7 @@ impl Workspace {
         let choosing = match state.mode {
             Mode::Choices(at) => place
                 .and_then(|i| view.rows.get(i))
-                .and_then(|row| row.choice(state.sought(), at)),
+                .and_then(|row| row.choice(at)),
             _ => None,
         };
         let targets = self

@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Canonical values for Kyubi's high-contrast light theme ("Suzuri" — AAA, D91).
+# Account slot order matches docs/accounts-and-crypto.md#account-markers and
+# crates/kyubi-ui/src/theme.rs (blue, orange, teal, magenta, green, purple, gold, slate).
+# Checked against WCAG 2.2 AAA (>= 7.0:1 text, >= 4.5:1 UI).
+
+schema_version = 1
+name = "kyubi-high-contrast-light"
+display_name = "Kyubi High Contrast Light (Suzuri)"
+mode = "light"
+
+[surfaces]
+background = "#EBF0F0"
+surface = "#FFFFFF"
+surface_raised = "#FFFFFF"
+overlay = "#FFFFFF"
+border = "#4C585D"          # >= 6.38:1 on background
+divider = "#B0BDC2"
+bevel_light = "#FFFFFF"
+bevel_dark = "#4C585D"
+
+[text]
+text = "#080B0C"            # >= 15.41:1 across all surfaces
+text_muted = "#2F3B40"      # >= 9.01:1
+text_disabled = "#57656B"
+link = "#05474A"            # >= 8.17:1
+code_background = "#E9EFEF"
+
+[state]
+accent = "#8F2F03"          # >= 7.09:1 on background
+on_accent = "#FFFFFF"       # 8.15:1 on accent
+focus_ring = "#8F2F03"      # >= 7.09:1 on background
+selection = "#D3ECEC"
+hover = "#E2EAEA"
+danger = "#870B18"          # >= 7.84:1
+warning = "#573700"         # >= 8.40:1
+success = "#094A29"         # >= 8.10:1
+
+[matrix]
+mention_highlight = "#FDE6D2"
+unread_badge = "#DCE5E6"
+highlight_badge = "#8F2F03"
+own_message = "#F2F6F6"
+spoiler = "#B7C4C7"
+shield_warning = "#573700"
+shield_error = "#870B18"
+
+[hashed]
+# The identity palette's anchors: eight hues 45 degrees apart, every third
+# of Suzuri's 24 `hashed_colors` (D116). The core grows the palette from
+# them, where `[hashed.expansion]` allows it and the user's
+# `appearance.expand_palette` is on, with colours near the anchors' OKLab
+# lightness and chroma at their hue, at least the anchors' contrast on each
+# surface, and at least `gap` apart (D117, D120).
+# Unexpanded, the anchors are the palette. A seed hashed from a Matrix ID or
+# room ID picks one (docs/ui-and-keyboard.md#hashed-colours).
+anchors = [
+  "#751E1E", #   0° carmine rose
+  "#543F00", #  45° amber ochre
+  "#284F00", #  90° moss meadow
+  "#005214", # 135° emerald pine
+  "#004C4C", # 180° seafoam teal
+  "#243C82", # 225° azure cobalt
+  "#512D75", # 270° amethyst violet
+  "#692157", # 315° magenta berry
+]
+
+[hashed.expansion]
+allowed = true        # The palette may grow from the anchors.
+lightness_band = 0.07 # OKLab lightness an added colour may lie from the anchors' at its hue.
+chroma_band = 0.05    # OKLab chroma likewise.
+gap = 0.04            # Least OKLab distance between an added colour and every other.
+
+[hints]
+hint_label_background = "#080B0C"
+hint_label_text = "#FFF0CE"       # 17.50:1

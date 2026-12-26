@@ -38,7 +38,7 @@ use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
 use crate::settings_editor::{self, EditorState, Message, RoomWrite, STILL_SAVING, Subject};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
 /// The actions on one room's or space's own settings (D25).
@@ -422,9 +422,9 @@ impl Workspace {
                 .accessibility_id(id.clone())
                 .m(scaled(11.))
                 .px(scaled(11.))
-                .py(spaced(8.))
+                .py(scaled(8.))
                 .rounded(RADIUS_CONTROL)
-                .border(OUTLINE)
+                .border_1()
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()

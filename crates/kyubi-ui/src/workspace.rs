@@ -41,11 +41,9 @@ use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
-use kyubi_settings::theme::Token;
 
 use self::context_menu::HasMenu as _;
 use self::context_menu::actions::Subject;
-use self::pointing::Shows as _;
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
 use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
@@ -55,7 +53,6 @@ use crate::emoji::faces::EmojiFaces as _;
 use crate::features::FeatureState;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
-use crate::os_window;
 use crate::palette::{Listing, Palette};
 use crate::scroll::scrolled;
 use crate::settings::SettingsGlobal;
@@ -64,8 +61,7 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
-use crate::theme::shape::{self, Depth as _};
-use crate::theme::{OUTLINE, RADIUS_OVERLAY, Tokens, Wanted, scaled, spaced};
+use crate::theme::{Look, Tokens, scaled};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 use chrome::TAB_BAR;
@@ -120,6 +116,9 @@ mod drag;
 mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
+#[cfg(test)]
+mod edge_tests;
+mod edges;
 mod emoji_large;
 mod emoji_picker;
 #[cfg(test)]
@@ -156,7 +155,7 @@ mod membership;
 pub use acting::ActingSnap;
 pub use acting::actions as acting_actions;
 pub use membership::actions as membership_actions;
-pub use membership::{InvitationSnap, LeavingSnap};
+pub use membership::{CommonSnap, InvitationSnap, LeavingSnap};
 pub use put_out::PutOutSnap;
 #[cfg(test)]
 mod invite_tests;
@@ -200,6 +199,9 @@ mod notifier;
 mod player_page;
 mod sounds;
 pub use notifier::end_if_over as end_dnd_if_over;
+mod one_place;
+#[cfg(test)]
+mod one_place_tests;
 #[cfg(test)]
 mod open_by_mouse_tests;
 mod page_turns;
@@ -215,7 +217,6 @@ mod people;
 mod person;
 mod pins;
 mod pointed;
-mod pointing;
 mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
@@ -227,8 +228,6 @@ mod privacy_words;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
 pub use privacy::actions as privacy_actions;
 pub use privacy::{PrivacyAccountSnap, PrivacyFindingSnap, PrivacySnap};
-pub use theme_editor::actions as theme_editor_actions;
-pub use theme_editor::{ThemeEditorSnap, ThemeRowSnap};
 mod questions;
 mod quotes;
 pub use poll_dialog::PollDraftSnap;
@@ -240,6 +239,7 @@ mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
 mod people_commands;
+mod quick_reactions;
 mod quiet;
 mod reading;
 #[cfg(test)]
@@ -306,10 +306,7 @@ mod text_line;
 mod text_page;
 mod text_select;
 mod texts;
-mod theme_editor;
-#[cfg(test)]
-mod theme_editor_tests;
-mod theme_editor_view;
+mod thread_paging;
 mod thread_reactions;
 mod thread_rows;
 mod threads;
@@ -321,8 +318,6 @@ mod typed_in;
 mod typing;
 mod unread;
 mod verification;
-#[cfg(test)]
-mod window_tests;
 pub use verification::{FlowSnap, ResetSnap, VerificationSnap};
 #[cfg(test)]
 mod contract_tests;
@@ -537,9 +532,6 @@ pub struct Workspace {
     /// Which elements take identity colours (`appearance.identity_colours`,
     /// D116), as of the last read.
     identity_colours: kyubi_settings::groups::IdentityColours,
-    /// What was wrong with the themes the settings name when the colours were
-    /// last applied, so that it is said once.
-    theme_faults: Vec<crate::theme::library::Fault>,
     /// `appearance.focus_border` (D117), as of the last read.
     focus_border: kyubi_settings::groups::FocusBorder,
     /// `appearance.zoom` (D170), as of the last read: what everything is
@@ -547,6 +539,9 @@ pub struct Workspace {
     zoom: kyubi_settings::groups::Zoom,
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
+    /// Whether the mouse button that is down was pressed at the window's edge
+    /// ([`edges`]).
+    edge_press: std::rc::Rc<std::cell::Cell<bool>>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
     /// shown in the status line while no refusal is, until its time is over
     /// or the next successful edit. The automation endpoint never reports it
@@ -605,9 +600,6 @@ pub struct Workspace {
     window_units: (u32, u32),
     /// How thick a collapsed group's strip is in this frame, in pixels.
     strip: f32,
-    /// How many pixels lie between two panels as of the last frame: the
-    /// theme's gap, or a line.
-    seam: f32,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
     /// What each composer's Markdown colours were made from
@@ -776,8 +768,6 @@ pub struct Workspace {
     landing: landing::LandingUi,
     /// The privacy dashboard (`privacy.rs`, D590).
     privacy: privacy::PrivacyUi,
-    /// The theme editor (`theme_editor.rs`, D889).
-    theme_editor: theme_editor::ThemeEditorUi,
     /// The window, which a notification's tag names.
     window: gpui::WindowId,
     /// Saving and restoring the layout (`session.rs`, D110).
@@ -853,12 +843,10 @@ impl Workspace {
         let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
-            os_window::refresh(cx);
             this.apply_appearance(window, cx);
         });
         let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
-            os_window::refresh(cx);
             if !window.is_window_active() {
                 this.hide_addresses(cx);
             }
@@ -866,7 +854,6 @@ impl Workspace {
             this.see_focused_put_out(window, cx);
         });
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
-        let looks = cx.observe_global_in::<os_window::Asked>(window, Self::apply_appearance);
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
@@ -900,12 +887,12 @@ impl Workspace {
             mode: ThemeMode::Light,
             tokens: Tokens::for_look(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
-            theme_faults: Vec::new(),
             focus_border: kyubi_settings::groups::FocusBorder::default(),
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
             capture_said: None,
+            edge_press: std::rc::Rc::default(),
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
@@ -935,7 +922,6 @@ impl Workspace {
             viewer: None,
             window_units: window_units(window),
             strip: 0.,
-            seam: 1.,
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
@@ -1011,7 +997,6 @@ impl Workspace {
             inbox: inbox::InboxUi::default(),
             landing: landing::LandingUi::default(),
             privacy: privacy::PrivacyUi::new(cx),
-            theme_editor: theme_editor::ThemeEditorUi::default(),
             window: window.window_handle().window_id(),
             session,
             lost_rooms: std::collections::BTreeSet::new(),
@@ -1023,8 +1008,8 @@ impl Workspace {
             shown: false,
             covered: false,
             _subscriptions: vec![
-                appearance, activation, contrast, looks, dnd_end, tor, keystrokes, counted, quit,
-                moved, settings,
+                appearance, activation, contrast, dnd_end, tor, keystrokes, counted, quit, moved,
+                settings,
             ],
         };
         this.listen_for_badges(window, cx);
@@ -1211,11 +1196,7 @@ impl Workspace {
         if !self.shown {
             return;
         }
-        let (wanted, mut shape_faults) = {
-            let draft = &self.theme_editor.draft;
-            Wanted::with_theme(self.window_profile(), draft, cx)
-        };
-        let (identity, status_bar) = {
+        let (setting, identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
                     .0
@@ -1225,6 +1206,10 @@ impl Workspace {
                     .ok()
             });
             (
+                stack
+                    .as_ref()
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::Appearance>().ok())
+                    .unwrap_or_default(),
                 stack
                     .as_ref()
                     .and_then(|stack| {
@@ -1241,26 +1226,17 @@ impl Workspace {
         };
         self.identity_colours = identity;
         self.status_bar = status_bar;
-        let setting = &wanted.appearance;
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
+        let expand = setting.expand_palette;
         let zoom = setting.zoom;
-        let (refaced, mut missing) = crate::theme::fonts::set(&wanted.fonts, cx);
-        let reshaped = shape::set(&wanted.shape) || refaced;
-        let (look, tokens, mut faults) = wanted.colours(self.theme_editor.moving, window, cx);
-        faults.append(&mut shape_faults);
-        faults.append(&mut missing);
-        faults.dedup();
+        let look = Look::wanted(&setting, window, cx);
         self.mode = look.mode;
-        if tokens.made.window() != self.tokens.made.window() {
-            window.set_background_appearance(tokens.made.window());
-        }
-        self.tokens = tokens;
-        self.tell_theme_faults(faults);
+        self.tokens = Tokens::with_expansion(look, expand);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
-        if self.zoom != zoom || reshaped {
+        if self.zoom != zoom {
             self.zoom = zoom;
             // The lists keep each row's height, and every height changed.
             self.lists.remeasure();
@@ -1274,7 +1250,7 @@ impl Workspace {
                 editor.remeasure();
             }
         }
-        crate::theme::apply_to_components(&self.tokens, look.mode, zoom, window, cx);
+        crate::theme::apply_to_components(look, zoom, window, cx);
         cx.notify();
     }
 
@@ -1575,6 +1551,7 @@ impl Workspace {
             rooms: eyeball_im::Vector::new(),
             timelines: HashMap::new(),
             typing: HashMap::new(),
+            most_used: Vec::new(),
             redact_rights: HashMap::new(),
             held: HashMap::new(),
             spaces: eyeball_im::Vector::new(),
@@ -1646,6 +1623,11 @@ impl Workspace {
             .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
             .collect();
         self.features.settings_changed(&accounts, cx);
+        for model in self.accounts.iter().filter(|m| !m.removed) {
+            // It may be set to count no reactions now (D516). A stopped one
+            // looks when it starts.
+            let _stopped = model.handle.command(Command::LookAtReactionUses);
+        }
         // A setting may change what the rows show
         // (`timeline.unsupported_events`).
         for index in 0..self.accounts.len() {
@@ -1859,7 +1841,9 @@ impl Workspace {
             .layout
             .facts(focused)
             .is_some_and(|f| f.role == PanelRole::Navigation);
-        let from = if lists {
+        // Where only asking makes a tab there is one preview, the
+        // navigator's, whichever list asks (D960).
+        let from = if lists && !self.tabs_only_when_asked(cx) {
             Some(focused)
         } else {
             self.layout.find(ViewKind::Navigator.key())
@@ -1868,7 +1852,10 @@ impl Workspace {
             cx.notify();
             return;
         };
-        if !lists && !go {
+        // A list in the centre may be where the preview is drawn, as a room
+        // may.
+        let covered = self.layout.region_of(self.layout.focus()) == Some(Region::Centre);
+        if from != focused && (!lists || covered) && !go {
             self.activate_panel(from.raw(), window, cx);
         }
         let opened = self.edited(window, cx, |l| {
@@ -2264,11 +2251,15 @@ impl Workspace {
         self.keep_removal(&live);
         for panel in panels {
             match self.panel_kind(panel) {
-                PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
-                    let state = cx.new(|cx| composer_marks::new_composer(window, cx));
+                PanelKind::Timeline(account, room)
+                    if !self.composers.contains_key(&panel.raw()) =>
+                {
+                    let state = self
+                        .edits
+                        .bring_back(account, room, panel)
+                        .unwrap_or_else(|| cx.new(|cx| composer_marks::new_composer(window, cx)));
                     self.composers.insert(panel.raw(), state);
                 }
-                PanelKind::View(ViewKind::ThemeEditor) => self.make_theme_field(window, cx),
                 PanelKind::Settings(of) if !self.editors.contains_key(&panel.raw()) => {
                     self.make_editor(panel.raw(), of, window, cx);
                 }
@@ -2393,7 +2384,6 @@ impl Workspace {
                     .get(&panel.raw())
                     .and_then(|editor| editor.field_handle(cx))
             })
-            .or_else(|| self.theme_field_handle(panel, cx))
             .or_else(|| self.edits.keys_in_reason(panel.raw(), cx));
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
@@ -2517,12 +2507,14 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
         f: impl FnOnce(&mut Layout) -> Result<T, EditError>,
     ) -> Option<T> {
+        let leaving = self.leaving(cx);
         let was = self.focus_was();
         let made = match f(&mut self.layout) {
             Ok(made) => {
-                self.layout_changed(cx);
                 self.status = None;
                 self.notice = None;
+                self.set_aside(&leaving, window, cx);
+                self.layout_changed(cx);
                 Some(made)
             }
             Err(err) => {
@@ -3092,9 +3084,6 @@ impl Workspace {
             PanelKind::View(ViewKind::PrivacyDashboard) => {
                 Some(ModelSnap::Privacy(self.privacy_snap()))
             }
-            PanelKind::View(ViewKind::ThemeEditor) => {
-                Some(ModelSnap::ThemeEditor(self.theme_editor_snap(cx)))
-            }
             PanelKind::View(_) | PanelKind::Kept(_) => None,
         }
     }
@@ -3241,29 +3230,7 @@ impl Workspace {
         }
     }
 
-    /// A tab group, as a card of its own where panels have gaps between them.
     fn render_group(
-        &mut self,
-        id: NodeId,
-        shown: (&[PanelId], usize),
-        within: Option<Axis>,
-        win: (u32, u32),
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let group = self.render_group_itself(id, shown, within, win, cx);
-        if shape::gap().is_none() {
-            return group;
-        }
-        div()
-            .relative()
-            .size_full()
-            .overflow_hidden()
-            .child(group)
-            .child(shape::card(self.tokens.background))
-            .into_any_element()
-    }
-
-    fn render_group_itself(
         &mut self,
         id: NodeId,
         (panels, active): (&[PanelId], usize),
@@ -3292,9 +3259,8 @@ impl Workspace {
             // quiet colour (D141): on the group's own edge, where the
             // navigator's target beacon of the mockup stands inside it,
             // dashed, wider and in another colour.
-            .border(OUTLINE)
+            .border_1()
             .border_color(self.group_frame(id, panels.get(active).copied()))
-            .when(shape::gap().is_some(), |d| d.rounded(RADIUS_OVERLAY))
             .debug_selector(|| format!("group-{}", node_name(id)))
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
@@ -3345,7 +3311,6 @@ impl Workspace {
                     "Navigation NavigatorDialog"
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
-                PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
@@ -3456,7 +3421,6 @@ impl Workspace {
                             ViewKind::Navigator
                                 | ViewKind::Notifications
                                 | ViewKind::PrivacyDashboard
-                                | ViewKind::ThemeEditor
                         ) | PanelKind::Timeline(..)
                             | PanelKind::Thread(..)
                             | PanelKind::ThreadList(..)
@@ -3473,10 +3437,7 @@ impl Workspace {
                 .flex_grow(1.)
                 .min_h_0()
                 .min_w_0()
-                .when(!self.shows_through(panel), |d| {
-                    d.bg(t.surface).children(t.grain())
-                })
-                .shows(Token::Surface)
+                .bg(t.surface)
                 .text_color(t.text)
                 // A press anywhere in a panel focuses it, as `ctrl-w` and a
                 // direction do; what is under the pointer then acts.
@@ -3588,9 +3549,6 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::PrivacyDashboard) => {
                     body.child(self.render_privacy(panel))
-                }
-                PanelKind::View(ViewKind::ThemeEditor) => {
-                    body.child(self.render_theme_editor(panel, cx))
                 }
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
                     body.child(self.render_features(panel, cx))
@@ -3709,7 +3667,7 @@ impl Workspace {
             .items_center()
             .gap_1()
             .px_1()
-            .border(OUTLINE)
+            .border_1()
             .rounded_sm()
             .border_color(if strong { colour } else { t.divider })
             .text_color(if strong { t.text } else { t.text_muted })
@@ -3809,7 +3767,7 @@ impl Workspace {
                         .items_center()
                         .gap(scaled(10.))
                         .px(scaled(8.))
-                        .py(spaced(6.))
+                        .py(scaled(6.))
                         .rounded(crate::theme::RADIUS_CONTROL)
                         .when(chosen, |d| d.bg(t.selection))
                         .selectable(
@@ -3883,31 +3841,8 @@ impl Workspace {
             div().size_full().min_h_0(),
             body,
         )
+        .past_inset()
         .into_any_element()
-    }
-
-    /// Whether something shows through the navigator (D884): where the
-    /// window is made so, but not where panels have gaps between them, whose
-    /// colour covers the panels' corners.
-    fn is_through(&self) -> bool {
-        self.tokens.made.is_through() && shape::gap().is_none()
-    }
-
-    /// Whether something shows through panel `panel`: the navigator in a dock
-    /// that lies beside the centre and not over it.
-    fn shows_through(&self, panel: PanelId) -> bool {
-        if !self.is_through() || self.panel_kind(panel) != PanelKind::View(ViewKind::Navigator) {
-            return false;
-        }
-        let (em, lines) = self.window_units;
-        let docks = self.layout.dock_extents(em, lines);
-        let group = self.layout.group_of(panel);
-        match group.and_then(|group| self.layout.region_of(group)) {
-            Some(Region::Left) => !docks.left.overlay,
-            Some(Region::Right) => !docks.right.overlay,
-            Some(Region::Bottom) => !docks.bottom.overlay,
-            Some(Region::Centre) | None => false,
-        }
     }
 
     /// Dock `r` as the core draws it in a window of `win` text units
@@ -3937,14 +3872,7 @@ impl Workspace {
             .accessibility_id(format!("kyubi.dock.{}", region_name(r)))
             .flex()
             .flex_shrink_0()
-            .when(extent.overlay || !self.is_through(), |d| {
-                let gaps = shape::gap().is_some() && !extent.overlay;
-                d.bg(if gaps {
-                    self.tokens.background
-                } else {
-                    self.tokens.surface
-                })
-            });
+            .bg(self.tokens.surface);
         // EX-1: text units become rems.
         #[expect(
             clippy::cast_precision_loss,
@@ -3961,15 +3889,15 @@ impl Workspace {
             let over = dock
                 .absolute()
                 .occlude()
-                .floats()
+                .shadow_lg()
                 .max_w_full()
                 .max_h_full()
                 .border_color(self.tokens.divider)
                 .child(crate::paint::overlay_mark());
             match r {
-                Region::Left => over.top_0().left_0().border_r(OUTLINE),
-                Region::Right => over.top_0().right_0().border_l(OUTLINE),
-                _ => over.bottom_0().left_0().border_t(OUTLINE),
+                Region::Left => over.top_0().left_0().border_r_1(),
+                Region::Right => over.top_0().right_0().border_l_1(),
+                _ => over.bottom_0().left_0().border_t_1(),
             }
         } else {
             dock.relative()
@@ -4055,10 +3983,7 @@ impl Render for Workspace {
         rich_rows::forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
-        self.theme_editor.window = window.viewport_size();
-        self.begin_pointing();
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
-        self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(window.rem_size()).into());
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_sound();
@@ -4145,11 +4070,9 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .when(!t.made.is_through(), |d| d.bg(t.background))
-            .children(self.hear_pointing(cx))
-            .shows(Token::Background)
+            .bg(t.background)
             .text_color(t.text)
-            .font_family(crate::theme::fonts::interface())
+            .font_family(crate::assets::SANS)
             .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, w, cx| {
@@ -4849,31 +4772,6 @@ impl Render for Workspace {
                     this.set_contrast(a.contrast, w, cx);
                 }),
             )
-            .on_action(
-                cx.listener(|this, a: &actions::appearance::SelectTheme, w, cx| {
-                    this.select_theme(&a.theme, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &actions::appearance::UseKyubiTheme, w, cx| {
-                    this.use_kyubi_theme(w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &actions::appearance::RemoveOwnColours, w, cx| {
-                    this.remove_own_colours(w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &actions::appearance::OpenThemesFolder, _, cx| {
-                    this.open_themes_folder(cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &actions::appearance::ReloadThemes, w, cx| {
-                    this.reload_themes(w, cx);
-                }),
-            )
             .on_action(cx.listener(|this, a: &status_bar::actions::Toggle, w, cx| {
                 this.toggle_status_part(a.part, w, cx);
             }))
@@ -5042,6 +4940,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
                 this.react(a.key.clone(), w, cx);
             }))
+            .on_action(cx.listener(|this, a: &accounts::QuickReact, w, cx| {
+                this.quick_react(a.nth, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &pooled_row::Continue, w, cx| {
                 this.confirm_continue(w, cx);
             }))
@@ -5063,7 +4964,6 @@ impl Render for Workspace {
             )
             .map(|root| inbox::on_actions(root, cx))
             .map(|root| privacy::on_actions(root, cx))
-            .map(|root| theme_editor::on_actions(root, cx))
             .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
                 this.mute(a, w, cx);
             }))
@@ -5163,16 +5063,6 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &quotes::actions::LoadReplied, _, cx| {
                     this.load_replied(a, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, a: &file_facts::actions::CheckOlderPhotos, _, cx| {
-                    this.check_older_photos(a, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, a: &file_facts::actions::StopCheckingPhotos, _, cx| {
-                    this.stop_checking_photos(a, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
@@ -5976,6 +5866,11 @@ impl Render for Workspace {
                     this.dismiss_unsent(cx);
                 }),
             )
+            // Before all that hears the pointer.
+            .child(edges::edges(
+                self.viewer.is_some(),
+                std::rc::Rc::clone(&self.edge_press),
+            ))
             .child(Self::side_buttons(cx))
             .child(self.render_window_bar(window, cx))
             .child(
@@ -5984,17 +5879,6 @@ impl Render for Workspace {
                     .flex_row()
                     .flex_grow(1.)
                     .min_h_0()
-                    // Only the bars and the navigator let anything through.
-                    .when(!self.is_through(), |d| d.bg(t.background))
-                    .when_some(shape::gap(), |d, gap| {
-                        // In a maximized window what is at the screen's edge
-                        // stays there, where the pointer finds it without
-                        // aiming (D812).
-                        let filled = window.is_maximized() || window.is_fullscreen();
-                        d.gap(scaled(gap))
-                            .pt(scaled(gap))
-                            .when(!filled, |d| d.px(scaled(gap)).pb(scaled(gap)))
-                    })
                     .children(left.beside)
                     .child(
                         div()
@@ -6003,8 +5887,6 @@ impl Render for Workspace {
                             .flex_col()
                             .flex_grow(1.)
                             .min_w_0()
-                            .bg(t.background)
-                            .when_some(shape::gap(), |d, gap| d.gap(scaled(gap)))
                             .child(
                                 div()
                                     .id("region-centre")
@@ -6032,7 +5914,6 @@ impl Render for Workspace {
             .children(self.viewer.clone())
             // Over the viewer, whose elements it labels too.
             .children(self.render_hints(cx))
-            .children(self.render_pointing(window))
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
@@ -6149,10 +6030,6 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::FileFacts { file, room, answer } => {
                 this.file_looked_at(index, room, file, answer);
-                None
-            }
-            kyubi_matrix::account::actor::AccountEvent::OlderPhotos(older) => {
-                this.older_photos_counted(index, older, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {

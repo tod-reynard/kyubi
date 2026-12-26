@@ -60,7 +60,7 @@ use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
 use crate::scroll::list_scroll_bar;
 use crate::snapshot::{FoundSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const SEARCH_VIEW: &str = "search";
@@ -795,7 +795,7 @@ impl Workspace {
                 match place {
                     Ok(Some((room, LinkedEvent::Row(row)))) => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                         this.go_to_linked(account, room, Some(LinkedEvent::Row(row)), window, cx);
                     }
                     Ok(Some((room, LinkedEvent::NotLoaded(key)))) => {
@@ -936,7 +936,7 @@ impl Workspace {
             .cursor_pointer()
             .w_full()
             .px(scaled(6.))
-            .py(spaced(5.))
+            .py(scaled(5.))
             .flex()
             .flex_row()
             .gap(scaled(8.))
@@ -1063,7 +1063,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.divider)
             .bg(t.background)
             .text_size(scaled(12.5))
@@ -1103,8 +1103,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .rounded(RADIUS_CONTROL)
-                .border(OUTLINE)
-                .stands_out(false)
+                .border_1()
                 .border_color(t.divider)
                 .text_size(scaled(12.))
                 .map(|d| {
@@ -1133,7 +1132,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .p(scaled(8.))
-                    .pb(spaced(4.))
+                    .pb(scaled(4.))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -1149,7 +1148,7 @@ impl Workspace {
                     .accessibility_id(format!("{id}.state"))
                     .flex_none()
                     .px(scaled(12.))
-                    .pb(spaced(6.))
+                    .pb(scaled(6.))
                     .text_size(scaled(11.5))
                     .text_color(t.text_muted)
                     .child(status),
@@ -1203,7 +1202,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .border_t(OUTLINE)
+            .border_t_1()
             .border_color(t.divider)
             .text_size(scaled(12.))
             .text_color(if press { t.text } else { t.text_muted })

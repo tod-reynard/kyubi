@@ -16,7 +16,7 @@ use super::{Workspace, add_account, create_join};
 use crate::a11y::{self, Pressable as _};
 use crate::actions;
 use crate::assets::{Icon, icon};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// One thing to do next.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -216,10 +216,9 @@ impl Workspace {
             .items_center()
             .gap(scaled(9.))
             .px(scaled(12.))
-            .py(spaced(7.))
+            .py(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
+            .border_1()
             .border_color(t.divider)
             .bg(t.surface_raised)
             .hover(|d| d.border_color(t.border).bg(t.hover))

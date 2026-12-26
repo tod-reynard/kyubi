@@ -34,15 +34,10 @@ use crate::device_px::preview_size;
 use crate::live_region::{self, LiveRegion};
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scroll_bar;
-use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, row_height, scaled, shape::Depth as _,
-    spaced,
-};
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
 
 /// A row's height.
-fn high() -> f32 {
-    row_height(28., 20.)
-}
+const ROW: f32 = 28.;
 /// How many rows are in view at most. The half row shows that there is more.
 const IN_VIEW: f32 = 13.5;
 /// How far each step of the tree is moved in.
@@ -88,26 +83,6 @@ fn holds(flow: &Flow) -> Option<String> {
     named.sort_unstable();
     named.dedup();
     (!named.is_empty()).then(|| format!("The file still holds: {}.", named.join(", ")))
-}
-
-/// Whom the message notifies, in words.
-pub(super) fn calls(flow: &Flow) -> Vec<String> {
-    let everyone = flow
-        .notified()
-        .filter(|n| *n > 0)
-        .map(|n| format!("@room may notify everyone in {}.", rooms_text(n)));
-    let people = match flow.people() {
-        0 => None,
-        1 => Some("one person".to_owned()),
-        n => Some(format!("{n} people")),
-    };
-    let people = people.map(|who| {
-        format!(
-            "The message mentions {who}. A room they are in may notify them; the others get a \
-             link to them."
-        )
-    });
-    everyone.into_iter().chain(people).collect()
 }
 
 /// What is sent, in one line: the message, or the file and its caption.
@@ -163,10 +138,10 @@ impl Workspace {
             .gap(scaled(6.))
             .p(scaled(9.))
             .bg(t.overlay)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .floats()
+            .shadow_lg()
             .occlude()
     }
 
@@ -192,7 +167,7 @@ impl Workspace {
             }),
         )
         .track_scroll(&flow.scroll)
-        .h(scaled(high() * in_view))
+        .h(scaled(ROW * in_view))
         .min_h_0();
         let empty = (count == 0).then(|| {
             let text = if flow.reads() {
@@ -205,7 +180,7 @@ impl Workspace {
                 .role(Role::Status)
                 .aria_label(text)
                 .px(scaled(9.))
-                .py(spaced(5.))
+                .py(scaled(5.))
                 .text_color(t.text_muted)
                 .child(text)
         });
@@ -279,7 +254,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(9.))
-                .border_b(OUTLINE)
+                .border_b_1()
                 .border_color(t.divider)
                 .child(icon(Icon::Search, 14.).text_color(t.text_muted))
                 .child(div().flex_1().child(Input::new(&flow.filter))),
@@ -343,7 +318,7 @@ impl Workspace {
                 )
                 .debug_selector(|| format!("broadcast-row-{row}"))
                 .w_full()
-                .h(scaled(high()))
+                .h(scaled(ROW))
                 .pl(scaled(6. + INDENT * depth(node.depth)))
                 // Clear of the scroll bar.
                 .pr(scaled(16.))
@@ -420,7 +395,7 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(label)
             .rounded(RADIUS_CONTROL)
-            .hover(|d| d.bg(t.selection))
+            .hover(|d| d.bg(t.divider))
             .pressable(
                 format!("kyubi.broadcast.row.{row}.fold"),
                 move |event, window, cx| {
@@ -443,8 +418,8 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(RADIUS_SMALL)
-            .border(OUTLINE)
+            .rounded(scaled(3.))
+            .border_1()
             .border_color(if muted {
                 t.divider
             } else if ticked {
@@ -509,7 +484,12 @@ impl Workspace {
                 false,
             ));
         }
-        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
+        if let Some(n) = flow.notified().filter(|n| *n > 0) {
+            notes.push((
+                format!("@room may notify everyone in {}.", rooms_text(n)),
+                true,
+            ));
+        }
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links_short(sent(flow)), true));
@@ -522,8 +502,8 @@ impl Workspace {
             .flex_col()
             .gap(scaled(6.))
             .px(scaled(9.))
-            .pt(spaced(7.))
-            .border_t(OUTLINE)
+            .pt(scaled(7.))
+            .border_t_1()
             .border_color(t.divider)
             .children(self.notes(notes))
             .child(
@@ -590,7 +570,7 @@ impl Workspace {
             .flex_none()
             // The whole height of the row, so that a press beside the box
             // does not open the room.
-            .size(scaled(28.))
+            .size(scaled(ROW))
             .flex()
             .items_center()
             .justify_center()
@@ -640,8 +620,8 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(6.))
                 .px(scaled(9.))
-                .pt(spaced(7.))
-                .border_t(OUTLINE)
+                .pt(scaled(7.))
+                .border_t_1()
                 .border_color(t.divider)
                 .child(
                     div()
@@ -804,8 +784,6 @@ impl Workspace {
                 )
         });
         let mut notes: Vec<(String, bool)> = Vec::new();
-        notes.extend(flow.note.clone().map(|note| (note, true)));
-        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links(flow), true));
@@ -848,7 +826,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .px(scaled(9.))
-                    .py(spaced(6.))
+                    .py(scaled(6.))
                     .rounded(RADIUS_CONTROL)
                     .bg(t.surface)
                     .flex()
@@ -946,10 +924,9 @@ impl Workspace {
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
-            .py(spaced(5.))
+            .py(scaled(5.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
+            .border_1()
             .border_color(if strong { t.accent } else { t.divider })
             .bg(t.surface_raised)
             .hover(|d| d.border_color(t.border))

@@ -30,7 +30,7 @@ use super::badges::Badged as _;
 use super::key_tip::Words;
 use super::timeline_view::click_all;
 use crate::a11y::Pressable as _;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// A connection's name on its button.
 pub(super) fn connection_label(policy: NetworkPolicy) -> &'static str {
@@ -208,10 +208,9 @@ impl Workspace {
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
-            .py(spaced(5.))
+            .py(scaled(5.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
+            .border_1()
             .border_color(if strong { t.accent } else { t.divider })
             .bg(t.surface_raised)
             .hover(|d| d.border_color(t.border))
@@ -469,9 +468,9 @@ impl Workspace {
                     .key_tipped(tip)
                     .cursor_pointer()
                     .px(scaled(10.))
-                    .py(spaced(4.))
+                    .py(scaled(4.))
                     .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
+                    .border_1()
                     .text_size(scaled(12.5))
                     .map(|d| {
                         if policy == chosen {
@@ -624,7 +623,7 @@ impl Workspace {
                     div()
                         .p(scaled(8.))
                         .rounded(RADIUS_CONTROL)
-                        .border(OUTLINE)
+                        .border_1()
                         .border_color(t.divider)
                         .bg(t.background)
                         .text_size(scaled(12.))

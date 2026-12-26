@@ -73,11 +73,8 @@ jobs:
           commit=$(cat linux/commit)
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           git fetch -q --depth 2 origin "$commit"
-          # A build of the tag v<version> is named after it. Without any such
-          # tag, a fetch with --depth fails and says nothing.
-          if [ -n "$(git ls-remote --tags origin 'refs/tags/v*')" ]; then
-            git fetch -q --depth 1 origin 'refs/tags/v*:refs/tags/v*'
-          fi
+          # A build of the tag v<version> is named after it.
+          git fetch -q --depth 1 origin 'refs/tags/v*:refs/tags/v*'
           curl -sSfL --retry 3 -o runtime "$RUNTIME"
           echo "$RUNTIME_SHA256  runtime" | sha256sum -c
           cargo fetch --locked --quiet

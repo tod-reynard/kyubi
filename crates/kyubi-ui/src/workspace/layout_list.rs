@@ -25,15 +25,10 @@ use crate::actions::{self, layouts};
 use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::palette::fold;
-use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, Tokens, row_height, scaled,
-    shape::Depth as _, spaced,
-};
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 
 /// The height of a row.
-fn entry_height() -> f32 {
-    row_height(44., 34.)
-}
+const ROW_HEIGHT: f32 = 44.;
 
 /// What the row after the layouts says.
 const SAVE: &str = "Save this layout";
@@ -563,7 +558,7 @@ impl LayoutList {
                 });
             })
             .w_full()
-            .h(scaled(entry_height()))
+            .h(scaled(ROW_HEIGHT))
             .flex_none()
             .flex()
             .flex_row()
@@ -662,8 +657,8 @@ impl LayoutList {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(RADIUS_SMALL)
-            .border(OUTLINE)
+            .rounded(scaled(3.))
+            .border_1()
             .border_color(if on { t.accent } else { t.border })
             .when(on, |d| d.child(icon(Icon::Check, 11.).text_color(t.accent)));
         let field = self.input.read(cx).focus_handle(cx);
@@ -691,7 +686,7 @@ impl LayoutList {
             .items_center()
             .gap(scaled(8.))
             .px(scaled(9.))
-            .py(spaced(3.))
+            .py(scaled(3.))
             .child(mark)
             .child(LABEL)
             .children(keys.map(|keys| key_cap(t, &keys)))
@@ -737,7 +732,7 @@ impl LayoutList {
                 .aria_label(said.clone())
                 .debug_selector(|| "layouts-note".to_owned())
                 .px(scaled(9.))
-                .py(spaced(3.))
+                .py(scaled(3.))
                 .text_size(scaled(12.))
                 .text_color(colour)
                 .child(crate::emoji::text(said))
@@ -778,10 +773,9 @@ impl LayoutList {
                     .items_center()
                     .gap(scaled(7.))
                     .px(scaled(12.))
-                    .py(spaced(5.))
+                    .py(scaled(5.))
                     .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
-                    .stands_out(false)
+                    .border_1()
                     .border_color(if strong { t.accent } else { t.divider })
                     .bg(t.surface_raised)
                     .hover(|d| d.border_color(t.border))
@@ -797,7 +791,7 @@ impl LayoutList {
                 .flex_wrap()
                 .gap(scaled(8.))
                 .px(scaled(9.))
-                .pb(spaced(4.))
+                .pb(scaled(4.))
                 .child(
                     button("layouts-yes", yes, true, &actions::palette::Confirm).pressable(
                         "kyubi.layouts.yes",
@@ -868,12 +862,12 @@ impl Render for LayoutList {
                 .border_color(t.divider)
                 .map(|d| {
                     if lists {
-                        d.border_b(OUTLINE)
+                        d.border_b_1()
                     } else {
                         // A form's field has a frame, or its hint reads as
                         // a line of text.
                         d.mx(scaled(9.))
-                            .border(OUTLINE)
+                            .border_1()
                             .rounded(RADIUS_CONTROL)
                             .bg(t.background)
                     }
@@ -914,10 +908,10 @@ impl Render for LayoutList {
             .p(scaled(7.))
             .bg(t.overlay)
             .text_color(t.text)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .floats()
+            .shadow_lg()
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))
             .on_action(
@@ -944,7 +938,7 @@ impl Render for LayoutList {
             .children((!lists).then(|| {
                 div()
                     .px(scaled(9.))
-                    .pt(spaced(4.))
+                    .pt(scaled(4.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title)
             }))

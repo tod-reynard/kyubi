@@ -1,0 +1,80 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Canonical values for Kyubi's built-in dark theme ("Suzuri" — dark mode, D91).
+# Tokens follow docs/ui-and-keyboard.md#theme-files-and-tokens, plus `on_accent`
+# and optional `bevel_light` / `bevel_dark` from docs/plans/runtime-theming.md.
+# Account slot order matches docs/accounts-and-crypto.md#account-markers and
+# crates/kyubi-ui/src/theme.rs (blue, orange, teal, magenta, green, purple, gold, slate).
+# Checked against WCAG 2.2 SC 1.4.3 (>= 4.5:1 text) and SC 1.4.11 (>= 3.0:1 UI).
+
+schema_version = 1
+name = "kyubi-dark"
+display_name = "Kyubi Dark (Suzuri)"
+mode = "dark"
+
+[surfaces]
+background = "#111415"      # Wet basalt inkstone: space rail, top bar, recessed dock chrome
+surface = "#171B1D"         # Honed slate bed: timeline reading canvas and room tree
+surface_raised = "#1F2427"  # Lifted stone tile: composer bar, active tabs, cards, tables
+overlay = "#252B2E"         # Floating lacquer sheet: palette, which-key, popovers, dialogs
+border = "#717E84"          # Control outlines (>= 3.43:1 on overlay)
+divider = "#293034"         # Carved 1 px structural seams between regions and groups
+bevel_light = "#394348"     # Optional top-left inset bevel highlight (runtime-theming.md)
+bevel_dark = "#0A0C0D"      # Optional bottom-right inset bevel shadow (runtime-theming.md)
+
+[text]
+text = "#EDF1F1"            # Mineral frost: primary reading ink (>= 10.85:1 across all surfaces)
+text_muted = "#9CAAB0"      # Weathered ash: metadata, timestamps, placeholders (>= 5.17:1)
+text_disabled = "#5F6C72"   # Unavailable actions and disabled labels
+link = "#5BC7C5"            # Kingfisher teal: links, references, active highlights (>= 6.13:1)
+code_background = "#131719" # Recessed inkwell for inline code and fenced blocks
+
+[state]
+accent = "#EA742E"          # Seal amber-copper: focused group frame, active tab rule (>= 4.81:1)
+on_accent = "#1A0B03"       # Deep sumi ink on accent and highlight badges (6.44:1)
+focus_ring = "#FF9552"      # Bright copper: 2 px keyboard focus ring and target beacon (>= 6.61:1)
+selection = "#1B3336"       # Cool kingfisher wash: selected list or timeline row
+hover = "#21272B"           # Quiet slate lift on pointer hover
+danger = "#FF7E85"          # Cinnabar rose: errors, toxic-taint warnings, high findings (>= 5.04:1)
+warning = "#E8B944"         # Ochre gold: unverified shields, rate-limit backoff, key-pool (>= 6.74:1)
+success = "#53CA8A"         # Pine jade: verified E2EE shields, Tor ready, clean re-parse (>= 5.99:1)
+
+[matrix]
+mention_highlight = "#362216" # Warm copper wash for @mentions (distinct from cool selection)
+unread_badge = "#2D363A"      # Quiet slate counter pill (10.85:1 with `text`)
+highlight_badge = "#EA742E"   # Mention counter pill (6.44:1 with `on_accent`)
+own_message = "#1B2023"       # Subtle lift for own timeline rows
+spoiler = "#313B40"           # Masked spoiler block fill
+shield_warning = "#E8B944"    # Unverified device or pooled-key notice
+shield_error = "#FF7E85"      # Decryption failure or identity mismatch
+
+[hashed]
+# The identity palette's anchors: eight hues 45 degrees apart, every third
+# of Suzuri's 24 `hashed_colors` (D116). The core grows the palette from
+# them, where `[hashed.expansion]` allows it and the user's
+# `appearance.expand_palette` is on, with colours near the anchors' OKLab
+# lightness and chroma at their hue, at least the anchors' contrast on each
+# surface, and at least `gap` apart (D117, D120).
+# Unexpanded, the anchors are the palette. A seed hashed from a Matrix ID or
+# room ID picks one (docs/ui-and-keyboard.md#hashed-colours).
+anchors = [
+  "#ED8A8A", #   0° carmine rose
+  "#C9A740", #  45° amber ochre
+  "#8FBA65", #  90° moss meadow
+  "#6DC282", # 135° emerald pine
+  "#08C2C2", # 180° seafoam teal
+  "#8CA7FA", # 225° azure cobalt
+  "#BE95E8", # 270° amethyst violet
+  "#DB8CC8", # 315° magenta berry
+]
+
+[hashed.expansion]
+allowed = true        # The palette may grow from the anchors.
+lightness_band = 0.07 # OKLab lightness an added colour may lie from the anchors' at its hue.
+chroma_band = 0.05    # OKLab chroma likewise.
+gap = 0.04            # Least OKLab distance between an added colour and every other.
+
+[hints]
+hint_label_background = "#FDE6C4" # Warm mulberry cream hint tag
+hint_label_text = "#1E120A"       # Deep sumi ink (15.09:1)

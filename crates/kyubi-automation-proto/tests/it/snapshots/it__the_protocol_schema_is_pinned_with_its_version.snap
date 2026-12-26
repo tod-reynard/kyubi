@@ -2733,66 +2733,6 @@ expression: schema
             ]
           },
           {
-            "description": "The theme editor (D889).",
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "const": "theme_editor"
-              },
-              "theme": {
-                "description": "The id of the theme that the tab's part comes from.",
-                "type": "string"
-              },
-              "own": {
-                "description": "Whether that is the user's own.",
-                "type": "boolean"
-              },
-              "tab": {
-                "description": "`colours`, `shape`, `text` or `icons`.",
-                "type": "string"
-              },
-              "slider": {
-                "description": "The slider the keys move: `lightness`, `colourfulness` or `hue`.",
-                "type": "string"
-              },
-              "open": {
-                "description": "`field`, `choices` or `name`, while one is open.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "pointing": {
-                "description": "Whether a click in the window selects the colour drawn there.",
-                "type": "boolean"
-              },
-              "unsaved": {
-                "description": "How many changes are not saved.",
-                "type": "integer",
-                "format": "uint",
-                "minimum": 0
-              },
-              "rows": {
-                "description": "The values of the tab, in order.",
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/ThemeRowSnapshot"
-                }
-              }
-            },
-            "required": [
-              "kind",
-              "theme",
-              "own",
-              "tab",
-              "slider",
-              "pointing",
-              "unsaved",
-              "rows"
-            ]
-          },
-          {
             "description": "The privacy dashboard (D590): what it counts and offers. No name,\naddress or identifier is in it.",
             "type": "object",
             "properties": {
@@ -4285,11 +4225,11 @@ expression: schema
             "type": "boolean"
           },
           "rooms": {
-            "description": "The rooms the account shares with them.",
+            "description": "The rooms the profile's accounts share with them.",
             "$ref": "#/$defs/InCommonSnapshot"
           },
           "spaces": {
-            "description": "The spaces the account shares with them.",
+            "description": "The spaces the profile's accounts share with them.",
             "$ref": "#/$defs/InCommonSnapshot"
           },
           "sending": {
@@ -4311,7 +4251,7 @@ expression: schema
         ]
       },
       "InCommonSnapshot": {
-        "description": "The rooms, or the spaces, the account shares with the sender of an\ninvitation, as far as the device knows.",
+        "description": "The rooms, or the spaces, the profile's accounts share with the sender of\nan invitation, as far as the device knows.",
         "type": "object",
         "properties": {
           "all": {
@@ -4321,7 +4261,28 @@ expression: schema
             "minimum": 0
           },
           "listed": {
-            "description": "`room:<k>`: those the page lists, in its order.",
+            "description": "Those the page lists, in its order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/CommonRoomSnapshot"
+            }
+          }
+        },
+        "required": [
+          "all",
+          "listed"
+        ]
+      },
+      "CommonRoomSnapshot": {
+        "description": "One of them, by its number in the window.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`shared:<k>`, as a person view gives it.",
+            "type": "string"
+          },
+          "accounts": {
+            "description": "`acct:<n>`: the accounts in it.",
             "type": "array",
             "items": {
               "type": "string"
@@ -4329,8 +4290,8 @@ expression: schema
           }
         },
         "required": [
-          "all",
-          "listed"
+          "ref",
+          "accounts"
         ]
       },
       "SettingsTargetSnapshot": {
@@ -5631,44 +5592,6 @@ expression: schema
           "mention",
           "thread",
           "read"
-        ]
-      },
-      "ThemeRowSnapshot": {
-        "description": "One value of the theme editor.",
-        "type": "object",
-        "properties": {
-          "name": {
-            "description": "What `theme_editor::Select` takes.",
-            "type": "string"
-          },
-          "title": {
-            "description": "What it is called.",
-            "type": "string"
-          },
-          "value": {
-            "description": "Its value as text.",
-            "type": "string"
-          },
-          "changed": {
-            "description": "Whether it is changed and not saved.",
-            "type": "boolean"
-          },
-          "hard_to_read": {
-            "description": "Whether it is a colour that is hard to read.",
-            "type": "boolean"
-          },
-          "selected": {
-            "description": "Whether it is selected.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "title",
-          "value",
-          "changed",
-          "hard_to_read",
-          "selected"
         ]
       },
       "PrivacyAccountSnapshot": {

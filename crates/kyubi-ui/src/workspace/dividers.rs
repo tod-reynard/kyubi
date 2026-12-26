@@ -36,7 +36,6 @@ use kyubi_core::layout::{Axis, Drawn, NodeId, NodeView, Region, WEIGHT_TOTAL};
 
 use super::{RESIZE_STEP, Workspace, node_name, region_name};
 use crate::actions::ResizeSplit;
-use crate::theme::shape;
 
 /// How wide the part of a divider that takes the pointer is, in pixels.
 const HANDLE: f32 = 7.;
@@ -130,15 +129,15 @@ impl Shares {
 
     /// The weight up to and with the child before a divider that would put
     /// the divider under the pointer: `at` pixels into a split `length`
-    /// long, with `before` of its `dividers` dividers before this one,
-    /// each `seam` pixels wide, and strips of `strip` pixels (EX-1).
+    /// long, with `before` of its `dividers` dividers before this one and
+    /// strips of `strip` pixels (EX-1).
     fn weight_at(
         self,
         at: f32,
         length: f32,
         before: usize,
         dividers: usize,
-        (strip, seam): (f32, f32),
+        strip: f32,
     ) -> Option<i64> {
         #[expect(
             clippy::cast_precision_loss,
@@ -146,9 +145,8 @@ impl Shares {
         )]
         let (before, dividers, total) = (before as f32, dividers as f32, self.total as f32);
         let (strips_before, strips) = self.fixed(strip);
-        let shared = length - dividers * seam - strips;
-        let passed = strips_before + (before + 0.5) * seam;
-        (shared > 0.).then(|| whole((at - passed) / shared * total))
+        let shared = length - dividers - strips;
+        (shared > 0.).then(|| whole((at - strips_before - before - 0.5) / shared * total))
     }
 }
 
@@ -230,10 +228,10 @@ impl Workspace {
                 );
             })
             .flex_none()
-            .when(shape::gap().is_none(), |d| d.bg(self.tokens.divider));
+            .bg(self.tokens.divider);
         match axis {
-            Axis::Horizontal => divider.w(px(self.seam)).h_full(),
-            Axis::Vertical => divider.h(px(self.seam)).w_full(),
+            Axis::Horizontal => divider.w(px(1.)).h_full(),
+            Axis::Vertical => divider.h(px(1.)).w_full(),
         }
         .into_any_element()
     }
@@ -262,10 +260,8 @@ impl Workspace {
         let (before, dividers) = (child as f32, dividers as f32);
         let share = shares.share();
         let (strips_before, strips) = shares.fixed(self.strip);
-        let taken = dividers * self.seam + strips;
-        let fixed = share.mul_add(-taken, before * self.seam + strips_before);
-        let wide = HANDLE.max(self.seam);
-        let offset = px((wide - self.seam).mul_add(-0.5, fixed));
+        let fixed = share.mul_add(-(dividers + strips), before + strips_before);
+        let offset = px((HANDLE - 1.).mul_add(-0.5, fixed));
         let handle = self
             .handle(
                 format!("divider-handle-{name}-{child}"),
@@ -285,13 +281,13 @@ impl Workspace {
             Axis::Horizontal => handle
                 .top_0()
                 .h_full()
-                .w(px(wide))
+                .w(px(HANDLE))
                 .left(relative(share))
                 .ml(offset),
             Axis::Vertical => handle
                 .left_0()
                 .w_full()
-                .h(px(wide))
+                .h(px(HANDLE))
                 .top(relative(share))
                 .mt(offset),
         }
@@ -414,13 +410,7 @@ impl Workspace {
         let strips = self.strips(&children, self.window_units);
         let shares = shares(&strips, &weights, child + 1);
         let dividers = weights.len().saturating_sub(1);
-        let wanted = shares.weight_at(
-            at.into(),
-            length.into(),
-            child,
-            dividers,
-            (self.strip, self.seam),
-        );
+        let wanted = shares.weight_at(at.into(), length.into(), child, dividers, self.strip);
         let Some(wanted) = wanted else {
             return;
         };
@@ -543,13 +533,7 @@ mod tests {
     /// The weight that puts the divider after child `child` at `at`, in a
     /// split `length` long whose strips are 32 pixels thick.
     fn at(strips: &[bool], weights: &[u32], child: usize, at: f32, length: f32) -> Option<i64> {
-        shares(strips, weights, child + 1).weight_at(
-            at,
-            length,
-            child,
-            weights.len() - 1,
-            (32., 1.),
-        )
+        shares(strips, weights, child + 1).weight_at(at, length, child, weights.len() - 1, 32.)
     }
 
     /// Two equal children of a split of 801 pixels are 400 each, and the
@@ -576,16 +560,6 @@ mod tests {
         assert_eq!(at(&strips, &weights, 1, 233.5, 634.), Some(2_000));
         assert_eq!(at(&strips, &weights, 1, 333.5, 634.), Some(3_000));
         assert_eq!(at(&[false, true], &weights[..2], 0, 10., 33.), None);
-    }
-
-    /// Between cards a divider is as wide as the gap a theme leaves there
-    /// (D886): two halves of 810 - 10 pixels, with the middle at 405.
-    #[test]
-    fn a_wide_divider_is_counted_whole() {
-        let two = shares(&[false; 2], &[5_000; 2], 1);
-        let at = |at| two.weight_at(at, 810., 0, 1, (32., 10.));
-        assert_eq!(at(405.), Some(5_000));
-        assert_eq!(at(205.), Some(2_500));
     }
 
     #[test]

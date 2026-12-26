@@ -84,15 +84,15 @@ helper in the shell crate that needed it. Kept sends (component 99) are
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s. What a file gives away (component 125) is
 `exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-The decoding process (component 153) is `decoding`'s. Key badges
-(component 154) are in `keys`, in its `badges` module. The message a
-reply answers (component 139) is `replied`'s. Vim keys (component 123)
-are `vim`'s. Long messages (component 135) are `long_message`'s. Beyond
-the two crates, [D18](../architecture.md#decision-records) has agents
-also try *verified islands*: synchronous kernels inside shell crates
-that touch library types. The principle is **decided**; the mechanics
-and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
-`kyubi-settings` and `kyubi-media`) are **proposed** in
+Key badges (component 154) are in `keys`, in its `badges` module. The
+message a reply answers (component 139) is `replied`'s. Vim keys
+(component 123) are `vim`'s. Long messages (component 135) are
+`long_message`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
+*verified islands*: synchronous kernels inside shell crates that touch
+library types. The principle is **decided**; the mechanics and the four
+candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
+`kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -108,11 +108,15 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
+The decoding process (component 153) is `kyubi-core`'s `decoding`.
+
 Text files (component 124) are `text_file`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
+
+Quick reactions (component 165) are `quick_reactions`'s.
 
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
@@ -257,13 +261,8 @@ From
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
-- **`TK-`** is the prefix of the theme lookup (component 156, module
-  `theme_lookup`).
-- **`TW-`** is the prefix of see-through surfaces (component 171, module
-  `see_through`).
-- **`HC-`** is the prefix of strengthened colour schemes (component 172,
-  module `strong_scheme`).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
@@ -277,10 +276,11 @@ From
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
+- **`QR-`** is the prefix of quick reactions (component 165).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
-- **`TF-`** is the prefix of text files (component 124).
 - **`DC-`** is the prefix of the decoding process (component 153).
+- **`TF-`** is the prefix of text files (component 124).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -1497,26 +1497,6 @@ the ledger entry is "Editing an account, verified".
   then holds only the finished proof. A patch of 700 lines is 10 kB, and
   GitHub takes 65 kB.
 
-### Findings of 2026-12-25, the theme lookup
-
-Found by the verus-prover's run on TK-1 to TK-10, at the pinned release;
-the ledger entry is "Theme lookup, verified".
-
-- **A product with a factor out of a specification function is no linear
-  term**, also where that function answers a literal:
-  `spec_tenfold(need) * other` held by luck in some runs and seeds and
-  failed in others. One lemma that names the factor in a `match` and
-  asserts `tenfold * other == 45 * other` in each arm gives the rule
-  with literals, and every later proof uses that lemma
-  (`theme_lookup::lemma_contrasts_are`).
-- **`hide` comes before `reveal`** in a body. After a `reveal` it is
-  refused ("this Verus builtin header should go at the beginning of the
-  function body").
-- **A walk over the steps of a search, in values, takes a bound on each
-  side.** No step is unfolded: where the contrast fails for two greys it
-  fails for every grey between them, so one lemma passes over up to 256
-  steps at once (`theme_lookup::lemma_greys_passed`).
-
 ### Findings of 2026-12-23, image packs
 
 Found while image packs (component 118) were proved, at the pinned
@@ -1694,6 +1674,35 @@ Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
 to one `-L dependency=`.
 ```
 
+### Findings of 2026-12-25, quick reactions
+
+Found by the verus-prover's run on QR-1 to QR-10, at the pinned release;
+the ledger entry is "Quick reactions, verified".
+
+- **A guard on a `match` over an indexed place panics Verus.**
+  `match list[i] { Some(key) if key > 3 => .. }` stops it with
+  "assertion failed: stms0.len() == 0" (`vir/src/ast_to_sst.rs`, line
+  3928), and so does `matches!(list[i], Some(key) if ..)`, whatever the
+  guard is. In a crate's focused run only "could not compile" shows. A
+  `match` on a local that holds the item verifies.
+- **A clause whose own triggers stand only inside a nested `exists` is
+  not found from an equal `forall`.** `spec_left` and `spec_counts` say
+  "for all `a < b` there are `x < y` with `all[x] == r[a]` and
+  `all[y] == r[b]`". In the negated goal `r[a]` and `r[b]` occur only
+  under the inner quantifier, so no ground term matches the triggers of
+  an `assert forall` in the same words, and it fails although proved.
+  What worked: a specification function from a place in `r` to its place
+  in `all`, one fact for each place, one fact that the function keeps
+  the order, and two ground terms of `all` to begin with, those of the
+  first and the last place of `r` (`lemma_filter_is_left`,
+  `lemma_places_are_counts`).
+- **A trim can leave a proof that holds by luck.** After a trim that
+  kept only what a function's own run needed, the module verified three
+  times, and a lemma ran out of its budget as soon as an unrelated
+  function changed. Runs with `--smt-option smt.random_seed=<n>` and a
+  look at the rlimit units before and after a removal are cheap; put a
+  hint back whose removal multiplies the cost.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
@@ -1815,10 +1824,6 @@ that every other statement named. What that means in kyubi:
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
-
-MX-12 and MX-14 of component 125 are on it as well: what a check that
-the user starts may download, whether a download for a look alone may
-start, and what is kept of one that has ended.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.

@@ -62,18 +62,14 @@ use crate::assets::MONO;
 use crate::live_region;
 use crate::palette::fold;
 use crate::snapshot::CompletionSnap;
-use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, row_height, scaled, shape::Depth as _,
-};
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
 
 /// How many entries the menu shows at once, and how many people, rooms or
 /// emoji it has. Commands and flags are few, and it has them all.
 const SHOWN: u8 = 8;
 
 /// The height of an entry, in pixels before scaling.
-fn entry_height() -> f32 {
-    row_height(28., 20.)
-}
+const ENTRY_HEIGHT: f32 = 28.;
 
 /// The side of a custom emoji's picture in a draft, in pixels before
 /// scaling.
@@ -1022,7 +1018,7 @@ impl Workspace {
             }
         });
         // An entry in a preview's draft keeps it, as typing does (D99).
-        self.keep_preview(at.panel.raw(), cx);
+        self.keep_used(at.panel.raw(), cx);
         self.completion.wanted = None;
         self.data_revision += 1;
         cx.notify();
@@ -1039,7 +1035,7 @@ impl Workspace {
     ) {
         if let Some(composer) = self.composer_at(at) {
             composer.update(cx, |state, cx| state.replace(emoji.to_owned(), window, cx));
-            self.keep_preview(at.panel.raw(), cx);
+            self.keep_used(at.panel.raw(), cx);
             self.data_revision += 1;
             cx.notify();
         }
@@ -1228,10 +1224,10 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .rounded(RADIUS_OVERLAY)
-                    .border(OUTLINE)
+                    .border_1()
                     .border_color(t.border)
                     .bg(t.overlay)
-                    .floats()
+                    .shadow_lg()
                     .text_size(scaled(13.))
                     .children(menu.map(|menu| self.render_menu(menu, at, view)))
                     .children(hint),
@@ -1287,7 +1283,7 @@ impl Workspace {
                 .gap(scaled(8.))
                 .px(scaled(8.))
                 .flex_none()
-                .h(scaled(entry_height()))
+                .h(scaled(ENTRY_HEIGHT))
                 .rounded(RADIUS_CONTROL)
                 .when(selected, |d| d.bg(t.selection))
                 .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
@@ -1308,7 +1304,7 @@ impl Workspace {
             .aria_label(what)
             .accessibility_id(base.clone())
             // Half an entry more tells that the list goes on.
-            .max_h(scaled(entry_height() * (f32::from(SHOWN) + 0.5)))
+            .max_h(scaled(ENTRY_HEIGHT * (f32::from(SHOWN) + 0.5)))
             .overflow_y_scroll()
             .track_scroll(&self.completion.scroll)
             .flex()

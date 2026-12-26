@@ -145,9 +145,9 @@ pub(crate) fn run(data_root: Option<PathBuf>, command: Command) -> ExitCode {
         };
         return match kyubi_settings::schema::write_schemas(&registry, &config) {
             Ok(written) => {
-                for (name, changed) in written {
+                for (file, changed) in written {
                     let what = if changed { "written" } else { "unchanged" };
-                    print(&format!("schemas/{name}: {what}\n"));
+                    print(&format!("schemas/{}: {what}\n", file.file_name()));
                 }
                 ExitCode::SUCCESS
             }

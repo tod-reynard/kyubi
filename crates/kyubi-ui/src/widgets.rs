@@ -27,7 +27,7 @@ use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 use crate::a11y::Pressable as _;
 use crate::assets::MONO;
 use crate::picture::{self, Shown};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, scaled, shape::Depth as _, spaced};
+use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
 
 /// The kit for one row: what its elements are named under.
 pub struct RowKit {
@@ -97,9 +97,9 @@ impl WidgetKit for RowKit {
             .gap_1()
             .max_w(scaled(440.))
             .px(scaled(12.))
-            .py(spaced(9.))
+            .py(scaled(9.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(self.tokens.divider)
             .bg(self.tokens.surface_raised)
             .child(body)
@@ -132,7 +132,7 @@ impl WidgetKit for RowKit {
                     .aria_size_of_set(count)
                     .px_1()
                     .rounded_sm()
-                    .border(OUTLINE)
+                    .border_1()
                     .border_color(self.tokens.divider)
                     .text_sm()
                     .flex()
@@ -176,10 +176,9 @@ impl WidgetKit for RowKit {
             .aria_label(label.clone())
             .flex_none()
             .px(scaled(10.))
-            .py(spaced(3.))
+            .py(scaled(3.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
+            .border_1()
             .border_color(tokens.divider)
             .bg(tokens.surface_raised)
             .text_size(scaled(12.))
@@ -213,7 +212,7 @@ impl WidgetKit for RowKit {
             .flex_none()
             .size(scaled(11.))
             .rounded_full()
-            .border(OUTLINE)
+            .border_1()
             .border_color(if chosen { t.accent } else { t.border })
             .when(chosen, |d| {
                 d.flex()
@@ -235,8 +234,7 @@ impl WidgetKit for RowKit {
             .w_full()
             .overflow_hidden()
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
+            .border_1()
             .border_color(if chosen { t.accent } else { t.divider })
             .bg(t.surface)
             .when_some(action, |d, action| {
@@ -267,7 +265,7 @@ impl WidgetKit for RowKit {
                     .items_center()
                     .gap(scaled(8.))
                     .px(scaled(9.))
-                    .py(spaced(5.))
+                    .py(scaled(5.))
                     .child(mark)
                     .child(div().flex_1().min_w_0().child(crate::emoji::text(text)))
                     .children(detail.map(|detail| {

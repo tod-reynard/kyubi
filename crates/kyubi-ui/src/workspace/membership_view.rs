@@ -29,7 +29,7 @@ use super::person::actions as person;
 use super::questions::Answer;
 use super::timeline_view::opens_person;
 use super::{Workspace, id_draw};
-use crate::theme::{RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// How wide the page's column gets, in pixels at 100 %.
 const PAGE: f32 = 420.;
@@ -181,7 +181,7 @@ impl Workspace {
             .children(topic)
             .children(members)
             .children(read.map(|read| self.render_inviter(p, account, room, read)))
-            .children(read.map(|read| self.sender_facts(p, account, read)))
+            .children(read.map(|read| self.sender_facts(p, (account, room), read)))
             .child(
                 div()
                     .flex()
@@ -321,7 +321,7 @@ impl Workspace {
             div()
                 .max_w_full()
                 .px(scaled(11.))
-                .py(spaced(7.))
+                .py(scaled(7.))
                 .rounded(RADIUS_CONTROL)
                 .bg(t.surface_raised)
                 .text_size(scaled(13.))
@@ -346,7 +346,7 @@ impl Workspace {
         base: &str,
     ) -> gpui::Div {
         let row = div()
-            .pt(spaced(6.))
+            .pt(scaled(6.))
             .flex()
             .flex_row()
             .flex_wrap()
@@ -408,7 +408,7 @@ impl Workspace {
             .role(Role::Status)
             .aria_label(text)
             .accessibility_id(id)
-            .py(spaced(5.))
+            .py(scaled(5.))
             .text_size(scaled(12.5))
             .text_color(self.tokens.text_muted)
             .child(text)

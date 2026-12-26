@@ -24,7 +24,6 @@ kyubi-core.workspace = true
 kyubi-settings-macros.workspace = true
 notify.workspace = true
 notify-debouncer-full.workspace = true
-roxmltree.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true

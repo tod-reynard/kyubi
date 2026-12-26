@@ -27,7 +27,7 @@ use gpui::{
     TextSystem, Window, font, point, px,
 };
 
-use crate::assets::MONO;
+use crate::assets::{MONO, SANS};
 use crate::emoji::faces::with_emoji;
 use crate::theme::scaled;
 
@@ -53,13 +53,12 @@ impl HeadText {
     pub(crate) const ALL: [Self; 4] = [Self::Name, Self::Id, Self::IdAlone, Self::Time];
 
     /// The face, weight and size, in design pixels, the text is drawn in.
-    pub(crate) fn face(self) -> (SharedString, FontWeight, f32) {
-        let mono = SharedString::new_static(MONO);
+    pub(crate) const fn face(self) -> (&'static str, FontWeight, f32) {
         match self {
-            Self::Name => (crate::theme::fonts::interface(), FontWeight::SEMIBOLD, 13.),
-            Self::Id => (mono, FontWeight::NORMAL, 10.),
-            Self::IdAlone => (mono, FontWeight::SEMIBOLD, 12.),
-            Self::Time => (mono, FontWeight::NORMAL, 10.5),
+            Self::Name => (SANS, FontWeight::SEMIBOLD, 13.),
+            Self::Id => (MONO, FontWeight::NORMAL, 10.),
+            Self::IdAlone => (MONO, FontWeight::SEMIBOLD, 12.),
+            Self::Time => (MONO, FontWeight::NORMAL, 10.5),
         }
     }
 }

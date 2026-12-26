@@ -32,7 +32,6 @@ use crate::tree::{Entry, Node, NodeValue};
 mod editor;
 
 pub use editor::edit;
-pub(crate) use editor::edit_by;
 
 /// A parsed YAML value before spans are attached.
 enum Raw {

@@ -1596,11 +1596,7 @@ are encrypted with it. Every text and every attachment carries
 `m.mentions`, empty where it mentions nobody, as the specification asks
 ([user and room mentions](https://spec.matrix.org/v1.19/client-server-api/#user-and-room-mentions)).
 The account itself is never listed. The link goes to nobody: kyubi
-writes it and opens no address for it. Since 2026-12-23 a message to
-several rooms does the same in each of them
-([D236](architecture.md#decision-records)), so a room can learn the user
-ID of somebody who is not in it, or the address of another room. The
-person who sends it put that mention in.
+writes it and opens no address for it.
 
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.
@@ -1935,7 +1931,7 @@ is open.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery, and the server facts read again on each account's own timer (`/capabilities` only for a key a module's gate names, none in this release; [Q235](open-questions.md#for-the-user)). Since 2026-12-23 also a sliding sync request of kyubi's own for image packs under their older names, at most one in ten minutes for a room (D511) | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: matrix-rust-sdk` (D23) in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
 | 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96), and so is one that was stopped or could not be kept, in one `/logout` (since 2026-12-22, D310) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
-| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301). Since 2026-12-26 also a video or sound, when the user plays it (D851): the whole file from its first byte on, by the same request, and never a part of it, so that the homeserver isn't told where the user jumps. The picture that came with a video is fetched before that, when its message is first drawn, as an image's preview is and under the same settings; so is the thumbnail that a sender put beside it. Since 2026-12-23 also a text file of at most 256 KiB, for the first lines on its card, under the same setting as an image's preview and after the same random delay (D570). Since 2026-12-23 also the thumbnails of stickers, custom emoji and custom reactions, when the row is first drawn, and of the pictures of image packs, when a picker or the `:` menu first draws them (D510 to D512). They are not encrypted, so the homeserver can tell which one a message in an encrypted room showed. Since 2026-12-23, only where the user sets `privacy.media.check_own` to `fetch`, also each picture of up to 8 MiB that the account itself sent, once, after a random wait of half a minute to five minutes, to look for metadata in it (D581): the homeserver has the file, but sees the whole of it fetched where a small copy was drawn, a habit that can help it recognise kyubi. The same downloads, one every two to ten seconds, follow when the user starts a check of the account's older pictures (`media::CheckOlderPhotos`, D584), also under `downloaded` and where media waits for a click, but not in a room that says `never` | account slot | account slot | proxy | direct | `privacy.media.autoload = joined`, `privacy.media.check_own = downloaded` | D6 |
+| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301). Since 2026-12-26 also a video or sound, when the user plays it (D851): the whole file from its first byte on, by the same request, and never a part of it, so that the homeserver isn't told where the user jumps. The picture that came with a video is fetched before that, when its message is first drawn, as an image's preview is and under the same settings; so is the thumbnail that a sender put beside it. Since 2026-12-23 also a text file of at most 256 KiB, for the first lines on its card, under the same setting as an image's preview and after the same random delay (D570). Since 2026-12-23 also the thumbnails of stickers, custom emoji and custom reactions, when the row is first drawn, and of the pictures of image packs, when a picker or the `:` menu first draws them (D510 to D512). They are not encrypted, so the homeserver can tell which one a message in an encrypted room showed. Since 2026-12-23, only where the user sets `privacy.media.check_own` to `fetch`, also each picture of up to 8 MiB that the account itself sent, once, after a random wait of half a minute to five minutes, to look for metadata in it (D581): the homeserver has the file, but sees the whole of it fetched where a small copy was drawn, a habit that can help it recognise kyubi | account slot | account slot | proxy | direct | `privacy.media.autoload = joined`, `privacy.media.check_own = downloaded` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
 | 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)). The browser's way back is a listener on `127.0.0.1`, which any local program can reach while the form waits, and whose port nobody else can take until the login ends (D311) | never opened: copy, paste back (a QR code is not built) | as `tor` | opened in the browser after a warning that it bypasses the proxy; copy, paste back | opened in the browser; copy, paste back | when the user presses the form's button for the page; and at an identity reset whose server wants an approval ([D390](architecture.md#decision-records)): the panel shows the page's address and a press opens or copies it by the link rules | D311 (built 2026-12-22) |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
@@ -2815,6 +2811,12 @@ pack's `info` stays behind, since the pack's author wrote it for the
 pack. A message sent to several rooms, and a forwarded one, take
 `:name:` alone.
 
+**A custom emoji among the quick reactions** (2026-12-25,
+[D515](architecture.md#decision-records)) has its picture fetched as row
+3 says, when a message's menu or the media viewer first draws it. Where
+the user's list names one, the room's packs are asked for when the room
+is opened, by the request below.
+
 The request for packs under their older names (D511) goes to the
 account's homeserver, on the account's own client, and names the room,
 its spaces and the rooms the account enabled a pack of. The homeserver
@@ -3522,6 +3524,15 @@ is proposed:*
   values unencrypted (matrix-sdk-sqlite 0.20.0 `set_custom_value`). A
   value that does not open is read as an empty memory, and the next
   write replaces it.
+- **How often each reaction was sent** (2026-12-25,
+  [D516](architecture.md#decision-records),
+  `kyubi_matrix::account::reaction_uses`): at most 64 emoji or addresses
+  of custom ones, each with a count up to 63, is one sealed value of the
+  same kind, with the purpose label `kyubi reaction uses v1`. It has no
+  time, room or person, and is written after a reaction was sent from
+  this computer. It is deleted when `timeline.most_used_reactions` is 0
+  for the account, and goes with the store. A value that does not open
+  is read as no counts.
 - **The drafts** (2026-12-22, [D412](architecture.md#decision-records),
   `kyubi_matrix::account::drafts`): the unsent text of each room's and
   thread's composer, with the user and room IDs it mentions and the
@@ -3545,22 +3556,25 @@ is proposed:*
   history as paths into the tree; whether each timeline's member list is
   shown; and for each account of the window, by `acct-id`, the room IDs
   of the spaces folded in its navigator and, for the account the
-  navigator browses, the room ID of the space it browses. A window
-  writes over its own profile's entry alone and writes the others back
-  as it read them, so an account removed while another profile's window
-  is not open stays named in that profile's entry until a window of that
-  profile saves. The room and event IDs come from the panel's or the
-  navigator's own account's actor, and at a restore each account is
-  asked only about its own panels' rooms and its own navigator's spaces
-  (D11). A file that does not open, does not parse or does not load as
-  written is renamed to `windows.enc.rejected-N` before the next save,
-  still sealed; the three newest are kept. When an account's removal
-  finishes, every rejected copy is deleted, since a copy may name the
-  account's rooms; the live file loses the account's panels with the
-  next save, and while saving is off for the run it keeps them until a
-  later run saves. A panel restored as a placeholder keeps its entry,
-  IDs and fields this build does not read included, in the file until it
-  is closed. Reads, writes and renames run off the UI thread through one
+  navigator browses, the room ID of the space it browses. Since
+  2026-12-26 (D982) an entry also holds the numbers of the networks that
+  the user marked as home on the privacy dashboard, sixteen at most:
+  they name an internet provider, never an address. A window writes over
+  its own profile's entry alone and writes the others back as it read
+  them, so an account removed while another profile's window is not open
+  stays named in that profile's entry until a window of that profile
+  saves. The room and event IDs come from the panel's or the navigator's
+  own account's actor, and at a restore each account is asked only about
+  its own panels' rooms and its own navigator's spaces (D11). A file
+  that does not open, does not parse or does not load as written is
+  renamed to `windows.enc.rejected-N` before the next save, still
+  sealed; the three newest are kept. When an account's removal finishes,
+  every rejected copy is deleted, since a copy may name the account's
+  rooms; the live file loses the account's panels with the next save,
+  and while saving is off for the run it keeps them until a later run
+  saves. A panel restored as a placeholder keeps its entry, IDs and
+  fields this build does not read included, in the file until it is
+  closed. Reads, writes and renames run off the UI thread through one
   writer, and their log lines carry outcomes and counts only. Nothing of
   the file leaves the machine. Since 2026-12-20 (D121) each profile's
   entry also holds its window's state (windowed, maximized or full

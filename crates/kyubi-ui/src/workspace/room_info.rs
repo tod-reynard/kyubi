@@ -48,7 +48,7 @@ use crate::assets::{Icon, MONO, icon};
 use crate::clipboard;
 use crate::scroll::scrolled;
 use crate::snapshot::ModelSnap;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const ROOM_INFO_VIEW: &str = "room_info";
@@ -564,8 +564,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
+            .border_1()
             .border_color(t.divider)
             .bg(t.surface_raised)
             .hover(|d| d.border_color(t.border))
@@ -601,13 +600,13 @@ impl Workspace {
             .role(Role::Paragraph)
             .aria_label(format!("{label}: {said}"))
             .accessibility_id(format!("kyubi.panel.{view}.{p}.fact.{part}"))
-            .py(spaced(7.))
+            .py(scaled(7.))
             .flex()
             .flex_row()
             // In a narrow panel the answer goes under what it answers.
             .flex_wrap()
             .gap_x(scaled(12.))
-            .border_b(OUTLINE)
+            .border_b_1()
             .border_color(t.divider)
             .text_size(scaled(12.5))
             .child(

@@ -56,7 +56,7 @@ use crate::assets::{Icon, MONO, icon};
 use crate::live_region;
 use crate::scroll::scrolled;
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The ID of the module whose resolution enables the list and the actions.
 const MODULE: &str = "pins";
@@ -636,7 +636,7 @@ impl Workspace {
             .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned"))
             .flex()
             .flex_col()
-            .pb(spaced(6.))
+            .pb(scaled(6.))
             .when(rows.is_empty(), |d| {
                 d.child(
                     div()
@@ -666,7 +666,7 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .border_b(OUTLINE)
+                .border_b_1()
                 .border_color(t.divider)
                 .child(head)
                 .child(

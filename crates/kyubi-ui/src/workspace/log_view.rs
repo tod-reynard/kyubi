@@ -71,11 +71,11 @@ use crate::logs::{
     FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, Record, details_text, level_of,
     to_json, to_json_clear,
 };
-use crate::scroll::{scroll_bar, scrolled};
+use crate::scroll::{past_inset, scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
 /// The setting the session filter writes (D34, D108).
@@ -1635,7 +1635,7 @@ impl Workspace {
         .flex_grow(1.)
         .min_h(px(0.))
         .track_scroll(&state.scroll);
-        div()
+        past_inset(div())
             .flex()
             .flex_col()
             .flex_1()
@@ -1701,7 +1701,7 @@ impl Workspace {
                     div()
                         .flex_none()
                         .px(scaled(6.))
-                        .py(spaced(6.))
+                        .py(scaled(6.))
                         .flex()
                         .flex_row()
                         .items_center()
@@ -1724,7 +1724,7 @@ impl Workspace {
                 )
             })
             .child(
-                div()
+                past_inset(div())
                     .id(SharedString::from(format!("log-{p}-list")))
                     .role(Role::List)
                     .aria_label("Log records")
@@ -1806,11 +1806,11 @@ impl Workspace {
             .flex_none()
             .w_full()
             .px(scaled(6.))
-            .py(spaced(2.))
+            .py(scaled(2.))
             .flex()
             .flex_row()
             .gap(scaled(8.))
-            .border_b(OUTLINE)
+            .border_b_1()
             .border_color(t.divider)
             .text_size(scaled(12.))
             .text_color(t.text_muted)
@@ -1989,9 +1989,10 @@ impl Workspace {
         let frame = div()
             .flex_none()
             .max_h(scaled(160.))
-            .border_t(OUTLINE)
+            .border_t_1()
             .border_color(t.divider);
         scrolled(format!("log-{p}-detail-scroll"), frame, list)
+            .past_inset()
             .track(&state.detail_scroll)
             .into_any_element()
     }

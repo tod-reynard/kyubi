@@ -19,7 +19,7 @@ use gpui::{
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 
 use super::FeatureLine;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
 
 /// What a resolution says, as a code for snapshots: `unresolved` before
 /// the account's server facts arrived, the failed check (`flag`,
@@ -98,7 +98,7 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
         let count = a.lines.len();
         let items = a.lines.iter().enumerate().map(|(i, line)| {
             render_line(line, (p, n, i), count, t)
-                .when(i > 0, |d| d.border_t(OUTLINE).border_color(t.divider))
+                .when(i > 0, |d| d.border_t_1().border_color(t.divider))
         });
         div()
             .flex()
@@ -124,7 +124,7 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                     .flex()
                     .flex_col()
                     .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
+                    .border_1()
                     .border_color(t.divider)
                     .bg(t.surface_raised)
                     .children(items),
@@ -190,7 +190,7 @@ fn render_line(
             line.module
         ))
         .px(scaled(12.))
-        .py(spaced(8.))
+        .py(scaled(8.))
         .flex()
         .flex_row()
         .items_start()

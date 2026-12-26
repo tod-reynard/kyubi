@@ -1318,16 +1318,8 @@ async fn taking_back_what_waits_sends_nothing() {
     account.stop().await;
 }
 
-/// A file whose upload fails on the way holds back the text written after
-/// it, and the SDK lists the file last. It is the file that is named and
-/// given up, never the text.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
-    let (mut account, _queue) = start("file").await;
-    Mock::given(path_regex("/upload"))
-        .respond_with(ResponseTemplate::new(503).set_delay(Duration::from_millis(300)))
-        .mount(account.server.server())
-        .await;
+/// Queues a small file with a caption.
+async fn attach(account: &mut Account) {
     // Which steps a file needs depends on the network policy.
     account.command(Command::RefreshServerFacts {
         policy: kyubi_core::egress::NetworkPolicy::Direct,
@@ -1359,6 +1351,19 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
         done,
     });
     account.answer(queued).await.expect("it is queued");
+}
+
+/// A file whose upload fails on the way holds back the text written after
+/// it, and the SDK lists the file last. It is the file that is named and
+/// given up, never the text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
+    let (mut account, _queue) = start("file").await;
+    Mock::given(path_regex("/upload"))
+        .respond_with(ResponseTemplate::new(503).set_delay(Duration::from_millis(300)))
+        .mount(account.server.server())
+        .await;
+    attach(&mut account).await;
     send(&mut account, "after it", None).await;
 
     let held = until_held(&mut account, What::Message).await;
@@ -1421,6 +1426,155 @@ async fn what_failed_on_the_way_is_said_until_it_went_by_itself() {
     let sent = requests(&account, "/send/", 6).await;
     let bodies: Vec<_> = sent.iter().map(|(_, content)| &content["body"]).collect();
     assert_eq!(bodies[3..], ["failed", "failed", "after it"]);
+    account.stop().await;
+}
+
+/// Has the homeserver answer redactions with a fault of its own while what is
+/// returned holds true.
+async fn faulty_redactions(account: &Account) -> Arc<AtomicBool> {
+    let down = Arc::new(AtomicBool::new(true));
+    let answers = Arc::clone(&down);
+    Mock::given(path_regex("/redact/"))
+        .respond_with(move |_: &Request| {
+            if answers.load(Ordering::SeqCst) {
+                ResponseTemplate::new(503)
+            } else {
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "event_id": "$redaction:hs.test" }))
+            }
+        })
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    down
+}
+
+/// B208: a deletion that the homeserver answers with a fault has not failed
+/// and holds back what is written after it, which is said within half a
+/// minute. It can be neither sent again nor given up. Once it is through, so
+/// is what waited.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletion_that_takes_long_is_said() {
+    let (mut account, _queue) = start("slow-deletion").await;
+    let down = faulty_redactions(&account).await;
+    let text = place(&account, "a text");
+    let begun = tokio::time::Instant::now();
+    change(&mut account, text, DELETE)
+        .await
+        .expect("the redaction is queued");
+    send(&mut account, "after it", None).await;
+    let held = until_held(&mut account, What::Deletion).await;
+    let waited = begun.elapsed();
+    assert!(waited > Duration::from_secs(14), "{waited:?}");
+    assert!(waited < Duration::from_secs(30), "{waited:?}");
+    assert!(account.held.is_some_and(|held| held.why.is_none()));
+    let anywhere = no_row(&account);
+    for way in [Change::SendAgain { held }, Change::GiveUp { held }] {
+        let refused = change(&mut account, anywhere, way).await;
+        assert!(matches!(refused, Err(SendError::NothingFailed)));
+    }
+    assert_eq!(seen(&account, "/send/").await, []);
+
+    down.store(false, Ordering::SeqCst);
+    let sent = requests(&account, "/send/", 1).await;
+    assert_eq!(sent[0].1["body"], "after it");
+    until_free(&mut account).await;
+    account.stop().await;
+}
+
+/// D794: a text that waits for a file's upload is not called slow, however
+/// long the upload takes, nor when it goes out itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_upload_is_not_said() {
+    let (mut account, _queue) = start("slow-upload").await;
+    let server = &account.server;
+    let limits = server.mock_authenticated_media_config().ok_default();
+    limits.mount().await;
+    server
+        .mock_media_config()
+        .ok(1_000_u32.into())
+        .mount()
+        .await;
+    Mock::given(path_regex("/upload"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "content_uri": "mxc://hs.test/a" }))
+                .set_delay(Duration::from_secs(18)),
+        )
+        .mount(account.server.server())
+        .await;
+    attach(&mut account).await;
+    send(&mut account, "after it", None).await;
+    let begun = tokio::time::Instant::now();
+    while begun.elapsed() < Duration::from_secs(17) {
+        account.settle().await;
+        assert!(account.held.is_none(), "{:?}", account.held);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let sent = requests(&account, "/send/", 2).await;
+    assert_eq!(sent[1].1["body"], "after it");
+    account.settle().await;
+    assert!(account.held.is_none());
+    account.stop().await;
+}
+
+/// D794: the SDK redacts a message that was taken back on its way with the
+/// room's queue locked. The account does not wait with it: what would send is
+/// refused with the reason, the bar says that something is on its way, and
+/// the room opens again once the queue is free.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_account_does_not_wait_for_a_locked_queue() {
+    let (mut account, _queue) = start("locked-queue").await;
+    let down = faulty_redactions(&account).await;
+    Mock::given(path_regex("/send/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "event_id": "$sent:hs.test" }))
+                .set_delay(Duration::from_secs(2)),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    send(&mut account, "taken back", None).await;
+    requests(&account, "/send/", 1).await;
+    account.settle().await;
+    let unsent = place(&account, "taken back");
+    let take_back = Change::Delete {
+        confirmed: false,
+        unsent: true,
+        reason: None,
+    };
+    change(&mut account, unsent, take_back)
+        .await
+        .expect("the message is taken back");
+    requests(&account, "/redact/", 1).await;
+
+    let begun = tokio::time::Instant::now();
+    let text = place(&account, "a text");
+    let refused = change(&mut account, text, DELETE).await;
+    assert!(matches!(refused, Err(SendError::Busy)), "{refused:?}");
+    let room = account.room;
+    account.command(Command::CloseTimeline { room });
+    account.command(Command::OpenTimeline {
+        room,
+        claims: TimelineClaims::none(),
+    });
+    // Another command is served, though the room cannot be opened yet.
+    let (done, answer) = oneshot::channel();
+    account.command(Command::Drafts(DraftCommand::Load { done }));
+    account.answer(answer).await.expect("the actor serves");
+    assert!(begun.elapsed() < Duration::from_secs(12));
+    until_held(&mut account, What::Unknown).await;
+    assert!(account.held.is_some_and(|held| held.why.is_none()));
+
+    down.store(false, Ordering::SeqCst);
+    until_free(&mut account).await;
+    account.settle().await;
+    let text = place(&account, "a text");
+    change(&mut account, text, DELETE)
+        .await
+        .expect("the room is open and its queue takes it");
     account.stop().await;
 }
 

@@ -44,7 +44,6 @@ use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::{id_text, id_tip};
-use super::pointing::Shows as _;
 use super::questions::module_action;
 use super::status::{Serial, StatusLine};
 use super::zoom::held_by;
@@ -54,9 +53,15 @@ use crate::accounts::{self, Reader, navigator as nav_actions};
 use crate::actions as workspace_actions;
 use crate::assets::{Icon, MONO, icon};
 use crate::settings::SettingsGlobal;
-use crate::theme::{OUTLINE, RADIUS_SMALL, scaled, spaced};
+use crate::theme::scaled;
 use crate::views::ViewKind;
-use kyubi_settings::theme::Token;
+
+/// The actions of a button that shows a view: the one that only shows it
+/// and the one a press runs, which puts it away too.
+pub(super) struct Ways {
+    pub(super) open: Box<dyn Action>,
+    pub(super) toggle: Box<dyn Action>,
+}
 
 /// The bar's height.
 const HEIGHT: f32 = 25.;
@@ -514,8 +519,8 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .bg(t.through(t.background))
-            .border_t(OUTLINE)
+            .bg(t.background)
+            .border_t_1()
             .border_color(t.divider)
             .text_size(scaled(11.5))
             .text_color(t.text_muted)
@@ -550,7 +555,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(5.))
-            .rounded(RADIUS_SMALL)
+            .rounded(scaled(3.))
             .hover(|d| d.bg(t.hover).text_color(t.text))
     }
 
@@ -563,10 +568,9 @@ impl Workspace {
         let chip = |d: Stateful<gpui::Div>| {
             d.flex_none()
                 .px(scaled(7.))
-                .py(spaced(1.))
-                .rounded(RADIUS_SMALL)
+                .py(scaled(1.))
+                .rounded(scaled(3.))
                 .bg(t.accent)
-                .shows(Token::Accent)
                 .text_color(t.on_accent)
                 .font_family(MONO)
                 .font_weight(FontWeight::SEMIBOLD)
@@ -771,25 +775,34 @@ impl Workspace {
 
     /// The log's button. A click shows the log, or puts it away.
     fn status_log(&self) -> AnyElement {
-        let action = Box::new(workspace_actions::ToggleLog);
-        self.status_view_button("log", "Log", "Log", ViewKind::Log, action)
-            .child(icon(Icon::Log, 13.))
+        let ways = Ways {
+            open: Box::new(workspace_actions::OpenLog),
+            toggle: Box::new(workspace_actions::ToggleLog),
+        };
+        self.status_view_button("log", "Log", "Log", ViewKind::Log, ways)
+            .child(icon(Icon::Log, 13.).text_color(self.tokens.text_muted))
             .into_any_element()
     }
 
     /// A button that shows `view` and puts it away again (D436), on a
-    /// ground of its own while a press would put it away.
+    /// ground of its own while a press would put it away. Its tooltip has
+    /// the key of either action that does what a press does now.
     pub(super) fn status_view_button(
         &self,
         id: &str,
         label: impl Into<SharedString>,
         tip: &'static str,
         view: ViewKind,
-        toggle: Box<dyn Action>,
+        ways: Ways,
     ) -> Stateful<gpui::Div> {
         let shown = self.press_on(view) != ViewPress::Open;
-        let tip = self.badge_tip(Words::say(tip), None, toggle.boxed_clone());
-        self.status_button(id, label, a11y::click_handler(None, toggle))
+        let Ways { open, toggle } = ways;
+        let press = a11y::click_handler(None, toggle.boxed_clone());
+        let tip = self.badge_tip_for(Words::say(tip), None, move |_| {
+            let open = (!shown).then(|| open.boxed_clone());
+            [toggle.boxed_clone()].into_iter().chain(open).collect()
+        });
+        self.status_button(id, label, press)
             .aria_toggled(shown.into())
             .when(shown, |d| d.bg(self.tokens.selection))
             .key_tipped(tip)

@@ -46,7 +46,7 @@ use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The height of the strip under a thread view's header, the member
 /// list's.
@@ -99,7 +99,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b(OUTLINE)
+            .border_b_1()
             .border_color(self.tokens.divider)
             .text_size(scaled(12.5))
             .children(account.map(|a| self.account_avatar(a, 16., Element::TabAccountAvatar)))
@@ -142,7 +142,7 @@ impl Workspace {
             .cursor_pointer()
             .flex_none()
             .px(scaled(8.))
-            .py(spaced(3.))
+            .py(scaled(3.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.))
             .text_color(if on { t.text } else { t.text_muted })
@@ -166,6 +166,7 @@ impl Workspace {
         let Some(model) = self.accounts.get(account) else {
             return div().into_any_element();
         };
+        self.ready_quick_reactions((account, room), Some(&thread), cx);
         let room_name = model.room_name(room);
         // The list holds one item for each row of the thread's mirror,
         // drawn or not, and draws each by its place, as a timeline panel's
@@ -181,14 +182,15 @@ impl Workspace {
             list(
                 state,
                 cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
-                    this.render_thread_row(
+                    let row = this.render_thread_row(
                         panel,
                         (account, room, thread),
                         ix,
                         &modules,
                         (&positions, &runs),
                         cx,
-                    )
+                    );
+                    this.threads.drawn_row(p, ix, row)
                 }),
             )
             // The feed's column gives the list the height left over.
@@ -534,7 +536,7 @@ impl Workspace {
                 div()
                     .flex()
                     .justify_center()
-                    .py(spaced(6.))
+                    .py(scaled(6.))
                     .child(self.strip_button(
                         format!("{}.more", self.threads_id(p)),
                         "Show older threads",
@@ -553,7 +555,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .px(scaled(12.))
-                    .py(spaced(8.))
+                    .py(scaled(8.))
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(text)
@@ -568,7 +570,7 @@ impl Workspace {
                         .aria_label(format!("Threads of {room_name}"))
                         .flex()
                         .flex_col()
-                        .pt(spaced(4.))
+                        .pt(scaled(4.))
                         .children(rows)
                         .children(more),
                 )
@@ -682,7 +684,7 @@ impl Workspace {
                 .aria_toggled(true.into())
                 .pressable(id, |_, _, _| {})
                 .px(scaled(8.))
-                .py(spaced(3.))
+                .py(scaled(3.))
                 .rounded(RADIUS_CONTROL)
                 .text_size(scaled(12.))
                 .text_color(t.text)
@@ -804,7 +806,7 @@ impl Workspace {
             .flex_none()
             .mx(scaled(6.))
             .px(scaled(6.))
-            .py(spaced(6.))
+            .py(scaled(6.))
             .flex()
             .flex_row()
             .gap(scaled(9.))

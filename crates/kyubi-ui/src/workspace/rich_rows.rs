@@ -60,7 +60,6 @@ use gpui::{
 use kyubi_core::copied::copied_pieces;
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
-use kyubi_core::layout::OpenKind;
 use kyubi_core::message_text::{looked_through, only_emoji};
 use kyubi_core::renderer::FallbackRow;
 use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
@@ -93,7 +92,7 @@ use crate::emoji::PLACE;
 use crate::picture::Picture;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
-use crate::theme::{OUTLINE, TEXT, Tokens, scaled, spaced};
+use crate::theme::{TEXT, Tokens, scaled};
 
 pub(super) mod document;
 
@@ -1514,7 +1513,7 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
         .grid_cols_max_content(columns.unwrap_or(1))
         .min_w_0()
         .rounded(crate::theme::RADIUS_CONTROL)
-        .border(OUTLINE)
+        .border_1()
         .border_color(lines)
         .overflow_hidden();
     // The grid's lines: each row's, with a rule's between two rows.
@@ -1535,7 +1534,7 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
             .row_start(line)
             .min_w_0()
             .px(scaled(8.))
-            .py(spaced(3.))
+            .py(scaled(3.))
             .flex()
             .flex_col()
             .gap(scaled(4.))
@@ -2404,7 +2403,7 @@ impl Workspace {
             .styles
             .iter()
             .filter(|(_, s)| s.code)
-            .map(|(r, _)| (r.clone(), crate::theme::fonts::code()))
+            .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
             .collect();
         let places: Vec<(Range<usize>, SharedString)> = block
             .pictures
@@ -2546,12 +2545,12 @@ impl Workspace {
                 .text_color(t.text_muted),
             BlockKind::Code => line
                 .px(scaled(10.))
-                .py(spaced(8.))
+                .py(scaled(8.))
                 .rounded(crate::theme::RADIUS_CONTROL)
-                .border(OUTLINE)
+                .border_1()
                 .border_color(t.divider)
                 .bg(t.code_background)
-                .font_family(crate::theme::fonts::code())
+                .font_family(crate::assets::MONO)
                 .text_size(scaled(11.5)),
             BlockKind::Small => line.text_xs().text_color(t.text_muted),
             BlockKind::Text | BlockKind::Rule => line,
@@ -3078,7 +3077,7 @@ impl Workspace {
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         let message = chat.map(|chat| this.chat_opens(chat, window, cx));
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                         this.go_to_linked(account, room, event, window, cx);
                         if let Some(message) = message {
                             this.carry(account, room, message, cx);

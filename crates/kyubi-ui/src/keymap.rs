@@ -429,7 +429,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_ROWS: &str = "SettingsEditor && !Input && !choosing && !resetting";
     const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
     const SET_VALUE: &str = "SettingsValue > Input";
-    const SET_FIND: &str = "SettingsFind > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
@@ -868,6 +867,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("ctrl-p", menu::SelectPrev, MENU),
             bare("j", menu::SelectNext, MENU),
             bare("k", menu::SelectPrev, MENU),
+            // Along the quick reactions of a message's menu (D515).
+            all("left", menu::SelectLeft, MENU),
+            all("right", menu::SelectRight, MENU),
+            bare("h", menu::SelectLeft, MENU),
+            bare("l", menu::SelectRight, MENU),
             all("enter", menu::Confirm, MENU),
             all("escape", menu::Close, MENU),
         ]);
@@ -1732,10 +1736,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),
         all("escape", settings_editor::Cancel, SET_VALUE),
-        all("down", settings_editor::SelectNext, SET_FIND),
-        all("up", settings_editor::SelectPrev, SET_FIND),
-        all("enter", settings_editor::Apply, SET_FIND),
-        all("escape", settings_editor::Cancel, SET_FIND),
         all("enter", settings_editor::LeaveSearch, SET_SEARCH),
         all("down", settings_editor::LeaveSearch, SET_SEARCH),
         all("escape", settings_editor::ClearSearch, SET_SEARCH),
@@ -1754,17 +1754,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim(
                 "space n f",
                 crate::workspace::file_facts_actions::ShowExposed::default(),
-                WS,
-            ),
-            // Their older photos (D584).
-            vim(
-                "space n p",
-                crate::workspace::file_facts_actions::CheckOlderPhotos::default(),
-                WS,
-            ),
-            vim(
-                "space n shift-p",
-                crate::workspace::file_facts_actions::StopCheckingPhotos::default(),
                 WS,
             ),
             bare("j", inbox::SelectNext, IN),
@@ -1831,65 +1820,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("delete", privacy::Dismiss::default(), IN),
             bare("c", privacy::Check::default(), IN),
             bare("shift-c", privacy::CheckAll, IN),
-            bare("v", privacy::ToggleAddresses, IN),
+            bare("v", privacy::ToggleAddress::default(), IN),
+            bare("shift-v", privacy::ToggleAddresses, IN),
+            bare("h", privacy::MarkHomeNetwork::default(), IN),
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),
-        ]);
-    }
-    // The theme editor (D889).
-    {
-        use crate::workspace::theme_editor_actions as theme;
-        const IN: &str = "ThemeEditor && !Input";
-        const ROWS: &str = "ThemeEditor && !Input && !choosing";
-        const CHOICES: &str = "ThemeEditor && choosing && !Input";
-        const POINTING: &str = "ThemeEditor && pointing && !Input";
-        const TYPED: &str = "ThemeField > Input";
-        const FIND: &str = "ThemeFind > Input";
-        let by = |by| theme::Adjust { by };
-        rows.extend([
-            vim("space o t", theme::Open, WS),
-            bare("j", theme::SelectNext, IN),
-            all("down", theme::SelectNext, IN),
-            bare("k", theme::SelectPrev, IN),
-            all("up", theme::SelectPrev, IN),
-            bare("g g", theme::SelectFirst, IN),
-            all("home", theme::SelectFirst, IN),
-            bare("shift-g", theme::SelectLast, IN),
-            all("end", theme::SelectLast, IN),
-            bare("h", by(-1), ROWS),
-            all("left", by(-1), ROWS),
-            bare("l", by(1), ROWS),
-            all("right", by(1), ROWS),
-            bare("shift-h", by(-10), ROWS),
-            all("shift-left", by(-10), ROWS),
-            bare("shift-l", by(10), ROWS),
-            all("shift-right", by(10), ROWS),
-            bare("s", theme::NextSlider, ROWS),
-            all("shift-down", theme::NextSlider, ROWS),
-            bare("shift-s", theme::PrevSlider, ROWS),
-            all("shift-up", theme::PrevSlider, ROWS),
-            bare("]", theme::NextTab, ROWS),
-            all("pagedown", theme::NextTab, ROWS),
-            bare("[", theme::PrevTab, ROWS),
-            all("pageup", theme::PrevTab, ROWS),
-            all("enter", theme::Edit, ROWS),
-            bare("e", theme::Edit, ROWS),
-            bare("x", theme::Reset, ROWS),
-            all("delete", theme::Reset, ROWS),
-            bare("f", theme::Fix, ROWS),
-            bare("u", theme::UndoAll, ROWS),
-            bare("p", theme::PointAt, ROWS),
-            all("secondary-s", theme::Save, ROWS),
-            all("escape", theme::Cancel, POINTING),
-            all("enter", theme::Apply, CHOICES),
-            all("escape", theme::Cancel, CHOICES),
-            all("enter", theme::Apply, TYPED),
-            all("escape", theme::Cancel, TYPED),
-            all("down", theme::SelectNext, FIND),
-            all("up", theme::SelectPrev, FIND),
-            all("enter", theme::Apply, FIND),
-            all("escape", theme::Cancel, FIND),
         ]);
     }
     // Timed mutes, and why something notified (D340, D342), with the
@@ -2161,12 +2097,13 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("enter", accounts::Reply, VIEWER),
     ];
     for row in [ROW, THREAD_ROW, VIEWER] {
-        rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
-            let action = accounts::React {
-                key: quick.reaction.to_owned(),
-            };
-            yields(quick.keys, action, row)
-        }));
+        // The first of the user's quick reactions, as the setting's default
+        // has them: like, heart, dislike (D515).
+        rows.extend(
+            (1..)
+                .zip(["l", "h", "d"])
+                .map(|(nth, keys)| yields(keys, accounts::QuickReact { nth }, row)),
+        );
     }
     rows.extend(panel_rows(os));
     rows.extend(app_rows());
@@ -2329,6 +2266,7 @@ fn app_rows() -> Vec<Row> {
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
+        kyubi("secondary-shift-l", actions::OpenLog, WS),
         kyubi("secondary-shift-o", actions::OpenLayout::default(), WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
         kyubi("secondary-shift-d", navigator::ShowDirect, WS),

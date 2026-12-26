@@ -75,6 +75,7 @@ pub(super) fn account_one() -> AccountModel {
         tab_rooms_for: Some(Tab::Outside),
         space_children: Vec::new(),
         own_profile: None,
+        most_used: Vec::new(),
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {
@@ -317,7 +318,7 @@ fn the_palette_offers_what_the_kyubi_preset_leaves_unbound() {
         .map(|d| d.action.name())
         .collect();
     for gone in [
-        "workspace::OpenLog",
+        "workspace::ToggleLog",
         "workspace::ToggleDockAutoHide",
         "workspace::MoveToRegion",
         "workspace::ResetLayout",
