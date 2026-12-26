@@ -151,6 +151,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
         levels: std::collections::HashMap::new(),
+        muted_by_level: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -161,6 +162,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
+        out: Vec::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
         own_profile: None,
@@ -1256,9 +1258,11 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         event: SharedEvent { room: 1, id: event },
         at: 0,
         root: None,
+        read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
+        loud: false,
         push_highlight: false,
         thread: None,
         sender_name: "a sender".to_owned(),
@@ -1934,6 +1938,10 @@ mod links;
 /// The panel at a link, which asks for a browser
 /// (`view_tests/link_panel.rs`, D900).
 mod link_panel;
+
+/// The question about a long message, and `/paste`
+/// (`view_tests/long_messages.rs`, D670).
+mod long_messages;
 
 /// What is marked by what is on screen and what was used last: docks'
 /// buttons, dimmed panels, the keys' row, fields and the way back
