@@ -8,10 +8,10 @@ use super::places::{lemma_collect, lemma_places};
 use super::{
     Facts, FindingModel, ListedModel, Severity, Shared, spec_audit, spec_before, spec_between,
     spec_bound_at, spec_collect, spec_common_at, spec_device_at, spec_devices, spec_holders,
-    spec_input_place, spec_key_pool, spec_pictures_at, spec_places, spec_plain_chats_at,
-    spec_profile, spec_relaxed_at, spec_rooms_elsewhere_at, spec_row, spec_section,
-    spec_section_place, spec_settings, spec_shared_rooms, spec_time_zone_at, spec_value,
-    spec_weight,
+    spec_home_network_at, spec_input_place, spec_key_pool, spec_pictures_at, spec_places,
+    spec_plain_chats_at, spec_profile, spec_relaxed_at, spec_rooms_elsewhere_at, spec_row,
+    spec_section, spec_section_place, spec_settings, spec_shared_rooms, spec_time_zone_at,
+    spec_value, spec_weight,
 };
 use vstd::prelude::*;
 
@@ -275,10 +275,15 @@ pub(super) proof fn lemma_audit_in_order(facts: Facts)
     let placed = spec_collect(placed, High, n);
     lemma_next_run(list, placed, spec_run_key(3, High, 6), 3, High, 7);
     let list = list + placed;
+    let homes = |a: int| spec_home_network_at(facts, a);
+    lemma_collected_run(homes, High, n, 3, 12);
+    let homes = spec_collect(homes, High, n);
+    lemma_next_run(list, homes, spec_run_key(3, High, 7), 3, High, 12);
+    let list = list + homes;
     let pictures = |a: int| spec_pictures_at(facts, false, a);
     lemma_collected_run(pictures, Medium, n, 3, 7);
     let pictures = spec_collect(pictures, Medium, n);
-    lemma_next_run(list, pictures, spec_run_key(3, High, 7), 3, Medium, 7);
+    lemma_next_run(list, pictures, spec_run_key(3, High, 12), 3, Medium, 7);
     let list = list + pictures;
     let bound = |a: int| spec_bound_at(facts, a);
     lemma_collected_run(bound, Info, n, 3, 8);
@@ -297,7 +302,7 @@ pub(super) proof fn lemma_audit_in_order(facts: Facts)
     lemma_next_run(list, relaxed, spec_run_key(4, Medium, 9), 4, Medium, 10);
     let list = list + relaxed;
     assert(spec_devices(facts) =~= devices(High) + devices(Medium) + devices(Info));
-    assert(spec_profile(facts) =~= zones + placed + pictures + bound);
+    assert(spec_profile(facts) =~= zones + placed + homes + pictures + bound);
     assert(spec_settings(facts) =~= chats + relaxed);
     assert(spec_audit(facts) =~= list);
 }

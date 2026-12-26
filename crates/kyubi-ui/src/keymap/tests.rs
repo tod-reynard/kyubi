@@ -9,6 +9,8 @@
 //! a chord bound in the whole workspace holds in the composer, and each
 //! preset's rows are free of duplicates in the startup check.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use gpui::{Action as _, App, OperatingSystem, TestAppContext};
 use kyubi_feature_api::FeatureModule;
 use kyubi_feature_api::registry::Modules;
@@ -165,6 +167,7 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         for (keys, action) in [
             ("secondary-f", "search::InRoom"),
             ("secondary-shift-f", "search::InAccount"),
+            ("alt-shift-f", "search::InAllAccounts"),
             ("secondary-k", "switcher::Open"),
             ("secondary-p", "palette::Open"),
             ("secondary-shift-p", "palette::Open"),
@@ -172,6 +175,7 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("secondary-,", "workspace::OpenSettings"),
             ("secondary-shift-a", "workspace::OpenAccountManager"),
             ("secondary-shift-m", "notifications::OpenInbox"),
+            ("secondary-shift-l", "workspace::OpenLog"),
             ("secondary-shift-y", "privacy::OpenDashboard"),
             ("secondary-shift-o", "workspace::OpenLayout"),
             ("secondary-shift-h", "navigator::ShowOutside"),
@@ -755,6 +759,32 @@ fn each_presets_defaults_pass_the_startup_check() {
         if let Err(refused) = Modules::freeze(none).check(&core, true) {
             panic!("{preset:?}: {refused}");
         }
+    }
+}
+
+/// No keys mean two things on a message of a room, where most of the bare
+/// keys are: the startup check compares contexts as they are written, and
+/// two that are written differently can both hold there.
+#[gpui::test]
+fn no_keys_mean_two_things_on_a_message(cx: &mut TestAppContext) {
+    let stack = ["Workspace", "TabGroup", "Timeline"];
+    let contexts = stack.map(|c| gpui::KeyContext::parse(c).expect("a context"));
+    for preset in PRESETS {
+        cx.update(|cx| {
+            let os = cx.platform_info().os;
+            let mut found: BTreeMap<(&str, usize), BTreeSet<&str>> = BTreeMap::new();
+            for d in defaults_for(preset, os) {
+                let holds = gpui::KeyBindingContextPredicate::parse(d.context)
+                    .expect("a predicate")
+                    .depth_of(&contexts);
+                if let Some(depth) = holds {
+                    let actions = found.entry((d.keystrokes, depth)).or_default();
+                    actions.insert(d.action.name());
+                }
+            }
+            found.retain(|_, actions| actions.len() > 1);
+            assert_eq!(found, BTreeMap::new(), "{preset:?}");
+        });
     }
 }
 

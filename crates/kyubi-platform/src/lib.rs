@@ -21,11 +21,16 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+#[cfg(target_os = "macos")]
+pub mod dock;
 mod harden;
 mod instance;
+mod opener;
 mod received;
 pub mod secret_mem;
 mod session;
+#[cfg(windows)]
+pub mod taskbar;
 #[cfg(unix)]
 mod unix;
 mod wake;
@@ -34,6 +39,7 @@ mod windows;
 
 pub use harden::{Hardened, Program, harden_process};
 pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};
+pub use opener::{Opened, open_text};
 pub use received::{InternetMark, Writes, write_received};
 pub use session::{SessionEvent, SessionSink, SessionWatch, SleepHold, watch_session};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};

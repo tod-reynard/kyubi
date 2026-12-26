@@ -43,10 +43,12 @@ mod edit_source;
 mod emoji;
 mod emoji_table;
 pub mod features;
+pub mod file_watch;
 #[cfg(test)]
 mod hint_tests;
 pub mod html;
 pub mod keymap;
+pub mod live_files;
 pub mod live_region;
 #[cfg(test)]
 mod log_filter_tests;
@@ -71,6 +73,8 @@ pub mod platform;
 #[cfg(test)]
 mod profiles_tests;
 #[cfg(test)]
+mod reading_tests;
+#[cfg(test)]
 mod rich_text_tests;
 mod scroll;
 pub mod secret_clipboard;
@@ -81,6 +85,8 @@ pub mod stage;
 #[cfg(test)]
 mod switcher_order_tests;
 pub mod syntax;
+pub mod taskbar;
+pub mod text_editor;
 pub mod theme;
 pub mod unlock;
 pub mod views;
@@ -182,6 +188,7 @@ pub fn open_main_window(
             // The window bar is kyubi's own (`workspace::chrome`).
             titlebar: Some(TitleBar::title_bar_options()),
             app_owns_titlebar_drag: true,
+            app_id: Some(notify::DESKTOP_ID.to_owned()),
             ..WindowOptions::default()
         },
         move |window, cx| {

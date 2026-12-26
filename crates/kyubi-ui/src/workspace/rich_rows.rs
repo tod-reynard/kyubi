@@ -67,7 +67,8 @@ use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, T
 use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
-use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::knocking::Place;
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
@@ -80,6 +81,7 @@ use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
+use super::knocking::{From, Wish};
 use super::link_opener::{LINK_DONE, LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
@@ -2951,7 +2953,11 @@ impl Workspace {
         };
         let policy = self.panel_policy(account, cx);
         match link_action_for(&facts(&href), policy) {
-            LinkAction::OpenInApp => self.send_link(panel, account, href, false, window, cx),
+            LinkAction::OpenInApp => {
+                let row = self.message_row(action.panel, action.row).ok();
+                let from = (panel, row.map(|found| found.row));
+                self.send_link_from(from, account, href, false, window, cx);
+            }
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,
                 LinkAsk::Open {
@@ -2997,14 +3003,28 @@ impl Workspace {
         Ok((found.at.panel, found.at.account, href.clone()))
     }
 
-    /// Asks `account`'s actor what the Matrix link `href` names, from
-    /// panel `panel`, and carries out the core's answer: opens the
-    /// room and goes to the event the link names, or asks the user before a
-    /// join or a chat. With `confirmed`, the user agreed to the join or the
-    /// chat this link asked about (LA-9).
+    /// [`Self::send_link_from`] for a link that is in no message of `panel`.
     pub(super) fn send_link(
         &mut self,
         panel: u64,
+        account: usize,
+        href: String,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.send_link_from((panel, None), account, href, confirmed, window, cx);
+    }
+
+    /// Asks `account`'s actor what the Matrix link `href` names, from
+    /// panel `panel` and the message `row` that holds it, if one does, and
+    /// carries out the core's answer: opens the room and goes to the event
+    /// the link names, or asks the user before a join or a chat. With
+    /// `confirmed`, the user agreed to the join or the chat this link asked
+    /// about (LA-9).
+    fn send_link_from(
+        &mut self,
+        (panel, row): (u64, Option<RowKey>),
         account: usize,
         href: String,
         confirmed: bool,
@@ -3026,7 +3046,10 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let asked = self.panel_numbered(panel).map(|p| self.asked_at(p));
+        let stand = self
+            .panel_numbered(panel)
+            .map(|p| self.stand(p, window, cx));
+        let asked = stand.as_ref().map(|stand| stand.asked);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -3040,6 +3063,22 @@ impl Workspace {
                         if confirmed {
                             this.status = Some(LINK_DONE.into());
                         }
+                    }
+                    // Within the room the link is in, there is a way back to it
+                    // (D521).
+                    Ok(Ok(LinkTarget::Room {
+                        room,
+                        event: Some(LinkedEvent::Row(to)),
+                    })) if this.panel_numbered(panel).is_some_and(|at| {
+                        this.panel_kind(at) == PanelKind::Timeline(account, room)
+                    }) =>
+                    {
+                        let from = row.map(|r| r.0);
+                        let there = this
+                            .panel_numbered(panel)
+                            .is_some_and(|at| this.jump_to_row(at, to, from, AskedBy::Later, cx));
+                        this.status =
+                            (!there).then(|| "Refused: that message is not here any more".into());
                     }
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         let message = chat.map(|chat| this.chat_opens(chat, window, cx));
@@ -3056,6 +3095,21 @@ impl Workspace {
                         if asked.is_some_and(|asked| !this.still_shows(asked.at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
                     Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
+                    // It may be a room that takes requests to join.
+                    Ok(Err(LinkError::JoinForbidden)) => {
+                        let Some(stand) = stand else {
+                            return;
+                        };
+                        let wish = Wish {
+                            panel,
+                            account,
+                            place: Place::Link(href),
+                            join_refused: true,
+                            reason: String::new(),
+                            from: From::Panel(Box::new(stand)),
+                        };
+                        this.ask_to_knock(wish, window, cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());
@@ -3084,7 +3138,9 @@ impl Workspace {
         match event {
             None => {}
             Some(LinkedEvent::Row(row)) => {
-                if !self.select_key(at, row, AskedBy::Later, cx) {
+                if self.select_key(at, row, AskedBy::Later, cx) {
+                    self.readers.point_out(at.raw(), true);
+                } else {
                     self.status = Some("Refused: that message is not here any more".into());
                 }
             }

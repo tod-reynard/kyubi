@@ -7,9 +7,9 @@
 //! let an untrusted layer replace them. These tests check the shapes, and
 //! that conversion loses nothing.
 
-use kyubi_core::settings::{CondSet, SafeOrder, Value as CoreValue};
+use kyubi_core::settings::{CondSet, SafeOrder, System, Value as CoreValue};
 use kyubi_settings::convert::{
-    ConvertError, condition_names, conditions, from_core, meta, to_core,
+    ConvertError, condition_names, conditions, from_core, host_system, meta, system, to_core,
 };
 use kyubi_settings::{Registry, SafeOrderDecl};
 use serde_json::{Value, json};
@@ -109,15 +109,60 @@ fn condition_names_convert_both_ways() {
     let set = conditions(&names).expect("known names");
     assert!(set.dm && set.thread && !set.public);
     assert_eq!(condition_names(set), ["dm", "thread"]);
-    assert!(conditions(&["unknown".to_owned()]).is_none());
+    for unknown in [
+        "unknown",
+        "os",
+        "os=",
+        "os=macosx",
+        "os==macos",
+        "os=Linux",
+        "linux",
+    ] {
+        assert!(conditions(&[unknown.to_owned()]).is_none(), "{unknown}");
+    }
 }
 
-/// Every one of the 128 condition sets, written as its names and read back,
+/// The one place where a name becomes a system, for settings blocks and key
+/// bindings alike: exactly the three names the design gives.
+#[test]
+fn a_system_has_one_name() {
+    let known = ["linux", "macos", "windows"].map(system);
+    assert_eq!(
+        known,
+        [
+            Some(System::Linux),
+            Some(System::MacOs),
+            Some(System::Windows)
+        ]
+    );
+    for unknown in [
+        "",
+        "Linux",
+        "LINUX",
+        " linux",
+        "linux ",
+        "mac",
+        "macosx",
+        "darwin",
+        "osx",
+        "win",
+        "win32",
+        "windows11",
+        "freebsd",
+        "unix",
+        "=linux",
+    ] {
+        assert_eq!(system(unknown), None, "{unknown:?}");
+    }
+    assert!(known.contains(&Some(host_system())));
+}
+
+/// Every one of the 1024 condition sets, written as its names and read back,
 /// is the set it was, and its names come out sorted.
 #[test]
 fn every_condition_set_reads_back() {
-    for bits in 0_u8..128 {
-        let on = |bit: u8| bits & (1 << bit) != 0;
+    for bits in 0_u16..1024 {
+        let on = |bit: u16| bits & (1 << bit) != 0;
         let set = CondSet {
             dm: on(0),
             encrypted: on(1),
@@ -126,10 +171,13 @@ fn every_condition_set_reads_back() {
             low_priority: on(4),
             public: on(5),
             thread: on(6),
+            linux: on(7),
+            macos: on(8),
+            windows: on(9),
         };
         let names = condition_names(set);
-        assert!(names.is_sorted(), "names of set {bits:#09b}");
+        assert!(names.is_sorted(), "names of set {bits:#012b}");
         let owned: Vec<String> = names.into_iter().map(str::to_owned).collect();
-        assert!(conditions(&owned) == Some(set), "set {bits:#09b}");
+        assert!(conditions(&owned) == Some(set), "set {bits:#012b}");
     }
 }

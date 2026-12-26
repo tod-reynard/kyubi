@@ -293,9 +293,11 @@ fn arrives_for(
         event: named(event),
         at: 0,
         root: None,
+        read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
+        loud: false,
         push_highlight: false,
         thread: None,
         sender_name: "a sender".to_owned(),
@@ -431,7 +433,7 @@ fn a_room_and_an_account_are_muted_by_mouse(cx: &mut TestAppContext) {
     assert_eq!(kept(&told), [(None, None)]);
 }
 
-/// While a room is muted its highlights are out of the window title's total,
+/// While a room is muted its messages are out of the profile's totals,
 /// its entry says so, and nothing is shown for it. Once the mute has ended,
 /// with nobody touching the window, all of that is over.
 #[gpui::test]
@@ -443,18 +445,18 @@ fn a_mute_ends_by_itself(cx: &mut TestAppContext) {
             (snap.rooms, workspace.read(cx).room_is_muted(0, GENERAL))
         })
     };
-    let title = |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).title.clone());
+    let unread = |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).unread_total());
     assert_eq!((badge(&workspace, cx), marked(cx)), (3, (0, false)));
     tell(&workspace, room_muted(Mute::Until(monday(8))), cx);
     assert_eq!((badge(&workspace, cx), marked(cx)), (0, (1, true)));
     assert_eq!(arrives(&workspace, 1, NO_HOURS, cx), 0);
-    assert_eq!(title(cx).as_deref(), Some("Kyubi"));
+    assert_eq!(unread(cx), 0);
 
     cx.executor().advance_clock(Duration::from_mins(59));
     assert_eq!((badge(&workspace, cx), marked(cx)), (0, (1, true)));
     cx.executor().advance_clock(Duration::from_secs(61));
     assert_eq!((badge(&workspace, cx), marked(cx)), (3, (0, false)));
-    assert_eq!(title(cx).as_deref(), Some("(3) Kyubi"));
+    assert_eq!(unread(cx), 3);
     assert_eq!(arrives(&workspace, 2, NO_HOURS, cx), 1);
 
     // An ended mute stays ended when the clock is set back an hour.
@@ -1038,7 +1040,7 @@ fn a_level_is_set_at_once(cx: &mut TestAppContext) {
     run(cx, actions::SetLevel { level, space: true });
     assert_eq!(levels_told(&told), [(SPACE, Some(json!("all")))]);
     // The room selected in the inbox, whose menu offers the same.
-    workspace.update(cx, |ws, _| ws.inbox_is_stale());
+    arrives(&workspace, 40, NO_HOURS, cx);
     run(cx, crate::notify::actions::OpenInbox);
     let level = actions::LevelArg::Quiet;
     let space = false;
@@ -1077,7 +1079,7 @@ fn an_answer_by_the_level_leads_to_it(cx: &mut TestAppContext) {
     assert_eq!(open.title, "Notifications in general");
 }
 
-/// The window title counts the mentions that rooms show: none of a room
+/// A profile's total of mentions counts what its rooms show: none of a room
 /// that its level mutes (D501).
 #[gpui::test]
 fn the_total_leaves_out_a_room_muted_by_its_level(cx: &mut TestAppContext) {
