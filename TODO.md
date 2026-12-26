@@ -3259,6 +3259,20 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The tests of folders, moves of the keys, the lock and log files
+      (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
+      136 and 137;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read the
+      specification functions of `kyubi-core`'s `storage`, `lock` and
+      `log_file` (D77). They stand since 2026-12-26 and are under Done;
+      left is to take this item out. Written from
+      [D633 to D636](docs/architecture.md#decision-records) and the
+      prose of the properties. What they cover is in the three rows
+      "Folders and moves of the keys", "The lock" and "Log files". Done
+      when all three stand in `kyubi`, fail on the frozen spec's stub
+      bodies, and pass on the proved ones.
+
 - [ ] The test of a press on a dock's button (LT-59,
       [D491](docs/architecture.md#decision-records)), by neither Verus
       role and by an agent that has not read LT-59's specification
@@ -5592,14 +5606,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] On-device data security, what is left
       ([plan](docs/plans/on-device-data-security.md),
-      [D630 to D639](docs/architecture.md#decision-records)).
+      [D630 to D639, D990](docs/architecture.md#decision-records)).
       *Built 2026-12-23:* encrypted databases, hardened processes, a
       passphrase that can be chosen, changed and given up, the lock,
       encrypted log files with `kyubi logs`, the check of the data
       folders, and received media kept off the disk. *Built 2026-12-25:*
       a permit of the core for each use of a received file (D638), and
       keys in locked memory (D639), and a button for the way back to an
-      old key file (D634). Left:
+      old key file (D634). *Built 2026-12-26:* kyubi's memory closed to
+      the user's other programs on Linux (D990). Left:
 
       - **Keyrings.** Windows Credential Manager and Secret Service
         outside a sandbox let every program of the user read the keys;
@@ -5612,6 +5627,11 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
         matrix-sdk-sqlite and a SQLite3MultipleCiphers feature in
         `libsqlite3-sys`, offered upstream, which would replace the
         vendored crate (upstream wait `sdk-sqlite-page-key`).
+      - D990 looked at on a real GNOME and KDE desktop, and with
+        KeePassXC as the keyring; and a way to hand a connection to
+        `ashpd` (upstream wait `ashpd-own-connection`) and to the
+        keyring's crate (upstream wait `zbus-keyring-own-connection`),
+        which would replace the vendored copies.
       - The lock and sleep reports of Windows and macOS looked at on
         such a machine; and whether a screen reader reaches a kyubi
         whose access list keeps other programs out, on Windows.

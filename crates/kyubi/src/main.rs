@@ -26,6 +26,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod authenticate;
+#[cfg(target_os = "linux")]
+mod bus_caller;
 mod config;
 mod contrast;
 #[cfg(test)]
@@ -968,10 +970,21 @@ fn hold(data: &Path) -> Result<SoleInstance, String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == bus_caller::FLAG)
+    {
+        return bus_caller::serve();
+    }
     // Before anything is read (D632). A debugger has to reach a development
     // build.
     let hardened = (!cfg!(debug_assertions))
         .then(|| kyubi_platform::harden_process(kyubi_platform::Program::App));
+    #[cfg(target_os = "linux")]
+    if hardened.is_some() {
+        bus_caller::use_it();
+    }
     let run = parse_args(std::env::args_os().skip(1));
     // Before anything touches the standard streams, which connecting to a
     // console may replace on Windows: standard input is what tells.

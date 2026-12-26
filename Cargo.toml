@@ -230,6 +230,10 @@ block2 = "0.6.2"
 # logind on Linux, for the screen's lock and sleep (D636): the version ashpd
 # has, so the lockfile gains no crate.
 zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+# The connection to the user's message bus (D990): the runtime zbus uses for
+# it, and the hand-over of an open socket. Both are zbus's own versions.
+async-io = "2.6"
+rustix = { version = "1.1", features = ["net"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
@@ -238,6 +242,10 @@ x11rb = "0.13.2"
 # SQLite with page encryption in place of plain SQLite (D630).
 [patch.crates-io]
 libsqlite3-sys = { path = "crates/libsqlite3-sys" }
+# The desktop portal and the keyring over a connection that kyubi gives them
+# (D990).
+ashpd = { path = "crates/ashpd" }
+zbus-secret-service-keyring-store = { path = "crates/zbus-secret-service-keyring-store" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
