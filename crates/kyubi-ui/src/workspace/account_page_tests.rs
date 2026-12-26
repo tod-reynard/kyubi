@@ -376,60 +376,6 @@ fn another_device_is_renamed(cx: &mut TestAppContext) {
     answer_list(&a, Ok(three(false)), cx);
 }
 
-/// A blank name and none are told apart, as other users can (D545).
-#[test]
-fn a_blank_name_is_not_called_none() {
-    let named = |name: Option<&str>| {
-        let mut other = device(8, "", false);
-        other.name = name.map(ToOwned::to_owned);
-        super::devices_sheet::device_name(&other)
-    };
-    assert_eq!(named(None), "Device without a name");
-    assert_eq!(named(Some("")), "Device with a blank name");
-    assert_eq!(named(Some("  ")), "Device with a blank name");
-    assert_eq!(named(Some("Phone")), "Phone");
-}
-
-/// The end of a rename has the list of its own account asked for again, and
-/// not the one of an account the panel went on to (D11).
-#[gpui::test]
-fn a_rename_asks_no_other_account_for_its_list(cx: &mut TestAppContext) {
-    let (workspace, [a, b], cx) = managing(cx, NetworkPolicy::Direct);
-    run(
-        cx,
-        account::Devices {
-            account: Some(1),
-            device: None,
-        },
-    );
-    answer_list(&a, Ok(three(false)), cx);
-    run(cx, devices::SelectNext);
-    run(cx, devices::Rename);
-    run(cx, rename::Continue);
-    run(cx, rename::RemoveName);
-    run(cx, rename::ConfirmRemoval);
-    let sent = take(&a, |command| match command {
-        Command::RemoveDeviceName(removal) => Ok(removal),
-        other => Err(Box::new(other)),
-    });
-    run(cx, rename::Cancel);
-    run(
-        cx,
-        account::Devices {
-            account: Some(2),
-            device: None,
-        },
-    );
-    answer_list(&b, Ok(three(false)), cx);
-    let sent = sent.into_iter().next().expect("a removal was asked for");
-    assert_eq!(sent.device, Some(DeviceKey(8)));
-    let gone = kyubi_core::device_name::RemovalOutcome::NoName { already: false };
-    sent.done.send(gone).expect("the window waits");
-    cx.run_until_parked();
-    assert_eq!(snap(&workspace, cx).devices.map(|d| d.account), Some(2));
-    assert!(devices_sent(&a).is_empty() && devices_sent(&b).is_empty());
-}
-
 /// The other devices are signed out after a question and with the password
 /// the homeserver wants; then they are listed again.
 #[gpui::test]

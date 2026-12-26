@@ -32,6 +32,7 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _, Window, div,
 };
 use kyubi_core::account_state::AccountState;
+use kyubi_core::layout::OpenKind;
 use kyubi_core::person::{self, Cause, In, Local, Through};
 use kyubi_matrix::account::person::{
     Asked, DeviceOf, PersonCommand, PersonDetails, PersonRef, RoleThere, Seen, SeenRoom, Turn,
@@ -664,7 +665,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if !space {
-            return self.show_room(account, room, window, cx);
+            return self.open_room(account, room, OpenKind::Target, window, cx);
         }
         let tab = self
             .accounts

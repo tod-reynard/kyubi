@@ -191,10 +191,10 @@ fn a_new_key_is_flat_and_keeps_crlf() {
     let text = "{\r\n  // keep\r\n  \"log.filter\": \"info\"\r\n}\r\n";
     let new = apply(
         text,
-        &set(Section::top(), "privacy.typing.send", json!(true)),
+        &set(Section::top(), "privacy.receipts.public", json!(true)),
     )
     .expect("edits");
-    assert!(new.contains("\"privacy.typing.send\": true"), "{new}");
+    assert!(new.contains("\"privacy.receipts.public\": true"), "{new}");
     assert!(
         !new.replace("\r\n", "").contains('\n'),
         "a bare LF was written: {new:?}"
@@ -206,7 +206,7 @@ fn a_new_key_goes_into_its_existing_group_object() {
     let text = "{\n  \"privacy\": {\n    \"attachments\": { \"unstrippable\": \"ask\" }\n  }\n}\n";
     let new = apply(
         text,
-        &set(Section::top(), "privacy.typing.send", json!(true)),
+        &set(Section::top(), "privacy.receipts.public", json!(true)),
     )
     .expect("edits");
     let root = parse(&new).expect("parses");
@@ -216,7 +216,7 @@ fn a_new_key_goes_into_its_existing_group_object() {
         privacy
             .value
             .entries()
-            .is_some_and(|e| e.iter().any(|e| e.key == "typing.send")),
+            .is_some_and(|e| e.iter().any(|e| e.key == "receipts.public")),
         "{new}"
     );
 }

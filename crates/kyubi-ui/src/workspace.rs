@@ -17,7 +17,6 @@ use gpui::{
 };
 use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
 use kyubi_core::appearance::{LastInput, ThemeMode, ZoomStep};
-use kyubi_core::attachment::NameMode;
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
@@ -215,9 +214,6 @@ mod navigator_view;
 mod new_tab;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
-mod one_place;
-#[cfg(test)]
-mod one_place_tests;
 #[cfg(test)]
 mod open_by_mouse_tests;
 mod page_turns;
@@ -319,9 +315,6 @@ pub(crate) mod status_bar;
 mod stickers;
 mod sums;
 pub(crate) mod switcher;
-mod tab_focus;
-#[cfg(test)]
-mod tab_focus_tests;
 #[cfg(test)]
 mod taskbar_tests;
 mod tasks;
@@ -665,8 +658,6 @@ pub struct Workspace {
     threads: threads::ThreadsUi,
     /// The members or threads at the side of the timeline panels.
     sidebars: room_sidebar::Sidebars,
-    /// What had the keys before the shown tab was gone to (D964).
-    came_with: Option<tab_focus::CameWith>,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// The accounts the status line said were disconnected or not started
@@ -984,7 +975,6 @@ impl Workspace {
             quotes: quotes::QuotesUi::default(),
             threads: threads::ThreadsUi::default(),
             sidebars: room_sidebar::Sidebars::default(),
-            came_with: None,
             pending_logins: 0,
             tor_told: HashSet::new(),
             pending_recoveries: 0,
@@ -1904,9 +1894,7 @@ impl Workspace {
             .layout
             .facts(focused)
             .is_some_and(|f| f.role == PanelRole::Navigation);
-        // Where only asking makes a tab there is one preview, the
-        // navigator's, whichever list asks (D960).
-        let from = if lists && !self.tabs_only_when_asked(cx) {
+        let from = if lists {
             Some(focused)
         } else {
             self.layout.find(ViewKind::Navigator.key())
@@ -1915,10 +1903,7 @@ impl Workspace {
             cx.notify();
             return;
         };
-        // A list in the centre may be where the preview is drawn, as a room
-        // may.
-        let covered = self.layout.region_of(self.layout.focus()) == Some(Region::Centre);
-        if from != focused && (!lists || covered) && !go {
+        if !lists && !go {
             self.activate_panel(from.raw(), window, cx);
         }
         let opened = self.edited(window, cx, |l| {
@@ -2316,13 +2301,8 @@ impl Workspace {
         self.keep_removal(&live);
         for panel in panels {
             match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room)
-                    if !self.composers.contains_key(&panel.raw()) =>
-                {
-                    let state = self
-                        .edits
-                        .bring_back(account, room, panel)
-                        .unwrap_or_else(|| cx.new(|cx| composer_marks::new_composer(window, cx)));
+                PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
+                    let state = cx.new(|cx| composer_marks::new_composer(window, cx));
                     self.composers.insert(panel.raw(), state);
                 }
                 PanelKind::Settings(of) if !self.editors.contains_key(&panel.raw()) => {
@@ -2584,14 +2564,12 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
         f: impl FnOnce(&mut Layout) -> Result<T, EditError>,
     ) -> Option<T> {
-        let leaving = self.leaving(cx);
         let was = self.focus_was();
         let made = match f(&mut self.layout) {
             Ok(made) => {
+                self.layout_changed(cx);
                 self.status = None;
                 self.notice = None;
-                self.set_aside(&leaving, window, cx);
-                self.layout_changed(cx);
                 Some(made)
             }
             Err(err) => {
@@ -4336,7 +4314,7 @@ impl Render for Workspace {
                 this.step_tab_in_view(true, w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ActivatePanel, w, cx| {
-                this.changing_tab(w, cx, |this, w, cx| this.activate_panel(a.panel, w, cx));
+                this.activate_panel(a.panel, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::PrevTab, w, cx| {
                 this.step_tab_in_view(false, w, cx);
@@ -5239,9 +5217,6 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::ReturnToRow, _, cx| {
                 this.return_to_row(cx);
             }))
-            .on_action(cx.listener(|this, _: &accounts::MarkRead, _, cx| {
-                this.mark_focused_read(cx);
-            }))
             .on_action(cx.listener(|this, _: &accounts::GoToNextMention, _, cx| {
                 this.go_to_next_mention(cx);
             }))
@@ -5959,16 +5934,6 @@ impl Render for Workspace {
                     this.rename_step(account_manager::RenameAct::SendAnyway, w, cx);
                 },
             ))
-            .on_action(cx.listener(
-                |this, _: &account_manager::rename_actions::RemoveName, w, cx| {
-                    this.rename_step(account_manager::RenameAct::RemoveName, w, cx);
-                },
-            ))
-            .on_action(cx.listener(
-                |this, _: &account_manager::rename_actions::ConfirmRemoval, w, cx| {
-                    this.rename_step(account_manager::RenameAct::ConfirmRemoval, w, cx);
-                },
-            ))
             .on_action(
                 cx.listener(|this, _: &account_manager::rename_actions::Cancel, w, cx| {
                     this.rename_step(account_manager::RenameAct::Cancel, w, cx);
@@ -6028,39 +5993,11 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::Cancel, w, cx);
                 }),
             )
-            .on_action(
-                cx.listener(|this, _: &attachment_review::actions::NameByType, w, cx| {
-                    this.review_step(
-                        attachment_review::ReviewStep::Name(NameMode::Neutral),
-                        w,
-                        cx,
-                    );
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &attachment_review::actions::NameRandom, w, cx| {
-                    this.review_step(attachment_review::ReviewStep::Name(NameMode::Random), w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &attachment_review::actions::NameHash, w, cx| {
-                    this.review_step(attachment_review::ReviewStep::Name(NameMode::Hash), w, cx);
-                }),
-            )
             .on_action(cx.listener(
-                |this, _: &attachment_review::actions::NameOriginal, w, cx| {
-                    this.review_step(
-                        attachment_review::ReviewStep::Name(NameMode::Original),
-                        w,
-                        cx,
-                    );
+                |this, _: &attachment_review::actions::ToggleKeepName, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::ToggleKeepName, w, cx);
                 },
             ))
-            .on_action(
-                cx.listener(|this, _: &attachment_review::actions::NextName, w, cx| {
-                    this.review_step(attachment_review::ReviewStep::NextName, w, cx);
-                }),
-            )
             .on_action(cx.listener(
                 |this, _: &attachment_review::actions::ToggleOriginalQuality, w, cx| {
                     this.review_step(attachment_review::ReviewStep::ToggleOriginalQuality, w, cx);

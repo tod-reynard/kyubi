@@ -15,7 +15,7 @@ use std::io::{Cursor, Read as _};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kyubi_core::attachment::{Naming, Unstrippable, Upload, UploadDest, attachment_permit};
+use kyubi_core::attachment::{Unstrippable, Upload, UploadDest, attachment_permit};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::attachments::{self, RoomAttachments};
@@ -573,7 +573,8 @@ async fn send_pixel(account: &Account, timeline: &Timeline) {
         item: item.item(),
         sniffed: item.sniffed(),
         caption: None,
-        naming: Naming::Neutral,
+        keep_name: false,
+        original: "",
     };
     let permit = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
         .expect("a clean item gets the permit");

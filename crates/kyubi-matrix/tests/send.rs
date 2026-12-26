@@ -12,12 +12,10 @@
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{
-    ConfirmRead, ConfirmSend, FocusFacts, PanelContext, PrivacyRead, ReceiptGoes, ReceiptKind,
-    ReceiptRead, ReceiptSetting, ReceiptWatch, Refusal, SendAnswer, SendContext, SendFacts,
-    SendSession, TypingEnd, TypingStop, hold_send, receipt_check, receipt_goes, receipt_permit,
-    send_check, typing_end, typing_step,
+    ConfirmRead, ConfirmSend, FocusFacts, PanelContext, PrivacyRead, ReceiptKind, ReceiptWatch,
+    Refusal, SendAnswer, SendContext, SendFacts, SendSession, TypingEnd, TypingStop, hold_send,
+    receipt_check, receipt_permit, receipt_public, send_check, typing_end, typing_step,
 };
-use kyubi_core::wrong_account::{ActAnswer, ActRefusal};
 
 const BOOLS: [bool; 2] = [false, true];
 const KINDS: [ReceiptKind; 2] = [ReceiptKind::Read, ReceiptKind::Typing];
@@ -438,84 +436,21 @@ fn sa12_first_in_session_asks_until_a_confirmed_send_is_permitted() {
     ));
 }
 
-/// Every outcome of reading `privacy.receipts.send`. The match has no
-/// wildcard, so a new one is missed by the compiler and not by the test.
-fn receipt_reads() -> Vec<ReceiptRead> {
-    let all = [
-        ReceiptRead::Value(ReceiptSetting::None),
-        ReceiptRead::Value(ReceiptSetting::Private),
-        ReceiptRead::Value(ReceiptSetting::Public),
-        ReceiptRead::Failed,
-        ReceiptRead::Absent,
-    ];
-    for read in &all {
-        match read {
-            ReceiptRead::Value(
-                ReceiptSetting::None | ReceiptSetting::Private | ReceiptSetting::Public,
-            )
-            | ReceiptRead::Failed
-            | ReceiptRead::Absent => {}
-        }
-    }
-    all.to_vec()
-}
-
-/// Every answer of the read-only gate.
-fn act_answers() -> Vec<ActAnswer> {
-    let all = [
-        ActAnswer::Allowed,
-        ActAnswer::Private,
-        ActAnswer::Withheld,
-        ActAnswer::Refused(ActRefusal::ReadOnly),
-        ActAnswer::Refused(ActRefusal::Unread),
-    ];
-    for answer in &all {
-        match answer {
-            ActAnswer::Allowed
-            | ActAnswer::Private
-            | ActAnswer::Withheld
-            | ActAnswer::Refused(ActRefusal::ReadOnly | ActRefusal::Unread) => {}
-        }
-    }
-    all.to_vec()
-}
-
-/// SA-9, from the text of D522: `none` covers every receipt, what cannot be
-/// read counts as `none`, and a read-only room turns a public receipt into a
-/// private one and leaves `none` as it is. A gate that holds the receipt
-/// back lets none through.
-#[test]
-fn sa9_a_receipt_goes_no_further_than_the_setting_and_the_gate_let_it() {
-    for read in receipt_reads() {
-        for answer in act_answers() {
-            let setting = match read {
-                ReceiptRead::Value(ReceiptSetting::Private) => "private",
-                ReceiptRead::Value(ReceiptSetting::Public) => "public",
-                _ => "none",
-            };
-            let expected = match (setting, answer) {
-                ("public", ActAnswer::Allowed) => ReceiptGoes::Public,
-                ("public", ActAnswer::Private)
-                | ("private", ActAnswer::Allowed | ActAnswer::Private) => ReceiptGoes::Private,
-                _ => ReceiptGoes::Nowhere,
-            };
-            assert_eq!(receipt_goes(read, answer), expected, "{setting}");
-        }
-    }
-}
-
-/// SA-10: a typing notice is turned on only when the setting was read as
-/// `true`; a notice that is on is
+/// SA-9, SA-10: a read receipt is public, and a typing notice is turned
+/// on, only when the setting was read as `true`; a notice that is on is
 /// ended unless it is turned on again in the same room; and nothing is
 /// turned on under a permit for a read receipt.
 #[test]
-fn sa10_an_unread_typing_setting_takes_its_safe_end() {
+fn sa9_sa10_unread_privacy_settings_take_their_safe_end() {
     let reads = [
         PrivacyRead::Value(true),
         PrivacyRead::Value(false),
         PrivacyRead::Failed,
         PrivacyRead::Absent,
     ];
+    for read in reads {
+        assert_eq!(receipt_public(read), read == PrivacyRead::Value(true));
+    }
     let panel = PanelContext {
         account: AcctRef::new(1),
         acct: acct_of(AcctRef::new(1)),

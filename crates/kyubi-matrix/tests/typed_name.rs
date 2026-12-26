@@ -1,28 +1,23 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Whether a typed device name is sent, and how one is taken away: the
-//! independent check D77 asks for of `kyubi_core::device_name::typed_permit`,
-//! the rename dialog `NameDialog` and the removal `RemovalPermit` begins
-//! (DN-9 to DN-21,
+//! Whether a typed device name is sent: the independent check D77 asks
+//! for of `kyubi_core::device_name::typed_permit` and the rename dialog
+//! `NameDialog` (DN-9 to DN-17,
 //! [verification.md §5](../../../docs/verification.md#5-device-name-generator)),
 //! written by neither Verus role. The expected values come from
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#user-agent-and-device-display-names),
-//! D23, D545 and TODO.md's item "The device rename: what is left": the empty
-//! text is never sent as a typed name, but leads to the question whether to
-//! take the name away; a name of white space alone, white space being Unicode's
+//! D23 and TODO.md's item "The device rename: what is left": the empty name
+//! is never sent; a name of white space alone, white space being Unicode's
 //! `White_Space` property written out below from `PropList.txt`, and a name
 //! of more than 64 bytes are not sent either (the specifier's proposals,
 //! [Q261](../../../docs/open-questions.md#for-the-user)); a flagged name
 //! goes only when the user confirmed that very name; and the name sent is
-//! the name typed. A name is taken away only on a yes to the question, by
-//! the dialog's own account, in the requests D545 lists. These tests check
-//! the core alone; `device_rename.rs` has the requests on the wire. Every
-//! name is synthetic.
+//! the name typed. The shell has no rename dialog yet (Q261), so
+//! these tests check the core alone. Every name is synthetic.
 
 use kyubi_core::device_name::{
-    DialogStage, NameAsk, NameDialog, NameFound, NamePermit, NameRefusal, RemovalAsk,
-    RemovalOutcome, RemovalStep, RequestEnd, name_found, removal_permit, request_end, typed_permit,
+    DialogStage, NameAsk, NameDialog, NamePermit, NameRefusal, typed_permit,
 };
 use kyubi_core::key_pool::AcctId;
 use proptest::prelude::*;
@@ -54,19 +49,6 @@ fn accounts() -> (AcctId, AcctId) {
 fn past_the_warning() -> NameDialog {
     let mut dialog = NameDialog::open(accounts().0);
     assert!(dialog.go_on());
-    dialog
-}
-
-/// A dialog that shows the flag of a name with the OS user name in it.
-fn showing_a_flag() -> NameDialog {
-    let mut dialog = past_the_warning();
-    let ask = dialog.ask("osuser".to_owned(), false).expect("an ask");
-    let flag = match permit(ask) {
-        Err(NameRefusal::Flagged(flag)) => Some(flag),
-        _ => None,
-    };
-    assert!(dialog.flagged(flag.expect("the name holds the OS user name")));
-    assert_eq!(dialog.stage(), DialogStage::Flagged(3));
     dialog
 }
 
@@ -110,24 +92,11 @@ fn answer(name: &str, confirmed: Option<&str>) -> (&'static str, Option<String>)
     }
 }
 
-/// The empty text is never sent as a typed name: "Rename" with nothing in
-/// the field asks first whether to take the name away (D545), chosen to be
-/// sent anyway or not, and from a flagged name too.
+/// The empty name is never sent, confirmed or not (D23).
 #[test]
 fn the_empty_name_is_never_sent() {
-    for anyway in [false, true] {
-        let mut dialog = past_the_warning();
-        assert!(dialog.ask(String::new(), anyway).is_none());
-        assert_eq!(dialog.stage(), DialogStage::Question);
-
-        let mut dialog = showing_a_flag();
-        assert!(dialog.ask(String::new(), anyway).is_none());
-        assert_eq!(dialog.stage(), DialogStage::Question);
-
-        let mut dialog = NameDialog::open(accounts().0);
-        assert!(dialog.ask(String::new(), anyway).is_none());
-        assert_eq!(dialog.stage(), DialogStage::Warning);
-    }
+    assert_eq!(answer("", None).0, "empty");
+    assert_eq!(answer("", Some("")).0, "empty");
 }
 
 /// The table of white space has 25 distinct entries, and none is a
@@ -317,7 +286,7 @@ fn a_flag_is_confirmed_only_while_it_is_shown() {
 /// name.
 #[test]
 fn an_ask_goes_only_to_its_own_account() {
-    for name in ["quiet-otter", "osuser", " "] {
+    for name in ["quiet-otter", "osuser", ""] {
         let ask = past_the_warning()
             .ask(name.to_owned(), false)
             .expect("an ask");
@@ -326,297 +295,6 @@ fn an_ask_goes_only_to_its_own_account() {
             Err(NameRefusal::OtherAccount)
         ));
     }
-}
-
-/// Both ways to the question (D545), the wish and an empty submit, from the
-/// field and from a flagged name. While it is asked no name goes out, and
-/// "no" leads back to the field with nothing sent: a yes that comes after
-/// it takes nothing away.
-#[test]
-fn a_removal_is_asked_about_first() {
-    let ways: [fn(&mut NameDialog); 2] = [
-        |dialog| assert!(dialog.propose_removal()),
-        |dialog| assert!(dialog.ask(String::new(), false).is_none()),
-    ];
-    for way in ways {
-        for start in [past_the_warning, showing_a_flag] {
-            let mut dialog = start();
-            assert!(dialog.confirm_removal().is_none(), "nothing was asked");
-            way(&mut dialog);
-            assert_eq!(dialog.stage(), DialogStage::Question);
-            assert!(dialog.ask("quiet-otter".to_owned(), true).is_none());
-            assert_eq!(dialog.stage(), DialogStage::Question);
-            assert!(dialog.keep_name());
-            assert_eq!(dialog.stage(), DialogStage::Naming);
-            assert!(!dialog.keep_name(), "the question is answered once");
-            assert!(dialog.confirm_removal().is_none());
-            assert_eq!(dialog.stage(), DialogStage::Naming);
-
-            way(&mut dialog);
-            assert!(dialog.confirm_removal().is_some());
-            assert_eq!(dialog.stage(), DialogStage::Removing);
-            assert!(dialog.confirm_removal().is_none(), "one removal for a yes");
-        }
-    }
-}
-
-/// The question comes past the warning that names are public (D545), and
-/// not while a name waits for its answer.
-#[test]
-fn no_removal_is_asked_about_before_the_warning_or_while_a_name_waits() {
-    let mut dialog = NameDialog::open(accounts().0);
-    assert!(!dialog.propose_removal());
-    assert!(dialog.confirm_removal().is_none());
-    assert_eq!(dialog.stage(), DialogStage::Warning);
-
-    let mut dialog = past_the_warning();
-    assert!(dialog.ask("quiet-otter".to_owned(), false).is_some());
-    assert!(!dialog.propose_removal());
-    assert!(dialog.confirm_removal().is_none());
-    assert_eq!(dialog.stage(), DialogStage::Sending);
-}
-
-/// While a removal runs nothing else goes out, and one that failed leads
-/// back to the field, from where the user can try again (D545).
-#[test]
-fn a_failed_removal_can_be_tried_again() {
-    let mut dialog = past_the_warning();
-    for _ in 0..2 {
-        assert!(!dialog.removal_failed(), "none runs");
-        assert!(dialog.propose_removal());
-        assert!(!dialog.removal_failed(), "none runs");
-        assert!(dialog.confirm_removal().is_some());
-        assert!(dialog.ask("quiet-otter".to_owned(), true).is_none());
-        assert!(dialog.ask(String::new(), true).is_none());
-        assert!(!dialog.propose_removal());
-        assert!(!dialog.keep_name());
-        assert_eq!(dialog.stage(), DialogStage::Removing);
-        assert!(dialog.removal_failed());
-        assert_eq!(dialog.stage(), DialogStage::Naming);
-    }
-    assert!(dialog.ask("quiet-otter".to_owned(), false).is_some());
-}
-
-/// The user's yes, in the dialog of `acct`.
-fn yes(acct: AcctId) -> RemovalAsk {
-    let mut dialog = NameDialog::open(acct);
-    assert!(dialog.go_on());
-    assert!(dialog.propose_removal());
-    dialog.confirm_removal().expect("the question is asked")
-}
-
-/// What one account's dialog asked to take away, no other account does.
-#[test]
-fn a_removal_goes_only_to_its_own_account() {
-    let (one, two) = accounts();
-    for (asked, actor) in [(one, one), (one, two), (two, one), (two, two)] {
-        assert_eq!(
-            removal_permit(yes(asked), actor).is_some(),
-            asked == actor,
-            "the same account or not"
-        );
-    }
-}
-
-/// No name, a blank one and a name are three things to a server (D545), and
-/// a name of white space alone "is a name".
-#[test]
-fn a_blank_name_is_told_from_none_and_from_white_space() {
-    let word = |name: Option<&str>| match name_found(name) {
-        NameFound::Absent => "none",
-        NameFound::Empty => "blank",
-        NameFound::Named => "a name",
-    };
-    assert_eq!(word(None), "none");
-    assert_eq!(word(Some("")), "blank");
-    for name in ["quiet-otter", "x", "\u{200B}", "\0"] {
-        assert_eq!(word(Some(name)), "a name", "{name:?}");
-    }
-    for c in WHITE_SPACE {
-        assert_eq!(
-            word(Some(&c.to_string())),
-            "a name",
-            "U+{:04X}",
-            u32::from(c)
-        );
-    }
-}
-
-/// The server answered a request "by doing it or by refusing it"; one that
-/// was lost, or that the server or a proxy before it "could not take just
-/// then", has no answer (D545). The statuses D545 does not settle are left
-/// out: 1xx, 3xx, 401, 408, 500, 501 and the rest of 5xx.
-#[test]
-fn a_request_is_answered_when_it_was_done_or_refused() {
-    let answered = |status| match request_end(status) {
-        RequestEnd::Answered => true,
-        RequestEnd::Unanswered => false,
-    };
-    for status in [200, 400, 403, 404, 405] {
-        assert!(answered(Some(status)), "{status}");
-    }
-    assert!(!answered(None), "lost on the way");
-    for status in [429, 502, 503, 504] {
-        assert!(!answered(Some(status)), "{status}");
-    }
-}
-
-/// Everything a read of the device can find; `None` is a read that failed.
-/// The `match` has no wildcard, so a new variant asks for its place here.
-fn finds() -> Vec<Option<NameFound>> {
-    let mut all = vec![None];
-    while let Some(next) = match all[all.len() - 1] {
-        None => Some(NameFound::Absent),
-        Some(NameFound::Absent) => Some(NameFound::Empty),
-        Some(NameFound::Empty) => Some(NameFound::Named),
-        Some(NameFound::Named) => None,
-    } {
-        all.push(Some(next));
-    }
-    all
-}
-
-/// Every way a request can end, by a `match` with no wildcard.
-fn ends() -> Vec<RequestEnd> {
-    let mut all = vec![RequestEnd::Answered];
-    while let Some(next) = match all[all.len() - 1] {
-        RequestEnd::Answered => Some(RequestEnd::Unanswered),
-        RequestEnd::Unanswered => None,
-    } {
-        all.push(next);
-    }
-    all
-}
-
-const READ: &str = "read the device";
-const WITHOUT: &str = "rename without a name";
-const BLANK: &str = "rename to the empty name";
-
-/// What kyubi says at the end, by a `match` with no wildcard.
-fn said(outcome: RemovalOutcome) -> &'static str {
-    match outcome {
-        RemovalOutcome::NoName { already: true } => "had no name",
-        RemovalOutcome::NoName { already: false } => "has no name now",
-        RemovalOutcome::EmptyName { already: true } => "had a blank name",
-        RemovalOutcome::EmptyName { already: false } => "has a blank name now",
-        RemovalOutcome::StillNamed => "the name still stands",
-        RemovalOutcome::NotSent => "nothing was sent",
-        RemovalOutcome::Unknown => "not known",
-    }
-}
-
-/// D545, "No name where the server has a way to it", as a table: the
-/// requests in their order and what is said, for what the reads find and
-/// how the two renames end.
-fn expected(
-    finds: [Option<NameFound>; 3],
-    ends: [RequestEnd; 2],
-) -> (&'static [&'static str], &'static str) {
-    use NameFound::{Absent, Empty, Named};
-    use RequestEnd::{Answered, Unanswered};
-    // Said after a rename went out, when no other follows.
-    let after = |found| match found {
-        Some(Absent) => "has no name now",
-        Some(Empty) => "has a blank name now",
-        Some(Named) => "the name still stands",
-        None => "not known",
-    };
-    let [first, second, third] = finds;
-    match first {
-        None => (&[READ], "nothing was sent"),
-        Some(Absent) => (&[READ], "had no name"),
-        Some(Empty) => (&[READ], "had a blank name"),
-        Some(Named) => match (second, ends[0]) {
-            (Some(Named), Answered) => (&[READ, WITHOUT, READ, BLANK, READ], after(third)),
-            (Some(Named), Unanswered) | (None | Some(Absent | Empty), Answered | Unanswered) => {
-                (&[READ, WITHOUT, READ], after(second))
-            }
-        },
-    }
-}
-
-/// A removal driven to its end over every combination of what its three
-/// reads find and how its two renames end: 256, which take 18 ways.
-#[test]
-fn a_removal_sends_what_the_design_lists_and_says_what_it_saw() {
-    let mut combinations = 0;
-    let mut ways = std::collections::BTreeSet::new();
-    for first in finds() {
-        for second in finds() {
-            for third in finds() {
-                for one in ends() {
-                    for two in ends() {
-                        combinations += 1;
-                        let (reads, renames) = ([first, second, third], [one, two]);
-                        let (trace, outcome, used) = drive(reads, renames);
-                        let (requests, says) = expected(reads, renames);
-                        let case = format!("{used:?}");
-                        assert_eq!(trace, requests, "{case}");
-                        assert_eq!(said(outcome), says, "{case}");
-                        ways.insert(case);
-                    }
-                }
-            }
-        }
-    }
-    assert_eq!(combinations, 256);
-    assert_eq!(ways.len(), 18);
-}
-
-/// One removal, with these answers: its requests in their order, its end,
-/// and the answers it took, in words.
-fn drive(
-    finds: [Option<NameFound>; 3],
-    ends: [RequestEnd; 2],
-) -> (Vec<&'static str>, RemovalOutcome, Vec<&'static str>) {
-    let own = accounts().0;
-    let (mut finds, mut ends) = (finds.into_iter(), ends.into_iter());
-    let (mut trace, mut used) = (Vec::new(), Vec::new());
-    let mut step = removal_permit(yes(own), own)
-        .expect("the dialog's own account")
-        .begin();
-    loop {
-        step = match step {
-            RemovalStep::Read(read) => {
-                trace.push(READ);
-                let found = finds.next().expect("three reads at most");
-                used.push(match found {
-                    None => "failed",
-                    Some(NameFound::Absent) => "none",
-                    Some(NameFound::Empty) => "blank",
-                    Some(NameFound::Named) => "a name",
-                });
-                read.answered(found)
-            }
-            RemovalStep::Send(request) => {
-                trace.push(match request.display_name() {
-                    None => WITHOUT,
-                    Some("") => BLANK,
-                    Some(_) => "rename to another name",
-                });
-                let end = ends.next().expect("two renames at most");
-                used.push(match end {
-                    RequestEnd::Answered => "answered",
-                    RequestEnd::Unanswered => "unanswered",
-                });
-                request.over(end)
-            }
-            RemovalStep::End(outcome) => return (trace, outcome, used),
-        };
-    }
-}
-
-/// The old name is gone when the device has no name or a blank one, and
-/// not when it stands, or when kyubi does not know.
-#[test]
-fn the_name_is_gone_only_when_a_read_showed_it() {
-    for already in [false, true] {
-        assert!(RemovalOutcome::NoName { already }.name_gone());
-        assert!(RemovalOutcome::EmptyName { already }.name_gone());
-    }
-    assert!(!RemovalOutcome::StillNamed.name_gone());
-    assert!(!RemovalOutcome::NotSent.name_gone());
-    assert!(!RemovalOutcome::Unknown.name_gone());
 }
 
 /// What the user, and an actor's answer, may do to an open dialog. A name
@@ -632,14 +310,6 @@ enum Act {
     /// A flag that comes late: for a name, of the dialog of either account.
     Late(usize, bool),
     Failed,
-    /// The wish to take the name away.
-    Propose,
-    /// The question answered with no.
-    Keep,
-    /// The question answered with yes, and the ask given to the actor of
-    /// the dialog's own account or of the other.
-    Confirm(bool),
-    RemovalFailed,
 }
 
 /// Names the tests submit; those before [`CLEAN`] hold an entry of
@@ -653,7 +323,6 @@ const NAMES: [&str; 6] = [
     " ",
 ];
 const CLEAN: usize = 3;
-const EMPTY: usize = 4;
 
 fn act() -> impl Strategy<Value = Act> {
     prop_oneof![
@@ -663,10 +332,6 @@ fn act() -> impl Strategy<Value = Act> {
         6 => Just(Act::Answer),
         2 => (0..CLEAN, any::<bool>()).prop_map(|(n, own)| Act::Late(n, own)),
         1 => Just(Act::Failed),
-        2 => Just(Act::Propose),
-        2 => Just(Act::Keep),
-        3 => any::<bool>().prop_map(Act::Confirm),
-        2 => Just(Act::RemovalFailed),
     ]
 }
 
@@ -678,9 +343,6 @@ enum Shown {
     Waiting(usize),
     /// This very name, shown with the entry it holds.
     Flag(usize),
-    /// Whether to take the name away.
-    Question,
-    Removing,
 }
 
 proptest! {
@@ -688,12 +350,10 @@ proptest! {
 
     /// Any run of steps: a name is asked only past the warning, one at a
     /// time; a flagged name is sent only when the user, looking at that
-    /// very name flagged, chose to send it; a flag of another account's
-    /// dialog, or of another name, changes nothing; the wish and the empty
-    /// text lead to the question; and a removal is asked for only by a yes
-    /// to it, for the dialog's own account.
+    /// very name flagged, chose to send it; and a flag of another account's
+    /// dialog, or of another name, changes nothing.
     #[test]
-    fn no_run_of_steps_sends_what_the_user_did_not_choose(
+    fn no_run_of_steps_sends_an_unconfirmed_name(
         acts in proptest::collection::vec(act(), 0..40)
     ) {
         let (own, other) = accounts();
@@ -718,10 +378,7 @@ proptest! {
                 Act::Submit(n, anyway) => {
                     let free = matches!(shown, Shown::Field | Shown::Flag(_));
                     let ask = dialog.ask(NAMES[n].to_owned(), anyway);
-                    prop_assert_eq!(ask.is_some(), free && n != EMPTY);
-                    if free && n == EMPTY {
-                        shown = Shown::Question;
-                    }
+                    prop_assert_eq!(ask.is_some(), free);
                     if let Some(ask) = ask {
                         asked = Some((ask, anyway && shown == Shown::Flag(n)));
                         shown = Shown::Waiting(n);
@@ -773,46 +430,11 @@ proptest! {
                         asked = None;
                     }
                 }
-                Act::Propose => {
-                    let free = matches!(shown, Shown::Field | Shown::Flag(_));
-                    let took = dialog.propose_removal();
-                    // Whether a second wish at the question counts as taken,
-                    // the design does not say; the question stays either way.
-                    if shown != Shown::Question {
-                        prop_assert_eq!(took, free);
-                    }
-                    if free {
-                        shown = Shown::Question;
-                    }
-                }
-                Act::Keep => {
-                    prop_assert_eq!(dialog.keep_name(), shown == Shown::Question);
-                    if shown == Shown::Question {
-                        shown = Shown::Field;
-                    }
-                }
-                Act::Confirm(of_own) => {
-                    let ask = dialog.confirm_removal();
-                    prop_assert_eq!(ask.is_some(), shown == Shown::Question);
-                    if let Some(ask) = ask {
-                        let actor = if of_own { own } else { other };
-                        prop_assert_eq!(removal_permit(ask, actor).is_some(), of_own);
-                        shown = Shown::Removing;
-                    }
-                }
-                Act::RemovalFailed => {
-                    prop_assert_eq!(dialog.removal_failed(), shown == Shown::Removing);
-                    if shown == Shown::Removing {
-                        shown = Shown::Field;
-                    }
-                }
             }
             let agrees = match (dialog.stage(), shown) {
                 (DialogStage::Warning, Shown::Warning)
                 | (DialogStage::Naming, Shown::Field)
-                | (DialogStage::Sending, Shown::Waiting(_))
-                | (DialogStage::Question, Shown::Question)
-                | (DialogStage::Removing, Shown::Removing) => true,
+                | (DialogStage::Sending, Shown::Waiting(_)) => true,
                 (DialogStage::Flagged(entry), Shown::Flag(n)) => entry == [3, 3, 0][n],
                 _ => false,
             };

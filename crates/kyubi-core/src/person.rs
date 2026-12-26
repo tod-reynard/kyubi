@@ -3383,8 +3383,7 @@ pub enum BlockStep {
 /// PV-30. Whether the person is the user of an account that stands in the
 /// profile, so that the device is one of the user's own.
 pub closed spec fn spec_is_us(accounts: Seq<Local>) -> bool {
-    exists|i: int|
-        0 <= i < accounts.len() && !(#[trigger] accounts[i]).gone && accounts[i].itself
+    exists|i: int| 0 <= i < accounts.len() && !(#[trigger] accounts[i]).gone && accounts[i].itself
 }
 
 /// PV-30. What the button of a device does. One of the account's own user has
@@ -3517,22 +3516,26 @@ pub proof fn lemma_pv30_buttons_in_values()
             let set = Some(BlockAct::Set);
             &&& spec_block_button(accounts, device) == set
             &&& spec_block_button(accounts, PersonDevice { dehydrated: true, ..device }) == set
-            &&& spec_block_button(accounts, PersonDevice { signed: true, verified: true, ..device }) == set
-            &&& spec_block_button(accounts, PersonDevice { trust: Trust::Verified, ..device }) == set
+            &&& spec_block_button(accounts, PersonDevice { signed: true, verified: true, ..device })
+                == set
+            &&& spec_block_button(accounts, PersonDevice { trust: Trust::Verified, ..device })
+                == set
             &&& spec_block_button(accounts, PersonDevice { trust: Trust::Ignored, ..device }) == set
-            &&& spec_block_button(accounts, PersonDevice { trust: Trust::Blocked, ..device }) == Some(
-                BlockAct::Lift,
-            )
+            &&& spec_block_button(accounts, PersonDevice { trust: Trust::Blocked, ..device })
+                == Some(BlockAct::Lift)
         }),
         ({
             let device = PersonDevice { own_user: true, ..spec_plain_device() };
             let accounts = seq![spec_plain_local()];
             &&& spec_block_button(accounts, device) == None::<BlockAct>
-            &&& spec_block_button(accounts, PersonDevice { this: true, ..device }) == None::<BlockAct>
-            &&& spec_block_button(accounts, PersonDevice { dehydrated: true, ..device }) == None::<BlockAct>
-            &&& spec_block_button(accounts, PersonDevice { trust: Trust::Blocked, ..device }) == None::<
+            &&& spec_block_button(accounts, PersonDevice { this: true, ..device }) == None::<
                 BlockAct,
             >
+            &&& spec_block_button(accounts, PersonDevice { dehydrated: true, ..device }) == None::<
+                BlockAct,
+            >
+            &&& spec_block_button(accounts, PersonDevice { trust: Trust::Blocked, ..device })
+                == None::<BlockAct>
         }),
         // The person is the user of another account of the profile, and then of
         // one that has left it. A block that was set before that was known can
@@ -3676,14 +3679,15 @@ pub fn block_covers(
             0 <= k < covers@.len() && (#[trigger] covers@[k]) != view ==> (exists|i: int, j: int|
                 0 <= i < seen@.len() && 0 <= j < seen@.len() && (#[trigger] seen@[i]).account
                     == covers@[k] && seen@[i].room == (#[trigger] seen@[j]).room && seen@[j].person
-                    && spec_stays(accounts@, seen@[j].account)) && (covers@[k] < blocks@.len() ==> !blocks@[covers@[k] as int]),
+                    && spec_stays(accounts@, seen@[j].account)) && (covers@[k] < blocks@.len()
+                ==> !blocks@[covers@[k] as int]),
         // PV-31. And no other is left out, one that is in a room of the
         // person's without knowing it included.
         act == BlockAct::Set && spec_stays(accounts@, view) ==> forall|i: int, j: int|
             0 <= i < seen@.len() && 0 <= j < seen@.len() && (#[trigger] seen@[i]).room == (
             #[trigger] seen@[j]).room && seen@[j].person && spec_stays(accounts@, seen@[j].account)
-                && spec_stays(accounts@, seen@[i].account) && (seen@[i].account >= blocks@.len() || !blocks@[seen@[i].account as int])
-                ==> covers@.contains(seen@[i].account),
+                && spec_stays(accounts@, seen@[i].account) && (seen@[i].account >= blocks@.len()
+                || !blocks@[seen@[i].account as int]) ==> covers@.contains(seen@[i].account),
         // PV-32. To lift one, none beside the panel's that does not block.
         act == BlockAct::Lift ==> forall|k: int|
             0 <= k < covers@.len() && (#[trigger] covers@[k]) != view ==> covers@[k] < blocks@.len()
@@ -3702,9 +3706,8 @@ pub fn block_covers(
         |
             0 <= i < seen@.len() && 0 <= j < seen@.len() && (#[trigger] seen@[i]).room == (
             #[trigger] seen@[j]).room && seen@[j].person && spec_stays(accounts@, seen@[j].account)
-                && seen@[i].account != view
-                && spec_stays(accounts@, seen@[i].account) && (seen@[i].account >= blocks@.len()
-                || !blocks@[seen@[i].account as int])),
+                && seen@[i].account != view && spec_stays(accounts@, seen@[i].account) && (
+            seen@[i].account >= blocks@.len() || !blocks@[seen@[i].account as int])),
         act == BlockAct::Lift && spec_stays(accounts@, view) ==> (covers@.len() > 1 <==> exists|
             account: usize,
         |
@@ -3830,8 +3833,7 @@ fn sharing(accounts: &[Local], seen: &[In]) -> (shares: Vec<bool>)
 /// PV-31. The rooms that some account that stays says the person is in.
 fn told_rooms(accounts: &[Local], seen: &[In]) -> (told: Vec<u64>)
     ensures
-        forall|room: u64| #[trigger]
-            told@.contains(room) <==> spec_is_told(accounts@, seen@, room),
+        forall|room: u64| #[trigger] told@.contains(room) <==> spec_is_told(accounts@, seen@, room),
 {
     let mut told: Vec<u64> = Vec::new();
     let mut next: usize = 0;
@@ -4166,8 +4168,10 @@ proof fn lemma_shares_without(accounts: Seq<Local>, seen: Seq<In>, left: usize, 
         && seen.contains(kept[p]) by {
         seen.lemma_filter_contains_rev(stays, kept[p]);
     }
-    assert forall|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).account
-        != left implies kept.contains(seen[i]) by {
+    assert forall|i: int|
+        0 <= i < seen.len() && (#[trigger] seen[i]).account != left implies kept.contains(
+        seen[i],
+    ) by {
         seen.lemma_filter_contains(stays, i);
     }
 }
@@ -4212,7 +4216,9 @@ pub proof fn lemma_pv31_to_pv33_in_values()
                 5,
                 6,
             ]
-            &&& spec_block_covers(BlockAct::Lift, 0, accounts, seen, Seq::empty()) == seq![0int]
+            &&& spec_block_covers(BlockAct::Lift, 0, accounts, seen, Seq::empty()) == seq![
+                0int,
+            ]
             // Every account that may block does, but the panel's and the last
             // two, on which the list has no word. Those gone or the person are
             // not reached.
@@ -4228,7 +4234,11 @@ pub proof fn lemma_pv31_to_pv33_in_values()
                 // Through an account that blocks: still the panel's own first
                 // of all, and the one that does not is not lifted.
                 &&& spec_block_covers(BlockAct::Set, 2, accounts, seen, blocks) == seq![2int, 6]
-                &&& spec_block_covers(BlockAct::Lift, 2, accounts, seen, blocks) == seq![1int, 2, 5]
+                &&& spec_block_covers(BlockAct::Lift, 2, accounts, seen, blocks) == seq![
+                    1int,
+                    2,
+                    5,
+                ]
                 // The panel's account is gone, is the person, or is no place.
                 &&& spec_block_covers(BlockAct::Lift, 3, accounts, seen, blocks) == Seq::<
                     int,
@@ -4320,9 +4330,9 @@ proof fn lemma_example_covered()
     assert(seen[0].room == 3 && seen[3].room == 7);
     assert(spec_is_told(accounts, seen, 3) && spec_is_told(accounts, seen, 7));
     assert(seen[1].account == 1 && seen[2].account == 5);
-    assert forall|act: BlockAct, view: int, blocks: Seq<bool>, i: int|
-        0 <= i < 8 implies (#[trigger] spec_covered(act, view, accounts, seen, blocks, i) <==> 0
-        <= view < 8 && view != 3 && view != 4 && i != 3 && i != 4 && (i == view || (match act {
+    assert forall|act: BlockAct, view: int, blocks: Seq<bool>, i: int| 0 <= i < 8 implies (
+    #[trigger] spec_covered(act, view, accounts, seen, blocks, i) <==> 0 <= view < 8 && view != 3
+        && view != 4 && i != 3 && i != 4 && (i == view || (match act {
         BlockAct::Set => i != 0 && i != 7 && !spec_blocks(blocks, i),
         BlockAct::Lift => spec_blocks(blocks, i),
     }))) by {
@@ -4416,8 +4426,8 @@ pub fn block_step(
             BlockAct::Lift => held != Held::Unreadable && held != Held::Known(Trust::Blocked),
         },
         // PV-36. When it asks: what a server learns.
-        step == BlockStep::AskDevices <==> current && act == BlockAct::Set && held
-            == Held::Missing && asked == DevicesAsked::Not && online,
+        step == BlockStep::AskDevices <==> current && act == BlockAct::Set && held == Held::Missing
+            && asked == DevicesAsked::Not && online,
         // PV-36. And each reason to give up, exactly when it is true.
         step == BlockStep::GiveUp(BlockFailure::Store) <==> current && held == Held::Unreadable,
         step == BlockStep::GiveUp(BlockFailure::Offline) <==> current && act == BlockAct::Set
@@ -4539,9 +4549,12 @@ pub proof fn lemma_pv34_to_pv36_in_values()
         ({
             let lift = BlockAct::Lift;
             let not = DevicesAsked::Not;
-            &&& spec_block_step(lift, Held::Known(Trust::Blocked), not, false, true) == BlockStep::SetUnset
-            &&& spec_block_step(lift, Held::Known(Trust::Verified), not, true, true) == BlockStep::Done
-            &&& spec_block_step(lift, Held::Known(Trust::Ignored), not, true, true) == BlockStep::Done
+            &&& spec_block_step(lift, Held::Known(Trust::Blocked), not, false, true)
+                == BlockStep::SetUnset
+            &&& spec_block_step(lift, Held::Known(Trust::Verified), not, true, true)
+                == BlockStep::Done
+            &&& spec_block_step(lift, Held::Known(Trust::Ignored), not, true, true)
+                == BlockStep::Done
             &&& spec_block_step(lift, Held::Known(Trust::Unset), not, true, true) == BlockStep::Done
             &&& spec_block_step(lift, Held::Missing, not, true, true) == BlockStep::Done
             &&& spec_block_step(lift, Held::Missing, not, false, true) == BlockStep::Done
@@ -4549,30 +4562,36 @@ pub proof fn lemma_pv34_to_pv36_in_values()
         ({
             let set = BlockAct::Set;
             let not = DevicesAsked::Not;
-            &&& spec_block_step(set, Held::Known(Trust::Unset), not, true, true) == BlockStep::SetBlocked
+            &&& spec_block_step(set, Held::Known(Trust::Unset), not, true, true)
+                == BlockStep::SetBlocked
             // Offline: the block is the account's own store's.
-            &&& spec_block_step(set, Held::Known(Trust::Unset), not, false, true) == BlockStep::SetBlocked
-            &&& spec_block_step(set, Held::Known(Trust::Verified), not, true, true) == BlockStep::SetBlocked
-            &&& spec_block_step(set, Held::Known(Trust::Ignored), not, true, true) == BlockStep::SetBlocked
-            &&& spec_block_step(set, Held::Known(Trust::Blocked), not, true, true) == BlockStep::Done
+            &&& spec_block_step(set, Held::Known(Trust::Unset), not, false, true)
+                == BlockStep::SetBlocked
+            &&& spec_block_step(set, Held::Known(Trust::Verified), not, true, true)
+                == BlockStep::SetBlocked
+            &&& spec_block_step(set, Held::Known(Trust::Ignored), not, true, true)
+                == BlockStep::SetBlocked
+            &&& spec_block_step(set, Held::Known(Trust::Blocked), not, true, true)
+                == BlockStep::Done
         }),
         ({
             let set = BlockAct::Set;
-            &&& spec_block_step(set, Held::Missing, DevicesAsked::Not, true, true) == BlockStep::AskDevices
-            &&& spec_block_step(set, Held::Missing, DevicesAsked::Not, false, true) == BlockStep::GiveUp(
+            &&& spec_block_step(set, Held::Missing, DevicesAsked::Not, true, true)
+                == BlockStep::AskDevices
+            &&& spec_block_step(set, Held::Missing, DevicesAsked::Not, false, true)
+                == BlockStep::GiveUp(
                 BlockFailure::Offline,
             )
             // Asked, and the account went offline since: how the request went
             // is told, and a device that came with the answer is blocked.
             &&& spec_block_step(set, Held::Known(Trust::Unset), DevicesAsked::Answered, false, true)
                 == BlockStep::SetBlocked
-            &&& spec_block_step(set, Held::Missing, DevicesAsked::Answered, false, true) == BlockStep::GiveUp(
-                BlockFailure::NotListed,
-            )
-            &&& spec_block_step(set, Held::Missing, DevicesAsked::Failed, true, true) == BlockStep::GiveUp(
-                BlockFailure::RequestFailed,
-            )
-            &&& spec_block_step(set, Held::Missing, DevicesAsked::Failed, false, true) == BlockStep::GiveUp(
+            &&& spec_block_step(set, Held::Missing, DevicesAsked::Answered, false, true)
+                == BlockStep::GiveUp(BlockFailure::NotListed)
+            &&& spec_block_step(set, Held::Missing, DevicesAsked::Failed, true, true)
+                == BlockStep::GiveUp(BlockFailure::RequestFailed)
+            &&& spec_block_step(set, Held::Missing, DevicesAsked::Failed, false, true)
+                == BlockStep::GiveUp(
                 BlockFailure::RequestFailed,
             )
             // Failed, but the store learnt of the device some other way.

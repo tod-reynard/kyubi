@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
-use kyubi_core::attachment::NameMode;
 use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
@@ -1393,8 +1392,9 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
                 Some(match key {
                     "composer.confirm_send" => json!("never"),
                     attachments::STRIP => json!(true),
-                    READ_ONLY | attachments::ORIGINAL_QUALITY => json!(false),
-                    attachments::FILENAME_MODE => json!("neutral"),
+                    READ_ONLY | attachments::ORIGINAL_QUALITY | attachments::KEEP_FILENAMES => {
+                        json!(false)
+                    }
                     attachments::UNSTRIPPABLE => json!(unstrippable),
                     attachments::REVIEW => json!("always"),
                     attachments::MAX_DIMENSION => json!(2048),
@@ -1500,7 +1500,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     let item = Prepared::new(crate::attachments::photo(), &step).expect("a photo");
     let found: Vec<u64> = item.inventory().findings.iter().map(|f| f.id).collect();
     assert_ne!(found, [] as [u64; 0]);
-    let item = Reviewed::new("The plan.jpg", [0; 32], item);
+    let item = Reviewed::new("The plan.jpg".to_owned(), item);
     let send_as = SendAs::new(account.handle.acct());
     let mut answers = Vec::new();
     for (refuse, confirmed, thread) in [
@@ -1519,7 +1519,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             body: "as **agreed**".into(),
             file: Some(ReviewedFile {
                 item: item.clone(),
-                name: NameMode::Random,
+                keep_name: false,
                 confirmed,
             }),
             again: false,
@@ -1552,22 +1552,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     for event in &sent {
         assert_eq!(event["msgtype"], "m.image");
         assert_eq!(event["body"], "as **agreed**");
-    }
-    // Named at random, each room's upload by bytes of its own (D583).
-    let names: Vec<&str> = sent
-        .iter()
-        .filter_map(|event| event["filename"].as_str())
-        .collect();
-    assert_eq!(names.len(), 2);
-    assert_ne!(names[0], names[1]);
-    for name in names {
-        let digits = name.strip_suffix(".jpg").expect("the type that is sent");
-        assert_eq!(digits.len(), 16);
-        assert!(
-            digits
-                .bytes()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        );
+        assert_eq!(event["filename"], "image.jpg");
     }
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
@@ -1715,6 +1700,73 @@ async fn a_read_only_account_s_actor_sends_nothing() {
     account.stop().await;
 }
 
+/// The room's `/messages` as [`History`] answers them, with every message
+/// above `last` a reply in the thread of the first one.
+struct Threaded {
+    last: u64,
+}
+
+/// `message`, the room's `n`th, as a reply in the thread of the first one.
+fn in_thread(mut message: Value) -> Value {
+    message["content"]["m.relates_to"] = json!({
+        "rel_type": "m.thread",
+        "event_id": "$m1:hs.test",
+        "is_falling_back": true,
+        "m.in_reply_to": { "event_id": "$m1:hs.test" },
+    });
+    message
+}
+
+impl Respond for Threaded {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let (from, limit) = asked_page(request);
+        let mut body = page_below(from, limit);
+        if let Some(chunk) = body["chunk"].as_array_mut() {
+            for (event, n) in chunk.iter_mut().zip((1..=from).rev()) {
+                if n > self.last {
+                    *event = in_thread(event.take());
+                }
+            }
+        }
+        ResponseTemplate::new(200).set_body_json(body)
+    }
+}
+
+/// B709: a room whose newest messages are all replies in a thread, more of
+/// them than a first screen loads, goes on loading until it has a message of
+/// its own to show, and asks for no more than that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
+    let mut first = first_sync(200, 5);
+    for event in first["rooms"][ROOM]["timeline"]
+        .as_array_mut()
+        .expect("events")
+    {
+        *event = in_thread(event.take());
+    }
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account =
+        Account::start_over("threaded", syncs, Options::default(), async |_| {}).await;
+    Mock::given(path_regex("/messages$"))
+        .respond_with(Threaded { last: 100 })
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    account.command(Command::Threads(ThreadCommand::HideThreaded { hide: true }));
+    account.open(TimelineClaims::none()).await;
+    account.until(|a| !a.shown().is_empty()).await;
+    account.settle().await;
+    let shown = account.shown();
+    assert_eq!(shown.last(), Some(&100), "the newest message of the room");
+    // 95 replies are left out by the sync, 30 are asked for at a time, and
+    // a page may be on its way when the message comes.
+    let asked = account.messages_requests().await;
+    assert!((4..=5).contains(&asked), "{asked} pages");
+    account.stop().await;
+}
+
 /// D516: a reaction the account sends is counted by its plain key, one it
 /// takes back is not, nor one sent where its setting is 0, and the counts go
 /// where that is the account's. They are told after each change.
@@ -1851,73 +1903,6 @@ async fn a_start_deletes_the_counts_that_are_off() {
         assert_eq!(held.expect("readable").is_none(), most == Some(0), "{name}");
         account.stop().await;
     }
-}
-
-/// The room's `/messages` as [`History`] answers them, with every message
-/// above `last` a reply in the thread of the first one.
-struct Threaded {
-    last: u64,
-}
-
-/// `message`, the room's `n`th, as a reply in the thread of the first one.
-fn in_thread(mut message: Value) -> Value {
-    message["content"]["m.relates_to"] = json!({
-        "rel_type": "m.thread",
-        "event_id": "$m1:hs.test",
-        "is_falling_back": true,
-        "m.in_reply_to": { "event_id": "$m1:hs.test" },
-    });
-    message
-}
-
-impl Respond for Threaded {
-    fn respond(&self, request: &Request) -> ResponseTemplate {
-        let (from, limit) = asked_page(request);
-        let mut body = page_below(from, limit);
-        if let Some(chunk) = body["chunk"].as_array_mut() {
-            for (event, n) in chunk.iter_mut().zip((1..=from).rev()) {
-                if n > self.last {
-                    *event = in_thread(event.take());
-                }
-            }
-        }
-        ResponseTemplate::new(200).set_body_json(body)
-    }
-}
-
-/// B709: a room whose newest messages are all replies in a thread, more of
-/// them than a first screen loads, goes on loading until it has a message of
-/// its own to show, and asks for no more than that.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
-    let mut first = first_sync(200, 5);
-    for event in first["rooms"][ROOM]["timeline"]
-        .as_array_mut()
-        .expect("events")
-    {
-        *event = in_thread(event.take());
-    }
-    let syncs = Syncs {
-        first: Mutex::new(Some(first)),
-    };
-    let mut account =
-        Account::start_over("threaded", syncs, Options::default(), async |_| {}).await;
-    Mock::given(path_regex("/messages$"))
-        .respond_with(Threaded { last: 100 })
-        .with_priority(1)
-        .mount(account.server.server())
-        .await;
-    account.command(Command::Threads(ThreadCommand::HideThreaded { hide: true }));
-    account.open(TimelineClaims::none()).await;
-    account.until(|a| !a.shown().is_empty()).await;
-    account.settle().await;
-    let shown = account.shown();
-    assert_eq!(shown.last(), Some(&100), "the newest message of the room");
-    // 95 replies are left out by the sync, 30 are asked for at a time, and
-    // a page may be on its way when the message comes.
-    let asked = account.messages_requests().await;
-    assert!((4..=5).contains(&asked), "{asked} pages");
-    account.stop().await;
 }
 
 /// D340: the mutes are told before the account reports anything a sync

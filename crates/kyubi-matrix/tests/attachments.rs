@@ -12,16 +12,14 @@
 //! `kyubi-e2e`'s inventory test and clippy's `disallowed-methods`. Every
 //! identifier and file is synthetic.
 
-use std::fmt::Write as _;
 use std::time::Duration;
 
 use kyubi_core::attachment::{
-    AttachmentPermit, NameMode, Naming, Unstrippable, Upload, UploadDest, attachment_permit,
-    orientation_block,
+    AttachmentPermit, Unstrippable, Upload, UploadDest, attachment_permit, orientation_block,
 };
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::SendError;
-use kyubi_matrix::account::attachments::{Review, Reviewed, RoomAttachments, settings, upload};
+use kyubi_matrix::account::attachments::{RoomAttachments, settings, upload};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks};
@@ -34,7 +32,6 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 /// The media repository's upload path. The client's own `POST /keys/upload`
 /// is not an attachment.
@@ -113,7 +110,7 @@ fn permit(
     item: &Prepared,
     dest: UploadDest,
     caption: Option<&str>,
-    naming: Naming<'_>,
+    keep_name: bool,
 ) -> AttachmentPermit {
     let upload = Upload {
         acct: core_acct(r.acct),
@@ -121,7 +118,8 @@ fn permit(
         item: item.item(),
         sniffed: item.sniffed(),
         caption,
-        naming,
+        keep_name,
+        original: "notes 2001-02-03.txt",
     };
     attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse)
         .expect("a clean item gets the permit")
@@ -204,7 +202,7 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
         .mount()
         .await;
     let item = prepared();
-    let permit = permit(&r, &item, UploadDest::Room(r.room.0), None, Naming::Neutral);
+    let permit = permit(&r, &item, UploadDest::Room(r.room.0), None, false);
     assert_eq!(permit.name(), "file.txt");
     upload(
         r.timeline.room(),
@@ -296,7 +294,8 @@ async fn a_picture_goes_out_re_encoded_with_its_own_size() {
         item: item.item(),
         sniffed: item.sniffed(),
         caption: None,
-        naming: Naming::Original(&name),
+        keep_name: true,
+        original: &name,
     };
     let permit = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
         .expect("nothing is left to find");
@@ -336,7 +335,7 @@ fn one_unread_setting_stops_them_all() {
         [
             json!(true),
             json!(false),
-            json!("hash"),
+            json!(true),
             json!("refuse"),
             json!("when-unclean"),
             json!(1200),
@@ -346,26 +345,13 @@ fn one_unread_setting_stops_them_all() {
     };
     let read = RoomAttachments::from_values(&good()).expect("every value reads");
     assert_eq!((read.max_dimension, read.jpeg_quality), (1200, 70));
-    assert_eq!(read.filename_mode, NameMode::Hash);
-    for (word, mode) in [
-        ("neutral", NameMode::Neutral),
-        ("random", NameMode::Random),
-        ("original", NameMode::Original),
-    ] {
-        let mut values = good();
-        values[2] = Some(json!(word));
-        let read = RoomAttachments::from_values(&values).expect("a way of naming");
-        assert_eq!(read.filename_mode, mode);
-    }
+    assert!(read.keep_filenames);
     for at in 0..good().len() {
         let mut values = good();
         values[at] = None;
         assert_eq!(RoomAttachments::from_values(&values), None, "{at} unread");
     }
     for (at, wrong) in [
-        (2, json!(true)),
-        (2, json!("Hash")),
-        (2, json!("keep")),
         (5, json!(0)),
         (5, json!(16_385)),
         (5, json!(-1)),
@@ -386,71 +372,6 @@ fn one_unread_setting_stops_them_all() {
     }
     let defaults = RoomAttachments::DEFAULTS;
     assert_eq!((defaults.max_dimension, defaults.jpeg_quality), (2048, 85));
-    assert_eq!(defaults.filename_mode, NameMode::Neutral);
-}
-
-/// `given`, prepared under `step`'s settings, as the review panel gets it.
-fn review_of(name: &str, given: &[u8], original_quality: Option<bool>) -> (Review, Vec<u8>) {
-    let step = settings(
-        RoomAttachments::DEFAULTS,
-        original_quality,
-        NetworkPolicy::Direct,
-    );
-    let item = Prepared::new(given.to_vec(), &step).expect("prepared");
-    let sent = item.bytes().to_vec();
-    let review = Review {
-        item: 1,
-        sniffed: item.sniffed(),
-        done: item.done(),
-        findings: item.inventory().findings.clone(),
-        parse_ok: item.inventory().parse_ok,
-        len: sent.len(),
-        dimensions: None,
-        animated: false,
-        picture: None,
-        mime_type: "",
-        original_quality: original_quality == Some(true),
-        room: RoomAttachments::DEFAULTS,
-        drawn: None,
-        reviewed: Reviewed::new(name, Sha256::digest(given).into(), item),
-    };
-    (review, sent)
-}
-
-/// A hash names the bytes that are uploaded, so of a picture that was
-/// written again it is not the hash of the user's own file; of a file that
-/// is sent as it is, it is, and the panel is told (D583, Q871). Without
-/// random bytes there is no random name, and none stands in for it.
-#[test]
-fn a_hash_is_of_what_is_sent() {
-    let named = |bytes: &[u8], extension: &str| {
-        let digest: [u8; 32] = Sha256::digest(bytes).into();
-        let digits: String = digest[..8].iter().fold(String::new(), |mut text, byte| {
-            write!(text, "{byte:02x}").expect("a string takes it");
-            text
-        });
-        Some(format!("{digits}.{extension}"))
-    };
-    let file = photo();
-    let (review, sent) = review_of("Photo 1.HEIC", &file, None);
-    assert_ne!(sent, file, "written again");
-    assert_eq!(review.sent_name(NameMode::Hash), named(&sent, "jpg"));
-    assert_ne!(review.sent_name(NameMode::Hash), named(&file, "jpg"));
-    assert!(!review.unchanged());
-    assert_eq!(
-        review.sent_name(NameMode::Original).as_deref(),
-        Some("Photo 1.jpg")
-    );
-    assert_eq!(
-        review.sent_name(NameMode::Neutral).as_deref(),
-        Some("image.jpg")
-    );
-    assert_eq!(review.sent_name(NameMode::Random), None);
-
-    let (review, sent) = review_of("notes.txt", NOTE, None);
-    assert_eq!(sent, NOTE);
-    assert_eq!(review.sent_name(NameMode::Hash), named(NOTE, "txt"));
-    assert!(review.unchanged());
 }
 
 /// With a caption the caption is the `body` and the name the `filename`;
@@ -469,8 +390,7 @@ async fn a_caption_is_the_body_and_a_kept_name_the_filename() {
         .mount()
         .await;
     let item = prepared();
-    let own = Naming::Original("notes 2001-02-03.txt");
-    let permit = permit(&r, &item, UploadDest::Room(r.room.0), Some("Minutes"), own);
+    let permit = permit(&r, &item, UploadDest::Room(r.room.0), Some("Minutes"), true);
     upload(
         r.timeline.room(),
         None,
@@ -495,13 +415,7 @@ async fn a_permit_for_something_else_uploads_nothing() {
     let r = room().await;
     // Another item than the one uploaded.
     let other = prepared();
-    let for_other = permit(
-        &r,
-        &other,
-        UploadDest::Room(r.room.0),
-        None,
-        Naming::Neutral,
-    );
+    let for_other = permit(&r, &other, UploadDest::Room(r.room.0), None, false);
     let refused = upload(
         r.timeline.room(),
         None,
@@ -518,7 +432,7 @@ async fn a_permit_for_something_else_uploads_nothing() {
     // The item uploaded, for another room or another destination.
     for dest in [UploadDest::Room(r.room.0 + 1), UploadDest::ProfileAvatar] {
         let item = prepared();
-        let elsewhere = permit(&r, &item, dest, None, Naming::Neutral);
+        let elsewhere = permit(&r, &item, dest, None, false);
         let refused = upload(
             r.timeline.room(),
             None,
@@ -542,7 +456,8 @@ async fn a_permit_for_something_else_uploads_nothing() {
             item: item.item(),
             sniffed: item.sniffed(),
             caption: None,
-            naming: Naming::Neutral,
+            keep_name: false,
+            original: "",
         };
         attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse).expect("clean")
     };

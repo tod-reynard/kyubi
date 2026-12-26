@@ -73,30 +73,29 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `reading`, `switch`, `levels`, `kept_read`,
-`database`, `room_sidebar`, `lock`, `log_file`, `image_packs`,
-`command_search`, `account_edit`, `reactions`, `knocking`, `taskbar`,
-`log_badge`, `tab_keys`, plus `trusted`. The names for components 8 to
-18 are **proposed**. A new decision gets its own module, or a fold into
-an existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s. What a
-file gives away (component 125) is `exposure`'s. Sealed settings
-(component 129) are `sealed_settings`'s. Key badges (component 154) are
-in `keys`, in its `badges` module. The message a reply answers
-(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
-How a sum is spelled (component 164) is `sums`'s. Long messages
-(component 135) are `long_message`'s. Deleting many messages (component
-176) is `sweep`'s. The account's own name and picture in one room
-(component 182) are `own_member`'s. The message index (component 157) is
-`message_index`'s. Beyond the two crates,
-[D18](../architecture.md#decision-records) has agents also try
-*verified islands*: synchronous kernels inside shell crates that touch
-library types. The principle is **decided**; the mechanics and the four
-candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
-`kyubi-media`) are **proposed** in
+`message_text`, `command`, `reading`, `switch`, `levels`, `database`,
+`room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
+`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. How a sum is spelled
+(component 164) is `sums`'s. Long messages (component 135) are
+`long_message`'s. Deleting many messages (component 176) is `sweep`'s.
+The account's own name and picture in one room (component 182) are
+`own_member`'s. The message index (component 157) is `message_index`'s.
+Beyond the two crates, [D18](../architecture.md#decision-records) has
+agents also try *verified islands*: synchronous kernels inside shell
+crates that touch library types. The principle is **decided**; the
+mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
+`kyubi-settings` and `kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -254,9 +253,9 @@ From
   `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
   (image packs), `PA-` (the palette's order), `AE-` (editing an
   account), `RX-` (reactions of one meaning; `RG-` is the registry's),
-  `KN-` (asking to join, in `knocking`), `TB-` (the taskbar's icon),
-  `TK-` (the keys when another tab is shown). The ranges are in the
-  [summary table](../verification.md#summary). `LM-` is long messages.
+  `KN-` (asking to join, in `knocking`), `TB-` (the taskbar's icon). The
+  ranges are in the [summary table](../verification.md#summary). `LM-`
+  is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -371,9 +370,6 @@ the shell ask for a token, so a shell integration test checks each
 effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
-
-`RemovalPermit` is one more: it takes the name of an account's device
-away, and its `RemovalRequest`s are the two renames that do it.
 
 **The Rust subset** is
 [Rust subset inside `verus!{}`](../verification.md#rust-subset-inside-verus)
@@ -1898,10 +1894,10 @@ it, and MX-9, which kind a tag is.
 
 MX-12 and MX-14 of component 125 are on it as well: what a check that
 the user starts may download, whether a download for a look alone may
-start, and what is kept of one that has ended. Component 5 (device
-names) is on it with DN-17 too, and with DN-18 to DN-21, taking a name
-away. Component 129 (sealed settings) is on it too: SD-1 to SD-3, when
-an account's settings count as unread.
+start, and what is kept of one that has ended.
+
+Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
+account's settings count as unread.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.

@@ -974,33 +974,6 @@ pub struct Navigator {
     pub follow_open_room: bool,
 }
 
-/// What makes a preview a tab of its own.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum KeepPreviews {
-    /// Using it: writing in the room, sending from it, or changing
-    /// something in a view. Looking at it does not.
-    #[default]
-    WhenUsed,
-    /// Only asking for it: a double click, the pin, "Open in new tab", or
-    /// moving it. Until then the next thing opened takes its place, and
-    /// what was written waits in its room.
-    WhenAsked,
-}
-
-/// # Tabs
-/// What you open shows in one place, as a preview: the next thing you open
-/// takes that place, unless the preview has become a tab.
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "tabs", order = 130)]
-pub struct Tabs {
-    /// # When a preview becomes a tab
-    /// Whether what you do in a preview makes it a tab, or only asking for
-    /// a tab does.
-    #[setting(max_scope = "profile", keywords = ["tab", "preview", "pin", "keep", "composer"])]
-    pub keep_previews: KeepPreviews,
-}
-
 /// The key that sends a message.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -1528,35 +1501,15 @@ impl Default for Media {
     }
 }
 
-/// Who learns how far you have read. Variants are listed from the safest to
-/// the least safe.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
-)]
-#[serde(rename_all = "kebab-case")]
-pub enum SendReceipts {
-    /// Nobody. Kyubi keeps it on this computer alone. Other apps of your
-    /// account, and the notifications on your phone, keep showing the
-    /// messages as unread.
-    None,
-    /// Your homeserver, which tells the other apps of your account.
-    #[default]
-    Private,
-    /// Everyone in the room, and your homeserver.
-    Public,
-}
-
 /// # Read receipts
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.receipts", order = 610)]
 pub struct Receipts {
-    /// # Send read receipts
-    /// Who learns how far you have read. With `none`, nothing is sent and
-    /// rooms still become read in Kyubi on this computer. `private` tells
-    /// your homeserver, so that your other apps show the messages as read,
-    /// and `public` tells everyone in the room too.
-    #[setting(safe = "variants", sync = "default", tags = ["privacy"], keywords = ["read", "seen", "unread", "public"])]
-    pub send: SendReceipts,
+    /// # Send public read receipts
+    /// Send public read receipts, which tell everyone in the room how far
+    /// you have read. Off, Kyubi sends private receipts only.
+    #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["read", "seen"])]
+    pub public: bool,
 }
 
 /// # Typing notices
@@ -1583,27 +1536,6 @@ pub enum Unstrippable {
     /// Ask before sending it as it is.
     #[default]
     Ask,
-}
-
-/// What a file is called when it is sent (D583). Variants are listed from the
-/// safest to the least safe.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
-)]
-#[serde(rename_all = "kebab-case")]
-pub enum FilenameMode {
-    /// By its type, such as `image.jpg`. Files of one type all have the same
-    /// name.
-    #[default]
-    Neutral,
-    /// A random name for each send, such as `3f9c07d2a41be856.jpg`.
-    Random,
-    /// The start of the SHA-256 hash of the file as it is sent. Whoever sees
-    /// two copies can tell that they are the same file, in two rooms or from
-    /// two accounts. A random name does not show that.
-    Hash,
-    /// The name it has on your computer.
-    Original,
 }
 
 /// When the pre-send review panel appears for an attachment. Variants are
@@ -1777,12 +1709,13 @@ pub struct Attachments {
     #[setting(safe = false, tags = ["privacy"], keywords = ["quality", "resolution", "re-encode"])]
     pub original_quality: bool,
 
-    /// # File names
-    /// What a file you send is called. Its own name often holds the time,
-    /// the language or the app that made it. The review's choice changes it
-    /// for one file.
-    #[setting(safe = "variants", tags = ["privacy"], keywords = ["file name", "filename", "name", "hash", "random"])]
-    pub filename_mode: FilenameMode,
+    /// # Keep file names
+    /// Send a file under the name it has on your computer. Off, Kyubi names
+    /// it by its type, such as `image.jpg`, because names often hold the
+    /// time, the language or the app that made the file. The review panel's
+    /// toggle changes it for one file.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["file name", "filename", "name"])]
+    pub keep_filenames: bool,
 
     /// # When metadata cannot be removed
     /// What happens to a file whose metadata Kyubi cannot remove. A narrower
@@ -1831,7 +1764,7 @@ impl Default for Attachments {
         Self {
             strip: true,
             original_quality: false,
-            filename_mode: FilenameMode::Neutral,
+            keep_filenames: false,
             unstrippable: Unstrippable::Ask,
             review: AttachmentReview::Always,
             max_dimension: MaxDimension::default(),

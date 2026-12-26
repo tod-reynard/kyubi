@@ -214,10 +214,8 @@ pub(super) fn device_name(device: &ListedDevice) -> String {
         name.push('…');
     }
     let name = plain_name(&name);
-    let name = if device.name.is_none() {
+    let name = if name.is_empty() {
         "Device without a name".to_owned()
-    } else if name.is_empty() {
-        "Device with a blank name".to_owned()
     } else {
         name
     };

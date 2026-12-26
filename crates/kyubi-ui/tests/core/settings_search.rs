@@ -63,7 +63,7 @@ fn a_filter_works_while_it_is_typed() {
     let tags = [
         "@modified",
         "@tag:privacy",
-        "@id:privacy.receipts.send",
+        "@id:privacy.receipts.public",
         "@scope:account",
         "@feature:polls",
     ];

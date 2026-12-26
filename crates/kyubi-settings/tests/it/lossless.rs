@@ -292,7 +292,7 @@ pub(crate) const KEYS: [&str; 10] = [
     "composer.spellcheck.languages",
     "timeline.show_membership_events",
     "timeline.event_visibility",
-    "privacy.typing.send",
+    "privacy.receipts.public",
     "privacy.attachments.unstrippable",
     "accounts.marker_tag",
     "log.filter",
@@ -302,7 +302,7 @@ pub(crate) const KEYS: [&str; 10] = [
 /// How one entry's key is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeyStyle {
-    /// `"privacy.typing.send"`.
+    /// `"privacy.receipts.public"`.
     Flat,
     /// Nested objects or tables.
     Nested,

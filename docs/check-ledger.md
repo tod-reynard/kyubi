@@ -7093,20 +7093,6 @@ Backfilled on 2026-12-19 (issue 2).
   `no_keys_mean_two_things_on_a_message` compares what holds there.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-23, clippy on `receipt_goes`, caught a mistake before landing
-
-- **Check**: `cargo clippy -p kyubi-core`, `match_same_arms`.
-- **Change under test**: where a read receipt goes (D522, SA-9).
-- **What failed**: two warnings, for two pairs of arms with one answer
-  each.
-- **Cause**: the proved body gave each case an arm of its own. The gate
-  that proved it does not run clippy, and its entry in the verification
-  ledger says that clippy was not run.
-- **Bug**: none, the answers were right.
-- **Follow-up**: the arms are merged, in this entry's commit, and the
-  module verifies as before.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
 ### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
 
 - **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared
@@ -7185,24 +7171,6 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none, nothing had landed.
 - **Follow-up**: `home` names only the views that belong in a dock, so
   features that add a view land in any order.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-23, tests of reads without a receipt hang now and then, wrong check
-
-- **Check**: `kyubi-matrix`'s tests, `account::own_reads::tests` and
-  `receipts::without_receipts_nothing_is_sent_and_the_room_is_read`, on
-  a busy container.
-- **Change under test**: a read that is not told (D522).
-- **What failed**: one in about three runs of all of them never ended.
-- **Cause**: wiremock waits for its own locks without tokio when a
-  server or a scoped mock is dropped (`wiremock-drop` in
-  `docs/upstream.toml`), which never ends in a poll that has used up
-  tokio's budget. Keeping a receipt and counting again is work without a
-  wait, so these polls do.
-- **Bug**: none.
-- **Follow-up**: the syncs of the one run without a budget, and the
-  other uses `mock_server::Server`; twelve runs of the first, four at a
-  time, ended.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, a proof of text files fails beside the inbox's, fragile proof
@@ -7620,20 +7588,6 @@ Backfilled on 2026-12-19 (issue 2).
   snapshot.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2026-12-25, clippy: a view calls a function only tests have, wrong code
-
-- **Check**: `cargo clippy --workspace --all-targets`, after all view
-  tests had passed.
-- **Change under test**: the arrow that points to the first unread
-  message (D521).
-- **What failed**: `TimelineLists::screen_of` exists under `cfg(test)`
-  alone, so the crate built for its tests and not for the application.
-- **Cause**: `cargo test --lib` was taken for proof that it compiles.
-- **Bug**: none, nothing had landed.
-- **Follow-up**: none; clippy over all targets is what finds it, and
-  runs before each landing.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
 ### 2026-12-23, the plain build of `kyubi-core`, slip
 
 - **Check**: `cargo build`, Clippy and `cargo doc` of `kyubi-core`, in a
@@ -7811,27 +7765,6 @@ Backfilled on 2026-12-19 (issue 2).
   one that came through the room list has.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-26, a planted text never shown on Windows, cause unknown
-
-- **Check**: `kyubi-automation`'s
-  `planted_tests::no_reply_carries_planted_text_without_its_permit`, in
-  the job `test (windows-2025)` of a landing that held six features.
-- **Change under test**: rooms that open at the first unread message
-  (D520), long messages as files (D670), and four others.
-- **What failed**: "DRAFT was never seen in clear" and "MODULE was never
-  seen in clear", after 75 s where the test takes 17 to 37 s there. The
-  module's action and the composer never answered in the room; the texts
-  of its messages were seen.
-- **Cause**: not found. The next landing held D520 without D670, and the
-  test passed on Windows, as it had with D520 the day before. In a Linux
-  container it passed 32 of 32 times with both, also with 22 runs at
-  once, which took 180 s each: a slow machine alone does not explain it.
-- **Bug**: none known.
-- **Follow-up**: if it fails again, have the test say what
-  `planted_tests::Tell` was answered with, and whether the room had its
-  settings.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
 ### 2026-12-26, `mark_read::the_setting_makes_the_receipts_public`, flake
 
 - **Check**: all of `kyubi-matrix`'s `it` tests on a merge of several
@@ -7928,33 +7861,6 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
-
-### 2026-12-26, the tests of the list of devices, stale test
-
-- **Check**: the tests of `kyubi-matrix`, in a cloud container.
-- **Change under test**: a device's blank name is told from none in the
-  list (D545), before landing.
-- **What failed**: 1 of 759 beside the one that needs IPv6:
-  `a_changed_connection_takes_the_place_of_the_old_one` expects a name
-  of one space to be listed as none.
-- **Cause**: the test held the old rule. The change ran only the tests
-  of the window at first.
-- **Bug**: none.
-- **Follow-up**: the test expects the new rule, in this entry's commit.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-26, clippy on the proof of a device name's removal, lint
-
-- **Check**: `cargo clippy -p kyubi-core`, in a cloud container.
-- **Change under test**: the bodies and proofs of DN-18 to DN-21.
-- **What failed**: five warnings: three on the first bodies, and two
-  arguments taken by value that are not used up.
-- **Cause**: Verus accepts what clippy does not. The arguments are taken
-  by value on purpose, so that no answer is given twice.
-- **Bug**: none.
-- **Follow-up**: three mended, two expected with the reason, before the
-  proof was committed (the verification ledger has them too).
-- **Model**: `claude-opus-5-5`, in Claude Code.
 
 ### 2026-12-26, `an_unused_account_pauses_by_itself` missed the last second, wrong check
 
@@ -8473,47 +8379,4 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none in kyubi.
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
-- **Model**: Claude Opus 5.6 in Claude Code.
-
-### 2026-12-26, `the_selection_shows_only_while_the_list_has_the_keys`, wrong check
-
-- **Check**: a view test of `kyubi-ui` (`view_tests/timeline_look.rs`),
-  in a cloud container.
-- **Change under test**: another tab gets the keys where the one before
-  had them (D964).
-- **What failed**: "back again": after the navigator, the room's row was
-  not drawn as selected.
-- **Cause**: the test came back to the room by its tab. From the
-  navigator that now gives the keys to the composer, as a click on the
-  room does (D200).
-- **Bug**: none.
-- **Follow-up**: the test goes back with `ToggleDockFocus`, which leaves
-  the keys on the messages.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, clippy on the names of uploaded files, slip
-
-- **Check**: clippy over the workspace with warnings denied, in the
-  cloud container, before the landing.
-- **Change under test**: D583, moved onto the newest `master`.
-- **What failed**: five `assert!` on an equality and a string built with
-  `format!` from an iterator, all in tests.
-- **Cause**: clippy had not run over the tests of the change.
-- **Bug**: none.
-- **Follow-up**: written as clippy asks; it passes.
-- **Model**: Claude Opus 5.6 in Claude Code.
-
-### 2026-12-26, the names of files and long messages change one type, conflict of two features
-
-- **Check**: `clippy` in the cloud container, on this change merged with
-  the features that landed just before it.
-- **Change under test**: the names of uploaded files (D583).
-- **What failed**: `Reviewed::new`, `Reviewed::permit` and the field
-  `keep_name`, which this change replaces, were used by the new
-  `long_messages.rs` (D670) and its tests.
-- **Cause**: both features were written at the same time, and git saw a
-  conflict in one test only.
-- **Bug**: none.
-- **Follow-up**: a long message's file is sent the `original` way, which
-  keeps its name as before; the tests of long messages pass.
 - **Model**: Claude Opus 5.6 in Claude Code.

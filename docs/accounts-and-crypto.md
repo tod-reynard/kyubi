@@ -492,9 +492,8 @@ before the account exists are the egress decision's onboarding stage
      when that method is called
      ([research/matrix-sdk.md §5, §6](research/matrix-sdk.md)). On
      Synapse, login is the only moment a device can be left with no
-     name: a later rename cannot return it to none (tried again
-     2026-12-26, [D545][dr]), and an empty name is stored and returned
-     to key queries, which makes it distinctive
+     name: a later rename cannot return it to none, and an empty name is
+     stored and returned to key queries, which makes it distinctive
      ([privacy-and-security.md](privacy-and-security.md#user-agent-and-device-display-names)).
    - **OAuth 2.0** (MSC3861, spec v1.15):
      `client.oauth().login(redirect_uri, None, Some(registration_data), None)`,
@@ -792,8 +791,7 @@ edits it. The core's part is component 121
 - **Devices.** `account/devices.rs` asks `Client::devices()`, joins the
   answer with what the crypto store says of each device, and gives the
   window numbers, not device IDs. Renaming is `Client::rename_device`,
-  taking a name away the steps of [D545][dr], signing out
-  `Client::delete_devices`.
+  signing out `Client::delete_devices`.
 - **Deactivating** is `Account::deactivate`, on the account's own
   client, with no identity server named.
 - **The server's challenge.** `delete_devices` and `deactivate` may

@@ -1448,10 +1448,8 @@ user of this"
   derived from the browser where the server allows it, and otherwise
   leaves it; whether any server allows it is
   [Q12](open-questions.md#settled-by-a-test-or-prototype). kyubi never
-  sends `""` by itself, which Synapse stores and returns to key queries.
-  The user may ask for it, to take an old name away: the dialog says
-  first that a blank name can be told from none
-  ([D545](architecture.md#decision-records)).
+  sends `""`, which Synapse stores and returns to key queries
+  (**proposed**).
 - The setting is `privacy.device_name` (account scope, default none).
   With no value, kyubi sends no name.
 - The rename view offers two ways to set one. The first is a name from
@@ -1473,15 +1471,17 @@ user of this"
   list: the MXID localpart, the server name, the OS host name and the OS
   user name, compared case-insensitively over ASCII. The caller collects
   that list locally and never sends it anywhere.
-- Whether a typed name is sent at all is the core's decision too
+- Whether a typed name is sent at all is the core's decision too,
+  specified and proved since 2026-12-12 and not asked yet
   ([verification.md §5](verification.md#5-device-name-generator), DN-9
-  to DN-17), asked since 2026-12-26: never an empty name as a typed one,
-  a flagged name only when the user confirmed that very name after the
-  dialog showed it flagged, and nothing before the user went on past the
-  warning. Nor is a name of white space alone sent, or one of more than
-  64 bytes ([Q261](open-questions.md#for-the-user)).
-- Taking a name away is a separate act with its own question (D545,
-  DN-18 to DN-21).
+  to DN-13): never an empty name (D23), and a flagged name only when the
+  user confirmed that very name. That the user went on past the warning,
+  and that the confirmation is for the text the dialog showed flagged,
+  is the core's too: the dialog's stage is specified there since
+  2026-12-22 (DN-14 to DN-16, not proved or used yet). Two rules more
+  are **proposed** there and wait for the owner
+  ([Q261](open-questions.md#for-the-user)): a name of white space alone
+  is never sent, nor one of more than 64 bytes.
 - The specifications are in [verification.md](verification.md).
 - Q69 chose this over naming kyubi; the comparison is in
   [User-Agent and device display names](#user-agent-and-device-display-names).
@@ -1604,23 +1604,17 @@ person who sends it put that mention in.
 
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.
-`privacy.receipts.send` (room scope, default `private`) says otherwise:
-`public` lets the people in the room see how far the account read, and
-`none` sends nothing, so that the homeserver does not learn it either
-([D522](architecture.md#decision-records)). With `none` the account's
-encrypted store on this computer keeps how far each room and thread was
-read; other clients of the account, and a phone's notifications, go on
-showing the messages as unread. The setting is read for the room, and
-for the thread where the receipt is a thread's, so a room or a
-`[thread]` block set to private holds for both (bugs B260, B261).
-Receipts are sent only from the focused panel's account (D11), or from a
-room's own account when the user marks the room read in the inbox, where
-marking all lets the accounts take turns
-([D431](architecture.md#decision-records)). Other people's public
-receipts arrive with the sync and are drawn as their avatars
-([D185](architecture.md#decision-records)), fetched like every avatar
-under `privacy.media.autoload`: so an open room also fetches the avatars
-of people who read and never write.
+`privacy.receipts.public` (room scope, default `false`) opts in to
+public receipts. It is read for the room, and for the thread where the
+receipt is a thread's, so a room or a `[thread]` block set to private
+holds for both (bugs B260, B261). Receipts are sent only from the
+focused panel's account (D11), or from a room's own account when the
+user marks the room read in the inbox, where marking all lets the
+accounts take turns ([D431](architecture.md#decision-records)). Other
+people's public receipts arrive with the sync and are drawn as their
+avatars ([D185](architecture.md#decision-records)), fetched like every
+avatar under `privacy.media.autoload`: so an open room also fetches the
+avatars of people who read and never write.
 
 **Typing.** `privacy.typing.send` (room scope, default `false`). When it
 is on, typing notices still go only from the focused panel's account
@@ -1979,10 +1973,10 @@ is open.
 | 38 | Cross-verification: upload of the user-signing signature over the other account's master key (`UserIdentity::verify`, `/keys/signatures/upload`), once in each direction | the verifying account's homeserver | TCP | To that homeserver, which stores it: a lasting record that one account vouches for the other. Other users cannot see user-signing signatures ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)) | account slot | account slot | proxy | direct | off, as row 37 | P |
 | 39 | *Withdrawn (2026-12-02).* It was the server-side backup upload of sessions D12's key share copied into another account. D46 replaced the copy with the local key pool, which writes no key into another account's store, so nothing pooled reaches a backup. Sessions an MSC4268 bundle delivers are the invitee's own keys and are backed up as row 1 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | D46 |
 | 40 | OAuth dynamic client registration: the client metadata kyubi registers. Part of row 2, listed because it is the one request that describes the client by default | the authorization server the homeserver names | TCP | To the authorization server's operator, and on its consent page and in its admin views: `application_type`, the loopback redirect URI and the required `client_uri`, which names kyubi: `https://tod-reynard.github.io/kyubi/`. No `client_name`, never a `logo_uri`, and `policy_uri` or `tos_uri` only if the server requires one. Byte-identical metadata makes MAS reuse one `client_id` for every kyubi install, which hides each user among kyubi users but labels the session as kyubi's. This is the residual fingerprint D23 accepts ([OAuth client metadata](#oauth-client-metadata)) | throwaway slot | throwaway slot | proxy | direct | at each OAuth login, which kyubi starts only where the server offers no single sign-on and the user agreed after a warning (AA-11) | D23, D311 |
-| 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning, and an empty one only when the user takes a name away after a question ([D545](architecture.md#decision-records)), which also reads the device (`GET /devices/{deviceId}`, three times at most) | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
+| 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
 | 42 | Interactive verification with the account's own other devices, on the user's command (since 2026-12-17): a key query for the account's own user, the request and the SAS messages as to-device messages to each device its identity has signed, then the signature uploaded and the account's secrets asked of those devices. Interactive verification with another user ([accounts-and-crypto.md](accounts-and-crypto.md#verification)): a key query for that user (`request_user_identity`, `/keys/query`); the direct room the account already shares with them, never one created for the verification: with none, the request is refused before anything else is sent (since 2026-12-13, until the wait of [D47](architecture.md#decision-records) is decided, [Q313](open-questions.md#for-the-user)), and a direct room with the user is created only by row 47's paths, a link's question or the members view's (`room::StartDm`, since 2026-12-13); an invite into that room again when the other user has left it (the SDK's `request_verification`, `/invite`); the request and the SAS messages as encrypted events in that room, with the room keys to the other user's devices as to-device messages; the upload of the user-signing signature over their master key when the SAS succeeds (`/keys/signatures/upload`); and, since 2026-12-23, one short sync request after each step of the flow, and one for a room's events from a verification message on when a room key opens one that was there before it, in any room and without the user ([D395](architecture.md#decision-records); up to nine within ten minutes for a request the SDK does not take), which tells the server that the first of those events belongs to a verification ([D394](architecture.md#decision-records)). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which reaches the other user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the two users verified each other, and when. The direct room and its events outlive the verification on both servers; the signature stays on the account's homeserver, and other users cannot see it ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)). The event contents are encrypted | account slot | account slot | proxy | direct | only on the user's request in a context, or the user's acceptance of the other user's request | P |
 | 43 | Reports ([features-and-mscs.md](features-and-mscs.md#reporting)): of a room (`POST /rooms/{roomId}/report`, MSC4151), a user (`POST /users/{userId}/report`, MSC4260) or an event (`POST /rooms/{roomId}/report/{eventId}`), each with the reason the user typed, on the stable path or the unstable one the MSC names. Part of row 1, listed because the reason is the user's own text and the report is read by people | the account's homeserver alone, never the reported room's or user's server | TCP | To the homeserver and its administrators: the reporting account, the reported room, user or event, the reason as typed, and the time. They can read a reported event's content only in an unencrypted room. The reported user and the room's members are not told | account slot | account slot | proxy | direct | only when the user sends the report dialog | P |
-| 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (`m.read.private` by default, `m.read` where `privacy.receipts.send` is `public`, and no request at all where it is `none` or cannot be read (D522); unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.typing.send` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11). A room marked read by the user, in the inbox (D431) or from its own messages (D521), sends one receipt, and one for each of its threads with a message in the inbox or a reply newer than the rest of the room, from its own account | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
+| 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (`m.read.private` by default, `m.read` with `privacy.receipts.public`; unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.typing.send` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11). A room marked read by the user in the inbox (D431) sends one receipt, and one for each of its threads with a message in the inbox or a reply newer than the rest of the room, from its own account | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
 | 45 | Space edits ([features-and-mscs.md](features-and-mscs.md#spaces)): an `m.space.child` state event in the space, and only where the user ticked the add dialog's option an `m.space.parent` in the child (D81; until 2026-12-22 the SDK's `add_child_to_space` wrote it unasked). Part of row 1, listed because it links two rooms in the open, under the core's `SpaceAddPermit` (RL-22) or, for a removal, `SpaceEditPermit` (RL-15) | the account's homeserver, and the rooms' other servers over federation | TCP | To both rooms' members and servers: that the account linked or unlinked the child and the space, and the child's `via` servers | account slot | account slot | proxy | direct | only on the user's action | P |
 | 46 | Attachment uploads ([Metadata in content](#metadata-in-content)): the bytes `kyubi-media`'s processing step produced, or the file as the user gave it when the step left it as it is, to the account's media repository (`POST /_matrix/media/v3/upload`, encrypted on the device first in an encrypted room), then the `m.room.message` media event with its `body`, `filename` and MIME type, through the room's send queue (matrix-sdk 0.20.1 `RoomSendQueue::send_attachment`). Part of row 1, listed because it sends new content and metadata | the account's homeserver, which federates the event and serves the media to the room's members' servers on request | TCP | To the homeserver, in every room: the upload's size, its time, and that this account sent it. In an unencrypted room also the bytes, the MIME type and the event's `body` and `filename` (the neutral name, or the original name when the user kept it), which the room's members and their servers read. In an encrypted room the event's content and the file are encrypted, but the size and timing are not. The stored file outlives a redaction of the event. A long message sent as a file (since 2026-12-23, D670) is such an upload too: `message.md` or `message.txt`, with the text's beginning and the people it mentions as the caption. The upload request carries no file name (the plain upload's `filename` query parameter is not set by matrix-sdk 0.20.0's `upload_plain_media_and_thumbnail`). Before its first upload the client asks the homeserver for its media configuration (`GET /_matrix/client/v1/media/config`, or the legacy `/_matrix/media/v3/config`, for `m.upload.size`; matrix-sdk 0.20.0 `Client::load_or_fetch_max_upload_size`), once per client. Before the send the SDK keeps a copy of the bytes in its media cache and send-queue store, under the account's store key | account slot | account slot | proxy | direct | only on the user's `Send` in the review panel, or for each room the user chose after *Send to several rooms…* there (D232); for a text, on the user's answer to the question about a long message, on `/paste`, or on sending one where `composer.long_messages.send_as_file` is `automatic` | P |
 | 47 | A direct chat started from a Matrix link ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)) or from the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views), `room::StartDm`, since 2026-12-13), or from an address in the navigator's dialog (D177, since 2026-12-21), or from `/msg` (D461, since 2026-12-23): when the account has no joined direct room with the user a link names, or with the member the members view opens, and the user confirms the question, or presses the dialog's "Start a chat", the SDK's `create_dm` (`createRoom` with `is_direct`, encrypted, inviting the user, and the `m.direct` account data). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which sends the invite to the user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the account opened a direct room with the user, and when; the user sees the invite. The room outlives the chat on both servers | account slot | account slot | proxy | direct | only when the user confirms the link's, the members view's or `/msg`'s question, or presses the navigator dialog's "Start a chat" | P |
@@ -2219,7 +2213,7 @@ it.
 | 10 | `kyubi_matrix::account::links::permalink` (since 2026-12-13: writes a row's `matrix.to` permalink through the core's `of_event` and `format_matrix_to`, from the store alone; it sends nothing, and the UI puts the text on the clipboard only) |
 | 30 | `kyubi_automation::listen` |
 | 40 | `kyubi_matrix::account::login::browser_page` (the one call that registers a client with an authorization server, with `registration`'s metadata) |
-| 41 | `kyubi_matrix::account::login::send`, for a password and for single sign-on (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, for this device or another of the account's, after the warning and with the core's `NamePermit`) and `kyubi_matrix::account::device::remove_name` (with its `RemovalPermit`), on the account's own client |
+| 41 | `kyubi_matrix::account::login::send`, for a password and for single sign-on (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, for this device or another of the account's, after the warning and the core's `check_typed`), on the account's own client |
 | 42 | `kyubi_matrix::account::actor::request_verification` and `request_own_verification`, and `kyubi_matrix::account::actor::serve` for the verification commands on a request another user sent; `kyubi_matrix::account::crypto::watch_flow` and `kyubi_matrix::account::late::watch`, with `kyubi_matrix::account::actor::sync::send_replies` and `kyubi_matrix::account::actor::sync::read_again` (the short syncs) |
 | 43 | `kyubi_matrix::account::reporting::send_in`, on the account's own client |
 | 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit`; `kyubi_matrix::account::mark_read::run`, for the rooms the user marks read (D431) |
@@ -3081,10 +3075,10 @@ file came from.
   processed type alone: `image.jpg`, `image.png`, `video.mp4`,
   `audio.ogg`, `voice-message.ogg`, or `file.<ext>`, with the extension
   from a fixed allow-list keyed by the sniffed MIME type and `file.bin`
-  as the fallback. The review dialog and
-  `privacy.attachments.filename_mode` offer other names. The stem says
-  what the item is sent as: `image`, `video`, `audio`, `voice-message`
-  or `file`. The allow-list (`kyubi_core::attachment::MimeKey`, AT-1 of
+  as the fallback. "Keep original name" is a per-send toggle plus
+  `privacy.attachments.keep_filenames`. The stem says what the item is
+  sent as: `image`, `video`, `audio`, `voice-message` or `file`. The
+  allow-list (`kyubi_core::attachment::MimeKey`, AT-1 of
   [verification.md](verification.md#17-attachment-decisions); written
   with the code on 2026-12-04 and waiting for the owner's review):
 
@@ -3111,35 +3105,48 @@ file came from.
   Every other type has no entry and is sent as `file.bin`. A kept name
   that is empty counts as not kept.
 
-- **Names that differ** ([D583](architecture.md#decision-records),
-  2026-12-23). Neutral names all collide when a receiver saves several
-  files from a room. `privacy.attachments.filename_mode`, and the choice
-  in the review dialog, say how a file is named:
+- **Hashed or random names (proposed, 2026-12-09).** Fixed neutral names
+  avoid leaking original paths, but when a receiver downloads several
+  images from a room every file collides on `image.png` or `image.jpg`.
+  An optional naming mode alongside `privacy.attachments.strip` (and a
+  control in the pre-send review dialog beside "Keep original name")
+  avoids both collisions and filename PII without exposing the original
+  name:
 
-  - `neutral` (default): as above.
-  - `random`: sixteen hexadecimal digits from the operating system's
-    randomness and the extension of the list above, `bin` for a type
-    that is not on it. Each upload gets its own.
-  - `hash`: the first sixteen hexadecimal digits of the SHA-256 of the
-    bytes that are sent, after stripping, orientation and re-encoding,
-    never of the original file, which would let anyone who holds the
-    original check for a match. Whoever holds the original and writes it
-    again as kyubi does, with the same settings, can still check. A file
-    that is sent unchanged has the hash of the original, and the review
-    dialog says so (Q871).
-  - `original`: the file's own name.
+  - `neutral` (default): `image.png`, `video.mp4`, `file.<ext>`, as
+    above.
+  - `hash`: `<hex>.<ext>` derived from a truncated lowercase hex digest
+    (for example 16 or 32 hex chars, 64 or 128 bits, via locked `blake3`
+    1.8.7 or `sha2` 0.11.1 in the root workspace) of the
+    **processed output bytes** after stripping, orientation, re-encoding
+    and any redaction, never the raw original file. Hashing the raw file
+    would let anyone holding the unstripped original check for an exact
+    match. For types outside the allow-list the extension stays `bin`.
+  - `random`: `<hex>.<ext>` from fresh OS randomness (for example 16
+    lowercase hex chars), avoiding filename collisions without sharing a
+    stem when the same processed file is sent twice.
+  - `original`: keeps the local file name (replaces or subsumes the
+    boolean `privacy.attachments.keep_filenames`).
 
-  A hash is the same wherever the same file is sent. Whoever sees the
-  name twice can tell that it is one file, in two rooms or from two
-  accounts, also from the names alone, in a list of saved files or a
-  screenshot. A random name says nothing of the kind. Under D23 either
-  differs from the `image.png` other clients send, which is why
-  `neutral` is the default.
+  Two trade-offs keep `neutral` as the default. First, a deterministic
+  content `hash` gives identical stems whenever the same processed bytes
+  are uploaded to two rooms or from two accounts, making duplicate sends
+  linkable by filename (the bytes already match if unencrypted, while
+  `random` avoids adding a matching name on top). Second, under
+  [D23](architecture.md#decision-records), a fixed-length hex filename
+  differs from Element and default `matrix-sdk` clients that emit
+  `image.png`, so it narrows the sender's client population when
+  enabled. In `kyubi-core::attachment`, adding `hash` or `random`
+  updates `AT-1` and `AT-2`: the shell supplies the fixed-width digest
+  or random bytes, and the proof checks that every output matches
+  `[0-9a-f]{N}.<ext>` (for an allow-listed extension or `bin`) and takes
+  no input from the original file name. Tracked in
+  [TODO.md](../TODO.md#planned-features-and-exploratory-plans).
 
 - **`body` and `filename`.** The spec requires `body` in media events,
   so an empty body is not an option. With a caption, `body` is the
-  caption and `filename` the name the file is sent under. Without one,
-  `body` is that name.
+  caption and `filename` the neutral name. Without one, `body` is the
+  neutral name.
 
 - **Generated text in a fixed language.** Every string kyubi generates
   for others to read (voice-message and location fallbacks, poll
@@ -3220,9 +3227,9 @@ For each attachment it shows:
 - what was removed, and what remains that kyubi cannot remove.
 
 Every element is reachable from the keyboard. Confirming sends. One key
-toggles original quality and others choose how the file is named (D583).
-An item that is not clean needs its own explicit confirmation, or is
-refused when `privacy.attachments.unstrippable` is `refuse`.
+toggles original quality and another keeps the name. An item that is not
+clean needs its own explicit confirmation, or is refused when
+`privacy.attachments.unstrippable` is `refuse`.
 
 *Built 2026-12-07 (M6 R5-A), rebuilt 2026-12-22:* `kyubi-ui`'s review
 dialog (`workspace/attachment_review.rs`; its keys are in
@@ -3239,12 +3246,12 @@ question, nothing in the dialog can be changed, so what goes is what it
 shows. Not shown yet ([TODO.md](../TODO.md)): whether the room is
 encrypted, a duration, the thumbnail and blurhash (not generated), and
 what was removed beside what remains. Since 2026-12-12
-`privacy.attachments.strip`, `.original_quality`, `.filename_mode` and
+`privacy.attachments.strip`, `.original_quality`, `.keep_filenames` and
 `.review` are registered and read for the room with `.unstrippable` when
 an item is prepared: the step runs under the room's `strip`, and the
-dialog's original quality and way of naming start from the room's values
-and replace them for one send. `privacy.attachments.review` is not
-applied yet: the dialog opens for every file.
+dialog's original-quality and keep-name toggles start from the room's
+values and replace them for one send. `privacy.attachments.review` is
+not applied yet: the dialog opens for every file.
 
 ### Core and shell
 
@@ -3265,7 +3272,7 @@ matrix-sdk's attachment types and calling the profile API fall to
 | What to do with an attachment (strip, re-encode, ask, refuse), from the inventory of segments and tags and the resolved settings | Parsing formats into that inventory: `img-parts`, `kamadak-exif` or `nom-exif`, `lofty`, `lopdf`, `zip` |
 | Which segments and chunks to keep: the allow-list | Splicing bytes, truncating after the end marker, rewriting `VP8X` |
 | The neutral name. Proof: every output is in the finite set of stems times extensions, uses only `[a-z0-9.-]`, and takes no input from the original name (the device-name proof pattern) | Sniffing the MIME type |
-| `body` and `filename`, from the caption and the way the file is named (D583) | Drawing the random bytes, hashing what is sent; giving the send queue the bytes, the name and an `AttachmentConfig` |
+| `body` and `filename`, from the caption, the keep-name flag, the neutral name and the original name | Giving the send queue the bytes, the name and an `AttachmentConfig` |
 | Generated fallback text. Proof: the output is a table constant joined with user-supplied fields only | Rendering the review panel (`kyubi-ui`) |
 | The orientation transform, and the eight synthetic EXIF byte strings | Decoding, resizing, colour conversion and encoding (`image`, `moxcms`); blurhash (`blurhash`) |
 | The **send permit**: a capability token issued only when the independently re-parsed inventory is clean, or the user explicitly confirmed an item that is not | Running ffmpeg; reading the clipboard |
@@ -4346,7 +4353,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.media.check_own` | `downloaded`, which asks the homeserver for nothing; `fetch` downloads the account's own pictures to look at them ([D581](architecture.md#decision-records)) | room | replace | D581 |
 | `privacy.media.mark_exposed` | `false` ([D582](architecture.md#decision-records)) | room | replace | P |
 | `privacy.media.autoload_other_servers` | `true` | room | replace\* | D78 |
-| `privacy.receipts.send` | `private` (`none` sends no receipt, [D522](architecture.md#decision-records)) | room | replace\* | P |
+| `privacy.receipts.public` | `false` (private receipts) | room | replace\* | P |
 | `privacy.typing.send` | `false` | room | replace\* | P |
 | `privacy.presence.publish` | `false` (offline before first sync) | account | replace\* | P |
 | `privacy.profile.publish_timezone` | `false`; an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user)) | account | replace\* | P |
@@ -4378,7 +4385,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.attachments.original_quality` | `false`; `true` uses the segment allow-list, never the raw bytes | room | replace\* | P |
 | `privacy.attachments.max_dimension` | `2048` (long edge, pixels; 1 to 16384) | room | replace | D85 |
 | `privacy.attachments.jpeg_quality` | `85` (1 to 100) | room | replace | D85 |
-| `privacy.attachments.filename_mode` | `neutral`; values `neutral`, `random`, `hash`, `original`, from the safest | room | replace\* | D583 |
+| `privacy.attachments.keep_filenames` | `false` (neutral names; proposed replacement: `privacy.attachments.filename_mode` with `neutral`, `hash`, `random`, `original`, default `neutral`, safety order `neutral` ⊑ `random` ⊑ `hash` ⊑ `original`) | room | replace\* | P |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
 | `privacy.attachments.review` | `always`; values `always`, `when-unclean` | room | replace | P |
 | `privacy.attachments.ffmpeg_path` | unset: an `ffmpeg` on `PATH` is used once the user approves it, and the answer is saved here (`none` stops asking); never used for `tor` and `tor-external` accounts until tested (D51) | application | replace | P |

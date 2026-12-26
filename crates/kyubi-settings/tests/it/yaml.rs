@@ -24,20 +24,20 @@ fn read(text: &str) -> kyubi_settings::read::ReadFile {
 
 #[test]
 fn bare_yaml_1_1_booleans_are_strings() {
-    let read = read("log:\n  filter: on\ncomposer.send_key: yes\nprivacy.typing.send: true\n");
+    let read = read("log:\n  filter: on\ncomposer.send_key: yes\nprivacy.receipts.public: true\n");
     let top = read.top().expect("top");
     assert_eq!(top.get("log.filter"), Some(&json!("on")));
     assert_eq!(top.get("composer.send_key"), Some(&json!("yes")));
-    assert_eq!(top.get("privacy.typing.send"), Some(&json!(true)));
+    assert_eq!(top.get("privacy.receipts.public"), Some(&json!(true)));
 }
 
 #[test]
 fn flat_nested_and_dotted_map_keys_read_as_in_the_other_formats() {
-    let text = "privacy:\n  typing.send: true\nrooms:\n  \"!r:example.org\":\n    timeline.event_visibility:\n      m.room.member: hidden\n";
+    let text = "privacy:\n  receipts.public: true\nrooms:\n  \"!r:example.org\":\n    timeline.event_visibility:\n      m.room.member: hidden\n";
     let read = read(text);
     assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
     assert_eq!(
-        read.top().and_then(|t| t.get("privacy.typing.send")),
+        read.top().and_then(|t| t.get("privacy.receipts.public")),
         Some(&json!(true))
     );
     let room = Section {
@@ -54,7 +54,7 @@ fn flat_nested_and_dotted_map_keys_read_as_in_the_other_formats() {
 
 #[test]
 fn anchors_aliases_and_merge_keys_are_read() {
-    let text = "base: &b\n  send_key: ctrl-enter\ncomposer:\n  <<: *b\nprivacy.typing.send: &no false\nnotifications.enabled: *no\n";
+    let text = "base: &b\n  send_key: ctrl-enter\ncomposer:\n  <<: *b\nprivacy.receipts.public: &no false\nnotifications.enabled: *no\n";
     let read = read(text);
     let top = read.top().expect("top");
     assert_eq!(top.get("composer.send_key"), Some(&json!("ctrl-enter")));

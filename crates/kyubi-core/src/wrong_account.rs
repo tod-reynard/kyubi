@@ -15,18 +15,11 @@
 //!
 //! The guards refuse and ask, and never grant: an act that is allowed here
 //! still passes the send-as check, and its own setting decides about a receipt
-//! or a typing notice (SA-9, SA-10). For a receipt, [`receipt_goes`] takes this
-//! guard's answer beside that setting.
-//!
-//! [`receipt_goes`]: crate::send::receipt_goes
+//! or a typing notice (SA-9, SA-10).
 use vstd::prelude::*;
 
 use crate::key_pool::AcctId;
 use crate::send::PrivacyRead;
-#[cfg(verus_only)]
-use crate::send::{
-    ReceiptGoes, ReceiptRead, ReceiptSetting, lemma_sa9_receipts_in_values, spec_receipt_goes,
-};
 
 verus! {
 
@@ -65,9 +58,8 @@ pub closed spec fn spec_held_for(read: PrivacyRead) -> Option<ActRefusal> {
 }
 
 /// WA-1 to WA-4. The answer for an act: where nothing is held back it is
-/// allowed; elsewhere an act that speaks is refused, a read receipt is private
-/// if one is sent at all, a typing notice is withheld, and any other act is
-/// allowed.
+/// allowed; elsewhere an act that speaks is refused, a read receipt goes out
+/// private, a typing notice is withheld, and any other act is allowed.
 pub closed spec fn spec_act_answer(act: Act, read: PrivacyRead) -> ActAnswer {
     match spec_held_for(read) {
         None => ActAnswer::Allowed,
@@ -158,9 +150,8 @@ pub enum ActAnswer {
     /// This guard does not stand in its way. For a read receipt and a typing
     /// notice its own setting then decides (SA-9, SA-10).
     Allowed,
-    /// The read receipt is private at most: a private one is sent where
-    /// `privacy.receipts.send` is `public` or `private`, and none where it is
-    /// `none` or could not be read ([`crate::send::receipt_goes`], D522).
+    /// The read receipt goes out as a private one, whatever
+    /// `privacy.receipts.public` says.
     Private,
     /// No typing notice is turned on, whatever `privacy.typing.send` says,
     /// and one that is on is ended.
@@ -223,9 +214,8 @@ pub struct CopyNote {
 ///
 /// - WA-1: where the setting is on, messages, reactions, polls, pins,
 ///   invitations, changes to a space's list of rooms and new rooms are refused.
-/// - WA-2: there a read receipt is private if its own setting sends one, which
-///   [`crate::send::receipt_goes`] decides from this answer, and a typing
-///   notice is withheld.
+/// - WA-2: there a read receipt goes out private and a typing notice is
+///   withheld.
 /// - WA-3: joining, leaving, reporting and verifying are always allowed, and
 ///   every act is where the setting is off or there are no settings.
 /// - WA-4: a setting that cannot be read holds back what it does when it is on,
@@ -407,29 +397,6 @@ impl CopyNote {
             self.allowed.push(into.account);
         }
     }
-}
-
-/// WA-2, with SA-9: what becomes of a read receipt under each read of
-/// `privacy.receipts.send` and of `composer.read_only`. It is public only where
-/// the first is `public` and the second is off or has no route to be read. A
-/// read-only room makes a public receipt private and changes nothing else: it
-/// never makes a receipt where the setting sends none.
-pub proof fn lemma_wa2_read_only_makes_no_receipt(setting: ReceiptRead, read: PrivacyRead)
-    ensures
-        ({
-            let goes = spec_receipt_goes(setting, spec_act_answer(Act::ReadReceipt, read));
-            &&& goes is Public <==> setting == ReceiptRead::Value(ReceiptSetting::Public) && (read
-                == PrivacyRead::Value(false) || read is Absent)
-            &&& goes is Private <==> setting == ReceiptRead::Value(ReceiptSetting::Private) || (
-            setting == ReceiptRead::Value(ReceiptSetting::Public) && (read == PrivacyRead::Value(
-                true,
-            ) || read is Failed))
-            &&& goes == ReceiptGoes::Nowhere <==> setting == ReceiptRead::Value(
-                ReceiptSetting::None,
-            ) || setting is Failed || setting is Absent
-        }),
-{
-    lemma_sa9_receipts_in_values();
 }
 
 /// WA-4. Failing closed, for each act: a setting that cannot be read refuses

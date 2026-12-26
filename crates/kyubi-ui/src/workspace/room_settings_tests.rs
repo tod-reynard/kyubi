@@ -33,7 +33,7 @@ use crate::settings_editor::{Select, Set};
 use crate::snapshot::{ModelSnap, SettingRowSnap};
 
 const AUTOLOAD: &str = "privacy.media.autoload";
-const TYPING: &str = "privacy.typing.send";
+const RECEIPTS: &str = "privacy.receipts.public";
 const QUALITY: &str = "privacy.attachments.jpeg_quality";
 
 type Inbox = Arc<Mutex<Vec<Command>>>;
@@ -300,27 +300,27 @@ fn a_rooms_settings_are_changed_from_its_menu(cx: &mut TestAppContext) {
     assert_eq!(w.shown().0.len(), 0, "the account has not answered");
     w.serve();
     let keys: Vec<&str> = w.shown().0.iter().map(|r| r.key).collect();
-    assert!(keys.contains(&AUTOLOAD) && keys.contains(&TYPING));
+    assert!(keys.contains(&AUTOLOAD) && keys.contains(&RECEIPTS));
     assert!(!keys.contains(&"network.require_tor"), "{keys:?}");
-    assert_eq!(w.row(TYPING), is("false", "default", None));
+    assert_eq!(w.row(RECEIPTS), is("false", "default", None));
 
     // By the keyboard: a checkbox turns over once the account has done it,
     // and a second change waits for the first.
-    let key = TYPING.to_owned();
+    let key = RECEIPTS.to_owned();
     run(w.cx, Select { key });
     press(w.cx, "enter");
-    assert_eq!(w.row(TYPING).0, "false");
+    assert_eq!(w.row(RECEIPTS).0, "false");
     press(w.cx, "enter");
     assert!(w.said().contains("still being saved"));
     w.serve();
-    assert_eq!(w.row(TYPING), is("true", "this-room", Some("true")));
+    assert_eq!(w.row(RECEIPTS), is("true", "this-room", Some("true")));
     assert!(w.said().ends_with("for this room"), "{}", w.said());
 
     // Another room has its own.
     run(w.cx, crate::actions::OpenNavigator);
     w.menu_entry(3, "settings");
     w.serve();
-    assert_eq!(w.row(TYPING), is("false", "default", None));
+    assert_eq!(w.row(RECEIPTS), is("false", "default", None));
     let (key, value) = (AUTOLOAD.to_owned(), "never".to_owned());
     run(w.cx, Set { key, value });
     w.serve();
@@ -330,11 +330,11 @@ fn a_rooms_settings_are_changed_from_its_menu(cx: &mut TestAppContext) {
     w.menu_entry(2, "settings");
     w.serve();
     assert_eq!(w.row(AUTOLOAD).1, "default");
-    let key = TYPING.to_owned();
+    let key = RECEIPTS.to_owned();
     run(w.cx, Select { key });
     press(w.cx, "x");
     w.serve();
-    assert_eq!(w.row(TYPING), is("false", "default", None));
+    assert_eq!(w.row(RECEIPTS), is("false", "default", None));
 
     let mut dirs = vec![w.config.clone()];
     while let Some(dir) = dirs.pop() {
