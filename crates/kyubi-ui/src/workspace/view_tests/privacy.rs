@@ -281,6 +281,7 @@ fn opening_it_asks_no_homeserver(cx: &mut TestAppContext) {
     let button = cx.debug_bounds("kyubi.bar.privacy");
     let button = button.expect("the window bar has the button");
     assert!(button.size.width > plain, "it has a number too");
+    assert_eq!(button.top(), gpui::px(0.), "as high as the bar (D812)");
     cx.simulate_click(button.center(), Modifiers::none());
     cx.run_until_parked();
     let shown = snap(&workspace, cx);

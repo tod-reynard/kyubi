@@ -19,6 +19,7 @@ use kyubi_core::layout::PanelId;
 use kyubi_core::privacy_audit::{Finding, Section, Severity, section};
 use kyubi_matrix::account::actor::AccountState;
 
+use super::badges::Badged as _;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::privacy::actions::{
@@ -863,21 +864,21 @@ impl Workspace {
     }
 
     /// The window bar's button (D599). While a High finding is open it
-    /// counts those, and a click opens the dashboard at them.
-    pub(super) fn render_privacy_button(&self) -> AnyElement {
+    /// counts those, and a click opens the dashboard at them. In either form
+    /// it is as high as the bar (D812).
+    pub(super) fn render_privacy_button(&self) -> gpui::Stateful<Div> {
         let high = self.privacy.report.high;
         let id = "kyubi.bar.privacy".to_owned();
         let action = Box::new(OpenDashboard);
         if high == 0 {
             let label = "Privacy dashboard";
-            return self
-                .icon_button(id, Icon::Shield, label, false, None, action)
-                .into_any_element();
+            return self.bar_button(id, Icon::Shield, label, false, action);
         }
         let t = &self.tokens;
         let serious = counted(high, "serious finding", "serious findings");
         div()
             .id("kyubi.bar.privacy")
+            .group("kyubi.bar.privacy")
             .role(Role::Button)
             .aria_label(format!("Privacy dashboard, {serious}"))
             .debug_selector(|| id.clone())
@@ -887,7 +888,7 @@ impl Workspace {
                 let severity = SeverityArg::High;
                 window.dispatch_action(Box::new(SetFilter { severity }), cx);
             })
-            .tooltip(self.key_tip(
+            .key_tipped(self.badge_tip(
                 Words::say(format!("Privacy dashboard, {serious}")),
                 None,
                 action,
@@ -896,16 +897,21 @@ impl Workspace {
             .flex()
             .flex_none()
             .items_center()
-            .gap(scaled(3.))
-            .h(scaled(26.))
-            .px(scaled(5.))
-            .rounded(RADIUS_CONTROL)
-            .text_size(scaled(12.))
-            .text_color(t.text)
-            .hover(|d| d.bg(t.hover))
-            .child(icon(Icon::ShieldWarning, 15.).text_color(t.warning))
-            .child(high.to_string())
-            .into_any_element()
+            .h_full()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(scaled(3.))
+                    .h(scaled(26.))
+                    .px(scaled(5.))
+                    .rounded(RADIUS_CONTROL)
+                    .text_size(scaled(12.))
+                    .text_color(t.text)
+                    .group_hover("kyubi.bar.privacy", |d| d.bg(t.hover))
+                    .child(icon(Icon::ShieldWarning, 15.).text_color(t.warning))
+                    .child(high.to_string()),
+            )
     }
 }
 

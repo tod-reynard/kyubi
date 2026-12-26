@@ -151,8 +151,11 @@ impl LogCounts {
             !(level is Error) ==> counts.errors == self.errors,
             counts.warnings >= self.warnings && counts.errors >= self.errors,
     {
-        let _ = level;
-        self
+        match level {
+            Level::Warn => LogCounts { warnings: self.warnings.saturating_add(1), ..self },
+            Level::Error => LogCounts { errors: self.errors.saturating_add(1), ..self },
+            Level::Info | Level::Debug | Level::Trace => self,
+        }
     }
 }
 
@@ -183,8 +186,15 @@ pub fn log_badge(all: LogCounts, seen: LogCounts, on_screen: bool) -> (badge: Op
             == u64::MAX,
         badge is Some ==> (badge->0.loud <==> all.errors > seen.errors),
 {
-    let _ = (all, seen, on_screen);
-    None
+    let warnings = all.warnings.saturating_sub(seen.warnings);
+    let errors = all.errors.saturating_sub(seen.errors);
+    if on_screen || (warnings == 0 && errors == 0) {
+        None
+    } else {
+        Some(
+            LogBadge { warnings, errors, count: warnings.saturating_add(errors), loud: errors > 0 },
+        )
+    }
 }
 
 /// Decides which counts are seen from now on, in every window, when one window
@@ -201,8 +211,11 @@ pub fn seen_after(all: LogCounts, seen: LogCounts, on_screen: bool) -> (now: Log
         on_screen ==> now == all,
         !on_screen ==> now == seen,
 {
-    let _ = (all, on_screen);
-    seen
+    if on_screen {
+        all
+    } else {
+        seen
+    }
 }
 
 /// LU-2, LU-3. The badge in values: three warnings are a quiet 3; two and an
@@ -259,6 +272,26 @@ pub proof fn lemma_lu4_a_look_clears_the_badge(all: LogCounts, seen: LogCounts)
 {
 }
 
+/// After any run each count is what is seen of it and what was stored since the
+/// last look, and both counts together are at most the run's length, so that
+/// neither of them was ever held.
+proof fn lemma_run_counts_since_the_last_look(run: Seq<Moment>)
+    requires
+        run.len() <= u64::MAX,
+    ensures
+        ({
+            let (all, seen) = spec_run(run);
+            &&& all.warnings == seen.warnings + spec_stored_since(run, Level::Warn)
+            &&& all.errors == seen.errors + spec_stored_since(run, Level::Error)
+            &&& all.warnings + all.errors <= run.len()
+        }),
+    decreases run.len(),
+{
+    if run.len() > 0 {
+        lemma_run_counts_since_the_last_look(run.drop_last());
+    }
+}
+
 /// LU-5. D814's sentence over any run: the badge counts exactly the warnings
 /// and the errors that were stored since the log was last on screen, also those
 /// the full log has dropped.
@@ -282,6 +315,7 @@ pub proof fn lemma_lu5_the_badge_counts_what_came_since(run: Seq<Moment>)
             )
         }),
 {
+    lemma_run_counts_since_the_last_look(run);
 }
 
 } // verus!

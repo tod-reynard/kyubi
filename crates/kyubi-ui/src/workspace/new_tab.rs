@@ -445,6 +445,8 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .items_center()
+                    .w_full()
+                    .max_w(scaled(WIDTH))
                     .h(scaled(28.))
                     .px(scaled(9.))
                     .rounded(RADIUS_CONTROL)
@@ -470,6 +472,8 @@ impl Workspace {
                 .id(SharedString::from(format!("new-tab-{p}-empty")))
                 .role(Role::Paragraph)
                 .aria_label("Nothing matches")
+                .w_full()
+                .max_w(scaled(WIDTH))
                 .px(scaled(9.))
                 .py(scaled(6.))
                 .text_color(t.text_muted)
@@ -515,9 +519,13 @@ impl Workspace {
                 .accessibility_id(format!("kyubi.panel.new_tab.{p}.entries"))
                 .flex()
                 .flex_col()
+                // The rows stand under the field and the list's scroll bar
+                // at the panel's edge.
+                .items_center()
                 .children(rows)
                 .children(empty),
         )
+        .past_inset()
         .follow(selected);
         div()
             .id(SharedString::from(format!("new-tab-{p}")))
@@ -544,22 +552,22 @@ impl Workspace {
             )
             .flex()
             .flex_col()
-            .items_center()
+            .gap(scaled(8.))
             .size_full()
             .min_h_0()
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(scaled(8.))
-                    .flex_1()
-                    .w_full()
-                    .max_w(scaled(WIDTH))
-                    .min_h_0()
-                    .child(field)
-                    .children(show_all)
-                    .child(list),
+                div().flex_none().flex().flex_col().items_center().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(scaled(8.))
+                        .w_full()
+                        .max_w(scaled(WIDTH))
+                        .child(field)
+                        .children(show_all),
+                ),
             )
+            .child(list)
             .children(chosen)
             .into_any_element()
     }

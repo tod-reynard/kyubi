@@ -31,7 +31,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::id_escape::escape_identifier;
+use kyubi_core::log_badge::{LogCounts, seen_after};
 use kyubi_core::log_filter::{Level, Shape};
+use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 /// How many records the ring keeps.
@@ -341,6 +343,24 @@ pub fn json_type(value: &serde_json::Value) -> &'static str {
 #[derive(Clone, Default)]
 pub struct LogRing {
     inner: Arc<Mutex<Ring>>,
+    tally: watch::Sender<LogTally>,
+}
+
+/// The warnings and errors stored since the run began, and those of them
+/// that a log panel has read while it was on screen, in any window (D814).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LogTally {
+    pub all: LogCounts,
+    pub seen: LogCounts,
+}
+
+impl Default for LogTally {
+    fn default() -> Self {
+        Self {
+            all: LogCounts::none(),
+            seen: LogCounts::none(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -357,14 +377,47 @@ impl std::fmt::Debug for LogRing {
 
 impl LogRing {
     /// Stores a record, numbering it and dropping the oldest when full.
+    ///
+    /// It is counted once it is stored and the ring is free again: whoever
+    /// reads the tally first and the records after it finds every record
+    /// that was counted, but for those the full ring dropped.
     pub fn push(&self, mut record: Record) {
-        let mut ring = self.inner.lock().unwrap();
-        ring.next_seq += 1;
-        record.seq = ring.next_seq;
-        if ring.records.len() == RING_CAPACITY {
-            ring.records.pop_front();
+        let level = level_of(record.level);
+        {
+            let mut ring = self.inner.lock().unwrap();
+            ring.next_seq += 1;
+            record.seq = ring.next_seq;
+            if ring.records.len() == RING_CAPACITY {
+                ring.records.pop_front();
+            }
+            ring.records.push_back(record);
         }
-        ring.records.push_back(record);
+        self.tally.send_if_modified(|tally| {
+            let before = tally.all;
+            tally.all = before.counted(level);
+            tally.all != before
+        });
+    }
+
+    /// How many warnings and errors were stored, and how many seen.
+    pub fn tally(&self) -> LogTally {
+        *self.tally.borrow()
+    }
+
+    /// Wakes its holder when a warning or an error is stored, and when the
+    /// log was seen.
+    pub fn tally_changes(&self) -> watch::Receiver<LogTally> {
+        self.tally.subscribe()
+    }
+
+    /// Takes `all`, the counts from before a log panel on screen read the
+    /// ring, as seen.
+    pub fn look(&self, all: LogCounts) {
+        self.tally.send_if_modified(|tally| {
+            let before = tally.seen;
+            tally.seen = seen_after(all, before, true);
+            tally.seen != before
+        });
     }
 
     /// The records after `since`, oldest first.

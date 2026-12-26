@@ -7168,6 +7168,42 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, clippy on the window bar's edge, slip
+
+- **Check**: clippy with `--all-targets`, in a cloud container, and
+  `check.yml` for the same push.
+- **Change under test**: controls that reach the window's edge (D812).
+- **What failed**: `redundant_closure_for_method_calls`.
+- **Cause**: the tests and the running app had been tried before clippy.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a test's imports on Windows, slip
+
+- **Check**: `kyubi-ui`'s build for its tests, on-ci run 51846060462 on
+  Windows.
+- **Change under test**: controls that reach the window's edge (D812).
+- **What failed**: `unused_imports`, which CI denies.
+- **Cause**: two imports serve a test that is built on Linux only.
+- **Bug**: none.
+- **Follow-up**: the imports carry the test's `cfg`, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `the_palette_offers_what_the_kyubi_preset_leaves_unbound`, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container, after the
+  tests of the changed modules had passed.
+- **Change under test**: a chord for the log in the `kyubi` preset
+  (D813).
+- **What failed**: "workspace::OpenLog has no key in kyubi".
+- **Cause**: the test lists actions without a key by hand.
+- **Bug**: none.
+- **Follow-up**: the list has `workspace::ToggleLog` in its place, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, a proof that ends a block and a long type, clippy
 
 - **Check**: `check.yml`'s clippy, on two pushes.
@@ -7434,6 +7470,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the random walk with the badge of the log's button, code bug
+
+- **Check**: all view tests of `kyubi-ui`, in a cloud container.
+- **Change under test**: the count of unseen warnings and errors on the
+  log's button (D814), before landing.
+- **What failed**: 1 of 1,784. `the_workspace_holds_under_a_random_walk`
+  shrank to one step, a record stored while nobody does anything: the
+  frame drawn was not what a full redraw draws.
+- **Cause**: each frame read the log's counts anew, while the wake waits
+  up to 250 ms. A frame drawn meanwhile for another reason showed the
+  badge early, so what the window showed depended on why it was drawn.
+- **Bug**: none in the ledger; it had not landed.
+- **Follow-up**: the wake takes the counts over, and a frame draws what
+  it left, in this entry's commit.
 
 ### 2026-12-26, all tests beside each other in a small container, environment
 
