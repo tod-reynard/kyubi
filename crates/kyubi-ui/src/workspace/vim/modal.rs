@@ -273,14 +273,6 @@ impl Modal {
         }
     }
 
-    /// Comes from the messages above the text: to its first line, in Normal.
-    pub(super) fn enter_above(&mut self) {
-        self.pending = vim::no_keys();
-        self.end();
-        self.place = vim::from_above(self.text.cells(), self.place);
-        self.select();
-    }
-
     /// Goes to Insert where the caret is, as something that leads to writing
     /// does.
     pub(super) fn write(&mut self) {
@@ -303,6 +295,14 @@ impl Modal {
             self.place.anchor = cells.len();
         }
         self.begin(None);
+        self.select();
+    }
+
+    /// Comes from the messages above the text: to its first line, in Normal.
+    pub(super) fn enter_above(&mut self) {
+        self.pending = vim::no_keys();
+        self.end();
+        self.place = vim::from_above(self.text.cells(), self.place);
         self.select();
     }
 

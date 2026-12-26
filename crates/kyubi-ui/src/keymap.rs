@@ -71,15 +71,16 @@ enum Rows {
     /// that starts with one other than `space`.
     Bare,
     /// The `kyubi` and the `vim` preset: D119's chords.
-    Chords,
+    Kyubi,
     /// The `kyubi` preset: a key that Vim gives another meaning, or that
     /// would keep one of Vim's waiting.
-    Kyubi,
+    Yields,
     /// The `standard` preset: chords and named keys, never a bare key or a
     /// sequence (D568).
     Standard,
     /// The `vim` preset: the `space` sequences, which `kyubi` has not since
-    /// D119, the `ctrl-w` ones, where the others close the tab, the keys of the composer's modes, and what else is Vim's.
+    /// D119, the `ctrl-w` ones, where the others close the tab, the keys of
+    /// the composer's modes, and what else is Vim's.
     Vim,
 }
 
@@ -88,8 +89,8 @@ impl Rows {
     fn has(self, keys: Keymap) -> bool {
         match self {
             Self::All => true,
-            Self::Bare | Self::Chords => keys.preset != KeymapPreset::Standard,
-            Self::Kyubi => keys.preset == KeymapPreset::Kyubi,
+            Self::Bare | Self::Kyubi => keys.preset != KeymapPreset::Standard,
+            Self::Yields => keys.preset == KeymapPreset::Kyubi,
             Self::Standard => keys.preset == KeymapPreset::Standard,
             Self::Vim => keys.preset == KeymapPreset::Vim,
         }
@@ -123,14 +124,14 @@ fn bare(keystrokes: &'static str, action: impl Action, context: &'static str) ->
     row(Rows::Bare, keystrokes, action, context)
 }
 
-/// A row of D119's chords.
-fn chord(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
-    row(Rows::Chords, keystrokes, action, context)
-}
-
-/// A row of the `kyubi` preset alone.
+/// A row of `kyubi` that Vim's preset has too, D119's chords above all.
 fn kyubi(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
     row(Rows::Kyubi, keystrokes, action, context)
+}
+
+/// A row of the `kyubi` preset that gives way to Vim's keys.
+fn yields(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
+    row(Rows::Yields, keystrokes, action, context)
 }
 
 /// A row of the `standard` preset.
@@ -432,7 +433,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-q", actions::Quit, "Workspace"),
         // `escape` is out of reach (D569). In a field the copy of what is
         // selected there comes first, but in Vim, where `y` copies.
-        chord("ctrl-c", actions::Escape, "Workspace"),
+        kyubi("ctrl-c", actions::Escape, "Workspace"),
         vim("ctrl-[", actions::Escape, "Workspace"),
         // The profile switcher, in text too, on the chord other apps with
         // several workspaces use for it (D134). The brackets some of them
@@ -621,8 +622,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("g shift-t", actions::PrevTab, TG),
         all("up", actions::palette::SelectPrev, PAL),
         all("down", actions::palette::SelectNext, PAL),
-        chord("ctrl-p", actions::palette::SelectPrev, PAL),
-        chord("ctrl-n", actions::palette::SelectNext, PAL),
+        kyubi("ctrl-p", actions::palette::SelectPrev, PAL),
+        kyubi("ctrl-n", actions::palette::SelectNext, PAL),
         all("enter", actions::palette::Confirm, PAL),
         all("escape", actions::palette::Close, PAL),
         // The list of a new tab, which `escape` leaves its filter for (D567).
@@ -727,8 +728,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // The composer's completion menu (D410).
         all("up", accounts::composer::PrevCompletion, COMPLETING),
         all("down", accounts::composer::NextCompletion, COMPLETING),
-        chord("ctrl-p", accounts::composer::PrevCompletion, COMPLETING),
-        chord("ctrl-n", accounts::composer::NextCompletion, COMPLETING),
+        kyubi("ctrl-p", accounts::composer::PrevCompletion, COMPLETING),
+        kyubi("ctrl-n", accounts::composer::NextCompletion, COMPLETING),
         all("shift-tab", accounts::composer::PrevCompletion, COMPLETING),
         all("tab", accounts::composer::Accept::default(), COMPLETING),
         bare("@", accounts::MentionSender, ROW),
@@ -785,8 +786,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("home", accounts::SelectOldestRow, TL),
         bare("shift-g", accounts::SelectNewestRow, TL),
         all("end", accounts::SelectNewestRow, TL),
-        chord("ctrl-d", accounts::HalfPageDown, TL),
-        chord("ctrl-u", accounts::HalfPageUp, TL),
+        kyubi("ctrl-d", accounts::HalfPageDown, TL),
+        kyubi("ctrl-u", accounts::HalfPageUp, TL),
         all("pagedown", accounts::PageDown, TL),
         all("pageup", accounts::PageUp, TL),
         // The event panel's moves, as the timeline's (D68, D25).
@@ -798,8 +799,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("home", event::SelectOldestRow, EVENT),
         bare("shift-g", event::SelectNewestRow, EVENT),
         all("end", event::SelectNewestRow, EVENT),
-        chord("ctrl-d", event::HalfPageDown, EVENT),
-        chord("ctrl-u", event::HalfPageUp, EVENT),
+        kyubi("ctrl-d", event::HalfPageDown, EVENT),
+        kyubi("ctrl-u", event::HalfPageUp, EVENT),
         all("pagedown", event::PageDown, EVENT),
         all("pageup", event::PageUp, EVENT),
         bare(">", accounts::Quote, TL),
@@ -881,8 +882,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare(".", menu::Open::default(), "Members && !Input"),
             all("down", menu::SelectNext, MENU),
             all("up", menu::SelectPrev, MENU),
-            chord("ctrl-n", menu::SelectNext, MENU),
-            chord("ctrl-p", menu::SelectPrev, MENU),
+            kyubi("ctrl-n", menu::SelectNext, MENU),
+            kyubi("ctrl-p", menu::SelectPrev, MENU),
             bare("j", menu::SelectNext, MENU),
             bare("k", menu::SelectPrev, MENU),
             all("enter", menu::Confirm, MENU),
@@ -1896,8 +1897,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("up", quiet::SelectPrev, DIALOG),
             all("tab", quiet::SelectNext, DIALOG),
             all("shift-tab", quiet::SelectPrev, DIALOG),
-            chord("ctrl-n", quiet::SelectNext, DIALOG),
-            chord("ctrl-p", quiet::SelectPrev, DIALOG),
+            kyubi("ctrl-n", quiet::SelectNext, DIALOG),
+            kyubi("ctrl-p", quiet::SelectPrev, DIALOG),
             bare("j", quiet::SelectNext, DIALOG),
             bare("k", quiet::SelectPrev, DIALOG),
             all("enter", quiet::Confirm, DIALOG),
@@ -1918,12 +1919,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         DIGITS
             .into_iter()
             .zip(1..)
-            .map(|(digit, account)| kyubi(digit, navigator::BrowseAccount { account }, NAV)),
+            .map(|(digit, account)| yields(digit, navigator::BrowseAccount { account }, NAV)),
     );
     // On a message the digits are counts with Vim's keys (D561).
     for row in &mut rows {
         if row.binding.action.name() == accounts::ToggleNthReaction::name_for_type() {
-            row.of = Rows::Kyubi;
+            row.of = Rows::Yields;
         }
     }
     rows
@@ -1980,8 +1981,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         bare("j", viewer::PanDown, VIEWED_TEXT),
         all("pageup", viewer::PageUp, VIEWED_TEXT),
         all("pagedown", viewer::PageDown, VIEWED_TEXT),
-        chord("ctrl-u", viewer::HalfPageUp, VIEWED_TEXT),
-        chord("ctrl-d", viewer::HalfPageDown, VIEWED_TEXT),
+        kyubi("ctrl-u", viewer::HalfPageUp, VIEWED_TEXT),
+        kyubi("ctrl-d", viewer::HalfPageDown, VIEWED_TEXT),
         all("home", viewer::Top, VIEWED_TEXT),
         all("end", viewer::Bottom, VIEWED_TEXT),
         bare("g g", viewer::Top, VIEWED_TEXT),
@@ -2091,17 +2092,17 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         close("secondary-w", actions::Close, "TabGroup && !Input"),
         close("secondary-w", actions::Close, "TabGroup > Input"),
         // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
-        chord("secondary-t", actions::NewTab, "Workspace"),
-        chord("enter", accounts::Reply, ROW),
+        kyubi("secondary-t", actions::NewTab, "Workspace"),
+        kyubi("enter", accounts::Reply, ROW),
         // On the message of the image shown (D303).
-        chord("enter", accounts::Reply, VIEWER),
+        kyubi("enter", accounts::Reply, VIEWER),
     ];
     for row in [ROW, THREAD_ROW, VIEWER] {
         rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
             let action = accounts::React {
                 key: quick.reaction.to_owned(),
             };
-            kyubi(quick.keys, action, row)
+            yields(quick.keys, action, row)
         }));
     }
     rows.extend(panel_rows(os));
@@ -2135,7 +2136,7 @@ fn panel_rows(os: OperatingSystem) -> Vec<Row> {
                 Box::new(actions::FocusRight),
             ])
             .map(|(keys, action)| Row {
-                of: Rows::Chords,
+                of: Rows::Kyubi,
                 binding: DefaultBinding {
                     keystrokes: keys,
                     context: WS,
@@ -2144,20 +2145,20 @@ fn panel_rows(os: OperatingSystem) -> Vec<Row> {
             }),
     );
     for (keys, direction) in p.move_panel.into_iter().zip(towards) {
-        rows.push(chord(keys, actions::MovePanel { direction }, WS));
+        rows.push(kyubi(keys, actions::MovePanel { direction }, WS));
     }
     for context in [WS, IN_TEXT] {
         for (keys, direction) in p.move_group.into_iter().zip(towards) {
-            rows.push(chord(keys, actions::MoveGroup { direction }, context));
+            rows.push(kyubi(keys, actions::MoveGroup { direction }, context));
         }
     }
     rows.extend([
-        chord(p.split_right, actions::SplitRight, WS),
-        chord(p.split_down, actions::SplitDown, WS),
-        chord(p.navigator, actions::ToggleDock { side: Side::Left }, WS),
-        chord(p.right, actions::ToggleDock { side: Side::Right }, WS),
-        chord(p.bottom, actions::ToggleDock { side: Side::Bottom }, WS),
-        chord(
+        kyubi(p.split_right, actions::SplitRight, WS),
+        kyubi(p.split_down, actions::SplitDown, WS),
+        kyubi(p.navigator, actions::ToggleDock { side: Side::Left }, WS),
+        kyubi(p.right, actions::ToggleDock { side: Side::Right }, WS),
+        kyubi(p.bottom, actions::ToggleDock { side: Side::Bottom }, WS),
+        kyubi(
             p.members,
             crate::workspace::members_actions::ToggleMembers,
             WS,
@@ -2249,32 +2250,32 @@ pub const fn panel_modifier(os: OperatingSystem) -> &'static str {
 fn app_rows() -> Vec<Row> {
     const WS: &str = "Workspace";
     vec![
-        chord("secondary-p", actions::palette::Open, WS),
-        chord("secondary-f", crate::workspace::search_actions::InRoom, WS),
+        kyubi("secondary-p", actions::palette::Open, WS),
+        kyubi("secondary-f", crate::workspace::search_actions::InRoom, WS),
         // Over the input's own search, which a composer does not have.
-        chord(
+        kyubi(
             "secondary-f",
             crate::workspace::search_actions::InRoom,
             "Composer > Input",
         ),
-        chord(
+        kyubi(
             "secondary-shift-f",
             crate::workspace::search_actions::InAccount,
             WS,
         ),
-        chord(
+        kyubi(
             "alt-shift-f",
             crate::workspace::search_actions::InAllAccounts,
             WS,
         ),
-        chord("secondary-,", actions::OpenSettings, WS),
-        chord("secondary-shift-a", actions::OpenAccountManager, WS),
-        chord("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
-        chord("secondary-shift-l", actions::OpenLog, WS),
-        chord("secondary-shift-o", actions::OpenLayout::default(), WS),
-        chord("secondary-shift-h", navigator::ShowOutside, WS),
-        chord("secondary-shift-d", navigator::ShowDirect, WS),
-        chord(
+        kyubi("secondary-,", actions::OpenSettings, WS),
+        kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
+        kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
+        kyubi("secondary-shift-l", actions::OpenLog, WS),
+        kyubi("secondary-shift-o", actions::OpenLayout::default(), WS),
+        kyubi("secondary-shift-h", navigator::ShowOutside, WS),
+        kyubi("secondary-shift-d", navigator::ShowDirect, WS),
+        kyubi(
             "secondary-n",
             crate::workspace::create_join::actions::OpenCreateJoin,
             WS,
@@ -2319,9 +2320,9 @@ fn list_rows(os: OperatingSystem) -> Vec<Row> {
     let mut rows: Vec<Row> = spaces
         .into_iter()
         .zip(1..)
-        .map(|(keys, space)| chord(keys, navigator::ShowNthSpace { space }, WS))
+        .map(|(keys, space)| kyubi(keys, navigator::ShowNthSpace { space }, WS))
         .collect();
-    rows.push(chord(last, navigator::ShowLastSpace, WS));
+    rows.push(kyubi(last, navigator::ShowLastSpace, WS));
     let rooms = match os {
         OperatingSystem::Mac => vec![nine!("ctrl-alt-")],
         OperatingSystem::Windows => vec![nine!("alt-shift-")],
@@ -2334,7 +2335,7 @@ fn list_rows(os: OperatingSystem) -> Vec<Row> {
         rows.extend(
             keys.into_iter()
                 .zip(1..)
-                .map(|(keys, room)| chord(keys, navigator::OpenNthRoom { room }, WS)),
+                .map(|(keys, room)| kyubi(keys, navigator::OpenNthRoom { room }, WS)),
         );
     }
     let [next_space, prev_space, next_room, prev_room] = if matches!(os, OperatingSystem::Mac) {
@@ -2353,10 +2354,10 @@ fn list_rows(os: OperatingSystem) -> Vec<Row> {
         ]
     };
     rows.extend([
-        chord(next_space, navigator::NextTab, WS),
-        chord(prev_space, navigator::PrevTab, WS),
-        chord(next_room, navigator::OpenNextRoom, WS),
-        chord(prev_room, navigator::OpenPrevRoom, WS),
+        kyubi(next_space, navigator::NextTab, WS),
+        kyubi(prev_space, navigator::PrevTab, WS),
+        kyubi(next_room, navigator::OpenNextRoom, WS),
+        kyubi(prev_room, navigator::OpenPrevRoom, WS),
     ]);
     rows.extend(tab_rows(os));
     // The systems' own key for it.
