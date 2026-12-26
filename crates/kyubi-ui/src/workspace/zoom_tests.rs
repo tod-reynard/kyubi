@@ -15,7 +15,7 @@ use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, Visua
 use gpui_component::Root;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
@@ -26,10 +26,11 @@ use crate::accounts::navigator;
 use crate::actions;
 use crate::settings::SettingsGlobal;
 
-const PRESETS: [KeymapPreset; 3] = [
-    KeymapPreset::Kyubi,
-    KeymapPreset::VimLike,
-    KeymapPreset::Standard,
+const PRESETS: [Keymap; 4] = [
+    Keymap::plain(KeymapPreset::Kyubi),
+    Keymap::vim(KeymapPreset::Kyubi),
+    Keymap::plain(KeymapPreset::Standard),
+    Keymap::vim(KeymapPreset::Standard),
 ];
 
 /// An empty configuration directory of this test's own, with `user` as the
@@ -55,13 +56,14 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// A workspace under gpui-component's `Root`, which sets the text size each
 /// frame as in the app, with `settings`, `preset`'s keys and one account.
 fn workspace(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
     settings: Settings,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -352,11 +354,11 @@ fn the_palette_fits_the_window_at_the_largest_zoom(cx: &mut TestAppContext) {
 fn the_bars_field_keeps_its_room_at_the_largest_zoom(cx: &mut TestAppContext) {
     let dir = config("bar", "{ \"appearance.zoom\": 300 }");
     let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
-    cx.simulate_resize(gpui::size(px(1800.), px(1000.)));
+    cx.simulate_resize(gpui::size(px(1890.), px(1000.)));
     cx.run_until_parked();
     let field = bounds(cx, "bar-search");
     assert_eq!(field.size.width, px(630.));
-    assert!((field.center().x - px(900.)).abs() <= px(1.), "{field:?}");
+    assert!((field.center().x - px(945.)).abs() <= px(1.), "{field:?}");
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
@@ -378,10 +380,10 @@ fn the_bars_field_covers_nothing_in_a_narrow_window(cx: &mut TestAppContext) {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         let field = bounds(cx, "bar-search");
-        let settings = bounds(cx, "kyubi.bar.settings");
+        let first = bounds(cx, "kyubi.bar.privacy");
         let mark = bounds(cx, "bar-mark");
         assert!(field.left() > mark.right(), "{width}: {field:?} {mark:?}");
-        assert!(field.right() < settings.left(), "{width}: {field:?}");
+        assert!(field.right() < first.left(), "{width}: {field:?}");
         assert!(field.size.width >= px(60.), "{width}: {field:?}");
     }
     let _clean = std::fs::remove_dir_all(&dir);

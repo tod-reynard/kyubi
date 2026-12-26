@@ -671,9 +671,10 @@ async fn read_members(
     how: Read,
 ) -> MembersOutcome {
     let own = client.user_id().map(ToOwned::to_owned);
-    let members = match how {
-        Read::Full => sdk_room.members(listed()).await,
-        Read::Store => sdk_room.members_no_sync(listed()).await,
+    let members = if matches!(how, Read::Full) && !super::membership::yet_to_join(sdk_room) {
+        sdk_room.members(listed()).await
+    } else {
+        sdk_room.members_no_sync(listed()).await
     }
     .map_err(|e| MembersError::Request(Box::new(e)))?;
     let levels = sdk_room.power_levels_or_default().await;
@@ -711,7 +712,7 @@ pub async fn mentionable(
 ) -> Option<Mentionable> {
     let sdk_room = client.get_room(&keys.room_id(room)?)?;
     let present = RoomMemberships::JOIN | RoomMemberships::INVITE | RoomMemberships::BAN;
-    let members = if full {
+    let members = if full && !super::membership::yet_to_join(&sdk_room) {
         sdk_room.members(present).await
     } else {
         sdk_room.members_no_sync(present).await
@@ -761,7 +762,12 @@ pub(super) fn membership(state: &MembershipState) -> Option<Membership> {
 /// A member's power level as the SDK reads it. ruma's `Int` is the
 /// canonical JSON range, which fits an `i64`.
 pub(super) fn power(member: &RoomMember) -> Power {
-    match member.power_level() {
+    power_of(member.power_level())
+}
+
+/// The view's power level of ruma's.
+pub(super) fn power_of(level: UserPowerLevel) -> Power {
+    match level {
         UserPowerLevel::Int(level) => Power::Level(i64::from(level)),
         // `Infinite`, and any variant a later ruma adds, which is above
         // every number as `Infinite` is.

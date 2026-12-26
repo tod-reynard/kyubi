@@ -223,6 +223,9 @@ pub const ACCOUNT_DRAFTS_WRITTEN: &str = "account.drafts_written";
 /// Whom a room's composer may mention was read; `ok` says whether it could
 /// be and `full` whether the homeserver may have been asked.
 pub const ACCOUNT_MENTIONABLE_READ: &str = "account.mentionable_read";
+/// The UI was told the notification level of every joined room (D500):
+/// `rooms` counts them.
+pub const ACCOUNT_LEVELS_REPORTED: &str = "account.levels_reported";
 /// A timed mute was set or taken off (D340); `written` says whether the
 /// store took it.
 pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
@@ -253,8 +256,12 @@ pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
 /// out happened; `profile`, `mutual` and `devices` say which requests go
 /// out (PV-1 to PV-4).
 pub const ACCOUNT_PERSON_ASKED: &str = "account.person_asked";
+/// An account's turn came to ask its homeserver about a person that a panel
+/// of another account of its profile shows (D442); `rooms` and `names` say
+/// which requests go out (PV-21, PV-22).
+pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
 /// One of the person panel's requests ended; `what` is `profile`,
-/// `mutual_rooms` or `devices`, `outcome` how.
+/// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
 pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
 /// messages looked through, `found` those found and `unreadable` those the
@@ -270,6 +277,13 @@ pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
+/// The account's homeserver was asked for a message that a reply or a draft
+/// answers and this device does not hold; `by` is `turn` (it is on screen)
+/// or `press` (the user asked again).
+pub const ACCOUNT_QUOTE_ASKED: &str = "account.quote_asked";
+/// The homeserver answered that; `answer` is `readable`, `undecryptable`,
+/// `deleted`, `refused` or `failed`.
+pub const ACCOUNT_QUOTE_ANSWERED: &str = "account.quote_answered";
 /// An event-focused timeline could not open; `stage` is `target` (the
 /// event could not be resolved) or `build` (the SDK could not build it).
 pub const ACCOUNT_FOCUS_FAILED: &str = "account.focus_failed";
@@ -285,6 +299,25 @@ pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
 /// A rename was refused or failed; `error` says why (`flagged` for a name
 /// the check flagged that the user has not confirmed).
 pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
+/// The homeserver was asked what it has of the account, for the privacy
+/// dashboard; each field says whether that part was answered (D591).
+pub const ACCOUNT_EXPOSURE_CHECKED: &str = "account.exposure_checked";
+/// The time zone was to be taken off the profile; `ok` says whether it was.
+pub const ACCOUNT_TIME_ZONE_CLEARED: &str = "account.time_zone_cleared";
+/// The account's devices were asked for; `ok` says whether the homeserver
+/// answered and `devices` how many there are.
+pub const ACCOUNT_DEVICES_LISTED: &str = "account.devices_listed";
+/// Signing devices out, or deactivating the account, came to a stage; `deed`
+/// says which of the two, `stage` which stage.
+pub const ACCOUNT_DEED: &str = "account.deed";
+/// An account was stopped to start again on another connection or on new Tor
+/// circuits; `changed` says which, `written` whether the registry took the
+/// change and `started` whether the account starts again.
+pub const ACCOUNT_REROUTED: &str = "account.rerouted";
+/// An account was stopped to rest, or connected after a rest; `act` says
+/// which and on whose word (`paused_by_hand`, `paused_by_itself`,
+/// `connected`), `written` whether the registry holds it.
+pub const ACCOUNT_RESTED: &str = "account.rested";
 /// The room list's room subscriptions were set; `rooms` counts them
 /// (in-room verifications and open timelines).
 pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
@@ -311,7 +344,8 @@ pub const ACCOUNT_POLL_RETURN_WAITING: &str = "account.poll_return_waiting";
 /// only a vote, or the next return of sync, asks for the back-fill again.
 pub const ACCOUNT_POLL_BACKFILL_UNSEEDED: &str = "account.poll_backfill_unseeded";
 /// An event the push rules flagged was not reported for a desktop
-/// notification; `reason` is `settings_gone` or `setting_unread`.
+/// notification; `reason` is `settings_gone`, `setting_unread` or
+/// `level_unread`.
 pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
 /// A room whose sync answer was cut short was asked for what it missed
 /// (D432): `flagged` is how many of the missed events the push rules flag,
@@ -353,6 +387,10 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// The beginning of a text file the UI asked for was loaded or not;
+/// `outcome` is `loaded`, `not_loaded` (only when it is opened), `held`,
+/// `too_large`, `not_text` or `failed`.
+pub const ACCOUNT_TEXT_PREVIEW: &str = "account.text_preview";
 /// A room's image packs were read from the account's store; `packs` counts
 /// them.
 pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
@@ -366,9 +404,17 @@ pub const ACCOUNT_FILE: &str = "account.file";
 /// `saved`, `unmarked` (saved, without the system's mark of a file from the
 /// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
 pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
-/// An image was fetched for the media viewer, or not; `outcome` is as
-/// `account.preview`'s.
+/// An image or a text was fetched for the media viewer, or not; `outcome` is
+/// as `account.preview`'s or `account.text_preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
+/// A message's file was looked at for what it gives away, or not; `outcome`
+/// is `not_looked`, `waits` (an own picture that will be downloaded),
+/// `not_here`, `not_read` (a type kyubi does not read) or `read`. What it
+/// gives away is never said.
+pub const ACCOUNT_FILE_LOOKED_AT: &str = "account.file_looked_at";
+/// An own picture was downloaded to be looked at; `outcome` is `fetched`,
+/// `too_large` or `failed`.
+pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -498,6 +544,30 @@ pub const LAYOUT_WINDOW_PLACED: &str = "layout.window_placed";
 /// was told to try its sync again soon (D107): `cause` is `resumed` or
 /// `network_changed`, `accounts` how many actors took the wake.
 pub const ACCOUNTS_WOKEN: &str = "accounts.woken";
+/// What the operating system granted a release build at its start (D632):
+/// that a crash leaves no copy of its memory, that the user's other programs
+/// cannot read it, and that no library is loaded from another machine.
+/// `kyubi` emits it.
+pub const PROCESS_HARDENED: &str = "process.hardened";
+/// The system refused to keep kyubi's keys out of its page file (D639); they
+/// are kept in ordinary memory of the same kind. `kyubi` emits it, once.
+pub const KEYS_NOT_LOCKED: &str = "keys.not_locked";
+/// One of kyubi's folders was not the user's alone at the start (D633):
+/// `folder` is `config`, `data` or `cache`; `outcome` is `mended`, `exposed`
+/// where others can still read it, or `unprotected` where its drive keeps no
+/// rights. `kyubi` emits it.
+pub const FOLDER_CHECKED: &str = "folder.checked";
+/// The log files could not be written, and none is until the setting is
+/// turned on again: `os_error` is the system's error code, or -1. `kyubi`
+/// emits it.
+pub const LOG_FILE_FAILED: &str = "log_file.failed";
+/// What a move of the keys left behind was seen to (D634): `step` is
+/// `put_back` or `deleted` for the old key file, `forgotten` for the
+/// keyring's copies, or `failed`. `kyubi` emits it.
+pub const KEYS_LEFTOVER: &str = "keys.leftover";
+/// Whether the system's own `lock` and its `sleep` are reported, so that kyubi
+/// can lock too (D636). `kyubi` emits it.
+pub const SESSION_WATCH: &str = "session.watch";
 /// The platform's wake reports were registered at startup: `resume` and
 /// `network` say whether this platform reports each. `kyubi` emits it.
 pub const ACCOUNTS_WAKE_WATCH: &str = "accounts.wake_watch";
@@ -788,6 +858,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ok", "boolean"), ("full", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_LEVELS_REPORTED,
+        level: "debug",
+        fields: &[("rooms", "number")],
+    },
+    EventDecl {
         name: ACCOUNT_MUTES_KEPT,
         level: "info|warn",
         fields: &[("written", "boolean")],
@@ -847,6 +922,11 @@ pub const EVENTS: &[EventDecl] = &[
         ],
     },
     EventDecl {
+        name: ACCOUNT_PERSON_LOOKED,
+        level: "debug",
+        fields: &[("rooms", "boolean"), ("names", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_PERSON_ANSWERED,
         level: "debug|warn",
         fields: &[("what", "string"), ("outcome", "string")],
@@ -881,6 +961,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("context", "number")],
     },
     EventDecl {
+        name: ACCOUNT_QUOTE_ASKED,
+        level: "debug",
+        fields: &[("by", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_QUOTE_ANSWERED,
+        level: "debug|warn",
+        fields: &[("answer", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_FOCUS_FAILED,
         level: "warn",
         fields: &[("stage", "string")],
@@ -896,6 +986,20 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("subject", "string"), ("error", "string")],
     },
     EventDecl {
+        name: ACCOUNT_EXPOSURE_CHECKED,
+        level: "debug|warn",
+        fields: &[
+            ("devices", "boolean"),
+            ("profile", "boolean"),
+            ("bound", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_TIME_ZONE_CLEARED,
+        level: "info|warn",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_DEVICE_RENAMED,
         level: "info",
         fields: &[("confirmed", "boolean")],
@@ -904,6 +1008,30 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_DEVICE_RENAME_FAILED,
         level: "warn",
         fields: &[("error", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICES_LISTED,
+        level: "debug|warn",
+        fields: &[("ok", "boolean"), ("devices", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEED,
+        level: "info|warn",
+        fields: &[("deed", "string"), ("stage", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_REROUTED,
+        level: "info|warn",
+        fields: &[
+            ("changed", "boolean"),
+            ("written", "boolean"),
+            ("started", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_RESTED,
+        level: "info|warn",
+        fields: &[("act", "string"), ("written", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_SUBSCRIBED,
@@ -1004,6 +1132,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("outcome", "string")],
     },
     EventDecl {
+        name: ACCOUNT_TEXT_PREVIEW,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_IMAGE_PACKS,
         level: "debug",
         fields: &[("packs", "number")],
@@ -1025,6 +1158,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,
+        level: "debug|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_LOOKED_AT,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_PICTURE_FETCHED,
         level: "debug|warn",
         fields: &[("outcome", "string")],
     },
@@ -1232,6 +1375,40 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNTS_WOKEN,
         level: "info",
         fields: &[("cause", "string"), ("accounts", "number")],
+    },
+    EventDecl {
+        name: KEYS_NOT_LOCKED,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
+        name: PROCESS_HARDENED,
+        level: "info",
+        fields: &[
+            ("no_dumps", "boolean"),
+            ("closed_to_others", "boolean"),
+            ("no_foreign_libraries", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: FOLDER_CHECKED,
+        level: "warn",
+        fields: &[("folder", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: LOG_FILE_FAILED,
+        level: "warn",
+        fields: &[("os_error", "number")],
+    },
+    EventDecl {
+        name: KEYS_LEFTOVER,
+        level: "info|warn",
+        fields: &[("step", "string")],
+    },
+    EventDecl {
+        name: SESSION_WATCH,
+        level: "info",
+        fields: &[("lock", "boolean"), ("sleep", "boolean")],
     },
     EventDecl {
         name: ACCOUNTS_WAKE_WATCH,

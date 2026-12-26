@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! When the workspace's requests for older rows go (D332; verification.md
+//! When the workspace's requests for older rows, and those for the messages
+//! that replies answer (`quotes.rs`, D690), go (D332; verification.md
 //! §11, *What the shell is to do*, and §36, reading 42).
 //!
 //! One gesture, such as a drag of the window's edge, can bring several
@@ -17,6 +18,9 @@
 //! - every other one takes a turn ([`Workspace::ask_in_turn`]): `ask` says
 //!   how long to wait, and `due`, when the wait has ended, whether to send. A
 //!   refused request waits as told and then asks for a new turn.
+//!
+//! The accounts a person view looks through take their turns here too (D442,
+//! `shared_rooms.rs`).
 //!
 //! A request whose watch is gone when its turn comes (the timeline closed,
 //! or built again) is dropped.
@@ -85,10 +89,20 @@ impl Workspace {
         Some(AcctId::new(model.acct.as_u128()))
     }
 
+    /// Notes that `account` sends something at once, for a key press or a
+    /// click, that is no request of this queue.
+    pub(super) fn note_turn(&mut self, account: usize, cx: &Context<'_, Self>) {
+        if let Some(name) = self.turn_name(account) {
+            let now = self.page_turns.clock(cx.background_executor().now());
+            self.page_turns.queue.sent(now, name);
+        }
+    }
+
     /// Sends the request a key press or a click makes in its own handler, at
     /// once and noted, so that the other accounts' keep their distance.
     pub(super) fn ask_at_press(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
         let Some(name) = self.turn_name(ask.account()) else {
+            self.reader_unasked(&ask, cx);
             ask.fail();
             return;
         };
@@ -97,7 +111,7 @@ impl Workspace {
         self.send_ask(ask, cx);
     }
 
-    /// Sends one request for older rows, if its watch is still there. Only
+    /// Sends one request, if what asked for it is still there. Only
     /// this module calls it, so that no request passes the queue by.
     fn send_ask(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
         match ask {
@@ -111,6 +125,19 @@ impl Workspace {
                 focus,
                 watch,
             } => self.paginate_focused(focus, account, watch, cx),
+            Ask::Person {
+                account,
+                whom,
+                cause,
+                act,
+            } => {
+                if let Some(act) = act.upgrade() {
+                    act.ends(account, false);
+                }
+                self.person_turn(account, whom, cause, cx);
+            }
+            Ask::Quotes { account, .. } => self.quotes_turn(account, cx),
+            Ask::Pressed { account, quote } => self.quote_pressed(account, quote, cx),
         }
     }
 
@@ -122,13 +149,15 @@ impl Workspace {
         let now = cx.background_executor().now();
         for ask in asks {
             let Some(name) = self.turn_name(ask.account()) else {
+                self.reader_unasked(&ask, cx);
                 ask.fail();
                 continue;
             };
             let Ok(seed) = (self.page_turns.seed)() else {
+                self.reader_unasked(&ask, cx);
                 ask.fail();
                 self.status = Some(StatusLine::failed(
-                    "No randomness to space the accounts' requests for older rows",
+                    "No randomness to space the accounts' requests for older messages",
                 ));
                 cx.notify();
                 continue;

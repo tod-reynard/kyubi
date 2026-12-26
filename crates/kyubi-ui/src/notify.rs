@@ -137,6 +137,8 @@ pub mod actions {
         [
             /// Open the inbox in the bottom dock, or focus it where it is.
             OpenInbox,
+            /// Show the inbox, or hide its dock while it is on screen there.
+            ToggleInbox,
             /// Open the next unread room of any account, mentions first.
             OpenNextUnread,
             /// Select the inbox's next row.
@@ -176,6 +178,12 @@ pub const APP_ID: &str = "Kyubi";
 
 /// The name the operating system shows for kyubi's notifications.
 pub const APP_NAME: &str = "Kyubi";
+
+/// The name of kyubi's desktop file, without its ending. The windows carry it
+/// as their application ID (`WM_CLASS` on X11), which is how a Linux desktop
+/// joins them to that file, and the badge names the file (D832). Windows and
+/// macOS do not read it.
+pub const DESKTOP_ID: &str = "kyubi";
 
 /// Whether the desktop's notifications are the freedesktop.org ones, which
 /// `gpui_platform` posts on these systems.

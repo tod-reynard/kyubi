@@ -84,10 +84,16 @@ pub struct ThreadKey(pub u64);
 /// timeline's items would otherwise share keys with its room's.
 const THREAD_ROW_SPACE: u64 = 1 << 40;
 
-/// The generation a thread timeline's row keys are made with, in the
-/// thread timelines' own key space.
-pub fn row_generation(thread: ThreadKey) -> u64 {
-    THREAD_ROW_SPACE + thread.0
+/// The generation the row keys of the `opened`th thread timeline are made
+/// with, in the thread timelines' own key space. No two have the same, nor
+/// has one that is built again (B614).
+pub(super) const fn generation(opened: u64) -> u64 {
+    THREAD_ROW_SPACE + opened
+}
+
+/// Whether `generation` is a thread timeline's.
+pub(super) const fn is_thread(generation: u64) -> bool {
+    generation & !(THREAD_ROW_SPACE - 1) == THREAD_ROW_SPACE
 }
 
 /// What is known of one thread, as plain data: the core's inputs
@@ -269,7 +275,7 @@ pub enum ThreadError {
     NeedsConfirmation,
 
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 
@@ -622,6 +628,8 @@ impl ThreadMemory {
 /// An open thread timeline.
 struct OpenThread {
     timeline: Arc<Timeline>,
+    /// What its rows' keys are made with.
+    generation: u64,
     forward: JoinHandle<()>,
 }
 
@@ -645,6 +653,8 @@ pub struct Threads {
     /// `hide`, shared with the notification task (`super::notify`).
     active: super::notify::ThreadsActive,
     timelines: HashMap<(RoomKey, ThreadKey), OpenThread>,
+    /// How many thread timelines were built.
+    opened: u64,
     lists: HashMap<RoomKey, OpenList>,
     /// The poll relations a thread timeline's poll row carries, as the
     /// room timelines' rows carry them.
@@ -678,6 +688,7 @@ impl Threads {
             hide: false,
             active: super::notify::ThreadsActive::default(),
             timelines: HashMap::new(),
+            opened: 0,
             lists: HashMap::new(),
             polls: None,
             seat: None,
@@ -699,6 +710,13 @@ impl Threads {
     #[must_use]
     pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
         self.seat = seat;
+        self
+    }
+
+    /// Goes on with the thread interner of the account's last actor (D541).
+    #[must_use]
+    pub(crate) fn with_ids(mut self, ids: ThreadKeys) -> Self {
+        self.ids = ids;
         self
     }
 
@@ -738,13 +756,13 @@ impl Threads {
         self.hide
     }
 
-    /// The open timeline of a thread, for the automatic read receipt
-    /// (`super::receipts`), which sends on it so the receipt's thread
-    /// follows the timeline's focus.
-    pub fn open_timeline(&self, room: RoomKey, thread: ThreadKey) -> Option<Arc<Timeline>> {
+    /// The open timeline of a thread and the generation of its row keys. The
+    /// automatic read receipt (`super::receipts`) is sent on it, so that the
+    /// receipt's thread follows the timeline's focus.
+    pub fn open_timeline(&self, room: RoomKey, thread: ThreadKey) -> Option<(Arc<Timeline>, u64)> {
         self.timelines
             .get(&(room, thread))
-            .map(|open| Arc::clone(&open.timeline))
+            .map(|open| (Arc::clone(&open.timeline), open.generation))
     }
 
     /// Carries out one command.
@@ -842,7 +860,7 @@ impl Threads {
         let items = timeline.items().await;
         let event = items
             .iter()
-            .find(|i| self.keys.row(room, generation, &i.unique_id().0) == row)?
+            .find(|i| self.keys.row(room, generation, i) == row)?
             .as_event()?
             .clone();
         let root = match event.content().thread_root() {
@@ -903,9 +921,12 @@ impl Threads {
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
         tracing::debug!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        self.opened += 1;
+        let generation = generation(self.opened);
         let forward = ForwardThread {
             room,
             thread,
+            generation,
             root: root.clone(),
             room_id: sdk_room.room_id().to_owned(),
             polls: self.polls.clone(),
@@ -938,6 +959,7 @@ impl Threads {
             (room, thread),
             OpenThread {
                 timeline,
+                generation,
                 forward: task,
             },
         );
@@ -1825,6 +1847,7 @@ async fn convert_diff(
 struct ForwardThread {
     room: RoomKey,
     thread: ThreadKey,
+    generation: u64,
     root: OwnedEventId,
     room_id: OwnedRoomId,
     /// The actor's poll store, so a poll row carries its relations.
@@ -1848,13 +1871,7 @@ impl ForwardThread {
             .seat
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
-        let mut row = rows::row(
-            &self.keys,
-            self.room,
-            row_generation(self.thread),
-            item,
-            pool,
-        );
+        let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
         if let Some(polls) = &self.polls {
             polls.attach(&self.room_id, item, &mut row);
         }
@@ -1967,6 +1984,8 @@ impl ForwardThread {
         // sent after a row is converted would leave it stale.
         let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // And a change to a message that a row answers (D690).
+        let mut quotes = Some(self.keys.quotes().changes());
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
@@ -2053,6 +2072,12 @@ impl ForwardThread {
                     if changed.is_none() {
                         break;
                     }
+                }
+                changed = super::actor::quoted_in(&mut quotes, &self.room_id) => {
+                    if changed && !self.resend(&mirror, &mut shown) {
+                        break;
+                    }
+                    continue;
                 }
                 change = super::actor::next_change(&mut pool_changes) => {
                     match change {
@@ -2154,6 +2179,7 @@ mod tests {
         let forward = ForwardThread {
             room: keys.room(fixture.room.room_id()),
             thread: ThreadKey(1),
+            generation: super::generation(1),
             root: fixture.event.clone(),
             room_id: fixture.room.room_id().to_owned(),
             polls: None,

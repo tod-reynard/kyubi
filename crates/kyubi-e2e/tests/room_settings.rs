@@ -16,7 +16,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
 use kyubi_matrix::account::room_settings::{
-    RoomChange, RoomEditKind, RoomRequest, RoomSettingsLookups, SpaceSetting,
+    RoomChange, RoomEditKind, RoomRequest, RoomSettingsLookups, RoomsOwn, SpaceSetting,
 };
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::rooms::RoomsRead;
@@ -143,6 +143,24 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
                 .map(|(own, applies)| SpaceSetting { own, applies });
             let _gone = lookup.reply.send(values.collect());
         }
+        RoomRequest::Rooms(lookup) => {
+            let rooms: Vec<_> = lookup
+                .rooms
+                .iter()
+                .map(|(room, facts)| (room.as_str(), *facts))
+                .collect();
+            let values = settings
+                .in_rooms(&lookup.account, &rooms, &lookup.graph, &lookup.key)
+                .into_iter()
+                .map(|found| {
+                    found.map(|found| RoomsOwn {
+                        value: found.value,
+                        own: found.own,
+                        locked: found.locked,
+                    })
+                });
+            let _gone = lookup.reply.send(values.collect());
+        }
     }
 }
 
@@ -201,7 +219,8 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the store loads");
+        .expect("the store loads")
+        .with_memory_accounts();
         while let Some(request) = served.blocking_recv() {
             serve(&mut settings, request);
         }

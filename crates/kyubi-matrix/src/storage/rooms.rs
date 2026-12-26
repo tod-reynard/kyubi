@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 use super::keys::StoreKey;
-use super::sealed::{Purpose, SealError, read_sealed, set_aside, write_sealed};
+use super::sealed::{Purpose, SealError, flush_name, read_sealed, set_aside, write_sealed};
 use super::secrets::AcctId;
 
 /// The file, in the account's data directory.
@@ -79,7 +79,12 @@ fn padded(text: &str) -> Zeroizing<String> {
 /// Reads and opens the file. Blocking.
 #[must_use]
 pub fn read(data: &Path, acct: AcctId, key: &StoreKey) -> RoomsRead {
-    match read_sealed(&path(data, acct), key.as_bytes(), Purpose::RoomSettings) {
+    read_padded(&path(data, acct), key.as_bytes(), Purpose::RoomSettings)
+}
+
+/// Reads and opens a file [`write_padded`] wrote.
+pub(super) fn read_padded(file: &Path, key: &[u8; 32], purpose: Purpose) -> RoomsRead {
+    match read_sealed(file, key, purpose) {
         Ok(None) => RoomsRead::Missing,
         Ok(Some(bytes)) => std::str::from_utf8(&bytes).map_or(RoomsRead::Unread, |text| {
             RoomsRead::Text(Zeroizing::new(text.trim_end().to_owned()))
@@ -95,12 +100,24 @@ pub fn read(data: &Path, acct: AcctId, key: &StoreKey) -> RoomsRead {
 /// When there is no randomness for the nonce or the file cannot be written;
 /// the file that was there stays.
 pub fn write(data: &Path, acct: AcctId, key: &StoreKey, text: &str) -> Result<(), SealError> {
-    write_sealed(
+    write_padded(
         &path(data, acct),
         key.as_bytes(),
         Purpose::RoomSettings,
-        padded(text).as_bytes(),
+        text,
     )
+}
+
+/// Pads and seals `text`, a JSON document, and writes it atomically, on the
+/// disk to stay: the plain file that it was read from may go next (D620).
+pub(super) fn write_padded(
+    file: &Path,
+    key: &[u8; 32],
+    purpose: Purpose,
+    text: &str,
+) -> Result<(), SealError> {
+    write_sealed(file, key, purpose, padded(text).as_bytes())?;
+    flush_name(file).map_err(|e| SealError::Io("written", e))
 }
 
 /// Sets the file aside as `rooms.enc.rejected-<n>`, still sealed, so the

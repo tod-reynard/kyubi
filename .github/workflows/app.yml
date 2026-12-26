@@ -6,7 +6,10 @@
 # helper `kyubi-tor`, which kyubi starts from its own directory, under the
 # release profile. `just app-install` downloads the artifact
 # app-<os>-<commit> and installs it. A change to documentation alone builds
-# nothing; scripts/app-install.py leaves out the same paths.
+# nothing; scripts/app-install.py leaves out the same paths. A version's tag
+# builds too, for its packages.
+#
+# packages.yml makes the packages for everybody else from the same programs.
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
 name: app
@@ -14,6 +17,7 @@ name: app
 on:
   push:
     branches: [master]
+    tags: ["v*"]
     paths-ignore: ["docs/**", "*.md", ".agents/**", ".claude/**"]
   workflow_dispatch:
 
@@ -42,6 +46,10 @@ jobs:
           - { os: ubuntu-26.04, name: linux }
         program: [kyubi, kyubi-tor]
     runs-on: ${{ matrix.os }}
+    # A program built on a new Linux asks for that system's C library and
+    # starts on no older one, so Linux builds on Debian 12 (D801): the tag
+    # 1.100-bookworm of Docker's official image, read on 2026-12-23.
+    container: ${{ matrix.name == 'linux' && 'rust@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: runner.os == 'Linux'
@@ -53,20 +61,23 @@ jobs:
         env:
           PROGRAM: ${{ matrix.program }}
         run: |
-          case "$PROGRAM" in
-            kyubi) dir=. ;;
-            kyubi-tor) dir=tor ;;
-          esac
-          cargo build --release -p "$PROGRAM" --locked --manifest-path "$dir/Cargo.toml"
-          mkdir -p part
-          if [ "$RUNNER_OS" = Windows ]; then
-            # The .pdb names the functions in the local crash report.
-            cp "$dir/target/release/$PROGRAM.exe" part/
-            cp "$dir/target/release/$(echo "$PROGRAM" | tr - _).pdb" part/
-          else
-            cp "$dir/target/release/$PROGRAM" part/
-          fi
+          python3 scripts/release_build.py "$PROGRAM" --to part || exit
           ls -l part
+          # Not the .pdb beside it on Windows, which keeps its paths and
+          # goes into no package.
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          python3 scripts/build_paths.py "part/$PROGRAM$suffix"
+      # For the AppImage (packages.yml).
+      - if: runner.os == 'Linux' && matrix.program == 'kyubi'
+        run: .github/scripts/appimage-libs.sh lib
+      - if: runner.os == 'Linux' && matrix.program == 'kyubi'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-libraries-linux
+          path: lib/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-${{ matrix.name }}-${{ matrix.program }}

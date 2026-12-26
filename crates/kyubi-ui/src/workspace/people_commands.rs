@@ -179,7 +179,7 @@ async fn people(
     rooms: &[RoomKey],
     whom: Vec<Whom>,
 ) -> Result<Vec<Target>, String> {
-    const GONE: &str = "the account has stopped";
+    const GONE: &str = "the account is not connected";
     let mut named: Vec<Known> = Vec::new();
     let mut patterns: Vec<(String, bool)> = Vec::new();
     // The question names everybody by their user ID, so a mention of
@@ -370,7 +370,7 @@ impl Workspace {
             .filter(|model| !model.removed)
             .map(|model| Arc::clone(&model.handle))
         else {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         };
         let whom: Vec<Whom> = given
             .named
@@ -382,6 +382,20 @@ impl Workspace {
                 Named::Pattern(pattern) => Some(Whom::Pattern(pattern.clone())),
             })
             .collect();
+        // Text behind the people of an invitation is its reason, and one
+        // person is invited without a question. So what starts as a name
+        // does is taken for one that is not whole.
+        if command == PeopleCommand::Invite
+            && given.text(REASON).is_none()
+            && given.rest.text.trim_start().starts_with(['@', '#', '!'])
+        {
+            return self.refuse(
+                "Refused: /invite: the text behind the people is the reason, and this one starts \
+                 as a person or a room does. Name a room behind --in, and put such a reason \
+                 behind --reason",
+                cx,
+            );
+        }
         let pattern = spread || whom.iter().any(|whom| matches!(whom, Whom::Pattern(_)));
         let reason = given.text(REASON).unwrap_or(given.rest.text.as_str());
         let mut wanted = Wanted {

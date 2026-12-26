@@ -61,10 +61,12 @@ use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
 use super::layouts::{Preset, TimelineState};
+use super::privacy::account_number;
 use super::saved_layouts::{Load, Previous};
 use super::session_file::{
-    self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile, PanelPath,
-    RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile, unavailable_facts,
+    self, Contexts, Dismissals, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile,
+    PanelPath, RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile,
+    unavailable_facts,
 };
 use super::session_plan::{
     self, AccountIs, Held, PanelIn, Plan, ROOM_SETTINGS_VIEW, Revive, RoomView, SPACE_BROWSER_VIEW,
@@ -401,10 +403,6 @@ impl Naming<'_> {
             PanelKind::Settings(SettingsOf::Room(a, room)) => {
                 self.with_room(ROOM_SETTINGS_VIEW, a, room)
             }
-            PanelKind::Settings(SettingsOf::Account(a)) => PanelFile {
-                account: self.account(a),
-                ..view(ViewKind::Settings.name())
-            },
             PanelKind::Verification(a) => PanelFile {
                 account: self.account(a),
                 ..view(verification::VERIFICATION_VIEW)
@@ -498,6 +496,9 @@ impl Contexts for Naming<'_> {
 /// interning each context, as [`session_plan::classify`] says.
 struct Loading<'a> {
     ws: &'a mut Workspace,
+    /// Whether a panel with the window's settings was made, and then
+    /// whether it was an account's when it was saved.
+    settings: Option<bool>,
 }
 
 impl Contexts for Loading<'_> {
@@ -522,6 +523,16 @@ impl Contexts for Loading<'_> {
             written: panel.role.map(RoleFile::role),
             used_as,
         });
+        // Accounts' settings, saved before there was one editor for the
+        // window (D660), come back as that one.
+        let settings = plan == Plan::View(ViewKind::Settings);
+        let account = panel.account.is_some();
+        if settings && self.settings.is_some_and(|first| first || account) {
+            return Loaded::Unavailable(unavailable_facts(PanelRole::Other, false));
+        }
+        if settings {
+            self.settings = Some(account);
+        }
         let loaded = self.ws.load_plan(plan, panel);
         // A panel made as it is keeps the fields this build does not read
         // for its save; a placeholder keeps them in its entry.
@@ -649,10 +660,6 @@ impl Workspace {
             // `workspace::NewTab` makes one (D112).
             Plan::View(ViewKind::NewTab) => Loaded::Shown(self.new_tab_facts()),
             Plan::View(kind) => Loaded::Shown(kind.facts()),
-            Plan::Settings(a) => match self.settings_facts(SettingsOf::Account(a)) {
-                Some(facts) => Loaded::Shown(facts),
-                None => not_rebuilt(self, Some(a)),
-            },
             Plan::Verification(a) => match self.verification_facts(a) {
                 Some(facts) => Loaded::Shown(facts),
                 None => not_rebuilt(self, Some(a)),
@@ -765,7 +772,10 @@ impl Workspace {
     /// cannot show listed for the core to drop; the panels it keeps as
     /// written are interned.
     pub(super) fn load_desc(&mut self, file: &WindowFile) -> (LayoutDesc, Vec<PanelRef>) {
-        let mut loading = Loading { ws: self };
+        let mut loading = Loading {
+            ws: self,
+            settings: None,
+        };
         session_file::to_desc(file, &mut loading)
     }
 
@@ -1046,6 +1056,7 @@ impl Workspace {
         window.navigator = self.nav_files();
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
+        window.dismissed = Dismissals::of(&self.privacy.dismissed);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -1217,12 +1228,16 @@ impl Workspace {
                 let own = self.session.profile.as_deref();
                 let layouts = self.session.windows.borrow().layouts(own);
                 self.session.layouts = layouts;
+                self.privacy.dismissed = self.session.windows.borrow().dismissed(own);
                 // An account can have left while no window of the profile was
                 // open (D480).
                 let here = self.nav_accounts().into_iter();
                 let here: HashSet<String> = here.filter_map(|a| self.acct_name(a)).collect();
                 let gone = |text: &str| AcctId::parse(text).is_ok() && !here.contains(text);
                 self.drop_from_layouts(&gone);
+                let here: HashSet<u64> = here.iter().map(|acct| account_number(acct)).collect();
+                self.privacy.drop_dismissals(&|id| !here.contains(&id));
+                self.privacy_changed(cx);
                 match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
                     // The other profiles' entries are written back around
                     // the entry the save makes (D118).
@@ -1408,7 +1423,7 @@ impl Workspace {
     }
 
     /// The `acct-id` of the account at `a`.
-    fn acct_name(&self, a: usize) -> Option<String> {
+    pub(super) fn acct_name(&self, a: usize) -> Option<String> {
         self.accounts.get(a).map(|m| m.acct.to_string())
     }
 
@@ -1974,7 +1989,7 @@ impl Workspace {
             .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
             .filter(|context| {
                 self.session.kept.get(context).is_some_and(|k| {
-                    matches!(k.why, Held::ThreadsOff | Held::SpacesOff)
+                    matches!(k.why, Held::ThreadsOff | Held::NoHierarchy)
                         && k.account == Some(a)
                         && k.room.and_then(RoomView::needs).is_some_and(|module| {
                             self.features.account_active(a, module) == Some(true)

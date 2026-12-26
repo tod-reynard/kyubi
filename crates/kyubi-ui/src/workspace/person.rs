@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The person view
-//! ([D440, D441](../../../../docs/architecture.md#decision-records);
+//! ([D440 to D443](../../../../docs/architecture.md#decision-records);
 //! [ui-and-keyboard.md, Person](../../../../docs/ui-and-keyboard.md#person)):
 //! a navigation panel of (account, room, user) that says who somebody is, as
 //! the panel's own account knows them (D11): their picture and their
 //! profile, whether they are verified, their devices and which of them can
-//! read what the account sends, and the rooms both are in.
+//! read what the account sends. The rooms and the spaces they share are those
+//! of every account of the profile (`shared_rooms.rs`, D442), each with the
+//! person's role in it: the view belongs to no single room (D443).
 //!
 //! `person::Open` (`u` on a message or a member, a click on a name or an
 //! avatar) opens it where the layout core's open rules place it, and
@@ -38,16 +40,17 @@ use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Side,
 };
 use kyubi_core::navigator::{Step, move_selection};
-use kyubi_core::person::{Cause, DeviceReads, Unsent};
+use kyubi_core::person::{Cause, DeviceReads, Unsent, next_account};
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, chat_reply};
+use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, Power, chat_reply};
 use kyubi_matrix::account::person::{
-    Asked, CutText, DeviceOf, MutualRoom, PersonCommand, PersonDetails, PersonEvent, PersonIn,
-    ProfileFields, Verified,
+    Asked, CutText, DeviceOf, PersonCommand, PersonDetails, PersonEvent, PersonIn, ProfileFields,
+    Verified,
 };
-use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::account::rows::UserKey;
 
+use super::badges::Badged as _;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::labels::time_text;
@@ -55,12 +58,12 @@ use super::navigator_view::id_text;
 use super::people::plain_name;
 use super::previews::Shown;
 use super::questions::Answer;
-use super::room_info::role_text;
+use super::shared_rooms::Shared;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
-use crate::accounts::{Reader, UNNAMED_PERSON};
+use crate::accounts::{Reader, Text, UNNAMED_PERSON};
 use crate::assets::{Icon, MONO, icon};
 use crate::clipboard;
 use crate::picture::{Cut, pictured_later};
@@ -119,14 +122,18 @@ pub mod actions {
         pub user: Option<u64>,
     }
 
-    /// Open a room you share with the person. With no arguments, the
-    /// selected one.
+    /// Open a room or a space you share with the person. With no arguments,
+    /// the selected one, as the account its outlined badge names.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = person)]
     pub struct OpenRoom {
-        /// The room's key, as the snapshot gives it.
+        /// The room's number, as the snapshot gives it.
         #[serde(default)]
         pub room: Option<u64>,
+        /// The position of the account to open it as, from 1; the one its
+        /// outlined badge names when absent.
+        #[serde(default)]
+        pub account: Option<usize>,
     }
 
     actions!(
@@ -149,12 +156,15 @@ pub mod actions {
             ToggleFields,
             /// Show every device, or only the first ones.
             ToggleDevices,
-            /// Show every room you share, or only the first ones.
+            /// Show every room and space you share, or only the first ones.
             ToggleRooms,
-            /// Select the next room you share with the person.
+            /// Select the next room or space you share with the person.
             SelectNextRoom,
-            /// Select the previous room you share with the person.
+            /// Select the previous room or space you share with the person.
             SelectPreviousRoom,
+            /// Have the selected room open as the next of your accounts that
+            /// are in it.
+            NextAccount,
             /// Open the direct chat with the person, asking first where
             /// there is none.
             Message,
@@ -179,7 +189,7 @@ const NOT_HERE: &str = "Refused: the focused panel shows no person";
 const NOT_READ: &str = "Refused: the person is not read yet";
 
 /// A followed person.
-enum Followed {
+pub(super) enum Followed {
     /// Their account's actor has not answered yet. It was told why the view
     /// is there: the user opened it, or it came back with the layout.
     Asked(Cause),
@@ -208,13 +218,15 @@ struct View {
     devices: bool,
     /// Whether every room is shown.
     rooms: bool,
-    /// The room the keys are on.
-    selected: Option<RoomKey>,
+    /// The room or space the keys are on, by the window's number for it.
+    selected: Option<u64>,
+    /// The account the user chose for a room, by the room's number.
+    chosen: HashMap<u64, usize>,
     chat: Chat,
 }
 
 /// Whom a view shows: the account's index, and the person.
-type Whom = (usize, PersonIn);
+pub(super) type Whom = (usize, PersonIn);
 
 /// The workspace's person views.
 #[derive(Default)]
@@ -222,10 +234,10 @@ pub(super) struct PersonUi {
     /// The interned contexts: context key to person.
     contexts: HashMap<u64, Whom>,
     /// What each followed person is.
-    people: HashMap<Whom, Followed>,
+    pub(super) people: HashMap<Whom, Followed>,
     /// Whom the user opened since the last frame: the actor is told so, and
     /// told of any other view that it came back.
-    opened: HashSet<Whom>,
+    pub(super) opened: HashSet<Whom>,
     /// The state of each open view, by its panel and whom it shows.
     views: HashMap<(u64, Whom), View>,
     /// Draws the window each minute while a view shows somebody's time.
@@ -316,15 +328,15 @@ fn verified_text(verified: Verified, own: bool, name: Option<&str>) -> String {
     }
 }
 
-/// What the view says of somebody who is not a joined member.
-const fn membership_text(membership: Option<Membership>) -> &'static str {
-    match membership {
-        Some(Membership::Joined) => "Member",
-        Some(Membership::Invited) => "Invited",
-        Some(Membership::Asking) => "Asking to join",
-        Some(Membership::Left) => "Not in the room any more",
-        Some(Membership::Banned) => "Banned",
-        None => "Not known",
+/// What the view says of somebody who is not a joined member of `room`, the
+/// room it was opened from; nothing of anybody else (D443).
+fn membership_text(membership: Option<Membership>, room: &str) -> Option<String> {
+    match membership? {
+        Membership::Joined => None,
+        Membership::Invited => Some(format!("Invited to {room}")),
+        Membership::Asking => Some(format!("Asking to join {room}")),
+        Membership::Left => Some(format!("Not in {room} any more")),
+        Membership::Banned => Some(format!("Banned from {room}")),
     }
 }
 
@@ -338,7 +350,7 @@ fn shown_text(cut: &CutText) -> String {
 }
 
 /// The same on one line, for what stands in a line of its own.
-fn one_line(cut: &CutText) -> String {
+pub(super) fn one_line(cut: &CutText) -> String {
     plain_name(&shown_text(cut))
 }
 
@@ -393,8 +405,8 @@ impl Workspace {
     }
 
     /// Whom `user` names in panel `panel`, or whom the panel is on: the
-    /// person it shows, the member selected in it, or the sender of the
-    /// message selected in it.
+    /// person it shows, the member selected in it, the sender of the
+    /// invitation it shows, or the sender of the message selected in it.
     fn person_at(&self, panel: Option<u64>, user: Option<u64>) -> Result<Whom, &'static str> {
         let id = match panel {
             Some(raw) => self.panel_numbered(raw).ok_or("Refused: no such panel")?,
@@ -417,6 +429,16 @@ impl Workspace {
                 .selected_member(id.raw())
                 .map(|m| m.user)
                 .ok_or("Refused: no member selected")?;
+            Ok((account, PersonIn { room, user }))
+        } else if let PanelKind::Timeline(account, room) = self.panel_kind(id)
+            && self.not_joined_yet(account, room)
+        {
+            // An invitation's page has no messages, and is on its sender.
+            let sender = self.membership.invitation((account, room));
+            let user = sender
+                .ok_or("Refused: the panel names nobody")?
+                .inviter
+                .user;
             Ok((account, PersonIn { room, user }))
         } else {
             let (_, account, room, row) = self.find_message(Some(id.raw()), None)?;
@@ -472,45 +494,68 @@ impl Workspace {
             // A view that came back with the layout asked nothing; one the
             // user opens asks now, read or not.
             Some(Followed::Asked(Cause::Restored)) => {
-                self.ask_person(whom, Cause::Opened);
+                self.ask_person(whom, Cause::Opened, cx);
                 self.person
                     .people
                     .insert(whom, Followed::Asked(Cause::Opened));
             }
             Some(Followed::Read(details)) if details.profile_asked == Asked::No => {
-                self.ask_person(whom, Cause::Opened);
+                self.ask_person(whom, Cause::Opened, cx);
+                self.others_take_turns(whom, Cause::Opened, cx);
             }
             // The account may know them by now.
-            Some(Followed::Unknown) => self.follow_person(whom, Cause::Opened),
+            Some(Followed::Unknown) => self.follow_person(whom, Cause::Opened, cx),
             Some(Followed::Asked(_) | Followed::Read(_)) => {}
         }
     }
 
     /// Sends `command` to `account`'s actor; `false` where it has stopped.
-    fn tell_person(&self, account: usize, command: PersonCommand) -> bool {
+    pub(super) fn tell_person(&self, account: usize, command: PersonCommand) -> bool {
         self.accounts
             .get(account)
             .is_some_and(|m| m.handle.command(Command::Person(command)).is_ok())
     }
 
-    fn ask_person(&self, (account, person): Whom, cause: Cause) -> bool {
+    /// Has the view's own account ask, at once: the user just pressed a key or
+    /// a button for it. The others' turns keep their distance from it (D332).
+    fn ask_person(&mut self, whom: Whom, cause: Cause, cx: &mut Context<'_, Self>) -> bool {
+        let (account, person) = whom;
+        self.note_turn(account, cx);
         self.tell_person(account, PersonCommand::Ask { person, cause })
     }
 
     /// Has the account follow `whom`, from the start.
-    fn follow_person(&mut self, whom: Whom, cause: Cause) {
+    fn follow_person(&mut self, whom: Whom, cause: Cause, cx: &mut Context<'_, Self>) {
         let (account, person) = whom;
+        if cause != Cause::Restored {
+            self.note_turn(account, cx);
+        }
         // A stopped actor answers nothing, and the view goes on waiting.
         let _stopped = self.tell_person(account, PersonCommand::Open { person, cause });
         self.person.people.insert(whom, Followed::Asked(cause));
     }
 
     /// Forgets the people account `index` showed, which left the window, with
-    /// their profiles and devices.
+    /// their profiles and devices, and what it knew of those other accounts
+    /// show.
     pub(super) fn forget_person_account(&mut self, index: usize) {
         self.person.people.retain(|whom, _| whom.0 != index);
         self.person.opened.retain(|whom| whom.0 != index);
         self.person.views.retain(|(_, whom), _| whom.0 != index);
+        self.forget_looks_of(index);
+    }
+
+    /// Has account `index`'s actor, which is another than before, follow the
+    /// people shown of it. It reads its own store and asks the homeserver
+    /// for nothing.
+    pub(super) fn people_again(&self, index: usize) {
+        for (account, person) in self.person.people.keys().filter(|whom| whom.0 == index) {
+            let open = PersonCommand::Open {
+                person: *person,
+                cause: Cause::Restored,
+            };
+            let _sent = self.tell_person(*account, open);
+        }
     }
 
     /// Follows everybody a person view shows, and stops following those none
@@ -550,9 +595,10 @@ impl Workspace {
             } else {
                 Cause::Restored
             };
-            self.follow_person(*whom, cause);
+            self.follow_person(*whom, cause, cx);
         }
         self.person.opened.clear();
+        self.reconcile_looks();
         self.reconcile_clock(cx);
     }
 
@@ -591,12 +637,32 @@ impl Workspace {
         event: PersonEvent,
         cx: &mut Context<'_, Self>,
     ) {
-        let PersonEvent::Read { person, details } = event;
-        if let Some(held) = self.person.people.get_mut(&(account, person)) {
-            *held = details.map_or(Followed::Unknown, Followed::Read);
-            self.data_revision += 1;
-            cx.notify();
+        let (person, details) = match event {
+            PersonEvent::Read { person, details } => (person, details),
+            PersonEvent::Looked { who, seen } => {
+                self.person_looked(account, who, seen);
+                return cx.notify();
+            }
+        };
+        let whom = (account, person);
+        let Some(held) = self.person.people.get_mut(&whom) else {
+            return;
+        };
+        let asked = details.as_ref().map(|details| details.devices_asked);
+        let before = std::mem::replace(held, details.map_or(Followed::Unknown, Followed::Read));
+        self.reconcile_looks();
+        self.share(whom);
+        // Only now is it known who the other accounts are asked about, and
+        // which devices have no name.
+        if matches!(before, Followed::Asked(Cause::Opened)) {
+            self.others_take_turns(whom, Cause::Opened, cx);
         }
+        let ran = matches!(&before, Followed::Read(d) if d.devices_asked == Asked::Running);
+        if ran && self.keys_answered(whom, asked) {
+            self.others_take_turns(whom, Cause::KeysAsked, cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// What the account knows of `whom`, once its actor said.
@@ -671,11 +737,16 @@ impl Workspace {
         };
         if running == Asked::Running {
             self.say("Refused: the homeserver has not answered yet", cx);
-        } else if self.ask_person(whom, cause) {
+        } else if self.ask_person(whom, cause, cx) {
+            if devices {
+                self.await_keys(whom);
+            } else {
+                self.others_take_turns(whom, cause, cx);
+            }
             self.status = None;
             cx.notify();
         } else {
-            self.say("Refused: the account has stopped", cx);
+            self.say("Refused: the account is not connected", cx);
         }
     }
 
@@ -755,36 +826,47 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The rooms person view `panel` draws, in order.
-    fn drawn_rooms<'a>(&self, key: (u64, Whom), details: &'a PersonDetails) -> &'a [MutualRoom] {
+    /// The rooms and then the spaces person view `key` draws, in order, and
+    /// how many of them are rooms.
+    fn drawn_shared(&self, key: (u64, Whom)) -> (Vec<&Shared>, usize) {
+        let Some(with) = self.shared_with(key.1) else {
+            return (Vec::new(), 0);
+        };
         let all = self.person.views.get(&key).is_some_and(|view| view.rooms);
         let most = if all { usize::MAX } else { FIRST };
-        details.mutual.get(..most).unwrap_or(&details.mutual)
+        let rooms = with.rooms.iter().take(most);
+        let drawn: Vec<&Shared> = rooms.chain(with.spaces.iter().take(most)).collect();
+        (drawn, with.rooms.len().min(most))
     }
 
-    /// The selected room among those drawn.
-    fn selected_mutual(&self, key: (u64, Whom), details: &PersonDetails) -> Option<usize> {
+    /// The selected room or space among those drawn.
+    fn selected_mutual(&self, key: (u64, Whom)) -> Option<usize> {
         let selected = self.person.views.get(&key)?.selected?;
-        self.drawn_rooms(key, details)
-            .iter()
-            .position(|r| r.room == selected)
+        let (drawn, _) = self.drawn_shared(key);
+        drawn.iter().position(|shared| shared.number == selected)
+    }
+
+    /// The account `shared` opens as from person view `key`.
+    fn mutual_opens_as(&self, key: (u64, Whom), shared: &Shared) -> usize {
+        let view = self.person.views.get(&key);
+        shared.opens_as(view.and_then(|v| v.chosen.get(&shared.number).copied()))
     }
 
     /// `person::SelectNextRoom` and `SelectPreviousRoom`.
     pub(super) fn step_mutual(&mut self, step: Step, cx: &mut Context<'_, Self>) {
-        let Some((panel, whom, details)) = self.chosen_person(cx) else {
+        let Some((panel, whom, _)) = self.chosen_person(cx) else {
             return;
         };
         let key = (panel, whom);
-        let drawn = self.drawn_rooms(key, &details);
+        let (drawn, _) = self.drawn_shared(key);
         let at = self
-            .selected_mutual(key, &details)
+            .selected_mutual(key)
             .and_then(|at| u32::try_from(at).ok());
         let next = u32::try_from(drawn.len())
             .ok()
             .and_then(|len| move_selection(at, len, step))
             .and_then(|at| drawn.get(usize::try_from(at).ok()?))
-            .map(|room| room.room);
+            .map(|shared| shared.number);
         let Some(next) = next else {
             return self.say("Refused: no room is listed", cx);
         };
@@ -796,35 +878,86 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `person::OpenRoom`: opens a room both are in, through the panel's
-    /// account.
+    /// `person::NextAccount`: has the selected room open as the next of the
+    /// accounts in it.
+    pub(super) fn next_mutual_account(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((panel, whom, _)) = self.chosen_person(cx) else {
+            return;
+        };
+        let key = (panel, whom);
+        let next = self.selected_mutual(key).and_then(|at| {
+            let (drawn, _) = self.drawn_shared(key);
+            let shared = drawn.get(at)?;
+            let now = self.mutual_opens_as(key, shared);
+            let next = next_account(&shared.accounts(), now).filter(|next| *next != now);
+            Some((shared.number, next))
+        });
+        match next {
+            None => self.say("Refused: no room selected", cx),
+            Some((_, None)) => self.say("Refused: no other account of yours is in it", cx),
+            Some((number, Some(next))) => {
+                if let Some(view) = self.person.views.get_mut(&key) {
+                    view.chosen.insert(number, next);
+                }
+                self.status = None;
+                self.data_revision += 1;
+                cx.notify();
+            }
+        }
+    }
+
+    /// `person::OpenRoom`: opens a room or a space the person shares with an
+    /// account of the profile, as the account at position `account`, or as
+    /// the one its outlined badge names.
     pub(super) fn open_mutual(
         &mut self,
-        room: Option<u64>,
+        (room, account): (Option<u64>, Option<usize>),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some((panel, whom, details)) = self.chosen_person(cx) else {
+        let Some((panel, whom, _)) = self.chosen_person(cx) else {
             return;
         };
-        let room = match room {
-            Some(room) => details.mutual.iter().map(|r| r.room).find(|r| r.0 == room),
+        let key = (panel, whom);
+        let shared = match room {
+            Some(room) => self.shared_with(whom).and_then(|with| {
+                let mut all = with.rooms.iter().chain(&with.spaces);
+                all.find(|shared| shared.number == room)
+            }),
             None => self
-                .selected_mutual((panel, whom), &details)
-                .and_then(|at| details.mutual.get(at))
-                .map(|r| r.room),
+                .selected_mutual(key)
+                .and_then(|at| self.drawn_shared(key).0.get(at).copied()),
         };
-        match room {
-            Some(room) => self.open_room(whom.0, room, OpenKind::Target, window, cx),
-            None => self.say("Refused: no room selected", cx),
+        let Some(shared) = shared else {
+            return self.say("Refused: no room selected", cx);
+        };
+        let account = match account {
+            Some(place) => place.checked_sub(1),
+            None => Some(self.mutual_opens_as(key, shared)),
+        };
+        let to = account.and_then(|account| {
+            let seen = shared.seen_by(account)?;
+            Some((account, seen.room, seen.space))
+        });
+        match to {
+            Some(to) => self.open_shared(to, window, cx),
+            None => self.say("Refused: that account is not in the room", cx),
         }
     }
 
     /// What `person::OpenRoom` would open is there.
     pub(super) fn mutual_selected(&self) -> bool {
+        self.focused_person()
+            .is_some_and(|key| self.selected_mutual(key).is_some())
+    }
+
+    /// `person::NextAccount` would change something.
+    pub(super) fn mutual_has_others(&self) -> bool {
         self.focused_person().is_some_and(|key| {
-            self.person_details(key.1)
-                .is_some_and(|details| self.selected_mutual(key, details).is_some())
+            let (drawn, _) = self.drawn_shared(key);
+            self.selected_mutual(key)
+                .and_then(|at| drawn.get(at))
+                .is_some_and(|shared| shared.ways.len() > 1)
         })
     }
 
@@ -909,7 +1042,7 @@ impl Workspace {
             .is_some_and(|m| m.handle.command(Command::Members(command)).is_ok());
         if !sent {
             self.set_chat(key, Chat::None);
-            return self.say("Refused: the account has stopped", cx);
+            return self.say("Refused: the account is not connected", cx);
         }
         cx.notify();
         let at = self.panel_at(self.layout.focused_panel());
@@ -939,7 +1072,9 @@ impl Workspace {
                     }
                     Ok(Ok(_) | Err(ChatError::NoChat)) => {}
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -991,9 +1126,15 @@ impl Workspace {
                 .as_ref()
                 .is_some_and(|p| !p.others.is_empty()),
             many_devices: details.devices.len() > FIRST,
-            many_rooms: details.mutual.len() > FIRST,
-            rooms: !self.drawn_rooms(key, details).is_empty(),
+            many_rooms: self.many_shared(key.1),
+            rooms: !self.drawn_shared(key).0.is_empty(),
         }
+    }
+
+    /// Whether more rooms or spaces are shared than are drawn at first.
+    fn many_shared(&self, whom: Whom) -> bool {
+        self.shared_with(whom)
+            .is_some_and(|with| with.rooms.len() > FIRST || with.spaces.len() > FIRST)
     }
 
     /// A person view's tab title.
@@ -1059,27 +1200,53 @@ impl Workspace {
                         )
                     }))
                     .child(self.person_facts(p, whom, details))
-                    .child(self.person_devices(p, details, view.is_some_and(|v| v.devices)))
+                    .child(self.person_devices(p, whom, details, view.is_some_and(|v| v.devices)))
                     .children(self.person_others(p, details, view.is_some_and(|v| v.fields)))
-                    .children(self.mutual_head(p, details)),
+                    .children(self.mutual_head(p, whom, details)),
             );
-        let selected = self.selected_mutual(key, details);
-        let drawn = self.drawn_rooms(key, details);
-        let rooms = drawn.iter().enumerate().map(|(at, room)| {
-            column().child(self.mutual_line(
-                p,
-                account,
-                room,
-                (at, drawn.len()),
-                selected == Some(at),
+        let selected = self.selected_mutual(key);
+        let (drawn, rooms) = self.drawn_shared(key);
+        let name = details.name.as_deref().map(plain_name);
+        let line = |(at, shared): (usize, &Shared)| {
+            let place = if at < rooms {
+                (at, rooms)
+            } else {
+                (at - rooms, drawn.len() - rooms)
+            };
+            let number = shared.number;
+            column().child(self.shared_line(
+                (PERSON_VIEW, p),
+                shared,
+                name.as_deref(),
+                place,
+                (
+                    selected == Some(at),
+                    self.mutual_opens_as(key, shared),
+                    whom.0,
+                ),
+                |account| {
+                    Box::new(actions::OpenRoom {
+                        room: Some(number),
+                        account,
+                    })
+                },
             ))
-        });
+        };
+        let mut lines: Vec<Div> = drawn.iter().copied().enumerate().map(line).collect();
+        let spaces = self.shared_with(whom).map_or(0, |with| with.spaces.len());
+        if spaces > 0 {
+            let head = self.person_heading(p, "spaces", "Spaces you share", Some(spaces));
+            lines.insert(rooms, column().pt(scaled(16.)).child(head));
+        }
+        // They stand after the one child of all the rest, the spaces after
+        // their heading.
+        let at = selected.map(|at| if at < rooms { at + 1 } else { at + 2 });
         let body = div()
             .id(SharedString::from(format!("person-{p}-body")))
             .pb(scaled(16.))
             .child(top)
-            .children(rooms)
-            .children((details.mutual.len() > FIRST).then(|| {
+            .children(lines)
+            .children(self.many_shared(whom).then(|| {
                 let all = view.is_some_and(|v| v.rooms);
                 column().pt(scaled(8.)).flex().child(self.info_button(
                     (PERSON_VIEW, p),
@@ -1089,10 +1256,10 @@ impl Workspace {
                     } else {
                         Icon::ChevronRight
                     },
-                    if all {
-                        "Show fewer rooms"
-                    } else {
-                        "Show all rooms"
+                    match (all, spaces > FIRST) {
+                        (true, _) => "Show fewer rooms",
+                        (false, false) => "Show all rooms",
+                        (false, true) => "Show all rooms and spaces",
                     },
                     Box::new(actions::ToggleRooms),
                 ))
@@ -1102,8 +1269,7 @@ impl Workspace {
             div().flex_grow(1.).min_h_0(),
             body,
         )
-        // The rooms stand after the one child of all the rest.
-        .follow(selected.map(|at| at + 1));
+        .follow(at);
         let body = match self.person.scroll_of(p, account, person) {
             Some(handle) => body.track(handle),
             None => body,
@@ -1130,14 +1296,18 @@ impl Workspace {
         text: impl Into<SharedString>,
     ) -> gpui::Stateful<Div> {
         let text = text.into();
+        self.person_status(p, part, text.clone()).child(text)
+    }
+
+    /// The same without its words, of which a screen reader hears `label`.
+    fn person_status(&self, p: u64, part: &str, label: SharedString) -> gpui::Stateful<Div> {
         div()
             .id(SharedString::from(format!("person-{p}-{part}")))
             .role(Role::Status)
-            .aria_label(text.clone())
+            .aria_label(label)
             .accessibility_id(format!("kyubi.panel.{PERSON_VIEW}.{p}.{part}"))
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
-            .child(text)
     }
 
     /// The heading of a part, with how many it lists.
@@ -1254,7 +1424,11 @@ impl Workspace {
                 .role(Role::Button)
                 .aria_label(words)
                 .cursor_pointer()
-                .tooltip(self.key_tip(Words::say(words), Some(p), Box::new(actions::ViewPicture)))
+                .key_tipped(self.badge_tip(
+                    Words::say(words),
+                    Some(p),
+                    Box::new(actions::ViewPicture),
+                ))
                 .pressable(
                     format!("{id}.picture"),
                     crate::a11y::click_handler(Some(p), Box::new(actions::ViewPicture)),
@@ -1275,11 +1449,6 @@ impl Workspace {
             .identity(Element::TimelineNames, details.face.seed)
             .unwrap_or(t.text);
         let profile = details.profile.as_deref();
-        // The profile's own name, where the room shows another.
-        let elsewhere = profile
-            .and_then(|profile| profile.name.as_ref())
-            .map(one_line)
-            .filter(|own| name.as_ref().is_some_and(|name| name != own));
         let small = |part: &str, label: String, text: String| {
             div()
                 .id(SharedString::from(format!("person-{p}-{part}")))
@@ -1319,10 +1488,6 @@ impl Workspace {
                                     .into_any_element(),
                             }),
                     )
-                    .children(elsewhere.map(|own| {
-                        let text = format!("{own} in their profile");
-                        small("profile_name", text.clone(), text)
-                    }))
                     .children(profile.and_then(|p| p.pronouns.as_ref()).map(|pronouns| {
                         let text = one_line(pronouns);
                         small("pronouns", format!("Pronouns: {text}"), text)
@@ -1431,11 +1596,23 @@ impl Workspace {
             .accounts
             .get(account)
             .map_or_else(String::new, |a| a.room_name(person.room));
-        let role = match details.role {
-            Some((role, power)) => role_text(role, power),
-            None => membership_text(details.membership).to_owned(),
-        };
+        let membership = membership_text(details.membership, &room);
         let time = Self::person_time(details);
+        let through = self
+            .accounts
+            .get(account)
+            .filter(|_| self.several_accounts())
+            .map(|model| {
+                let ids: Vec<&str> = model.drawn_id().into_iter().collect();
+                let drawn = id_text(model.name(Reader::Eye).to_owned(), &ids);
+                let said = model.name(Reader::Tree);
+                self.info_line_of(
+                    (PERSON_VIEW, p),
+                    "account",
+                    ("Trust and actions through", said),
+                    drawn,
+                )
+            });
         div()
             .flex()
             .flex_col()
@@ -1445,8 +1622,11 @@ impl Workspace {
                 "Verification",
                 verified_text(details.verified, details.own, details.name.as_deref()),
             ))
-            .child(self.info_line((PERSON_VIEW, p), "role", "Role", role))
-            .child(self.info_line((PERSON_VIEW, p), "room", "In the room", room))
+            .children(through)
+            .children(
+                membership
+                    .map(|text| self.info_line((PERSON_VIEW, p), "membership", "Membership", text)),
+            )
             .children(time.map(|time| self.info_line((PERSON_VIEW, p), "time", "Their time", time)))
     }
 
@@ -1458,7 +1638,7 @@ impl Workspace {
     }
 
     /// The devices the account knows of.
-    fn person_devices(&self, p: u64, details: &PersonDetails, all: bool) -> Div {
+    fn person_devices(&self, p: u64, whom: Whom, details: &PersonDetails, all: bool) -> Div {
         let note = match details.devices_asked {
             Asked::Running => Some("Asking for the devices"),
             Asked::Failed | Asked::Missing => Some("The homeserver did not say which devices"),
@@ -1468,6 +1648,18 @@ impl Workspace {
             }
             Asked::No | Asked::Answered => None,
         };
+        let names = self.names_note(whom, details).map(|(text, account)| {
+            let ids: Vec<&str> = self
+                .accounts
+                .get(account)
+                .and_then(|model| model.drawn_id())
+                .into_iter()
+                .collect();
+            let Text { drawn, label } = text;
+            self.person_status(p, "device_names", label.into())
+                .py(scaled(4.))
+                .child(id_text(drawn, &ids))
+        });
         let most = if all { usize::MAX } else { FIRST };
         let drawn = details.devices.get(..most).unwrap_or(&details.devices);
         div()
@@ -1475,11 +1667,12 @@ impl Workspace {
             .flex_col()
             .child(self.person_heading(p, "devices", "Devices", Some(details.devices.len())))
             .children(note.map(|note| self.person_note(p, "devices_state", note).py(scaled(4.))))
+            .children(names)
             .children(
                 drawn
                     .iter()
                     .enumerate()
-                    .map(|(at, device)| self.device_line(p, at, device)),
+                    .map(|(at, device)| self.device_line(p, whom, (at, device))),
             )
             .child(
                 div()
@@ -1519,9 +1712,9 @@ impl Workspace {
 
     /// One device: its name, its ID, and whether it reads what the account
     /// sends. The ID is drawn, and in no label (D92).
-    fn device_line(&self, p: u64, at: usize, device: &DeviceOf) -> AnyElement {
+    fn device_line(&self, p: u64, whom: Whom, (at, device): (usize, &DeviceOf)) -> AnyElement {
         let t = &self.tokens;
-        let name = device.name.as_ref().map(one_line);
+        let name = self.device_name(whom, device).map(|(name, _)| name);
         let name = name.unwrap_or_else(|| "Device without a name".to_owned());
         let name = if device.this {
             format!("{name} (this device)")
@@ -1642,94 +1835,36 @@ impl Workspace {
         )
     }
 
-    /// The heading over the rooms both are in; none for the account's own
-    /// user.
-    fn mutual_head(&self, p: u64, details: &PersonDetails) -> Option<Div> {
+    /// The heading over the shared rooms, and how far asking for them got;
+    /// none for the account's own user.
+    fn mutual_head(&self, p: u64, whom: Whom, details: &PersonDetails) -> Option<Div> {
         if details.own {
             return None;
         }
-        let note = match details.mutual_asked {
-            Asked::Running => Some("Asking for rooms this device has not read"),
-            Asked::Failed => Some("The homeserver did not say which others there are"),
-            _ if details.mutual.is_empty() => Some("No room that this account knows of"),
-            // A restored view shows what the store has read so far (D441).
-            Asked::No => Some("Those this device has read; there may be more"),
-            _ => None,
-        };
+        let note = self.shared_note(whom, details);
+        let count = self.shared_with(whom).map_or(0, |with| with.rooms.len());
         Some(
             div()
-                .child(self.person_heading(
-                    p,
-                    "rooms",
-                    "Rooms you are both in",
-                    Some(details.mutual.len()),
-                ))
+                .child(self.person_heading(p, "rooms", "Rooms you share", Some(count)))
                 .children(note.map(|note| self.person_note(p, "rooms_state", note).py(scaled(4.)))),
         )
     }
 
-    /// One room both are in.
-    fn mutual_line(
-        &self,
-        p: u64,
-        account: usize,
-        room: &MutualRoom,
-        (at, of): (usize, usize),
-        selected: bool,
-    ) -> AnyElement {
-        let t = &self.tokens;
-        let name = if room.name.is_empty() {
-            "A room without a name".to_owned()
-        } else {
-            plain_name(&room.name)
-        };
-        let open = actions::OpenRoom {
-            room: Some(room.room.0),
-        };
-        div()
-            .id(SharedString::from(format!(
-                "person-{p}-room-{}",
-                room.room.0
-            )))
-            .debug_selector(|| format!("person-{p}-room-{}", room.room.0))
-            .role(Role::ListItem)
-            .aria_label(name.clone())
-            // The keys stay on the panel; a screen reader hears the room.
-            .when(selected, StatefulInteractiveElement::aria_active_descendant)
-            .aria_selected(selected)
-            .aria_position_in_set(at + 1)
-            .aria_size_of_set(of)
-            .pressable(
-                format!("kyubi.panel.{PERSON_VIEW}.{p}.room.{}", room.room.0),
-                crate::a11y::click_handler(Some(p), Box::new(open)),
-            )
-            .cursor_pointer()
-            .px(scaled(6.))
-            .py(scaled(5.))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(10.))
-            .rounded(RADIUS_CONTROL)
-            .when(selected, |d| d.bg(t.selection))
-            .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .child(self.room_avatar(
-                account,
-                room.room,
-                room.face,
-                &name,
-                24.,
-                Element::RoomListAvatar,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(scaled(12.5))
-                    .child(crate::emoji::text(name)),
-            )
-            .into_any_element()
+    /// A shared room or space of person view `key`, for a snapshot.
+    fn shared_snap(&self, key: (u64, Whom), shared: &Shared, name: Option<&str>) -> PersonRoomSnap {
+        let role = shared.role();
+        PersonRoomSnap {
+            room: shared.number,
+            name: shared.name(),
+            account: self.mutual_opens_as(key, shared) + 1,
+            accounts: shared.accounts().iter().map(|at| at + 1).collect(),
+            nick: shared.nick(name),
+            role: role.map(|there| there.role.name()),
+            power: role.and_then(|there| match there.power {
+                Power::Creator => None,
+                Power::Level(level) => Some(level),
+            }),
+        }
     }
 
     /// A person view's view model.
@@ -1744,6 +1879,12 @@ impl Workspace {
         let details = self.person_details(whom);
         let profile = details.and_then(|d| d.profile.as_deref());
         let view = self.person.views.get(&key);
+        let name = details.and_then(|d| d.name.as_deref()).map(plain_name);
+        let list = |shared: &[Shared]| -> Vec<PersonRoomSnap> {
+            let snap = |shared| self.shared_snap(key, shared, name.as_deref());
+            shared.iter().map(snap).collect()
+        };
+        let with = self.shared_with(whom);
         Some(ModelSnap::Person {
             account: account + 1,
             account_label: model.label.clone(),
@@ -1765,7 +1906,6 @@ impl Workspace {
                 .map(|banner| self.previews.peek((account, person.room, banner))),
             verified: details.map(|d| d.verified.name()),
             membership: details.and_then(|d| d.membership).map(Membership::name),
-            role: details.and_then(|d| d.role).map(|(role, _)| role.name()),
             profile: details.map(|d| d.profile_asked.name()),
             profile_name: profile.and_then(|f| f.name.as_ref()).map(shown_text),
             status: profile.and_then(status_line),
@@ -1778,7 +1918,7 @@ impl Workspace {
                 d.devices
                     .iter()
                     .map(|device| PersonDeviceSnap {
-                        name: device.name.as_ref().map(shown_text),
+                        name: self.device_name(whom, device).map(|(name, _)| name),
                         reads: reads_name(device.reads),
                         this: device.this,
                     })
@@ -1786,20 +1926,18 @@ impl Workspace {
             }),
             devices_followed: details.is_some_and(|d| d.devices_followed),
             devices_asked: details.map(|d| d.devices_asked.name()),
-            rooms: details.map_or_else(Vec::new, |d| {
-                d.mutual
-                    .iter()
-                    .map(|room| PersonRoomSnap {
-                        room: room.room.0,
-                        name: room.name.clone(),
-                    })
-                    .collect()
-            }),
+            names_through: details
+                .and_then(|d| self.names_through(whom, d))
+                .map(|account| account + 1),
+            rooms: with.map_or_else(Vec::new, |with| list(&with.rooms)),
+            spaces: with.map_or_else(Vec::new, |with| list(&with.spaces)),
             rooms_asked: details.map(|d| d.mutual_asked.name()),
-            selected: details
-                .and_then(|d| Some((d, self.selected_mutual(key, d)?)))
-                .and_then(|(d, at)| d.mutual.get(at))
-                .map(|room| room.room.0),
+            rooms_note: details
+                .filter(|d| !d.own)
+                .and_then(|d| self.shared_note(whom, d)),
+            selected: self
+                .selected_mutual(key)
+                .and_then(|at| self.drawn_shared(key).0.get(at).map(|s| s.number)),
             chat: self.person_chat_asking(panel.raw()).then(|| ChatAskSnap {
                 member: person.user.0,
                 text: CHAT_ASK.to_owned(),

@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use eyeball_im::VectorDiff;
 use gpui::{
     BorrowAppContext as _, Entity, KeyBindingContextPredicate, TestAppContext, VisualTestContext,
     px,
@@ -21,6 +22,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::quiet::{MessageNotifies, QuietCommand, RoomNotifies};
 use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
+use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::KeymapPreset;
@@ -46,6 +48,7 @@ use crate::settings::SettingsGlobal;
 const UNLISTED: &[(&str, &[&str])] = &[
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
+    ("profile::ConnectSelectedNow", &["profile::ConnectNow"]),
     ("workspace::RenameLayout", &["workspace::OpenLayout"]),
     ("workspace::DeleteLayout", &["workspace::OpenLayout"]),
     ("layouts::SaveNew", &["workspace::SaveLayout"]),
@@ -73,6 +76,12 @@ const UNLISTED: &[(&str, &[&str])] = &[
     // The window before the first one, which has no palette (D392).
     ("unlock::Submit", &[]),
     ("unlock::Quit", &[]),
+    ("unlock::Back", &[]),
+    ("unlock::AddKeyFile", &[]),
+    ("unlock::ForgetKeyFiles", &[]),
+    ("unlock::AddNewKeyFile", &[]),
+    ("unlock::ForgetNewKeyFiles", &[]),
+    ("unlock::StartOver", &[]),
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),
@@ -82,6 +91,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("leave_room::Cancel", &[]),
     ("rooms::Confirm", &[]),
     ("rooms::Cancel", &[]),
+    ("reason::Focus", &[]),
+    ("reason::Leave", &[]),
     ("notifications::SelectNext", &[]),
     ("notifications::SelectPrev", &[]),
     ("notifications::SelectFirst", &[]),
@@ -91,7 +102,15 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("notifications::CancelMarkAll", &[]),
     ("notifications::NextFilter", &["notifications::SetFilter"]),
     ("notifications::PrevFilter", &["notifications::SetFilter"]),
+    ("privacy::SelectNext", &[]),
+    ("privacy::SelectPrev", &[]),
+    ("privacy::SelectFirst", &[]),
+    ("privacy::SelectLast", &[]),
+    ("privacy::NextFilter", &["privacy::SetFilter"]),
+    ("privacy::PrevFilter", &["privacy::SetFilter"]),
     ("navigator::OpenNthRoom", &["navigator::FindRoom"]),
+    ("navigator::OpenNextRoom", &["navigator::FindRoom"]),
+    ("navigator::OpenPrevRoom", &["navigator::FindRoom"]),
     ("navigator::FocusFilter", &["navigator::FindRoom"]),
     ("timeline::React", &["timeline::PickReaction"]),
     ("tab_group::FocusNext", &["workspace::FocusGroup"]),
@@ -113,6 +132,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("switcher::OpenTab", &[]),
     ("switcher::OpenRight", &[]),
     ("switcher::OpenBelow", &[]),
+    ("forward::Tick", &[]),
+    ("forward::TickBack", &[]),
+    ("forward::Clear", &[]),
+    ("forward::Send", &[]),
     ("palette::Close", &[]),
     ("palette::SelectNext", &[]),
     ("palette::SelectPrev", &[]),
@@ -142,6 +165,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("timeline::PageUp", &[]),
     ("composer::Send", &[]),
     ("composer::Leave", &[]),
+    ("composer::LeaveDown", &[]),
+    ("composer::LeaveUp", &[]),
     ("composer::NextCompletion", &[]),
     ("composer::PrevCompletion", &[]),
     ("composer::Complete", &[]),
@@ -176,8 +201,17 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("media_viewer::PanRight", &[]),
     ("media_viewer::PanUp", &[]),
     ("media_viewer::PanDown", &[]),
+    ("media_viewer::PageUp", &[]),
+    ("media_viewer::PageDown", &[]),
+    ("media_viewer::HalfPageUp", &[]),
+    ("media_viewer::HalfPageDown", &[]),
+    ("media_viewer::Top", &[]),
+    ("media_viewer::Bottom", &[]),
+    ("media_viewer::CopyText", &[]),
+    ("media_viewer::ToggleSource", &[]),
     ("media_viewer::Save", &[]),
     ("media_viewer::Retry", &[]),
+    ("media_viewer::ShowDetails", &[]),
     ("media_viewer::Close", &[]),
     ("source::ScrollDown", &[]),
     ("source::ScrollUp", &[]),
@@ -185,7 +219,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("source::ScrollToBottom", &[]),
     ("message_text::Copy", &[]),
     ("message_text::Close", &[]),
-    ("reactions::Close", &["timeline::ShowReactions"]),
+    (
+        "reactions::Close",
+        &["timeline::ShowReactions", "timeline::ShowEmoji"],
+    ),
     ("reactions::ScrollDown", &[]),
     ("reactions::ScrollUp", &[]),
     ("pooled_row::Continue", &[]),
@@ -229,6 +266,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("room::CancelStartDm", &[]),
     ("invite_dialog::Send", &[]),
     ("invite_dialog::Cancel", &[]),
+    ("invite_dialog::NextField", &[]),
     ("report_dialog::Send", &[]),
     ("report_dialog::Cancel", &[]),
     ("broadcast::SelectNext", &[]),
@@ -274,8 +312,22 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("account_removal::Confirm", &[]),
     ("account_removal::ConfirmKeyLoss", &[]),
     ("account_removal::SetUpRecoveryFirst", &[]),
-    ("account_removal::KeepSettings", &[]),
     ("account_removal::Cancel", &[]),
+    ("account::Edit", &["workspace::OpenAccountManager"]),
+    ("account_manager::RemoveAccount", &["account::Remove"]),
+    ("account_connection::NextConnection", &[]),
+    ("account_connection::Submit", &[]),
+    ("account_connection::Cancel", &[]),
+    ("account_devices::SelectNext", &[]),
+    ("account_devices::SelectPrev", &[]),
+    ("account_devices::Close", &[]),
+    ("account_deed::Confirm", &[]),
+    ("account_deed::SendPassword", &[]),
+    ("account_deed::ToggleErase", &[]),
+    ("account_deed::OpenPage", &[]),
+    ("account_deed::CopyPage", &[]),
+    ("account_deed::ForgetHere", &[]),
+    ("account_deed::Cancel", &[]),
     ("device_rename::Continue", &[]),
     ("device_rename::Generate", &[]),
     ("device_rename::Submit", &[]),
@@ -386,7 +438,7 @@ const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
 
 /// The media viewer closes as the palette opens, so the palette is never
 /// asked what works in it.
-const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input";
+const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input && !link_asking";
 
 /// Whether `when` holds in every context `context` does. GPUI's
 /// `is_superset` never takes an alternative inside `context` apart, so a
@@ -444,6 +496,8 @@ enum From {
     NoAccount,
     /// A room open, its newest message selected.
     Message,
+    /// The same of a thread.
+    Thread,
     /// The composer.
     Composer,
     /// A room open with its member list focused.
@@ -461,7 +515,7 @@ enum From {
 }
 
 /// An account actor that counts what it is asked, and answers only what
-/// notifies.
+/// notifies and what a room sets.
 struct Counting {
     acct: AcctId,
     asked: Arc<AtomicUsize>,
@@ -481,13 +535,18 @@ impl AccountHandle for Counting {
                     event: None,
                     own: false,
                     rule: PushRule::Notifies,
+                    level: None,
                 }));
             }
             Command::Quiet(QuietCommand::Room { done, .. }) => {
                 let _answered = done.send(Some(RoomNotifies {
                     push: RoomPush::Every,
+                    level: None,
                     settings: None,
                 }));
+            }
+            Command::ReportRoomSettings { done, .. } | Command::ChangeRoomSettings { done, .. } => {
+                let _answered = done.send(Ok(()));
             }
             _ => {}
         }
@@ -555,7 +614,7 @@ fn window_at(
     cx.run_until_parked();
     let room = matches!(
         from,
-        From::Message | From::Composer | From::Members | From::Manage
+        From::Message | From::Thread | From::Composer | From::Members | From::Manage
     );
     if room {
         workspace.update_in(cx, |ws, window, cx| {
@@ -566,6 +625,7 @@ fn window_at(
     }
     match from {
         From::NoAccount | From::Message => {}
+        From::Thread => open_thread(&workspace, cx),
         From::Composer => cx.dispatch_action(FocusComposer),
         From::Members => cx.dispatch_action(super::members_actions::FocusMembers),
         From::Manage => cx.dispatch_action(super::manage_actions::Open),
@@ -591,6 +651,29 @@ fn window_at(
     }
     cx.run_until_parked();
     (workspace, asked, cx)
+}
+
+/// Opens a thread with the open room's messages, the newest selected.
+fn open_thread(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    let (room, thread) = (RoomKey(1), ThreadKey(7));
+    let newest = workspace.update_in(cx, |ws, window, cx| {
+        let values = ws.accounts[0].timelines[&room].clone();
+        let newest = values.iter().map(|row| row.key.0).max();
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, room, thread, window, cx);
+        let diffs = vec![VectorDiff::Reset { values }];
+        let event = ThreadEvent::Timeline {
+            room,
+            thread,
+            diffs,
+        };
+        ws.threads.apply(0, event);
+        cx.notify();
+        newest
+    });
+    cx.run_until_parked();
+    let row = newest.expect("the room has messages");
+    cx.dispatch_action(super::threads::actions::SelectRow { row });
 }
 
 /// Opens the palette and gives its entries' IDs.
@@ -629,6 +712,18 @@ const REFUSED: &[(&str, &str)] = &[
     (
         "timeline::CopyPermalink",
         "the fixture's actor answers nothing",
+    ),
+    (
+        "notifications::Levels.0",
+        "the fixture has no report of a room's settings; `quiet_tests` has",
+    ),
+    (
+        "account::Pause.0",
+        "the fixture has no account manager; `pausing_tests` has",
+    ),
+    (
+        "account::Pause.1",
+        "the fixture has no account manager; `pausing_tests` has",
     ),
 ];
 
@@ -686,6 +781,7 @@ macro_rules! every_entry_does_something {
 every_entry_does_something! {
     every_entry_does_something_without_an_account: From::NoAccount;
     every_entry_does_something_from_a_message: From::Message;
+    every_entry_does_something_from_a_thread: From::Thread;
     every_entry_does_something_from_the_composer: From::Composer;
     every_entry_does_something_from_the_members: From::Members;
     every_entry_does_something_from_the_manage_view: From::Manage;
@@ -766,7 +862,13 @@ fn a_word_lists_only_the_commands_that_have_it(cx: &mut TestAppContext) {
     let (workspace, _, cx) = window_at(From::Message, cx);
     assert_eq!(
         titles(&workspace, "logs", cx),
-        ["Open the log", "Open accounts", "Add an account"]
+        [
+            "Open the log",
+            "Show or hide the log",
+            "Hide the log button in the status bar",
+            "Open accounts",
+            "Add an account"
+        ]
     );
     // Not each command whose action is `workspace::`.
     let found = titles(&workspace, "space", cx);

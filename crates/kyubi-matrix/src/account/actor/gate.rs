@@ -24,7 +24,9 @@ use tracing::Instrument as _;
 use super::space_settings::SpaceWatch;
 use super::{AccountEvent, Actor, Stepped};
 use crate::account::facts::{self, SendType, ServerFactsData};
+use crate::account::levels::{LevelWatch, Levels};
 use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSettingsLookups};
+use crate::account::rows::Keys;
 use crate::account::rows::RoomKey;
 use crate::account::services::{ServiceCtx, ServiceStart};
 use crate::log_events;
@@ -129,6 +131,8 @@ pub(super) struct GateInputs {
     refresh: watch::Sender<u64>,
     /// The watch of a setting in every space (D450).
     spaces: Option<SpaceWatch>,
+    /// The watch of every room's notification level (D500).
+    levels: Option<LevelWatch>,
 }
 
 impl GateInputs {
@@ -149,12 +153,32 @@ impl GateInputs {
             lookups: lookups.map(|l| (acct.to_string(), l)),
             refresh: watch::Sender::new(0),
             spaces: None,
+            levels: None,
         }
     }
 
     /// The settings changed: every room watch resolves its settings again.
     pub(super) fn refresh_room_settings(&self) {
         self.refresh.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    /// Watches the notification level of every joined room (D500).
+    pub(super) fn watch_levels(
+        &mut self,
+        levels: Levels,
+        keys: Keys,
+        events: mpsc::UnboundedSender<AccountEvent>,
+    ) {
+        let refresh = self.refresh.subscribe();
+        self.levels = Some(LevelWatch::start(levels, keys, events, refresh));
+    }
+
+    /// Reports the notification levels, if what was last reported is out of
+    /// date.
+    pub(super) async fn report_levels(&self) {
+        if let Some(watch) = &self.levels {
+            watch.report().await;
+        }
     }
 
     /// Keeps the inputs of a [`super::Command::RefreshServerFacts`].
@@ -203,6 +227,9 @@ impl GateInputs {
     /// Stops every service and every watch, when the actor stops.
     pub(super) async fn stop_all(&mut self) {
         if let Some(watch) = self.spaces.take() {
+            watch.stop().await;
+        }
+        if let Some(watch) = self.levels.take() {
             watch.stop().await;
         }
         let modules: Vec<&'static str> = self.services.keys().copied().collect();

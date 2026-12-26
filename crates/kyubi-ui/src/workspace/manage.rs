@@ -899,6 +899,14 @@ impl Workspace {
         }
     }
 
+    /// Has account `account`'s actor, which is another than before, follow
+    /// the rooms Manage panels show of it.
+    pub(super) fn manage_again(&self, account: usize) {
+        for (_, room) in self.manage.rooms.keys().filter(|(of, _)| *of == account) {
+            self.follow_manage(account, *room);
+        }
+    }
+
     /// Makes the state of every Manage panel that has none, follows the
     /// rooms they show, and forgets closed panels and rooms no panel shows.
     pub(super) fn reconcile_manage(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -1782,7 +1790,7 @@ impl Workspace {
             if let Some(state) = self.manage.panels.get_mut(&panel) {
                 state.saving = None;
             }
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         self.manage.pending += 1;

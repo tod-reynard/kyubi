@@ -82,9 +82,14 @@ impl ResetUi {
         self.report.as_ref().map_or(ResetStage::Idle, |r| r.stage)
     }
 
+    /// Whether a reset runs, as the core says of its stage (IR-10).
+    pub(super) fn running(&self) -> bool {
+        is_running(self.stage())
+    }
+
     /// Whether the account has said how a reset ended, and none runs since.
     pub(super) fn ended(&self) -> bool {
-        self.report.is_some() && !is_running(self.stage())
+        self.report.is_some() && !self.running()
     }
 
     /// What the reset says now: nothing before the first one.
@@ -211,7 +216,7 @@ impl Workspace {
     /// is its last device, so that the question names the ways that lose
     /// nothing; a read that failed counts as "there may be one" (IR-11).
     pub(in crate::workspace) fn ask_identity_reset(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(account) = self.focused_verification() else {
+        let Some(account) = self.acting_verification(cx) else {
             return;
         };
         let state = self.verification.accounts.entry(account).or_default();
@@ -226,7 +231,7 @@ impl Workspace {
         };
         let (done, answer) = key_loss_reply();
         if model.handle.command(Command::ReadKeyLoss { done }).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -253,7 +258,7 @@ impl Workspace {
     /// `verification::RenewRecoveryKey`: asks in the focused panel whether
     /// to replace the recovery key, where recovery is set up.
     pub(in crate::workspace) fn ask_new_recovery_key(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(account) = self.focused_verification() else {
+        let Some(account) = self.acting_verification(cx) else {
             return;
         };
         if self.may_renew_key() {
@@ -276,7 +281,7 @@ impl Workspace {
 
     /// `verification::ConfirmQuestion`: does what the focused panel asks.
     pub(in crate::workspace) fn confirm_question(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(account) = self.focused_verification() else {
+        let Some(account) = self.acting_verification(cx) else {
             return;
         };
         let asked = self
@@ -312,7 +317,7 @@ impl Workspace {
         by_user: ResetMove,
         cx: &mut Context<'_, Self>,
     ) {
-        if let Some(account) = self.focused_verification() {
+        if let Some(account) = self.acting_verification(cx) {
             self.send_reset(account, by_user, cx);
         }
     }
@@ -324,7 +329,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(account) = self.focused_verification() else {
+        let Some(account) = self.acting_verification(cx) else {
             return;
         };
         let field = self
@@ -354,7 +359,7 @@ impl Workspace {
             .command(Command::ResetIdentity { by_user, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -368,7 +373,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => this.command_failed(account, &format!("Refused: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -388,7 +393,7 @@ impl Workspace {
             .command(Command::RenewRecoveryKey { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }

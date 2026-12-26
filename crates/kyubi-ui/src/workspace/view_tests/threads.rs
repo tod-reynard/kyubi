@@ -30,6 +30,7 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::account::threads::{
     ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo, ThreadKey,
 };
+use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::send_as::SEND_WAITS;
@@ -119,6 +120,12 @@ impl AccountHandle for Recording {
                     Ok(())
                 };
                 let _answered = done.send(answer);
+            }
+            Command::Unread(UnreadCommand::Receipt { done, .. }) => {
+                let _answered = done.send(ReceiptAnswer {
+                    at: ReceiptAt::Never,
+                    newest: None,
+                });
             }
             Command::Receipts(ReceiptCommand::Permitted(permit)) => {
                 let acct = kyubi_core::key_pool::AcctId::new(self.acct.as_u128());
@@ -654,6 +661,72 @@ fn a_draft_typed_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
     assert_eq!(draft.as_deref(), Some("half a reply"), "the draft is kept");
 }
 
+/// The composer of a thread is left as a room's (D863): by `escape` for the
+/// newest message on screen, with nothing scrolled, and by `ctrl-up` for the
+/// newest there is; `g b` goes back to the one selected before.
+#[gpui::test]
+fn a_threads_composer_is_left_as_a_rooms(cx: &mut TestAppContext) {
+    let (handle, _heard, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 7);
+    let rows = ThreadEvent::Timeline {
+        room: RoomKey(1),
+        thread: ThreadKey(7),
+        diffs: vec![VectorDiff::Reset {
+            values: (1..=300).map(|k| message_row(k, false)).collect(),
+        }],
+    };
+    thread_event(&workspace, cx, rows);
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+    };
+    let selected = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).threads.selected_row(panel.raw()))
+            .map(|row| row.0)
+    };
+    let write = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, Workspace::focus_composer);
+        cx.run_until_parked();
+    };
+    let top = |cx: &mut VisualTestContext| {
+        let list = cx.update(|_, cx| workspace.read(cx).threads.list_of(panel.raw()).cloned());
+        let top = list.expect("the thread's list").logical_scroll_top();
+        (top.item_ix, top.offset_in_item)
+    };
+    let mac = crate::keymap::host_os() == gpui::OperatingSystem::Mac;
+    let up = if mac { "ctrl-alt-up" } else { "ctrl-up" };
+
+    write(cx);
+    press(cx, "escape");
+    assert_eq!(
+        selected(cx),
+        Some(300),
+        "at the end the newest is on screen"
+    );
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::SelectThreadRoot, panel.raw(), window, cx)
+        })
+        .expect("the root is selected");
+    cx.run_until_parked();
+    write(cx);
+    let before = top(cx);
+    press(cx, "escape");
+    let seen = selected(cx).expect("a message is selected");
+    assert!((2..100).contains(&seen), "{seen}");
+    assert_eq!(top(cx), before, "nothing scrolls");
+    press(cx, "g b");
+    assert_eq!(selected(cx), Some(1));
+    write(cx);
+    press(cx, up);
+    assert_eq!(selected(cx), Some(300));
+    press(cx, up);
+    assert_eq!(selected(cx), Some(299), "and from there by one");
+    press(cx, "g b");
+    assert_eq!(selected(cx), Some(1));
+}
+
 /// A thread panel draws its rows through a list that follows its thread's
 /// mirror through the core's calls, and reports whether it shows its
 /// newest row from that list: following its tail it does, and the focused
@@ -1106,7 +1179,8 @@ fn thread_rows_and_entries_are_selected_by_key(cx: &mut TestAppContext) {
     assert!(!refused(cx));
     cx.dispatch_action(SelectRow { row: 99 });
     cx.run_until_parked();
-    assert_eq!(selected(cx), Some(2), "no row 99");
+    // What a press or a script does next is for the row it named (B615).
+    assert_eq!(selected(cx), None, "no row 99");
     assert!(refused(cx));
 
     workspace

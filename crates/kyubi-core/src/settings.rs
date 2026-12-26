@@ -81,6 +81,10 @@ pub use media::{
 #[cfg(verus_only)]
 pub use media::spec_effective_autoload;
 pub use order::SafeOrder;
+// SR-3's order, by which the privacy audit compares a value with its
+// default (PD-8).
+#[cfg(verus_only)]
+pub use order::at_least_as_safe;
 pub use profile::{
     DEFAULT_PROFILE, ProfileCut, ProfileDecl, ProfileModel, ProfilePick, base_unread, pick_profile,
     profile_chain, profile_chain_cut,

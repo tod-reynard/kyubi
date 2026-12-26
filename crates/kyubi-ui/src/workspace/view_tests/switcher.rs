@@ -18,7 +18,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::rows::{Membership, RoomActivity, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 use super::super::{PanelKind, SettingsOf, Workspace};
 use crate::a11y::Pressables;
@@ -88,7 +88,7 @@ fn room(key: u64, name: &str, address: &str) -> RoomEntry {
 /// the keys.
 fn at_home(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
 ) -> (Entity<Workspace>, Asked, &mut VisualTestContext) {
     let asked = Asked::default();
     let handle = |account| -> Arc<dyn AccountHandle> {
@@ -461,11 +461,11 @@ fn enter_on_nothing_keeps_it_open(cx: &mut TestAppContext) {
     assert_eq!(listed(&workspace, cx), Some(Vec::new()));
 }
 
-/// The vim-like preset opens it with `space space` outside text, and with
+/// Vim's keys open it with `space space` outside text, and with
 /// `secondary-k` in text too.
 #[gpui::test]
-fn the_vim_like_preset_has_both_keys(cx: &mut TestAppContext) {
-    let (workspace, _, cx) = at_home(cx, KeymapPreset::VimLike);
+fn vims_keys_have_both(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = at_home(cx, Keymap::vim(KeymapPreset::Standard));
     press(cx, "secondary-k");
     assert!(listed(&workspace, cx).is_some());
     press(cx, "secondary-k");

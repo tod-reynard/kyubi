@@ -85,7 +85,7 @@ use kyubi_core::key_pool as policy;
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use matrix_sdk::Client;
 use matrix_sdk::deserialized_responses::{
-    TimelineEventKind, UnableToDecryptReason, VerificationLevel, VerificationState,
+    TimelineEvent, TimelineEventKind, UnableToDecryptReason, VerificationLevel, VerificationState,
 };
 use matrix_sdk::encryption::vodozemac::Ed25519PublicKey;
 use matrix_sdk::ruma::api::error::ErrorKind;
@@ -1334,6 +1334,34 @@ impl Seat {
         let _sent = self.asks.send(ask);
     }
 
+    /// Tells the asker that the account cannot decrypt `event`, a message
+    /// that a reply in `room` answers and no timeline has loaded: it is
+    /// seen as a row of a timeline is ([`Self::report`]).
+    pub(crate) fn report_undecryptable(&self, room: &RoomId, event: &TimelineEvent) {
+        let (Some(event_id), Some(sender)) = (event.event_id(), event.sender()) else {
+            return;
+        };
+        let session = match &event.kind {
+            TimelineEventKind::UnableToDecrypt { utd_info, .. } => utd_info.session_id.clone(),
+            TimelineEventKind::Decrypted(_) | TimelineEventKind::PlainText { .. } => None,
+        };
+        let _sent = self.asks.send(Ask::Seen {
+            room: room.to_owned(),
+            event: event_id.to_owned(),
+            session,
+            sender,
+            raw: Some(event.raw().clone().cast_unchecked()),
+        });
+    }
+
+    /// Tells the asker that `event`, reported before, is undecryptable no
+    /// longer.
+    pub(crate) fn report_decrypted(&self, event: &EventId) {
+        let _sent = self.asks.send(Ask::Decrypted {
+            event: event.to_owned(),
+        });
+    }
+
     /// The account's actor stopped: the pool feeds the core's record a
     /// stop and does what its step says (KS-39, KS-40). The account is no
     /// longer a candidate, its key stream is no longer live, its own rows
@@ -1815,6 +1843,22 @@ async fn read_own(
         Ok(event) => own_of_kind(&event.kind),
         Err(_no_answer) => policy::OwnDecryption::Unknown,
     }
+}
+
+/// A message that a reply answers, decrypted afresh by the account that
+/// fetched it, in its own client, once a room key of its own came (D690):
+/// matrix-sdk decrypts again only what its event cache holds, and a fetched
+/// message is not in it. No other account has a part in it, so it takes no
+/// permit. `None` while it cannot be decrypted.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an account's own fetched message in its own client, the third sanctioned use of Room::decrypt_event (D690)"
+)]
+pub(crate) async fn read_quoted(
+    room: &matrix_sdk::Room,
+    raw: &Raw<OriginalSyncRoomEncryptedEvent>,
+) -> Option<TimelineEvent> {
+    room.decrypt_event(raw, None).await.ok()
 }
 
 /// Asks for one waiting row, of every candidate or only `only`, as the

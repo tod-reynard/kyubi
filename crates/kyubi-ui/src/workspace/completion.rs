@@ -496,6 +496,10 @@ impl Workspace {
         let at = self.messages_at(self.layout.focused_panel())?;
         let panel = at.panel.raw();
         let composer = self.composer_at(at)?;
+        // Where keys are commands, nothing is being written.
+        if !self.vim_types(&composer) {
+            return None;
+        }
         let state = composer.read(cx);
         // An open composition has its own menu and keys.
         if state.is_composing() || !state.focus_handle(cx).is_focused(window) {
@@ -1077,6 +1081,7 @@ impl Workspace {
         let range = composer.read(cx).selected_range();
         self.put_in(at, range, &put, true, window, cx);
         self.focus_composer_at(at, window, cx);
+        self.vim_writes(at.panel, window, cx);
     }
 
     /// The colour of each mention in `draft`, by its token's ID: that of the

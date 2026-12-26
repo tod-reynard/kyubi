@@ -267,7 +267,7 @@ async fn report(
         .items()
         .await
         .iter()
-        .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+        .find(|i| keys.row(room, generation, i) == row)
         .and_then(|i| i.as_event().cloned())
         .ok_or(ReportError::NoSuchRow)?;
     let event_id = event.event_id().ok_or(ReportError::NotSent)?.to_owned();

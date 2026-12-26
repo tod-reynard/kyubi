@@ -53,6 +53,7 @@ account.thread_memory debug|warn written:boolean
 account.drafts_read debug|warn read:boolean
 account.drafts_written debug|warn written:boolean
 account.mentionable_read debug|warn ok:boolean,full:boolean
+account.levels_reported debug rooms:number
 account.mutes_kept info|warn written:boolean
 account.mutes_unreadable warn reason:string
 account.pin_changed info pin:boolean,changed:boolean
@@ -64,16 +65,25 @@ account.member_chat_found debug
 account.member_chat_refused info reason:string
 account.member_chat_started info|warn ok:boolean
 account.person_asked debug profile:boolean,mutual:boolean,devices:boolean
+account.person_looked debug rooms:boolean,names:boolean
 account.person_answered debug|warn what:string,outcome:string
 account.search_run debug scope:string,looked:number,found:number,unreadable:number
 account.search_older debug|warn pages:number,brought:boolean,ok:boolean
 account.search_failed warn stage:string
 account.focus_opened debug context:number
+account.quote_asked debug by:string
+account.quote_answered debug|warn answer:string
 account.focus_failed warn stage:string
 account.report_sent info subject:string
 account.report_failed warn subject:string,error:string
+account.exposure_checked debug|warn devices:boolean,profile:boolean,bound:boolean
+account.time_zone_cleared info|warn ok:boolean
 account.device_renamed info confirmed:boolean
 account.device_rename_failed warn error:string
+account.devices_listed debug|warn ok:boolean,devices:number
+account.deed info|warn deed:string,stage:string
+account.rerouted info|warn changed:boolean,written:boolean,started:boolean
+account.rested info|warn act:string,written:boolean
 account.rooms_subscribed debug rooms:number
 account.poll_sent info|warn command:string,ok:boolean,reason:string
 account.poll_backfilled debug|warn ok:boolean,pages:number
@@ -92,11 +102,14 @@ account.room_mark_failed warn reason:string
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string
+account.text_preview debug outcome:string
 account.image_packs debug packs:number
 account.image_packs_asked debug|warn rooms:number,ok:boolean
 account.file debug|warn outcome:string
 account.file_saved info|warn outcome:string
 account.file_viewed debug|warn outcome:string
+account.file_looked_at debug outcome:string
+account.own_picture_fetched debug|warn outcome:string
 account.receipt_failed warn kind:string,reason:string
 account.space_edited info|warn add:boolean,ok:boolean
 account.link_opened debug 
@@ -135,6 +148,12 @@ layout.save_prepared debug panels:number,unnamed:number
 layout.save_skipped warn reason:string
 layout.window_placed debug state:string,moved:boolean
 accounts.woken info cause:string,accounts:number
+keys.not_locked warn 
+process.hardened info no_dumps:boolean,closed_to_others:boolean,no_foreign_libraries:boolean
+folder.checked warn folder:string,outcome:string
+log_file.failed warn os_error:number
+keys.leftover info|warn step:string
+session.watch info lock:boolean,sleep:boolean
 accounts.wake_watch debug resume:boolean,network:boolean
 accounts.wake_watch_failed warn os_error:number
 broadcast.planned info rooms:number,accounts:number

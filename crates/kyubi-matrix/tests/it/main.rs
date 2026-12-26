@@ -39,10 +39,18 @@ mod device_name;
 mod device_rename;
 #[path = "../downloads.rs"]
 mod downloads;
+#[path = "../edit_account.rs"]
+mod edit_account;
 #[path = "../event_panel.rs"]
 mod event_panel;
+#[path = "../exposure.rs"]
+mod exposure;
+#[path = "../exposure_properties.rs"]
+mod exposure_properties;
 #[path = "../facts.rs"]
 mod facts;
+#[path = "../file_facts.rs"]
+mod file_facts;
 #[path = "../filter.rs"]
 mod filter;
 #[path = "../focused.rs"]
@@ -51,6 +59,8 @@ mod focused;
 mod held_by;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../latest_names.rs"]
+mod latest_names;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
@@ -63,6 +73,8 @@ mod matrix_to;
 mod matrix_uri;
 #[path = "../media.rs"]
 mod media;
+#[path = "../media_on_disk.rs"]
+mod media_on_disk;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]
@@ -83,6 +95,8 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../pausing.rs"]
+mod pausing;
 #[path = "../permalink.rs"]
 mod permalink;
 #[path = "../person.rs"]
@@ -107,6 +121,8 @@ mod preview_rules;
 mod previews;
 #[path = "../quiet.rs"]
 mod quiet;
+#[path = "../quotes.rs"]
+mod quotes;
 #[path = "../read_only.rs"]
 mod read_only;
 #[path = "../readers.rs"]
@@ -151,6 +167,8 @@ mod spaces;
 mod storage;
 #[path = "../sync_restart.rs"]
 mod sync_restart;
+#[path = "../texts.rs"]
+mod texts;
 #[path = "../threads.rs"]
 mod threads;
 #[path = "../timeline.rs"]
@@ -159,6 +177,8 @@ mod timeline;
 mod timeline_list;
 #[path = "../typed_name.rs"]
 mod typed_name;
+#[path = "../unread.rs"]
+mod unread;
 #[path = "../uri_differential.rs"]
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]

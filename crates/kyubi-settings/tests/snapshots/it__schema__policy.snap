@@ -7,6 +7,22 @@ expression: s
   "title": "Kyubi policy",
   "type": "object",
   "properties": {
+    "accounts.idle_pause_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Pause when unused after",
+      "description": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+      "markdownDescription": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+      "default": 0,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
     "accounts.marker_tag": {
       "type": "string",
       "maxLength": 3,
@@ -17,6 +33,42 @@ expression: s
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
+    },
+    "accounts.start_mode": {
+      "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+      "type": "string",
+      "enum": [
+        "paused",
+        "on-demand",
+        "auto"
+      ],
+      "enumDescriptions": [
+        "Stay paused each time, until you connect the account yourself.",
+        "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+        "Connect together with the profile."
+      ],
+      "markdownEnumDescriptions": [
+        "Stay paused each time, until you connect the account yourself.",
+        "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+        "Connect together with the profile."
+      ],
+      "title": "When the account connects",
+      "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+      "default": "auto",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "paused",
+          "on-demand",
+          "auto"
+        ]
+      }
     },
     "allow.members": {
       "type": "array",
@@ -318,8 +370,8 @@ expression: s
     "appearance.identity_colours.room_list_unread": {
       "type": "boolean",
       "title": "Room list unread",
-      "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-      "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+      "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+      "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -535,6 +587,16 @@ expression: s
       "title": "Show keys",
       "description": "A few keys that lead on from where the keyboard is.",
       "markdownDescription": "A few keys that lead on from where the keyboard is.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.log": {
+      "type": "boolean",
+      "title": "Show the log button",
+      "description": "A button that shows the log and hides it again.",
+      "markdownDescription": "A button that shows the log and hides it again.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -951,23 +1013,86 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "keyboard.key_badges": {
+      "type": "boolean",
+      "title": "Show keys while a modifier is held",
+      "description": "Hold ctrl, alt or cmd to see, on everything on screen that has\na key with it, which key that is.",
+      "markdownDescription": "Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has\na key with it, which key that is.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "keyboard.key_badges_delay_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000,
+      "title": "Delay before the keys show",
+      "description": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+      "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+      "default": 500,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "keymap.modal": {
+      "description": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and escape leads to Normal. It takes effect when\nKyubi starts.",
+      "type": "string",
+      "enum": [
+        "none",
+        "vim"
+      ],
+      "enumDescriptions": [
+        "The preset's keys alone.",
+        "Vim's: the composer has Insert, Normal and Visual modes."
+      ],
+      "markdownEnumDescriptions": [
+        "The preset's keys alone.",
+        "Vim's: the composer has Insert, Normal and Visual modes."
+      ],
+      "title": "Modal keys",
+      "markdownDescription": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and `escape` leads to Normal. It takes effect when\nKyubi starts.",
+      "default": "none",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "keymap.modal_scope": {
+      "description": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+      "type": "string",
+      "enum": [
+        "everywhere",
+        "composer_only"
+      ],
+      "enumDescriptions": [
+        "The composer, lists, messages and windows.",
+        "The composer's modes alone."
+      ],
+      "markdownEnumDescriptions": [
+        "The composer, lists, messages and windows.",
+        "The composer's modes alone."
+      ],
+      "title": "Where the modal keys work",
+      "markdownDescription": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+      "default": "everywhere",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "keymap.preset": {
       "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
       "type": "string",
       "enum": [
         "kyubi",
-        "standard",
-        "vim-like"
+        "standard"
       ],
       "enumDescriptions": [
         "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-        "Arrow keys and the usual shortcuts of desktop applications.",
-        "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys."
+        "Arrow keys and the usual shortcuts of desktop applications."
       ],
       "markdownEnumDescriptions": [
         "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-        "Arrow keys and the usual shortcuts of desktop applications.",
-        "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys."
+        "Arrow keys and the usual shortcuts of desktop applications."
       ],
       "title": "Keymap preset",
       "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
@@ -987,8 +1112,30 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
     },
+    "mouse.fast_scroll": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "title": "Fast scrolling",
+      "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
+      "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
+      "default": 5,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "mouse.wheel_zoom": {
+      "type": "boolean",
+      "title": "Zoom with the wheel",
+      "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
+      "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "navigator.rows": {
-      "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "type": "string",
       "enum": [
         "compact",
@@ -996,14 +1143,14 @@ expression: s
       ],
       "enumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "markdownEnumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "title": "Room rows",
-      "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "default": "compact",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
@@ -1083,6 +1230,39 @@ expression: s
         "safe": true
       }
     },
+    "network.key_exchange": {
+      "description": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+      "type": "string",
+      "enum": [
+        "post-quantum",
+        "classical"
+      ],
+      "enumDescriptions": [
+        "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+        "Never post-quantum. A connection then starts with a shorter message."
+      ],
+      "markdownEnumDescriptions": [
+        "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+        "Never post-quantum. A connection then starts with a shorter message."
+      ],
+      "title": "Key exchange of connections",
+      "markdownDescription": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+      "default": "post-quantum",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy",
+        "security"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "post-quantum",
+          "classical"
+        ]
+      }
+    },
     "network.require_tor": {
       "type": "boolean",
       "title": "Require Tor",
@@ -1131,8 +1311,55 @@ expression: s
         "network"
       ]
     },
+    "notifications.badge": {
+      "description": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their number, a dot, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+      "type": "string",
+      "enum": [
+        "number",
+        "dot",
+        "off"
+      ],
+      "enumDescriptions": [
+        "How many there are.",
+        "A dot while there are any.",
+        "Nothing."
+      ],
+      "markdownEnumDescriptions": [
+        "How many there are.",
+        "A dot while there are any.",
+        "Nothing."
+      ],
+      "title": "Badge on the taskbar icon",
+      "markdownDescription": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their `number`, a `dot`, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+      "default": "number",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.badge_profiles": {
+      "description": "Which profiles the badge and the window's title count: every\nconnected one (active), or only the one the window shows\n(shown).",
+      "type": "string",
+      "enum": [
+        "active",
+        "shown"
+      ],
+      "enumDescriptions": [
+        "Every connected profile, also in the background.",
+        "The profile the window shows."
+      ],
+      "markdownEnumDescriptions": [
+        "Every connected profile, also in the background.",
+        "The profile the window shows."
+      ],
+      "title": "Profiles the badge counts",
+      "markdownDescription": "Which profiles the badge and the window's title count: every\nconnected one (`active`), or only the one the window shows\n(`shown`).",
+      "default": "active",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.content": {
-      "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+      "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
       "enum": [
         "generic",
@@ -1142,15 +1369,15 @@ expression: s
       "enumDescriptions": [
         "\"New message\" and the account's label.",
         "The sender's name as well.",
-        "The message text as well, outside encrypted rooms."
+        "The message text as well. For an encrypted room,\nnotifications.show_encrypted_text decides."
       ],
       "markdownEnumDescriptions": [
         "\"New message\" and the account's label.",
         "The sender's name as well.",
-        "The message text as well, outside encrypted rooms."
+        "The message text as well. For an encrypted room,\n`notifications.show_encrypted_text` decides."
       ],
       "title": "Notification content",
-      "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+      "markdownDescription": "What a notification shows: `generic` (\"New message\" and the\naccount), `sender` (the sender's name as well) or `full` (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "default": "generic",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1166,6 +1393,37 @@ expression: s
         ]
       }
     },
+    "notifications.direct_level": {
+      "description": "The same for direct messages, where the chat has no level of its\nown. With same they follow the level of other rooms. In an account\nwhose level is mute they are silent.",
+      "type": "string",
+      "enum": [
+        "all",
+        "mentions",
+        "quiet",
+        "mute",
+        "same"
+      ],
+      "enumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a chat with other unread messages shows no dot.",
+        "Nothing, and the chat shows no mark.",
+        "As in other rooms."
+      ],
+      "markdownEnumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a chat with other unread messages shows no dot.",
+        "Nothing, and the chat shows no mark.",
+        "As in other rooms."
+      ],
+      "title": "Which direct messages notify",
+      "markdownDescription": "The same for direct messages, where the chat has no level of its\nown. With `same` they follow the level of other rooms. In an account\nwhose level is `mute` they are silent.",
+      "default": "all",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.enabled": {
       "type": "boolean",
       "title": "Desktop notifications",
@@ -1176,6 +1434,31 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
+    },
+    "notifications.flash": {
+      "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+      "type": "string",
+      "enum": [
+        "brief",
+        "until-opened",
+        "off"
+      ],
+      "enumDescriptions": [
+        "A few flashes.",
+        "Until you open Kyubi.",
+        "Not at all."
+      ],
+      "markdownEnumDescriptions": [
+        "A few flashes.",
+        "Until you open Kyubi.",
+        "Not at all."
+      ],
+      "title": "Flash the taskbar icon",
+      "markdownDescription": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+      "default": "brief",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "notifications.from_own_accounts": {
       "type": "boolean",
@@ -1203,13 +1486,31 @@ expression: s
         "safe": false
       }
     },
-    "notifications.muted": {
-      "type": "boolean",
-      "title": "Mute this account",
-      "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-      "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-      "default": false,
-      "x-kyubi-max-scope": "account",
+    "notifications.level": {
+      "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages. mute for an account silences its direct\nmessages too.",
+      "type": "string",
+      "enum": [
+        "all",
+        "mentions",
+        "quiet",
+        "mute"
+      ],
+      "enumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a room with other unread messages shows no dot.",
+        "Nothing, and the room shows no mark."
+      ],
+      "markdownEnumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a room with other unread messages shows no dot.",
+        "Nothing, and the room shows no mark."
+      ],
+      "title": "Which messages notify",
+      "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
+      "default": "mentions",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -1364,6 +1665,104 @@ expression: s
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
+    },
+    "notifications.show_encrypted_text": {
+      "type": "boolean",
+      "title": "Show the text of encrypted messages",
+      "description": "With the notification content full, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+      "markdownDescription": "With the notification content `full`, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "notifications.show_room": {
+      "type": "boolean",
+      "title": "Name the room",
+      "description": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+      "markdownDescription": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.at_rest.auto_lock_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Lock after",
+      "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+      "default": 0,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.key_storage": {
+      "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+      "type": "string",
+      "enum": [
+        "keyring",
+        "passphrase"
+      ],
+      "enumDescriptions": [
+        "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+        "Behind a passphrase, which Kyubi asks for each time it starts."
+      ],
+      "markdownEnumDescriptions": [
+        "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+        "Behind a passphrase, which Kyubi asks for each time it starts."
+      ],
+      "title": "Keep the keys",
+      "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+      "default": "keyring",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.lock_on_screen_lock": {
+      "type": "boolean",
+      "title": "Lock with the screen",
+      "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.lock_on_sleep": {
+      "type": "boolean",
+      "title": "Lock before sleep",
+      "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
     },
     "privacy.attachments.ffmpeg_path": {
       "type": "string",
@@ -1563,6 +1962,22 @@ expression: s
         "privacy"
       ]
     },
+    "privacy.logs.to_file": {
+      "type": "boolean",
+      "title": "Write log files",
+      "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+      "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "privacy.media.autoload": {
       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "type": "string",
@@ -1616,6 +2031,58 @@ expression: s
         "safe": false
       }
     },
+    "privacy.media.check_own": {
+      "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+      "type": "string",
+      "enum": [
+        "never",
+        "downloaded",
+        "fetch"
+      ],
+      "enumDescriptions": [
+        "Never look.",
+        "Look at files that are on this computer anyway.",
+        "Also download pictures you sent to look at them."
+      ],
+      "markdownEnumDescriptions": [
+        "Never look.",
+        "Look at files that are on this computer anyway.",
+        "Also download pictures you sent to look at them."
+      ],
+      "title": "Check your own media for metadata",
+      "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+      "default": "downloaded",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "downloaded",
+          "fetch"
+        ]
+      }
+    },
+    "privacy.media.mark_exposed": {
+      "type": "boolean",
+      "title": "Mark messages whose media gives something away",
+      "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+      "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "privacy.receipts.public": {
       "type": "boolean",
       "title": "Send public read receipts",
@@ -1647,6 +2114,56 @@ expression: s
       "x-kyubi-safe-order": {
         "safe": true
       }
+    },
+    "privacy.timing.apart": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "title": "Profiles that never run together",
+      "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+      "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+      "default": [],
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
+    "privacy.timing.apart_max_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Longest wait between such profiles",
+      "description": "The greatest number of minutes between the two.",
+      "markdownDescription": "The greatest number of minutes between the two.",
+      "default": 30,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.timing.apart_min_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Shortest wait between such profiles",
+      "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+      "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+      "default": 5,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
     },
     "privacy.timing.startup_delay_max_secs": {
       "type": "integer",
@@ -1793,6 +2310,22 @@ expression: s
     "accounts": {
       "type": "object",
       "properties": {
+        "idle_pause_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Pause when unused after",
+          "description": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+          "markdownDescription": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+          "default": 0,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ]
+        },
         "marker_tag": {
           "type": "string",
           "maxLength": 3,
@@ -1803,6 +2336,42 @@ expression: s
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "start_mode": {
+          "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+          "type": "string",
+          "enum": [
+            "paused",
+            "on-demand",
+            "auto"
+          ],
+          "enumDescriptions": [
+            "Stay paused each time, until you connect the account yourself.",
+            "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+            "Connect together with the profile."
+          ],
+          "markdownEnumDescriptions": [
+            "Stay paused each time, until you connect the account yourself.",
+            "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+            "Connect together with the profile."
+          ],
+          "title": "When the account connects",
+          "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+          "default": "auto",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "paused",
+              "on-demand",
+              "auto"
+            ]
+          }
         }
       },
       "additionalProperties": false
@@ -2116,8 +2685,8 @@ expression: s
         "identity_colours.room_list_unread": {
           "type": "boolean",
           "title": "Room list unread",
-          "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-          "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+          "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+          "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -2338,6 +2907,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.log": {
+          "type": "boolean",
+          "title": "Show the log button",
+          "description": "A button that shows the log and hides it again.",
+          "markdownDescription": "A button that shows the log and hides it again.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "status_bar.shown": {
           "type": "boolean",
           "title": "Show the status bar",
@@ -2536,8 +3115,8 @@ expression: s
             "room_list_unread": {
               "type": "boolean",
               "title": "Room list unread",
-              "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-              "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+              "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+              "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -2734,6 +3313,16 @@ expression: s
               "title": "Show keys",
               "description": "A few keys that lead on from where the keyboard is.",
               "markdownDescription": "A few keys that lead on from where the keyboard is.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "log": {
+              "type": "boolean",
+              "title": "Show the log button",
+              "description": "A button that shows the log and hides it again.",
+              "markdownDescription": "A button that shows the log and hides it again.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -3249,6 +3838,28 @@ expression: s
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "key_badges": {
+          "type": "boolean",
+          "title": "Show keys while a modifier is held",
+          "description": "Hold ctrl, alt or cmd to see, on everything on screen that has\na key with it, which key that is.",
+          "markdownDescription": "Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has\na key with it, which key that is.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "key_badges_delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000,
+          "title": "Delay before the keys show",
+          "description": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+          "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+          "default": 500,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false
@@ -3256,23 +3867,64 @@ expression: s
     "keymap": {
       "type": "object",
       "properties": {
+        "modal": {
+          "description": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and escape leads to Normal. It takes effect when\nKyubi starts.",
+          "type": "string",
+          "enum": [
+            "none",
+            "vim"
+          ],
+          "enumDescriptions": [
+            "The preset's keys alone.",
+            "Vim's: the composer has Insert, Normal and Visual modes."
+          ],
+          "markdownEnumDescriptions": [
+            "The preset's keys alone.",
+            "Vim's: the composer has Insert, Normal and Visual modes."
+          ],
+          "title": "Modal keys",
+          "markdownDescription": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and `escape` leads to Normal. It takes effect when\nKyubi starts.",
+          "default": "none",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "modal_scope": {
+          "description": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+          "type": "string",
+          "enum": [
+            "everywhere",
+            "composer_only"
+          ],
+          "enumDescriptions": [
+            "The composer, lists, messages and windows.",
+            "The composer's modes alone."
+          ],
+          "markdownEnumDescriptions": [
+            "The composer, lists, messages and windows.",
+            "The composer's modes alone."
+          ],
+          "title": "Where the modal keys work",
+          "markdownDescription": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+          "default": "everywhere",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "preset": {
           "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
           "type": "string",
           "enum": [
             "kyubi",
-            "standard",
-            "vim-like"
+            "standard"
           ],
           "enumDescriptions": [
             "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-            "Arrow keys and the usual shortcuts of desktop applications.",
-            "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys."
+            "Arrow keys and the usual shortcuts of desktop applications."
           ],
           "markdownEnumDescriptions": [
             "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-            "Arrow keys and the usual shortcuts of desktop applications.",
-            "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys."
+            "Arrow keys and the usual shortcuts of desktop applications."
           ],
           "title": "Keymap preset",
           "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
@@ -3301,11 +3953,39 @@ expression: s
       },
       "additionalProperties": false
     },
+    "mouse": {
+      "type": "object",
+      "properties": {
+        "fast_scroll": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "title": "Fast scrolling",
+          "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
+          "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
+          "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "wheel_zoom": {
+          "type": "boolean",
+          "title": "Zoom with the wheel",
+          "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
+          "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
     "navigator": {
       "type": "object",
       "properties": {
         "rows": {
-          "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
           "enum": [
             "compact",
@@ -3313,14 +3993,14 @@ expression: s
           ],
           "enumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "markdownEnumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "title": "Room rows",
-          "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "default": "compact",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
@@ -3404,6 +4084,39 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": true
+          }
+        },
+        "key_exchange": {
+          "description": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+          "type": "string",
+          "enum": [
+            "post-quantum",
+            "classical"
+          ],
+          "enumDescriptions": [
+            "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+            "Never post-quantum. A connection then starts with a shorter message."
+          ],
+          "markdownEnumDescriptions": [
+            "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+            "Never post-quantum. A connection then starts with a shorter message."
+          ],
+          "title": "Key exchange of connections",
+          "markdownDescription": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+          "default": "post-quantum",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy",
+            "security"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "post-quantum",
+              "classical"
+            ]
           }
         },
         "require_tor": {
@@ -3519,8 +4232,55 @@ expression: s
     "notifications": {
       "type": "object",
       "properties": {
+        "badge": {
+          "description": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their number, a dot, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+          "type": "string",
+          "enum": [
+            "number",
+            "dot",
+            "off"
+          ],
+          "enumDescriptions": [
+            "How many there are.",
+            "A dot while there are any.",
+            "Nothing."
+          ],
+          "markdownEnumDescriptions": [
+            "How many there are.",
+            "A dot while there are any.",
+            "Nothing."
+          ],
+          "title": "Badge on the taskbar icon",
+          "markdownDescription": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their `number`, a `dot`, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+          "default": "number",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "badge_profiles": {
+          "description": "Which profiles the badge and the window's title count: every\nconnected one (active), or only the one the window shows\n(shown).",
+          "type": "string",
+          "enum": [
+            "active",
+            "shown"
+          ],
+          "enumDescriptions": [
+            "Every connected profile, also in the background.",
+            "The profile the window shows."
+          ],
+          "markdownEnumDescriptions": [
+            "Every connected profile, also in the background.",
+            "The profile the window shows."
+          ],
+          "title": "Profiles the badge counts",
+          "markdownDescription": "Which profiles the badge and the window's title count: every\nconnected one (`active`), or only the one the window shows\n(`shown`).",
+          "default": "active",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "content": {
-          "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "type": "string",
           "enum": [
             "generic",
@@ -3530,15 +4290,15 @@ expression: s
           "enumDescriptions": [
             "\"New message\" and the account's label.",
             "The sender's name as well.",
-            "The message text as well, outside encrypted rooms."
+            "The message text as well. For an encrypted room,\nnotifications.show_encrypted_text decides."
           ],
           "markdownEnumDescriptions": [
             "\"New message\" and the account's label.",
             "The sender's name as well.",
-            "The message text as well, outside encrypted rooms."
+            "The message text as well. For an encrypted room,\n`notifications.show_encrypted_text` decides."
           ],
           "title": "Notification content",
-          "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "markdownDescription": "What a notification shows: `generic` (\"New message\" and the\naccount), `sender` (the sender's name as well) or `full` (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "default": "generic",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3554,6 +4314,37 @@ expression: s
             ]
           }
         },
+        "direct_level": {
+          "description": "The same for direct messages, where the chat has no level of its\nown. With same they follow the level of other rooms. In an account\nwhose level is mute they are silent.",
+          "type": "string",
+          "enum": [
+            "all",
+            "mentions",
+            "quiet",
+            "mute",
+            "same"
+          ],
+          "enumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a chat with other unread messages shows no dot.",
+            "Nothing, and the chat shows no mark.",
+            "As in other rooms."
+          ],
+          "markdownEnumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a chat with other unread messages shows no dot.",
+            "Nothing, and the chat shows no mark.",
+            "As in other rooms."
+          ],
+          "title": "Which direct messages notify",
+          "markdownDescription": "The same for direct messages, where the chat has no level of its\nown. With `same` they follow the level of other rooms. In an account\nwhose level is `mute` they are silent.",
+          "default": "all",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "enabled": {
           "type": "boolean",
           "title": "Desktop notifications",
@@ -3564,6 +4355,31 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
+        },
+        "flash": {
+          "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+          "type": "string",
+          "enum": [
+            "brief",
+            "until-opened",
+            "off"
+          ],
+          "enumDescriptions": [
+            "A few flashes.",
+            "Until you open Kyubi.",
+            "Not at all."
+          ],
+          "markdownEnumDescriptions": [
+            "A few flashes.",
+            "Until you open Kyubi.",
+            "Not at all."
+          ],
+          "title": "Flash the taskbar icon",
+          "markdownDescription": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+          "default": "brief",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "from_own_accounts": {
           "type": "boolean",
@@ -3591,13 +4407,31 @@ expression: s
             "safe": false
           }
         },
-        "muted": {
-          "type": "boolean",
-          "title": "Mute this account",
-          "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-          "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-          "default": false,
-          "x-kyubi-max-scope": "account",
+        "level": {
+          "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages. mute for an account silences its direct\nmessages too.",
+          "type": "string",
+          "enum": [
+            "all",
+            "mentions",
+            "quiet",
+            "mute"
+          ],
+          "enumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a room with other unread messages shows no dot.",
+            "Nothing, and the room shows no mark."
+          ],
+          "markdownEnumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a room with other unread messages shows no dot.",
+            "Nothing, and the room shows no mark."
+          ],
+          "title": "Which messages notify",
+          "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
+          "default": "mentions",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -3752,6 +4586,38 @@ expression: s
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "show_encrypted_text": {
+          "type": "boolean",
+          "title": "Show the text of encrypted messages",
+          "description": "With the notification content full, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+          "markdownDescription": "With the notification content `full`, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "show_room": {
+          "type": "boolean",
+          "title": "Name the room",
+          "description": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+          "markdownDescription": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
         }
       },
       "additionalProperties": false
@@ -3759,6 +4625,72 @@ expression: s
     "privacy": {
       "type": "object",
       "properties": {
+        "at_rest.auto_lock_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Lock after",
+          "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+          "default": 0,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.key_storage": {
+          "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+          "type": "string",
+          "enum": [
+            "keyring",
+            "passphrase"
+          ],
+          "enumDescriptions": [
+            "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+            "Behind a passphrase, which Kyubi asks for each time it starts."
+          ],
+          "markdownEnumDescriptions": [
+            "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+            "Behind a passphrase, which Kyubi asks for each time it starts."
+          ],
+          "title": "Keep the keys",
+          "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+          "default": "keyring",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.lock_on_screen_lock": {
+          "type": "boolean",
+          "title": "Lock with the screen",
+          "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.lock_on_sleep": {
+          "type": "boolean",
+          "title": "Lock before sleep",
+          "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "attachments.ffmpeg_path": {
           "type": "string",
           "title": "ffmpeg",
@@ -3957,6 +4889,22 @@ expression: s
             "privacy"
           ]
         },
+        "logs.to_file": {
+          "type": "boolean",
+          "title": "Write log files",
+          "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+          "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "media.autoload": {
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
@@ -4010,6 +4958,58 @@ expression: s
             "safe": false
           }
         },
+        "media.check_own": {
+          "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+          "type": "string",
+          "enum": [
+            "never",
+            "downloaded",
+            "fetch"
+          ],
+          "enumDescriptions": [
+            "Never look.",
+            "Look at files that are on this computer anyway.",
+            "Also download pictures you sent to look at them."
+          ],
+          "markdownEnumDescriptions": [
+            "Never look.",
+            "Look at files that are on this computer anyway.",
+            "Also download pictures you sent to look at them."
+          ],
+          "title": "Check your own media for metadata",
+          "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+          "default": "downloaded",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "downloaded",
+              "fetch"
+            ]
+          }
+        },
+        "media.mark_exposed": {
+          "type": "boolean",
+          "title": "Mark messages whose media gives something away",
+          "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+          "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "receipts.public": {
           "type": "boolean",
           "title": "Send public read receipts",
@@ -4041,6 +5041,56 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": true
           }
+        },
+        "timing.apart": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": "Profiles that never run together",
+          "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+          "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+          "default": [],
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ]
+        },
+        "timing.apart_max_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Longest wait between such profiles",
+          "description": "The greatest number of minutes between the two.",
+          "markdownDescription": "The greatest number of minutes between the two.",
+          "default": 30,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "timing.apart_min_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Shortest wait between such profiles",
+          "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+          "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+          "default": 5,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
         },
         "timing.startup_delay_max_secs": {
           "type": "integer",
@@ -4107,6 +5157,78 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "at_rest": {
+          "type": "object",
+          "properties": {
+            "auto_lock_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Lock after",
+              "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+              "default": 0,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "key_storage": {
+              "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+              "type": "string",
+              "enum": [
+                "keyring",
+                "passphrase"
+              ],
+              "enumDescriptions": [
+                "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+                "Behind a passphrase, which Kyubi asks for each time it starts."
+              ],
+              "markdownEnumDescriptions": [
+                "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+                "Behind a passphrase, which Kyubi asks for each time it starts."
+              ],
+              "title": "Keep the keys",
+              "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+              "default": "keyring",
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "lock_on_screen_lock": {
+              "type": "boolean",
+              "title": "Lock with the screen",
+              "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "lock_on_sleep": {
+              "type": "boolean",
+              "title": "Lock before sleep",
+              "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            }
+          },
+          "additionalProperties": false
         },
         "attachments": {
           "type": "object",
@@ -4305,6 +5427,28 @@ expression: s
           },
           "additionalProperties": false
         },
+        "logs": {
+          "type": "object",
+          "properties": {
+            "to_file": {
+              "type": "boolean",
+              "title": "Write log files",
+              "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+              "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "media": {
           "type": "object",
           "properties": {
@@ -4360,6 +5504,58 @@ expression: s
               "x-kyubi-safe-order": {
                 "safe": false
               }
+            },
+            "check_own": {
+              "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+              "type": "string",
+              "enum": [
+                "never",
+                "downloaded",
+                "fetch"
+              ],
+              "enumDescriptions": [
+                "Never look.",
+                "Look at files that are on this computer anyway.",
+                "Also download pictures you sent to look at them."
+              ],
+              "markdownEnumDescriptions": [
+                "Never look.",
+                "Look at files that are on this computer anyway.",
+                "Also download pictures you sent to look at them."
+              ],
+              "title": "Check your own media for metadata",
+              "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+              "default": "downloaded",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "downloaded",
+                  "fetch"
+                ]
+              }
+            },
+            "mark_exposed": {
+              "type": "boolean",
+              "title": "Mark messages whose media gives something away",
+              "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+              "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
             }
           },
           "additionalProperties": false
@@ -4411,6 +5607,56 @@ expression: s
         "timing": {
           "type": "object",
           "properties": {
+            "apart": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "title": "Profiles that never run together",
+              "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+              "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+              "default": [],
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ]
+            },
+            "apart_max_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Longest wait between such profiles",
+              "description": "The greatest number of minutes between the two.",
+              "markdownDescription": "The greatest number of minutes between the two.",
+              "default": 30,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "apart_min_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Shortest wait between such profiles",
+              "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+              "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+              "default": 5,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "startup_delay_max_secs": {
               "type": "integer",
               "format": "uint32",
