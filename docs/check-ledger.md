@@ -6775,3 +6775,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the room of the last run has its encryption known, as
   one that came through the room list has.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a planted text never shown on Windows, cause unknown
+
+- **Check**: `kyubi-automation`'s
+  `planted_tests::no_reply_carries_planted_text_without_its_permit`, in
+  the job `test (windows-2025)` of a landing that held six features.
+- **Change under test**: rooms that open at the first unread message
+  (D520), long messages as files (D670), and four others.
+- **What failed**: "DRAFT was never seen in clear" and "MODULE was never
+  seen in clear", after 75 s where the test takes 17 to 37 s there. The
+  module's action and the composer never answered in the room; the texts
+  of its messages were seen.
+- **Cause**: not found. The next landing held D520 without D670, and the
+  test passed on Windows, as it had with D520 the day before. In a Linux
+  container it passed 32 of 32 times with both, also with 22 runs at
+  once, which took 180 s each: a slow machine alone does not explain it.
+- **Bug**: none known.
+- **Follow-up**: if it fails again, have the test say what
+  `planted_tests::Tell` was answered with, and whether the room had its
+  settings.
+- **Model**: `claude-opus-5-6`, in Claude Code.
