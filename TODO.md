@@ -2988,6 +2988,17 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "Bot buttons". Done when it stands
       in `kyubi-matrix` and `kyubi-ui` and passes on the proved bodies.
 
+- [ ] The lemma of bot buttons that is false as written
+      ([verification.md](docs/verification.md#170-bot-buttons)), for the
+      verus-specifier. `lemma_bb6_a_form_only_turns_into_sending` in
+      `kyubi-core`'s `bot_button` bounds no list by `usize::MAX`, and
+      its specification functions turn places into `usize`. The gate on
+      `kyubi-core` fails on it alone. The counterexample, and the
+      precondition with which the proof that stands there passes, are in
+      the ledger's entry "Bot buttons, one lemma not verified". Done
+      when the lemma is amended or withdrawn and
+      `cargo verus verify -p kyubi-core` has no error.
+
 - [ ] The mutation pass of bot buttons, component 170
       ([verification.md](docs/verification.md#170-bot-buttons), D84), by
       an agent that is neither its specifier nor its prover, once the

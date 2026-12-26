@@ -1370,7 +1370,7 @@ proof fn lemma_has_key(parameters: Seq<ParameterFacts>, key: u64)
 }
 
 /// A place behind those of a list goes to its end (BO-8 and BO-9).
-proof fn lemma_push(list: Seq<usize>, place: usize)
+pub(crate) proof fn lemma_push(list: Seq<usize>, place: usize)
     ensures
         forall|i: usize| #[trigger]
             list.push(place).contains(i) <==> list.contains(i) || i == place,
@@ -1430,6 +1430,20 @@ proof fn lemma_kept(parameters: Seq<ParameterFacts>)
             lemma_push(before, (parameters.len() - 1) as usize);
         }
     }
+}
+
+/// A required parameter of a command that may be shown is kept (BO-8).
+pub(crate) proof fn lemma_required_is_kept(parameters: Seq<ParameterFacts>, required: int)
+    requires
+        parameters.len() <= usize::MAX,
+        spec_kept(parameters) is Some,
+        0 <= required < parameters.len(),
+        !parameters[required].optional,
+    ensures
+        spec_kept(parameters)->Some_0.contains(required as usize),
+{
+    lemma_kept(parameters);
+    assert(parameters[required].readable);
 }
 
 /// Whether one of the first `upto` parameters has this key (BO-8).

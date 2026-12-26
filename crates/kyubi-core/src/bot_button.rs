@@ -22,17 +22,25 @@
 //! could have one number.
 use vstd::prelude::*;
 
-use crate::bot_command::ParameterFacts;
+use crate::bot_command::{ParameterFacts, kept};
 #[cfg(verus_only)]
-use crate::bot_command::{spec_either, spec_kept, spec_rising};
+use crate::bot_command::{lemma_push, lemma_required_is_kept, spec_either, spec_kept, spec_rising};
 use crate::egress::LinkFacts;
 #[cfg(verus_only)]
-use crate::egress::{LinkAction, LinkModel, NetworkPolicy, spec_link_action};
+use crate::egress::{
+    LinkAction, LinkModel, NetworkPolicy, lemma_la7_the_answer_is_a_function_of_the_link,
+    spec_link_action,
+};
 #[cfg(verus_only)]
-use crate::network::{http, https, same_folded};
+use crate::network::{
+    http, https, lemma_np1_comparison_is_ascii_case_insensitive,
+    lemma_np1_words_are_their_ascii_bytes, same_folded,
+};
+use crate::network::{is_http, is_https, utf8};
 use crate::send::PrivacyRead;
 #[cfg(verus_only)]
-use crate::wrong_account::{Act, spec_act_answer};
+use crate::wrong_account::spec_act_answer;
+use crate::wrong_account::{Act, ActAnswer, act_check};
 
 verus! {
 
@@ -391,7 +399,7 @@ pub enum Deed<'a> {
         /// where one cannot be read at all.
         parameters: Option<&'a [ParameterFacts]>,
         /// What stands in the fields of its form, one for each parameter that
-        /// [`kept`](crate::bot_command::kept) keeps, if this press comes from
+        /// [`kept`] keeps, if this press comes from
         /// an open form. Empty if it does not.
         given: &'a [Given],
         /// Whether it goes out without a message in the room.
@@ -595,6 +603,454 @@ pub enum Stand {
     Over,
 }
 
+/// [`spec_taken`] with a quantifier (BB-1).
+proof fn lemma_taken(buttons: Seq<ButtonFacts>, id: u64)
+    ensures
+        spec_taken(buttons, id) <==> exists|i: int|
+            0 <= i < buttons.len() && (#[trigger] buttons[i]).id == Some(id) && (buttons[i].label
+                || buttons[i].icon),
+    decreases buttons.len(),
+{
+    if buttons.len() > 0 {
+        let less = buttons.drop_last();
+        lemma_taken(less, id);
+        assert forall|i: int| 0 <= i < less.len() implies #[trigger] buttons[i] == less[i] by {}
+    }
+}
+
+/// [`spec_rows_hold`] is [`spec_in_rows`] (BB-3).
+proof fn lemma_rows_hold(buttons: Seq<ButtonFacts>)
+    ensures
+        spec_rows_hold(buttons) == spec_in_rows(buttons),
+    decreases buttons.len(),
+{
+    if buttons.len() > 1 {
+        let less = buttons.drop_last();
+        let n = buttons.len() as int;
+        lemma_rows_hold(less);
+        assert forall|i: int| 0 <= i < less.len() implies #[trigger] buttons[i] == less[i] by {}
+    }
+}
+
+/// What could be drawn of the buttons before `upto` does not depend on the last
+/// button (BB-1).
+proof fn lemma_standing_before(buttons: Seq<ButtonFacts>, upto: int)
+    requires
+        0 <= upto < buttons.len(),
+    ensures
+        spec_standing(buttons.drop_last(), upto) == spec_standing(buttons, upto),
+        forall|at: int|
+            0 <= at < upto ==> spec_stands(buttons.drop_last(), at) == #[trigger] spec_stands(
+                buttons,
+                at,
+            ),
+    decreases upto,
+{
+    let less = buttons.drop_last();
+    assert forall|i: int| 0 <= i < less.len() implies #[trigger] buttons[i] == less[i] by {}
+    if upto > 0 {
+        lemma_standing_before(buttons, upto - 1);
+    }
+}
+
+/// [`spec_walk`] in literal terms (BB-1 to BB-3).
+proof fn lemma_walk(buttons: Seq<ButtonFacts>, rows: bool)
+    requires
+        buttons.len() <= usize::MAX,
+    ensures
+        ({
+            let (places, more) = spec_walk(buttons, rows);
+            &&& more >= 0
+            &&& places.len() <= 50
+            &&& more > 0 ==> places.len() == 50
+            &&& places.len() + more == spec_standing(buttons, buttons.len() as int)
+            &&& places.len() + more <= buttons.len()
+            &&& forall|k: int|
+                0 <= k < places.len() ==> spec_stands(buttons, (#[trigger] places[k]).at as int)
+                    && spec_standing(buttons, places[k].at as int) == k && places[k].row <= k
+            &&& forall|k: int, l: int|
+                0 <= k < l < places.len() ==> (#[trigger] places[k]).at < (#[trigger] places[l]).at
+            &&& places.len() > 0 ==> places[0].row == 0
+            &&& !rows ==> forall|k: int| 0 <= k < places.len() ==> (#[trigger] places[k]).row == 0
+            &&& rows ==> forall|k: int, l: int|
+                #![trigger places[k], places[l]]
+                0 <= k && l == k + 1 && l < places.len() ==> places[l].row == places[k].row
+                    + if buttons[places[l].at as int].row == buttons[places[k].at as int].row {
+                    0int
+                } else {
+                    1int
+                }
+        }),
+    decreases buttons.len(),
+{
+    if buttons.len() > 0 {
+        let less = buttons.drop_last();
+        let n = buttons.len() - 1;
+        let before = spec_walk(less, rows).0;
+        lemma_walk(less, rows);
+        lemma_standing_before(buttons, n);
+        assert forall|i: int| 0 <= i < n implies #[trigger] buttons[i] == less[i] by {}
+        if let Some(id) = buttons.last().id {
+            lemma_taken(less, id);
+        }
+        assert forall|k: int| 0 <= k < before.len() implies spec_stands(
+            buttons,
+            (#[trigger] before[k]).at as int,
+        ) && spec_standing(buttons, before[k].at as int) == k by {
+            lemma_standing_before(buttons, before[k].at as int);
+        }
+    }
+}
+
+/// Where every button can be drawn, `upto` of them stand before `upto` (BB-2).
+proof fn lemma_all_stand(buttons: Seq<ButtonFacts>, upto: int)
+    requires
+        0 <= upto <= buttons.len(),
+        forall|i: int|
+            0 <= i < buttons.len() ==> (#[trigger] buttons[i]).id is Some && buttons[i].label,
+        forall|i: int, j: int|
+            0 <= i < j < buttons.len() ==> (#[trigger] buttons[i]).id != (#[trigger] buttons[j]).id,
+    ensures
+        spec_standing(buttons, upto) == upto,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_all_stand(buttons, upto - 1);
+    }
+}
+
+/// Rows that hold never go down, and none is lower than the first (BB-3).
+proof fn lemma_rows_rise(buttons: Seq<ButtonFacts>, i: int, j: int)
+    requires
+        spec_in_rows(buttons),
+        0 <= i <= j < buttons.len(),
+    ensures
+        buttons[i].row is Some,
+        buttons[j].row is Some,
+        1 <= buttons[i].row->Some_0 <= buttons[j].row->Some_0,
+    decreases j,
+{
+    if j > 0 {
+        lemma_rows_rise(
+            buttons,
+            if i < j {
+                i
+            } else {
+                j - 1
+            },
+            j - 1,
+        );
+    }
+}
+
+/// The rows of two buttons that are drawn, against the bot's (BB-3).
+proof fn lemma_rows_agree(buttons: Seq<ButtonFacts>, k: int, l: int)
+    requires
+        buttons.len() <= usize::MAX,
+        spec_in_rows(buttons),
+        0 <= k <= l < spec_placed(buttons).0.len(),
+    ensures
+        ({
+            let places = spec_placed(buttons).0;
+            let one = buttons[places[k].at as int].row->Some_0;
+            let other = buttons[places[l].at as int].row->Some_0;
+            &&& places[k].row == places[l].row <==> one == other
+            &&& places[k].row < places[l].row <==> one < other
+            &&& places[l].row < other
+        }),
+    decreases l,
+{
+    let places = spec_placed(buttons).0;
+    lemma_rows_hold(buttons);
+    lemma_walk(buttons, true);
+    lemma_rows_rise(buttons, places[l].at as int, places[l].at as int);
+    if l > 0 {
+        lemma_rows_agree(
+            buttons,
+            if k < l {
+                k
+            } else {
+                l - 1
+            },
+            l - 1,
+        );
+        lemma_rows_rise(buttons, places[l - 1].at as int, places[l].at as int);
+        if k < l {
+            lemma_rows_rise(buttons, places[k].at as int, places[l - 1].at as int);
+        }
+    }
+}
+
+/// No more parameters are kept than there are (BB-9).
+proof fn lemma_kept_are_no_more(parameters: Seq<ParameterFacts>)
+    ensures
+        spec_kept(parameters) matches Some(fields) ==> fields.len() <= parameters.len(),
+    decreases parameters.len(),
+{
+    if parameters.len() > 0 {
+        lemma_kept_are_no_more(parameters.drop_last());
+    }
+}
+
+/// When a form is sent, with a quantifier (BB-9).
+proof fn lemma_sent_or_not(parameters: Seq<ParameterFacts>, fields: Seq<usize>, given: Seq<Given>)
+    requires
+        given.len() <= usize::MAX,
+    ensures
+        spec_sent(parameters, fields, given) is Ok <==> forall|k: int|
+            0 <= k < given.len() ==> spec_no_gap(parameters, fields, given, k),
+    decreases given.len(),
+{
+    if given.len() > 0 {
+        let less = given.drop_last();
+        let n = given.len() - 1;
+        lemma_sent_or_not(parameters, fields, less);
+        assert forall|k: int| 0 <= k < n implies #[trigger] spec_no_gap(
+            parameters,
+            fields,
+            given,
+            k,
+        ) == spec_no_gap(parameters, fields, less, k) by {}
+        if forall|k: int| 0 <= k < given.len() ==> spec_no_gap(parameters, fields, given, k) {
+            assert forall|k: int| 0 <= k < n implies spec_no_gap(parameters, fields, less, k) by {
+                assert(spec_no_gap(parameters, fields, given, k));
+            }
+            assert(spec_no_gap(parameters, fields, given, n));
+        }
+    }
+}
+
+/// [`spec_sent`] in literal terms (BB-9 and BB-10).
+proof fn lemma_sent(parameters: Seq<ParameterFacts>, fields: Seq<usize>, given: Seq<Given>)
+    requires
+        given.len() <= usize::MAX,
+    ensures
+        match spec_sent(parameters, fields, given) {
+            Ok(list) => spec_rising(list) && forall|i: usize| #[trigger]
+                list.contains(i) <==> i < given.len() && given[i as int] is Fits,
+            Err(gap) => {
+                let field = match gap {
+                    Gap::NoSuchForm => -1,
+                    Gap::Missing { field } => field as int,
+                    Gap::Misfit { field } => field as int,
+                };
+                &&& 0 <= field < given.len()
+                &&& gap is Missing ==> given[field] is Nothing
+                    && !parameters[fields[field] as int].optional
+                &&& gap is Misfit ==> given[field] is Misfit
+                &&& forall|k: int| 0 <= k < field ==> spec_no_gap(parameters, fields, given, k)
+            },
+        },
+    decreases given.len(),
+{
+    if given.len() > 0 {
+        let less = given.drop_last();
+        let n = given.len() - 1;
+        lemma_sent(parameters, fields, less);
+        lemma_sent_or_not(parameters, fields, less);
+        assert forall|k: int| 0 <= k < n implies #[trigger] spec_no_gap(
+            parameters,
+            fields,
+            given,
+            k,
+        ) == spec_no_gap(parameters, fields, less, k) by {}
+        if let Ok(before) = spec_sent(parameters, fields, less) {
+            lemma_push(before, n as usize);
+        }
+    }
+}
+
+/// The first field in the way decides (BB-10).
+proof fn lemma_sent_stops(
+    parameters: Seq<ParameterFacts>,
+    fields: Seq<usize>,
+    given: Seq<Given>,
+    upto: int,
+)
+    requires
+        0 <= upto <= given.len(),
+        spec_sent(parameters, fields, given.take(upto)) is Err,
+    ensures
+        spec_sent(parameters, fields, given) == spec_sent(parameters, fields, given.take(upto)),
+    decreases given.len(),
+{
+    if upto == given.len() {
+        assert(given.take(upto) =~= given);
+    } else {
+        assert(given.drop_last().take(upto) =~= given.take(upto));
+        lemma_sent_stops(parameters, fields, given.drop_last(), upto);
+    }
+}
+
+/// The schemes of BB-8 by their letters.
+proof fn lemma_web(scheme: Seq<u8>)
+    ensures
+        same_folded(scheme, https()) || same_folded(scheme, http()) <==> {
+            &&& scheme.len() == 4 || scheme.len() == 5 && spec_either(scheme[4], 0x53, 0x73)
+            &&& spec_either(scheme[0], 0x48, 0x68)
+            &&& spec_either(scheme[1], 0x54, 0x74)
+            &&& spec_either(scheme[2], 0x54, 0x74)
+            &&& spec_either(scheme[3], 0x50, 0x70)
+        },
+{
+    lemma_np1_words_are_their_ascii_bytes();
+    lemma_np1_comparison_is_ascii_case_insensitive(scheme, https());
+    lemma_np1_comparison_is_ascii_case_insensitive(scheme, http());
+}
+
+/// Whether a button before `upto` is drawn with this ID (BB-1).
+fn taken(buttons: &[ButtonFacts], upto: usize, id: u64) -> (r: bool)
+    requires
+        upto <= buttons@.len(),
+    ensures
+        r == spec_taken(buttons@.take(upto as int), id),
+{
+    let ghost before = buttons@.take(upto as int);
+    proof {
+        lemma_taken(before, id);
+    }
+    let mut i: usize = 0;
+    while i < upto
+        invariant
+            i <= upto <= buttons@.len(),
+            before == buttons@.take(upto as int),
+            spec_taken(before, id) <==> exists|k: int|
+                0 <= k < before.len() && (#[trigger] before[k]).id == Some(id) && (before[k].label
+                    || before[k].icon),
+            forall|k: int|
+                0 <= k < i ==> !((#[trigger] before[k]).id == Some(id) && (before[k].label
+                    || before[k].icon)),
+        decreases upto - i,
+    {
+        let one = buttons[i];
+        assert(before[i as int] == one);
+        if one.id == Some(id) && (one.label || one.icon) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the bot's rows hold (BB-3).
+fn rows_hold(buttons: &[ButtonFacts]) -> (r: bool)
+    ensures
+        r == spec_in_rows(buttons@),
+{
+    if buttons.is_empty() {
+        return true;
+    }
+    if buttons[0].row != Some(1) {
+        return false;
+    }
+    let mut i: usize = 1;
+    while i < buttons.len()
+        invariant
+            1 <= i <= buttons@.len(),
+            buttons@[0].row == Some(1u64),
+            forall|k: int, l: int|
+                #![trigger buttons@[k], buttons@[l]]
+                0 <= k && l == k + 1 && l < i ==> (buttons@[k].row matches Some(before)
+                    && buttons@[l].row matches Some(row) && (row == before || row == before + 1)),
+        decreases buttons@.len() - i,
+    {
+        let follows = match (buttons[i - 1].row, buttons[i].row) {
+            (Some(before), Some(row)) => before <= row && row - before <= 1,
+            _ => false,
+        };
+        if !follows {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// How many parameters of a command are kept, or none where they cannot be read
+/// (BB-4).
+fn fields_of(parameters: Option<&[ParameterFacts]>) -> (r: Option<usize>)
+    ensures
+        r is Some <==> (parameters matches Some(all) && spec_kept(all@) is Some),
+        r matches Some(count) ==> count == spec_kept(parameters->Some_0@)->Some_0.len(),
+{
+    let list = kept(parameters?)?;
+    Some(list.len())
+}
+
+/// What stands in the way of every press on a button that has an action, before
+/// it is asked what the user saw (BB-4).
+fn stopped(facts: PressFacts) -> (r: Option<Why>)
+    ensures
+        r == if facts.audience == (Audience::Named { me: false }) {
+            Some(Why::ForOthers)
+        } else if facts.pooled {
+            Some(Why::Shared)
+        } else if !facts.latest || facts.deleted {
+            Some(Why::Outdated)
+        } else {
+            None
+        },
+{
+    if matches!(facts.audience, Audience::Named { me: false }) {
+        Some(Why::ForOthers)
+    } else if facts.pooled {
+        Some(Why::Shared)
+    } else if !facts.latest || facts.deleted {
+        Some(Why::Outdated)
+    } else {
+        None
+    }
+}
+
+/// What a press on a command does where [`stopped`] finds nothing (BB-4 and
+/// BB-6).
+fn press_command(
+    parameters: Option<&[ParameterFacts]>,
+    given: &[Given],
+    hidden: bool,
+    facts: PressFacts,
+) -> (r: Press)
+    requires
+        facts.audience != (Audience::Named { me: false }),
+        !facts.pooled,
+        facts.latest,
+        !facts.deleted,
+    ensures
+        r == spec_press(Deed::Command { parameters, given, hidden }@, facts),
+{
+    let fields = fields_of(parameters);
+    let changed = !facts.same_button || if given.is_empty() {
+        !facts.same_revision
+    } else {
+        match fields {
+            Some(count) => count != given.len(),
+            None => false,
+        }
+    };
+    if changed {
+        return Press::Off(Why::Changed);
+    }
+    let parameters = match parameters {
+        Some(parameters) if fields.is_some() => parameters,
+        _ => return Press::Off(Why::Unreadable),
+    };
+    if !facts.on_server {
+        Press::Off(Why::NotOnServer)
+    } else if !facts.joined || !facts.may_send
+        || matches!(
+        act_check(Act::Message, facts.read_only),
+        ActAnswer::Refused(_)
+    ) {
+        Press::Off(Why::CannotWrite)
+    } else if facts.under_way {
+        Press::Off(Why::UnderWay)
+    } else if filled(parameters, given).is_ok() {
+        Press::Send { hidden }
+    } else {
+        Press::Form
+    }
+}
+
 /// Says which buttons of a message are drawn, and in which rows. `buttons` is
 /// the list as the bot sent it, whole.
 ///
@@ -633,7 +1089,52 @@ pub fn placed(buttons: &[ButtonFacts]) -> (r: Placed)
                 1int
             },
 {
-    Placed { buttons: Vec::new(), more: 0 }
+    let rows = rows_hold(buttons);
+    proof {
+        lemma_rows_hold(buttons@);
+        lemma_walk(buttons@, rows);
+    }
+    let mut list: Vec<Place> = Vec::new();
+    let mut more: usize = 0;
+    let mut i: usize = 0;
+    while i < buttons.len()
+        invariant
+            i <= buttons@.len(),
+            spec_walk(buttons@.take(i as int), rows) == (list@, more as int),
+        decreases buttons@.len() - i,
+    {
+        let one = buttons[i];
+        proof {
+            assert(buttons@.take(i + 1).drop_last() =~= buttons@.take(i as int));
+            lemma_walk(buttons@.take(i as int), rows);
+        }
+        let drawn = match one.id {
+            Some(id) => (one.label || one.icon) && !taken(buttons, i, id),
+            None => false,
+        };
+        if drawn {
+            if list.len() >= MOST_BUTTONS {
+                more += 1;
+            } else {
+                let row = if !rows || list.is_empty() {
+                    0
+                } else {
+                    let last = list[list.len() - 1];
+                    if buttons[last.at].row == one.row {
+                        last.row
+                    } else {
+                        last.row + 1
+                    }
+                };
+                list.push(Place { at: i, row });
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(buttons@.take(i as int) =~= buttons@);
+    }
+    Placed { buttons: list, more }
 }
 
 /// Says whether the address of a button may be opened.
@@ -653,7 +1154,13 @@ pub fn address_opens(link: &LinkFacts) -> (r: bool)
             &&& spec_either(scheme[3], 0x50, 0x70)
         },
 {
-    false
+    proof {
+        lemma_web(link@.scheme);
+    }
+    link.matrix || !link.unc_path && {
+        let scheme = utf8(link.scheme.as_str());
+        is_https(scheme) || is_http(scheme)
+    }
 }
 
 /// Says what a press of a button does, or why it does nothing.
@@ -723,7 +1230,33 @@ pub fn press(deed: Deed<'_>, facts: PressFacts) -> (r: Press)
             } && hidden == asked)
         }),
 {
-    Press::Off(Why::NoAction)
+    match deed {
+        Deed::Nothing => return Press::Off(Why::NoAction),
+        Deed::Unknown => return Press::Off(Why::UnknownAction),
+        Deed::Link { .. } | Deed::Copy | Deed::Command { .. } => {},
+    }
+    if let Some(why) = stopped(facts) {
+        return Press::Off(why);
+    }
+    if let Deed::Command { parameters, given, hidden } = deed {
+        proof {
+            assert(given@.len() == given.len());
+            if let Some(all) = parameters {
+                if let Some(fields) = spec_kept(all@) {
+                    lemma_sent_or_not(all@, fields, given@);
+                }
+            }
+        }
+        return press_command(parameters, given, hidden, facts);
+    }
+    if !facts.same_button || !facts.same_revision {
+        return Press::Off(Why::Changed);
+    }
+    match deed {
+        Deed::Link { opens: true } => Press::Open,
+        Deed::Link { opens: false } => Press::Off(Why::Address),
+        _ => Press::Copy,
+    }
 }
 
 /// Says whether a form comes before the command of a button is sent, also where
@@ -739,13 +1272,19 @@ pub fn has_form(deed: Deed<'_>) -> (r: bool)
             parameters@,
         ) matches Some(fields) && fields.len() > 0)),
 {
-    false
+    match deed {
+        Deed::Command { parameters, .. } => match fields_of(parameters) {
+            Some(count) => count > 0,
+            None => false,
+        },
+        _ => false,
+    }
 }
 
 /// Says which fields of a command's form are sent, by their places among the
 /// fields, or why it is not sent. `parameters` are the command's, all of them,
 /// and `given` has one entry for each that
-/// [`kept`](crate::bot_command::kept) keeps, in its order.
+/// [`kept`] keeps, in its order.
 ///
 /// - BB-9: it is sent if every field has a value that fits, or has none and its
 ///   parameter is optional. Those with a value are sent, in their order.
@@ -781,7 +1320,55 @@ pub fn filled(parameters: &[ParameterFacts], given: &[Given]) -> (r: Result<Vec<
                 Gap::Misfit { field } => field as int,
             }) ==> spec_no_gap(parameters@, spec_kept(parameters@)->Some_0, given@, k),
 {
-    Err(Gap::NoSuchForm)
+    let Some(fields) = kept(parameters) else {
+        return Err(Gap::NoSuchForm);
+    };
+    if fields.len() != given.len() {
+        return Err(Gap::NoSuchForm);
+    }
+    let mut list: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < given.len()
+        invariant
+            i <= given@.len(),
+            spec_kept(parameters@) == Some(fields@),
+            fields@.len() == given@.len(),
+            forall|k: usize| #[trigger] fields@.contains(k) ==> k < parameters@.len(),
+            spec_sent(parameters@, fields@, given@.take(i as int)) == Ok::<Seq<usize>, Gap>(list@),
+        decreases given@.len() - i,
+    {
+        proof {
+            assert(given@.take(i + 1).drop_last() =~= given@.take(i as int));
+            assert(fields@.contains(fields@[i as int]));
+        }
+        let gap = match given[i] {
+            Given::Fits => {
+                list.push(i);
+                None
+            },
+            Given::Misfit => Some(Gap::Misfit { field: i }),
+            Given::Nothing => if parameters[fields[i]].optional {
+                None
+            } else {
+                Some(Gap::Missing { field: i })
+            },
+        };
+        if let Some(gap) = gap {
+            proof {
+                lemma_sent_stops(parameters@, fields@, given@, i + 1);
+                lemma_sent(parameters@, fields@, given@);
+                lemma_sent_or_not(parameters@, fields@, given@);
+            }
+            return Err(gap);
+        }
+        i += 1;
+    }
+    proof {
+        assert(given@.take(i as int) =~= given@);
+        lemma_sent(parameters@, fields@, given@);
+        lemma_sent_or_not(parameters@, fields@, given@);
+    }
+    Ok(list)
 }
 
 /// Says how a command that a button sent stands, by what the send queue reports
@@ -799,7 +1386,11 @@ pub fn reported(report: Report) -> (r: Stand)
         r is TakeOut <==> report == (Report::Failed { recoverable: false }),
         r is Over <==> report is Sent || report is Gone,
 {
-    Stand::TakeOut
+    match report {
+        Report::Sent | Report::Gone => Stand::Over,
+        Report::Failed { recoverable: false } => Stand::TakeOut,
+        Report::Waits | Report::Failed { recoverable: true } => Stand::OnItsWay,
+    }
 }
 
 /// BB-1, in values: what is needed to be drawn, and two buttons with one ID.
@@ -878,6 +1469,12 @@ pub proof fn lemma_bb2_fifty_are_drawn(buttons: Seq<ButtonFacts>)
             &&& forall|k: int| 0 <= k < places.len() ==> (#[trigger] places[k]).at == k
         }),
 {
+    lemma_walk(buttons, spec_rows_hold(buttons));
+    lemma_all_stand(buttons, buttons.len() as int);
+    let places = spec_placed(buttons).0;
+    assert forall|k: int| 0 <= k < places.len() implies (#[trigger] places[k]).at == k by {
+        lemma_all_stand(buttons, places[k].at as int);
+    }
 }
 
 /// BB-3, in values: rows that hold, a row in which nothing is drawn, and each
@@ -1065,6 +1662,7 @@ pub proof fn lemma_bb3_the_rows_are_the_bots(buttons: Seq<ButtonFacts>, k: int, 
             &&& places[l].row < sent(l)
         }),
 {
+    lemma_rows_agree(buttons, k, l);
 }
 
 /// BB-4 and BB-6, in values: the order of the reasons. Everything is in the way
@@ -1600,6 +2198,12 @@ pub proof fn lemma_bb6_what_is_required_is_given(
             0 <= k < given.len() && spec_kept(parameters)->Some_0[k] == required
                 && #[trigger] given[k] is Fits,
 {
+    let fields = spec_kept(parameters)->Some_0;
+    lemma_kept_are_no_more(parameters);
+    lemma_sent_or_not(parameters, fields, given);
+    lemma_required_is_kept(parameters, required);
+    let k = choose|k: int| 0 <= k < fields.len() && fields[k] == required;
+    assert(spec_no_gap(parameters, fields, given, k));
 }
 
 /// BB-6. A form that is filled in changes one thing: where the form was shown,
@@ -1627,6 +2231,8 @@ pub proof fn lemma_bb6_a_form_only_turns_into_sending(
             }
         }),
 {
+    lemma_kept_are_no_more(parameters);
+    lemma_sent_or_not(parameters, spec_kept(parameters)->Some_0, given);
 }
 
 /// BB-7. The label says what follows: a press shows a form only if the label
@@ -1665,6 +2271,7 @@ pub proof fn lemma_bb8_what_opens_is_not_refused(
     ensures
         spec_address_opens(link) ==> !(spec_link_action(link, policy, require_tor) is Refuse),
 {
+    lemma_la7_the_answer_is_a_function_of_the_link(link, policy, require_tor);
 }
 
 /// BB-8, in values: `HTTPS`, `http`, a Matrix link, and what is not opened.
@@ -1703,6 +2310,16 @@ pub proof fn lemma_bb8_addresses_in_values()
             )
         }),
 {
+    lemma_web(seq![b'H', b'T', b'T', b'P', b'S']);
+    lemma_web(seq![b'h', b't', b't', b'p']);
+    lemma_web(seq![b'm', b'a', b't', b'r', b'i', b'x']);
+    lemma_web(Seq::empty());
+    lemma_web(seq![b'f', b'i', b'l', b'e']);
+    lemma_web(seq![b'f', b't', b'p']);
+    lemma_web(seq![b'm', b'a', b'i', b'l', b't', b'o']);
+    lemma_web(seq![b'm', b'a', b'g', b'n', b'e', b't']);
+    lemma_web(seq![b'h', b't', b't', b'p', b'x']);
+    lemma_web(seq![b'h', b't', b't']);
 }
 
 /// BB-9 and BB-10, in values. `r` and `s` are required parameters, `o` and `p`

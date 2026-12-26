@@ -64442,3 +64442,127 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `is_https` and `utf8` of `network` are `pub(crate)`. `spec_rows_hold`
   subtracts rows and does not add to them, as the body should. `Debug`
   for the new types is in `fmt.rs` (D30).
+
+### 2026-12-26, Bot buttons, one lemma not verified
+
+- **Component and properties**:
+  [170. Bot buttons](verification.md#170-bot-buttons), against the spec
+  of the second freeze (8de9359b2). Proved: the contracts of the six
+  functions, which state BB-1 to BB-12, and 14 of the 15 lemmas. Not
+  proved: `lemma_bb6_a_form_only_turns_into_sending`, a second statement
+  of BB-6, which is false as written (*Spec review*). It stands with its
+  full `ensures`, failing, so the gate on `kyubi-core` fails on it. The
+  entry of the specification is "Bot buttons, not verified", above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in that entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model
+    and no subagent. One escalation to the specifier, the false lemma.
+
+- **Size**: `bot_button.rs` went from 1809 to 2426 lines, and from 1459
+  to 2038 without blank and comment lines. New and private: 12 lemmas
+  and five exec functions (`taken`, `rows_hold`, `fields_of`, `stopped`,
+  `press_command`). In `bot_command.rs` `lemma_push` is `pub(crate)`,
+  and `lemma_required_is_kept` is new, so that `lemma_kept` stays
+  private.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. All bodies and proofs were written before the first run.
+  Runs of the module (`focus`, `--verify-module`, 1 min 49 s to 2 min 25
+  s, most of it the build of the crate):
+  - `bot_button` and `bot_command`: 182 verified, 3 errors.
+    `lemma_rows_agree` lacked a call that the bot's rows rise; the loop
+    of `filled` lacked in its invariant what `kept` had answered; and
+    `lemma_sent_or_not` was stated without a bound on the list, under
+    which it is false.
+  - `bot_button` alone: 58 verified, 2 errors. The bound was missing at
+    two calls. In `press` it needed the slice's `len()` named, as the
+    finding of 2026-12-07 has it; the other is the false lemma.
+  - Both: 185 verified, 1 error, that lemma.
+  - On a copy outside the tree: the counterexample and the lemma with a
+    bound (63 verified, and the frozen lemma's error).
+  - Trimming, on that copy with the bound added: one run of 42 variants
+    of the module, each without one assert, and three that took out
+    together what each could do without. 21 of the 42 asserts went, with
+    the branches they emptied.
+  - The whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    9,488 verified, 1 error, in 8 min 42 s; after the changes for clippy
+    below the same, in 8 min 26 s.
+  - `cargo clippy -p kyubi-core --all-targets -- -D warnings` found six
+    things at its first run (three `len() == 0`, a `match` for a
+    `let .. else`, and a binding and a block that only the proof used),
+    and rustdoc two links whose target the new `use` made redundant.
+    With those mended both pass, as do `cargo test -p kyubi-core`, which
+    holds no test, verusfmt and `scripts/verus-api-check.py` (857 files,
+    0 findings).
+
+- **Exec bugs a failed proof exposed**: none; the failures were missing
+  hints, and the one lemma.
+
+- **Second statements**: as in the specification's entry; all proved but
+  the relation `lemma_bb6_a_form_only_turns_into_sending`. BB-6 has the
+  clauses of `press` on `Form` and `Send`,
+  `lemma_bb6_what_is_required_is_given` and
+  `lemma_bb6_commands_in_values` beside it.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: missing, as in the specification's entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature. Two links in doc comments
+  lost a target that had become redundant.
+
+  Escalated: `lemma_bb6_a_form_only_turns_into_sending` bounds neither
+  `parameters` nor `given`. `spec_sent` reads the field at
+  `(given.len() - 1) as usize`, and `spec_kept` gives the places of the
+  parameters as `usize`, while `spec_is_filled` asks each field by its
+  own place. Past `usize::MAX` these are different fields. Verus does
+  not know how wide `usize` is, and with 32 bits the lemma is false. The
+  counterexample, proved on the copy, where `usize::MAX` is `u32::MAX`
+  and the casts of `usize::MAX + 1` and `usize::MAX + 2` wrap to 0 and
+  1: `usize::MAX + 3` parameters with keys of their own, all readable
+  and required, but the one at 1, which is optional, and the one at
+  `usize::MAX + 1`, which is optional, not readable and so left out; and
+  a value that fits in each field but the last, which is empty. The last
+  field's place wraps to the parameter at 1, so `spec_is_filled` holds;
+  `spec_sent` reads field 0, which is required, and finds it missing. So
+  with nothing in the way a press shows the form with those values as
+  without them, where the lemma says that it sends. With 64 bits there
+  are not enough keys for a list that long, so there the lemma holds,
+  but Verus is told nothing of the width.
+
+  With `parameters.len() <= usize::MAX` in the `requires`, which is
+  Kyubi's wording for such lemmas (the finding of 2026-12-07 in
+  [implementation/verus.md](implementation/verus.md)) and what
+  `lemma_bb6_what_is_required_is_given` has already, the body that
+  stands in the tree proves it; that was run on the copy. No exec
+  function is affected, as a slice's length is a `usize`.
+
+  No misreading that the spec would let pass was noticed while proving.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `lemma_bb6_a_form_only_turns_into_sending`, an
+  open item of `TODO.md`; and what section 170 lists under *Not proved*.
+
+- **Notes**: `egress` had to export nothing more.
+  `lemma_la7_the_answer_is_a_function_of_the_link`, which it exports
+  already, says that a `file` address has none of the known schemes, and
+  that is all `lemma_bb8_what_opens_is_not_refused` needs. `press` asks
+  `kept` twice for a command, once for the number of fields and once in
+  `filled`; a command has few parameters.
