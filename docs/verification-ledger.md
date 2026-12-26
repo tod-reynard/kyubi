@@ -41278,7 +41278,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   LR-10's statement is unchanged. The five values that hold no secret
   are read off `lemma_no_secret`, which asks where `ac` and `au` stand.
 
-### 2026-12-26, Sharing history with somebody already in the room, not verified
+### 2026-12-26, Sharing history with somebody already in the room, verified
 
 - **Component and properties**:
   [186. Sharing history with somebody already in the room](verification.md#186-sharing-history-with-somebody-already-in-the-room),
@@ -41289,8 +41289,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `download_goes_on`, `bundle_keys`, `row_says`), for
   [D1100 to D1103](architecture.md#decision-records). Specified and
   frozen with stub bodies; revised once before its audit and once after
-  it (below); not proved. The entry stands here and not with those of
-  its day because other branches add at the end.
+  it (below); proved the same day, all of HX-1 to HX-20, against the
+  frozen text of commit c9dc9dbd4. The entry stands here and not with
+  those of its day because other branches add at the end.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -41301,12 +41302,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `claude-opus-5-6`, as the verus-specifier, a subagent of the session
   that builds the feature (Claude Code harness, cloud container), at a
   reasoning-effort setting of 8, a new subagent each time. The audit,
-  Fable 5.2, as the verus-auditor. No switch of model.
+  Fable 5.2, as the verus-auditor. The bodies and the proof,
+  `claude-opus-5-6`, as the verus-prover, a subagent of the same session
+  at the same setting, in one context that was summarised once. No
+  switch of model, and no question back to the specifier.
 
 - **Size**: 74 specification functions, 26 lemmas with empty bodies and
   17 exec functions. Twelve of these are stubs; `none` and the four that
   read a field have their bodies. The file has 3,386 lines, comments
-  among them. Before the audit it was 67, 22, 22 and 2,771.
+  among them. Before the audit it was 67, 22, 22 and 2,771. Proved, the
+  file has 6,373 lines: 85 specification functions, 91 lemmas and 38
+  exec functions, 11, 65 and 21 of them the prover's, all private. By a
+  count of each function from its first line to its last brace, without
+  the comments above it, the exec functions take 1,135 lines with their
+  contracts, invariants and hints, the lemmas 2,655 and the
+  specification functions 1,182. Nothing of the frozen text is changed
+  but the bodies: the diff takes out the stubs' 24 lines and no other.
 
 - **The revision before the audit**, 2026-12-26, added a second list,
   `Ahead`, for bundles that come before the account has joined the room.
@@ -41382,7 +41393,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   looked past the end of a short list, and two conditions stood in
   triggers where Verus takes a named function only.
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  The proof: written without a look at that attempt. The runs were
+  local, at the request of the session, on a machine shared with an
+  ordinary build, first on the module alone with the standalone `verus`
+  (17 to 27 s a run) and then in the crate. The finished module: 190
+  verified, no errors, 17 s, 51.8 million units of the resource limit in
+  all, the heaviest `lemma_has_to_go` with 3.6 million of the default
+  30; the same with the seeds 7, 42 and 1234. The whole crate as CI runs
+  it, with `--no-cheating`: 10,309 verified, no errors, 8 min 38 s.
+  Clippy with warnings denied and the API scan (933 files) find nothing.
+
+  Failed runs were not counted; their causes, none of them the code's
+  answer:
+  - The clause of `share_history` that says when the answer is `Go` came
+    and went. It is proved in two lemmas now (`lemma_nothing_stands`,
+    `lemma_share_goes`), one condition at a time.
+  - `bundle_keys` and `lemma_places` ran over the limit in the matching
+    loop the specifier foretold. `spec_has_session` and `spec_taken_by`
+    are hidden there, and a lemma of its own gives the place of a
+    session.
+  - `hide` stood behind another statement, which Verus refuses.
+  - Triggers and facts that were missing: a `contains` term in
+    `lemma_without_ordered` and in `restored`, that nothing goes sooner
+    than itself in `lemma_to_go`, and the first invariant of
+    `bundle_keys`.
+  - Six of the lemmas in values (HX-7, HX-8, HX-12, HX-13, HX-17, HX-20)
+    needed their recursive functions unfolded, or helpers for lists of
+    two and of five.
+  - Clippy had 14 findings and then 3, on shape alone.
+  - Of 486 hints that a script tried to take out, 153 went. The total of
+    units rose and `saved` failed now and then, so the hints of about 17
+    functions were put back. `lemma_goes_of_five` still moved between
+    2.7 and 11 million units and then failed; it now names its five
+    places and hides `spec_has_reason`.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer.
 
 - **Second statements**: section 186 names them for each property. In
   short: HX-1 to HX-4, the literal clauses of `share_history`,
@@ -41500,14 +41546,51 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   *A verified person needs no question* and *one sum* were at first
   rejected by a clause of `share_history` alone; two cases in
   `lemma_hx2_what_a_yes_covers_in_values` now reject them as well, and
-  the two were run again. The others were not run. The independent pass
-  (D84) is still to come.
+  the two were run again. The specifier did not run the others.
+
+  The prover ran 47 on the finished proof, at the request of the session
+  and against its own definition (D84): the 26 that had not been run,
+  the five of HX-20 about hidden, fetched and dismissed offers and about
+  five at a time, and 16 of the other tried ones, from HX-1, HX-2, HX-5,
+  HX-7 to HX-11 and HX-14 to HX-18. Verus rejected all 47. The 26 and
+  the five:
+  - 18 slips, of the body alone, each fail in the function they are in,
+    at the clause on its specification function or, where the counter
+    does not move or is not looked at, in `put`.
+  - *Unknown encryption counts as encrypted* fails in `share_history`
+    and `lemma_hx1_shares_in_values`;
+    *the permit names how the user knew the person at the question* in
+    the clause of `share_history` that says what is in the permit, and
+    nowhere else.
+  - *Ignoring somebody ends one of theirs alone* fails in `step` and
+    `lemma_hx12_endings_in_values`, *the first of two entries counts* in
+    `lemma_hx13_restored_in_values`, and
+    *a list past the limits is taken whole* in `restored`.
+  - All six misreadings of HX-20 fail in `lemma_hx20_shown_in_values`,
+    so none of them rests on a helper lemma any more.
+  - *A refused approval drops the offer* and *what was dismissed stays*
+    failed in the prover's helpers alone, as did five of the 16:
+    *`known` follows the last arrival*,
+    *a stranger's pushes out a known person's*,
+    *beyond 512 the new one is not taken*,
+    *another bundle keeps the key* and
+    *a failure that can pass dismisses*. A failed helper does not say
+    that the frozen text is false, so for each of these seven, and for
+    the six of HX-20, a lemma was written into the mutated module that
+    proves the contradiction, from a sound list for which
+    `spec_step_in_words` or `spec_new_in_words` does not hold, or from
+    `lemma_hx7_arrivals_in_values`, `lemma_hx8_who_goes_in_values` or
+    `lemma_hx20_shown_in_values`. All 13 verify.
+
+  *What was dismissed stays* is rejected by `spec_only_these_went`
+  alone: `lemma_hx12_endings_in_values` has no dismissed offer. The
+  independent pass (D84) is still to come.
 
 - **Second check**: missing: an open item of `TODO.md` ("The property
   test of shared history").
 
 - **Human help**: the owner's request behind D1100; none with the
-  specification.
+  specification or the proof.
 
 - **Unsupported features met**: none.
 
@@ -41526,8 +41609,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: everything; and what section 186's *Not proved*
-  lists.
+- **Left unverified**: nothing of HX-1 to HX-20; what section 186's
+  *Not proved* lists.
 
 - **Notes**: for the prover: the clauses of `Offers::step` follow most
   easily from one lemma for each kind of change to the list (some gone,
@@ -41542,6 +41625,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   check for a repeated session is quadratic when written as the
   specification reads; 50,000 keys call for a set, for which `u64` is a
   key `vstd` knows.
+
+  From the prover: `bundle_keys` has that set. `to_go` counts a person's
+  offers anew for each candidate, so it is quadratic, but it runs only
+  when a list is full, over 512 offers at most. The proof follows the
+  advice above, with one lemma for each kind of change.
 
 ### 2026-12-21, Docks and the centre's edits, not verified
 
