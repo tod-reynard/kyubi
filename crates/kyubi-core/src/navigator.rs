@@ -16,6 +16,15 @@
 //! is a space, calls [`nth_room`] and opens the row it answers as the
 //! navigator's preview (D99). Space rows are not counted
 //! ([Q344](../../../docs/open-questions.md#for-the-user), answered 2026-12-18).
+//!
+//! Properties NV-8 and NV-9 (specified 2026-12-25): the row of an entry of the
+//! tree once the list, the folds or the order changed. [`row_of`] is a room's
+//! row, and [`kept_row`] the row the selection goes to, so that it stays on the
+//! entry it was on (D824).
+//!
+//! Properties NV-10 to NV-13 (specified 2026-12-25): whether the navigator
+//! shows the open room by itself, with `navigator.follow_open_room` on (D453).
+//! The shell calls [`follow`] in every frame and carries out its answer.
 use vstd::prelude::*;
 
 verus! {
@@ -492,6 +501,337 @@ pub proof fn lemma_nv6_nv7_worked_examples()
         spec_nth_room(seq![false, false], 2) == Some(1int),
 {
     reveal_with_fuel(spec_nth_room, 6);
+}
+
+/// An entry of the room tree: a room or space, by its key, and the subspace
+/// its row stands under, if any. A room in two open subspaces has a row, and
+/// so an entry, under each (D38).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Entry {
+    /// The key of the room or space.
+    pub room: u64,
+    /// The key of the subspace its row stands under.
+    pub under: Option<u64>,
+}
+
+/// A room as an account sees it: the account's place on the rail and the
+/// room's key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OpenRoom {
+    /// The account.
+    pub account: u64,
+    /// The key of the room.
+    pub room: u64,
+}
+
+/// How the open room's row stood before the list changed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Before {
+    /// Whether the selection was on the room.
+    pub selected: bool,
+    /// Whether the selected row was in sight.
+    pub in_sight: bool,
+}
+
+/// What the navigator does to show the open room.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Follow {
+    /// Nothing.
+    Stay,
+    /// Select this row of the tree it shows, and scroll until it is in sight.
+    Select(usize),
+    /// Browse the account and a tab that has the room, unfold what the room
+    /// stands under, and select it there (RT-8 to RT-10).
+    Browse,
+}
+
+/// NV-8, NV-9. How many rows apart two places of a list are.
+pub open spec fn spec_apart(a: int, b: int) -> int {
+    if a < b {
+        b - a
+    } else {
+        a - b
+    }
+}
+
+/// NV-8, NV-9. Row `i` is, of the rows `hit` holds for, the one nearest to
+/// the place `at`, and the upper one of two as near.
+pub open spec fn spec_nearest(
+    rows: Seq<Entry>,
+    hit: spec_fn(Entry) -> bool,
+    at: int,
+    i: int,
+) -> bool {
+    &&& 0 <= i < rows.len()
+    &&& hit(rows[i])
+    &&& forall|j: int|
+        #![trigger rows[j]]
+        0 <= j < rows.len() && hit(rows[j]) ==> spec_apart(i, at) < spec_apart(j, at) || (
+        spec_apart(i, at) == spec_apart(j, at) && i <= j)
+}
+
+/// NV-9. Where the selection goes that was on `was`, at the place `at`: `r`
+/// is the row of the same entry; else the room's row under another subspace,
+/// the nearest; else the row now at that place, or the last one. A list with
+/// no rows has none.
+pub open spec fn spec_kept(rows: Seq<Entry>, was: Entry, at: int, r: Option<usize>) -> bool {
+    if exists|j: int| 0 <= j < rows.len() && #[trigger] rows[j] == was {
+        r matches Some(i) && spec_nearest(rows, |e: Entry| e == was, at, i as int)
+    } else if exists|j: int| 0 <= j < rows.len() && (#[trigger] rows[j]).room == was.room {
+        r matches Some(i) && spec_nearest(rows, |e: Entry| e.room == was.room, at, i as int)
+    } else if rows.len() == 0 {
+        r is None
+    } else {
+        r matches Some(i) && i == if at < rows.len() {
+            at
+        } else {
+            rows.len() - 1
+        }
+    }
+}
+
+/// NV-10 to NV-13. What the navigator does, and the room it counts as shown
+/// from then on. NV-10: with the setting off, nothing, and no room counts as
+/// shown; with no room open, nothing, and the room shown last stays the one
+/// shown while a panel has it. NV-11: while it is not free, nothing, and only
+/// the open room can stay shown. NV-12: the open room is shown already:
+/// nothing, but where the list changed under its row, selected and in sight.
+/// NV-13: another room is open: its row in the tree it shows, or else the tab
+/// that has it.
+pub open spec fn spec_follow(
+    on: bool,
+    free: bool,
+    shown: Option<OpenRoom>,
+    held: bool,
+    open: Option<OpenRoom>,
+    row: Option<usize>,
+    before: Option<Before>,
+) -> (Follow, Option<OpenRoom>) {
+    if !on {
+        (Follow::Stay, None)
+    } else if open is None {
+        (
+            Follow::Stay,
+            if held {
+                shown
+            } else {
+                None
+            },
+        )
+    } else if !free {
+        (
+            Follow::Stay,
+            if shown == open {
+                open
+            } else {
+                None
+            },
+        )
+    } else if shown == open {
+        (
+            match (row, before) {
+                (Some(i), Some(b)) => if b.selected && b.in_sight {
+                    Follow::Select(i)
+                } else {
+                    Follow::Stay
+                },
+                _ => Follow::Stay,
+            },
+            open,
+        )
+    } else {
+        (
+            match row {
+                Some(i) => Follow::Select(i),
+                None => Follow::Browse,
+            },
+            open,
+        )
+    }
+}
+
+/// The row that shows `room` among the tree's `rows`, from the top: of
+/// several, the one nearest to the place `at`, and the upper of two as near.
+/// `None` when no row shows it.
+///
+/// NV-8. The shell passes the selection as `at`, so a room that is selected
+/// already keeps its row, whatever other rows it has, and 0 for a tab just
+/// browsed, which gives the first. No precondition, no panic.
+pub fn row_of(rows: &[Entry], room: u64, at: usize) -> (r: Option<usize>)
+    ensures
+        match r {
+            Some(i) => spec_nearest(rows@, |e: Entry| e.room == room, at as int, i as int),
+            None => forall|j: int| 0 <= j < rows@.len() ==> (#[trigger] rows@[j]).room != room,
+        },
+        // NV-8 in literal terms. The row at the place itself wins.
+        at < rows@.len() && rows@[at as int].room == room ==> r == Some(at),
+        // From the top, the answer is the first of the room's rows.
+        at == 0 ==> (r matches Some(i) ==> forall|j: int|
+            0 <= j < i ==> (#[trigger] rows@[j]).room != room),
+        // From past the end, it is the last of them.
+        at >= rows@.len() ==> (r matches Some(i) ==> forall|j: int|
+            i < j < rows@.len() ==> (#[trigger] rows@[j]).room != room),
+{
+    None
+}
+
+/// The row the selection goes to after the tree's rows changed: it was on
+/// the entry `was`, at the place `at`, and `rows` are the rows now (D824).
+/// `None` exactly when there are none.
+///
+/// NV-9. The same entry, a room under the same subspace; else the nearest
+/// row of that room, under another subspace; else, for a room that left the
+/// list, the row now at its place, or the last one. No precondition, no
+/// panic.
+pub fn kept_row(rows: &[Entry], was: Entry, at: usize) -> (r: Option<usize>)
+    ensures
+        spec_kept(rows@, was, at as int, r),
+        // NV-9 in literal terms. The answer is a row of the list, and there
+        // is one wherever the list has a row.
+        r is None <==> rows@.len() == 0,
+        r matches Some(i) ==> i < rows@.len(),
+        // While a row shows the room, the selection is on that room.
+        forall|j: int|
+            0 <= j < rows@.len() && (#[trigger] rows@[j]).room == was.room ==> r is Some
+                && rows@[r->0 as int].room == was.room,
+        // While the entry has a row, the selection is on that entry.
+        forall|j: int|
+            0 <= j < rows@.len() && #[trigger] rows@[j] == was ==> r is Some && rows@[r->0 as int]
+                == was,
+        // A list that did not change under the selection does not move it.
+        at < rows@.len() && rows@[at as int] == was ==> r == Some(at),
+{
+    None
+}
+
+/// What the navigator does to show the open room by itself (D453), and the
+/// room to pass as `shown` the next time.
+///
+/// `on` is `navigator.follow_open_room`. `free` says whether the navigator
+/// can go to the open room: it is on screen, no text stands in its filter, no
+/// form is open in it, and the room's account has told its spaces and lists
+/// the room. `shown` is the room it was last taken to, and `held` whether a
+/// panel still has that room. `open` is the room in view. `row` is that
+/// room's row in the tree the navigator shows, as [`row_of`] answers from the
+/// selection once [`kept_row`] has placed it, and `None` also when the tree
+/// is another account's. `before` is how the open room stood before a change
+/// of the list, and `None` when the list did not change.
+///
+/// NV-10 to NV-13, as [`spec_follow`] states them. No precondition, no panic.
+pub fn follow(
+    on: bool,
+    free: bool,
+    shown: Option<OpenRoom>,
+    held: bool,
+    open: Option<OpenRoom>,
+    row: Option<usize>,
+    before: Option<Before>,
+) -> (r: (Follow, Option<OpenRoom>))
+    ensures
+        r == spec_follow(on, free, shown, held, open, row, before),
+        // NV-10 in literal terms. Off, it never does anything, and turned on
+        // it owes the open room, whatever was open before.
+        !on ==> r.0 is Stay && r.1 is None,
+        // A view without a room in front of it takes the navigator nowhere,
+        // and a room behind that view is not shown again.
+        on && open is None ==> r.0 is Stay && (held ==> r.1 == shown) && (!held ==> r.1 is None),
+        // NV-11. Nothing moves while it is not free, and a room opened then
+        // is owed.
+        !free ==> r.0 is Stay,
+        !free && open is Some && shown != open ==> r.1 is None,
+        // NV-12. A room it has shown is not shown again: the user may have
+        // browsed elsewhere since.
+        on && open is Some && shown == open && before is None ==> r.0 is Stay && r.1 == open,
+        // Nor where the user had moved the selection, or scrolled away.
+        open is Some && shown == open && (before matches Some(b) ==> !b.selected || !b.in_sight)
+            ==> r.0 is Stay,
+        // It never leaves the tree it shows while that has a row for the
+        // room.
+        r.0 is Browse ==> on && free && open is Some && shown != open && row is None,
+        r.0 matches Follow::Select(i) ==> on && free && open is Some && row == Some(i),
+        // NV-13. A room opened while it is free is shown.
+        on && free && open is Some && shown != open ==> !(r.0 is Stay) && r.1 == open,
+{
+    (Follow::Stay, None)
+}
+
+/// NV-10 to NV-13 in values: what a run of calls does. With room 3 of account
+/// 0 open and in row 4, the first call selects it, and the next does nothing;
+/// where a message moved the row from under the selection it goes along,
+/// unless the user had scrolled away. Room 5, which the tree does not list, is
+/// browsed to. Opened behind a filter it waits, and is browsed to once the
+/// filter is gone. Going from room 3 to 5 and back behind a filter shows room
+/// 3 again. Settings in front of room 3 change nothing, and room 3 closed and
+/// opened again is shown again. The same room of another account is another
+/// room.
+pub proof fn lemma_nv10_to_nv13_worked_examples()
+    ensures
+        ({
+            let a = OpenRoom { account: 0, room: 3 };
+            let b = OpenRoom { account: 0, room: 5 };
+            let other = OpenRoom { account: 1, room: 3 };
+            let seen = Some(Before { selected: true, in_sight: true });
+            let away = Some(Before { selected: true, in_sight: false });
+            let four = Some(4usize);
+            let stay = Follow::Stay;
+            let none = None::<OpenRoom>;
+            &&& spec_follow(true, true, None, false, Some(a), four, None) == (
+                Follow::Select(4),
+                Some(a),
+            )
+            &&& spec_follow(true, true, Some(a), true, Some(a), four, None) == (stay, Some(a))
+            &&& spec_follow(true, true, Some(a), true, Some(a), Some(9), seen) == (
+                Follow::Select(9),
+                Some(a),
+            )
+            &&& spec_follow(true, true, Some(a), true, Some(a), Some(9), away) == (stay, Some(a))
+            &&& spec_follow(true, true, Some(a), true, Some(a), None, seen) == (stay, Some(a))
+            &&& spec_follow(true, true, Some(a), true, Some(b), None, None) == (
+                Follow::Browse,
+                Some(b),
+            )
+            &&& spec_follow(true, false, Some(a), true, Some(b), None, None) == (stay, none)
+            &&& spec_follow(true, true, None, false, Some(b), None, None) == (
+                Follow::Browse,
+                Some(b),
+            )
+            &&& spec_follow(true, true, Some(a), true, Some(other), None, None) == (
+                Follow::Browse,
+                Some(other),
+            )
+            &&& spec_follow(true, true, Some(a), true, None, None, None) == (stay, Some(a))
+            &&& spec_follow(true, true, Some(a), false, None, None, None) == (stay, none)
+            &&& spec_follow(false, true, Some(a), true, Some(b), None, seen) == (stay, none)
+        }),
+{
+}
+
+/// NV-9 in values. The rows: space 10, room 1 under it, space 20, room 1
+/// under it, room 2 under it. The selection on room 1 under 20 stays there;
+/// once space 20 is folded it goes to room 1 under 10; room 3, which left the
+/// list from place 1, leaves the row now there; and one that stood past the
+/// end leaves the last.
+pub proof fn lemma_nv9_worked_examples()
+    ensures
+        ({
+            let e = |room: u64, under: Option<u64>| Entry { room, under };
+            let open = seq![
+                e(10, None),
+                e(1, Some(10)),
+                e(20, None),
+                e(1, Some(20)),
+                e(2, Some(20)),
+            ];
+            let folded = seq![e(10, None), e(1, Some(10)), e(20, None)];
+            &&& spec_kept(open, e(1, Some(20)), 0, Some(3usize))
+            &&& !spec_kept(open, e(1, Some(20)), 0, Some(1usize))
+            &&& spec_kept(folded, e(1, Some(20)), 3, Some(1usize))
+            &&& !spec_kept(folded, e(1, Some(20)), 3, Some(2usize))
+            &&& spec_kept(folded, e(3, Some(10)), 1, Some(1usize))
+            &&& spec_kept(folded, e(2, Some(20)), 4, Some(2usize))
+            &&& spec_kept(Seq::empty(), e(2, None), 4, None)
+        }),
+{
 }
 
 } // verus!
