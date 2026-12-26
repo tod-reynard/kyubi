@@ -7053,10 +7053,12 @@ Backfilled on 2026-12-19 (issue 2).
   --locked was passed".
 - **Cause**: `kyubi-platform` took a feature of `objc2-app-kit` for
   macOS, which adds a crate to that one's dependencies. The `tor/`
-  workspace uses `kyubi-platform` too and has a lockfile of its own.
+  workspace uses `kyubi-platform` too and has a lockfile of its own. So
+  has `fuzz/`, which lacked the `roxmltree` of `kyubi-settings`; another
+  session saw that before a run did.
 - **Bug**: none.
 - **Follow-up**: fixed in this entry's commit. `cargo metadata --locked`
-  in both workspaces takes seconds and shows it before a landing.
+  beside every `Cargo.lock` takes seconds and shows it before a landing.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, the random walk on the theme editor's frame, slip
