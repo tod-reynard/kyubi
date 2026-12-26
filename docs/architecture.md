@@ -9810,7 +9810,7 @@ desktop notification.
   selected, nothing more is loaded, and the room sends receipts as usual
   again.
 
-### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
+### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed; that the log's button carries no count superseded by D814 on 2026-12-26)
 
 The owner asked for both on 2026-12-23: a click on the inbox in the
 status bar shows the inbox, also where the bottom dock shows something
@@ -14064,6 +14064,39 @@ Reason: looking leaves nothing behind, and what goes on there cannot end
 unseen. Making it an ordinary tab from the start would put a tab bar
 before everybody who only looked. The shell has no rule of its own about
 what still runs: the core says it (KV-1, IR-10).
+
+### D814. The log's button counts the warnings and errors nobody has seen (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for a badge on the log's button, "for
+warnings and above". It supersedes D436's "It carries no count".
+
+- **What counts**: every record of level `warn` or `error` that was
+  stored in the log, Kyubi's own and the libraries', of every profile,
+  since the log was last on screen. The count goes on from the start of
+  the run, so what went wrong before the window opened is in it.
+- **A record the full log has dropped still counts** (**proposed**). The
+  log holds the newest 4,096 records, so the badge can say more than the
+  panel lists. The other choice lets an error nobody saw leave the count
+  by itself.
+- **What clears it**: a log panel on screen, in any window. The window
+  that shows one has no badge, and what its panel has read counts as
+  seen in every other window. What the panel's filter leaves out counts
+  as seen too (**proposed**). A window that is not drawn, as a minimized
+  one may be, shows nobody the log, so it clears nothing.
+- **An error is louder than a warning.** With warnings alone the badge
+  is as quiet as the inbox's. With an error among them it is in the
+  danger colour and has an exclamation mark before the number, so that
+  nobody needs the colour to tell (**proposed**). The number is that of
+  both together.
+- **The button says it in words** to a screen reader and in its tooltip:
+  how many errors, and how many warnings.
+- **It costs nothing at rest.** The windows wake when a warning or an
+  error is stored and when the log was seen, at most four times a
+  second, and nothing asks in between. A wake that comes too early is
+  put off, never dropped.
+- **The core decides** what counts, what is unseen and how loud the
+  badge is (`kyubi_core::log_badge`,
+  [verification.md §151](verification.md#151-the-badge-of-the-logs-button)).
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
