@@ -7963,6 +7963,22 @@ Backfilled on 2026-12-19 (issue 2).
   SDK's shorter way.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `readers::who_has_read_everything_stands_at_the_last_message` and `tor_login::a_kept_account_is_there_while_it_waits_for_tor`, not explained
+
+- **Check**: all integration tests of `kyubi-matrix` and `kyubi-e2e`, in
+  a cloud container with four processors.
+- **Change under test**: the hour's rest of a key the backup lacks
+  (D773), joined with the master of that evening. It touches neither
+  read receipts nor Tor, and neither test has a key pool with rows.
+- **What failed**: each test once, in the first run after the join. The
+  first waited 30 s for a reader at the last message, the second 30 s
+  for the state "waiting for Tor".
+- **Cause**: not found. Each passed three times alone, and once more
+  with the other tests of its file or program.
+- **Bug**: none known.
+- **Follow-up**: none; an entry to find should either fail again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, `log_events::declared_events_match_the_pinned_list`, wrong check
 
 - **Check**: `kyubi-matrix`'s integration tests, in a cloud container.
