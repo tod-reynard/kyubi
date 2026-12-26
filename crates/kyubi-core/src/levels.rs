@@ -5,7 +5,7 @@
 //! is in show under it.
 //!
 //! Component 117 of [verification.md](../../../docs/verification.md),
-//! properties NL-1 to NL-7. A mute that ends by itself is no level: it is
+//! properties NL-1 to NL-9. A mute that ends by itself is no level: it is
 //! [`crate::quiet`]'s.
 //!
 //! - [`room_level`]: the level that applies, and where it comes from;
@@ -14,6 +14,7 @@
 //!   message and of a room;
 //! - [`level_marks`] and [`total_marks`]: a room's dot and number, and a
 //!   space's;
+//! - [`space_row`]: what a space's own row says of the messages in it;
 //! - [`notifying`]: how many of a room's unread messages notify.
 #[cfg(verus_only)]
 use crate::quiet::{KnownRule, spec_classify_rule};
@@ -554,6 +555,69 @@ fn stands_first(rooms: &[(u64, RoomBadge)], at: usize, key: u64) -> (first: bool
     true
 }
 
+/// What a space's row in the navigator shows (D454).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SpaceRow {
+    /// Its dot and number.
+    pub badge: RoomBadge,
+    /// Whether the row shows the space's own latest message after its name.
+    pub says: bool,
+}
+
+/// Decides what the row of the space `space` shows, or its tab, of which the
+/// row is folded. `own` are the marks of the messages written in the space
+/// itself, and `rooms` those of the rooms under it, through all its
+/// subspaces, as [`total_marks`] takes them.
+///
+/// NL-8: folded, the row shows the marks of the space and of the rooms under
+/// it together, each counted once, the space by `own`; unfolded, its own
+/// alone, since the rooms have rows of their own below. NL-9: the row shows
+/// the space's message exactly while that is unread, and then never without
+/// a mark. The function has no precondition and never panics.
+pub fn space_row(space: u64, own: RoomBadge, rooms: &[(u64, RoomBadge)], open: bool) -> (row:
+    SpaceRow)
+    ensures
+        open ==> row.badge == own,
+        !open ==> row.badge == spec_total_marks(seq![(space, own)] + rooms@),
+        // NL-8. Folded, nothing under it and nothing of its own is lost.
+        !open ==> (row.badge.unread <==> own.unread || exists|i: int|
+            0 <= i < rooms@.len() && (#[trigger] rooms@[i]).1.unread),
+        !open ==> row.badge.mentions >= own.mentions && row.badge.count == row.badge.mentions,
+        // NL-9.
+        row.says == own.unread,
+        row.says ==> row.badge.unread,
+{
+    if open {
+        return SpaceRow { badge: own, says: own.unread };
+    }
+    let mut all: Vec<(u64, RoomBadge)> = Vec::new();
+    all.push((space, own));
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            all@ == seq![(space, own)] + rooms@.subrange(0, i as int),
+        decreases rooms@.len() - i,
+    {
+        all.push(rooms[i]);
+        i += 1;
+        assert(all@ =~= seq![(space, own)] + rooms@.subrange(0, i as int));
+    }
+    assert(all@ =~= seq![(space, own)] + rooms@);
+    let badge = total_marks(all.as_slice());
+    proof {
+        assert(all@[0] == (space, own));
+        assert(spec_first(all@, 0));
+        assert forall|k: int| 0 <= k < rooms@.len() implies all@[k + 1]
+            == #[trigger] rooms@[k] by {}
+        if badge.unread && !own.unread {
+            let k = choose|k: int| 0 <= k < all@.len() && (#[trigger] all@[k]).1.unread;
+            assert(rooms@[k - 1].1.unread);
+        }
+    }
+    SpaceRow { badge, says: own.unread }
+}
+
 /// Decides how many of a room's unread messages notify at its level, for the
 /// inbox. `messages` and `mentions` are the room's unread messages and
 /// mentions, as matrix-sdk counts them without its threads.
@@ -780,6 +844,46 @@ pub proof fn lemma_nl5_a_space_in_values(a: RoomBadge, b: RoomBadge)
     let ab = seq![(1u64, a), (2u64, b)];
     let ba = seq![(2u64, b), (1u64, a)];
     assert(ab[0] == ba[1] && ab[1] == ba[0]);
+}
+
+/// NL-8 and NL-9 in values. A space with a message of its own that is unread,
+/// and two rooms under it, one with a dot and one with two mentions: folded
+/// it shows a dot and 2, unfolded a dot alone, and its message either way. A
+/// space that stands under itself is counted once, by its own marks.
+pub proof fn lemma_nl8_nl9_a_space_row_in_values()
+    ensures
+        ({
+            let marks = |mentions: u64, unread: bool|
+                RoomBadge { unread, count: mentions, mentions };
+            let own = marks(0, true);
+            let named = marks(1, true);
+            let dot = (2u64, marks(0, true));
+            let two = (3u64, marks(2, true));
+            let itself = (1u64, marks(1, true));
+            let quiet = marks(0, false);
+            &&& spec_total_marks(seq![(1u64, own)] + seq![dot, two]) == marks(2, true)
+            &&& spec_total_marks(seq![(1u64, named)] + seq![itself, two]) == marks(3, true)
+            &&& spec_total_marks(seq![(1u64, quiet)] + seq![dot]) == marks(0, true)
+            &&& spec_total_marks(seq![(1u64, quiet)] + Seq::<(u64, RoomBadge)>::empty()) == quiet
+        }),
+{
+    reveal_with_fuel(spec_mentions, 4);
+    let own = (1u64, RoomBadge { unread: true, count: 0, mentions: 0 });
+    let named = (1u64, RoomBadge { unread: true, count: 1, mentions: 1 });
+    let quiet = (1u64, RoomBadge { unread: false, count: 0, mentions: 0 });
+    let dot = (2u64, RoomBadge { unread: true, count: 0, mentions: 0 });
+    let two = (3u64, RoomBadge { unread: true, count: 2, mentions: 2 });
+    let a = seq![own] + seq![dot, two];
+    assert(a =~= seq![own, dot, two]);
+    assert(a[0].1.unread);
+    let b = seq![named] + seq![named, two];
+    assert(b =~= seq![named, named, two]);
+    assert(b[0].1.unread && b[0].0 == b[1].0);
+    let c = seq![quiet] + seq![dot];
+    assert(c =~= seq![quiet, dot]);
+    assert(c[1].1.unread);
+    let d = seq![quiet] + Seq::<(u64, RoomBadge)>::empty();
+    assert(d =~= seq![quiet]);
 }
 
 /// NL-6 in literal terms, for the callers of [`notifying`] in other modules.
