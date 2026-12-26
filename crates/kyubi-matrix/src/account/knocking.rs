@@ -54,7 +54,7 @@ pub enum Place {
         /// The room.
         room: RoomKey,
     },
-    /// The one an open preview shows, by the preview's number, over the
+    /// The one a preview shows, by the preview's number, over the
     /// servers the preview was asked for with.
     Preview(u64),
 }
