@@ -41,6 +41,7 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 
 use super::edits::RedactRights;
+use super::held::drop_edits;
 use super::moderation::{Failure, Sent, Tries, once, patiently, room_of, unread};
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey, UserKey};
@@ -745,6 +746,10 @@ impl Run<'_> {
             };
             if permit.at() != at {
                 return Err(Answer::Asks);
+            }
+            // An edit that still waits here would bring the text back.
+            if own && let Err(_queue) = drop_edits(&room, &event).await {
+                return Err(Answer::Failed(Failure::Unreadable));
             }
             let sent = self.redact(&room, &event, &id, &mut tries).await;
             if let Sent::Got(()) = sent.map_err(Answer::Failed)? {
