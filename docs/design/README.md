@@ -91,8 +91,8 @@ Canonical theme definitions live in [themes/](themes/):
 | [themes/kyubi-light.toml](themes/kyubi-light.toml) | Built-in light mode (D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
 | [themes/kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml) | Built-in high-contrast dark mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
 | [themes/kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml) | Built-in high-contrast light mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
-| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Illustrative runtime-theming child (cards & bubbles) | Inherits `kyubi-dark` |
-| [themes/iron-98.toml](themes/iron-98.toml) | Illustrative runtime-theming child (inset bevels & gradient warning demo) | Inherits `kyubi-light` |
+| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Sketch in the first form of theme files, which D880 replaced (cards & bubbles) | Inherits `kyubi-dark` |
+| [themes/iron-98.toml](themes/iron-98.toml) | Sketch in the first form of theme files, which D880 replaced (inset bevels) | Inherits `kyubi-light` |
 
 ### Account colours
 
@@ -263,8 +263,12 @@ data.
 Key query parameters on `mockups/workspace.html`:
 
 - `?frameless=1` hides the top mockup control bar for clean captures.
-- `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
-- `?style=flush|cards|iron98|irc` applies a declarative style recipe.
+- `?theme=dark|light|hc-dark|hc-light` selects a colour scheme.
+- `?look=kyubi|gruvbox|aizome|iron|terminal|system|clear` chooses a
+  theme ([plan](../plans/runtime-theming.md)). Their values are sketches
+  until each is built.
+- `?scene=theming&tab=colours|shape|text|icons|window` opens the theme
+  editor at a tab.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
 - `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
@@ -292,8 +296,10 @@ Key query parameters on `mockups/workspace.html`:
 | Search — Settings | [mockups/workspace-search-setup-dark.png](mockups/workspace-search-setup-dark.png) | Depth, age and space limits, finding by meaning, and per-room choices (`&search=setup`) |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
-| Runtime theming — Cards | [mockups/workspace-theming-cards.png](mockups/workspace-theming-cards.png) | `suzuri-floating-cards.toml` live recipe |
-| Runtime theming — Iron 98 | [mockups/workspace-theming-iron98.png](mockups/workspace-theming-iron98.png) | `iron-98.toml` inset bevels and gradient contrast warning |
+| Theme editor — Kyubi | [mockups/workspace-theme-editor-dark.png](mockups/workspace-theme-editor-dark.png) | The editor beside a live room, a colour open with its contrast |
+| Theme editor — Aizome | [mockups/workspace-theme-editor-aizome.png](mockups/workspace-theme-editor-aizome.png) | Round corners, gaps, shadows and grain; the Shape tab |
+| Theme editor — Iron 98 | [mockups/workspace-theme-editor-iron98.png](mockups/workspace-theme-editor-iron98.png) | Raised edges and square corners; the lock keeps Kyubi's colour on its own ground |
+| Theme editor — System | [mockups/workspace-theme-editor-system.png](mockups/workspace-theme-editor-system.png) | A see-through window, the system's accent colour and font; the Window tab |
 | Localisation (Polski) | [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Fluent plural forms, bidi isolation, and wire barrier |
 | Plugins (exploratory) | [mockups/workspace-plugins-dark.png](mockups/workspace-plugins-dark.png) | Capability-scoped WASM plugin permissions |
 | AI Agent — Right dock | [mockups/workspace-ai-dock-dark.png](mockups/workspace-ai-dock-dark.png) | VS Code-style right dock, `/ai` composer bar, NanoGPT Private Mode (EHBP), wire inspector and de-obfuscated approval card |

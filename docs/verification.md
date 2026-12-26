@@ -155,8 +155,11 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [153. The decoding process](#153-the-decoding-process)
   - [154. Key badges](#154-key-badges)
+  - [156. Theme lookup](#156-theme-lookup)
   - [157. The message index](#157-the-message-index)
   - [167. What an address says](#167-what-an-address-says)
+  - [172. Strengthened colour schemes](#172-strengthened-colour-schemes)
+  - [173. Fonts a theme brings](#173-fonts-a-theme-brings)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -288,11 +291,15 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 151 | The badge of the log's button | `kyubi-core::log_badge` | LU-1 to LU-5 | Over any run of records and looks, the badge says exactly how many warnings and errors the log stored since it was last on screen in any window, or since the start of the run, also those the full log has dropped; records of other levels count nothing; a window that shows the log has no badge, and none has one where nothing is unseen; it is loud exactly when an error is among the unseen ([D814](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
+| 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-13 | A request to decode a received file, or to clean a font file that a theme brings, is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a cleaned font is asked for only of a file of at most 32 MiB, and one of at least a byte and at most the bound asked for, itself at most 64 MiB, is taken; no picture answers a request for a file, nor a file one for a picture; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850, D888](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25; DC-11 to DC-13 and the clauses of DC-3 that they touch specified 2026-12-26, not proved |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 156 | Theme lookup | `kyubi-core::theme_lookup` | TV-1 to TV-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
+| 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-11 | A window is see-through only where that is asked for, high contrast is off, no picture is drawn behind everything in it, the system's transparency is not off and the system can draw it; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do ([D883, D884, D885, D1004](architecture.md#decision-records)); specified and proved 2026-12-26 for anything behind; widened to known shades 2026-12-26, that part not proved yet |
+| 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and frozen 2026-12-26, not proved yet |
+| 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified 2026-12-26 and **not proved yet** |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -613,6 +620,9 @@ existing one:
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
+| Which themes give a part of the interface its values and in which order, why a theme's chain stopped early, which layer's value wins, the nearest colour that has a contrast on given backgrounds, and the colour a security mark is drawn in | [156. Theme lookup](#156-theme-lookup) | [D881, D883, D885](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#which-value-wins) |
+| What colours a high-contrast scheme has that is made from an ordinary one | [172. Strengthened colour schemes](#172-strengthened-colour-schemes) | [D1003](architecture.md#decision-records) |
+| Whether the files a theme brings may be one font, what is done about it before and after the user was asked, and whether a font's name means a theme's folder, Kyubi's own font or the system's | [173. Fonts a theme brings](#173-fonts-a-theme-brings) | [D1006, D1005, D888](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#fonts-from-a-theme) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
@@ -41577,29 +41587,36 @@ that is off tells the bus nothing (D832).
 
 **Purpose.** All received media is hostile, so each file is decoded in a
 new process that can reach nothing
-([D841, D850](architecture.md#decision-records)). When a process may be
-given a file, which of its answers are believed, and what follows when
-it fails are choices over plain data, so under D15 the core makes them:
+([D841, D850](architecture.md#decision-records)). A font file that a
+theme brings is hostile too, and the same process cleans it
+([D888](architecture.md#decision-records)): the answer is then no
+picture but another file. When a process may be given a file, which of
+its answers are believed, and what follows when it fails are choices
+over plain data, so under D15 the core makes them:
 `kyubi-core::decoding`, specified on 2026-12-23 by the verus-specifier,
 audited and revised the same day, revised on 2026-12-25, when every file
-got a process of its own, and proved the same day. Streaming a video is
-not covered; its rules get properties of their own.
+got a process of its own, and proved the same day. On 2026-12-26 the
+verus-specifier added answers that are files (DC-11 to DC-13), which are
+**not proved yet**. Streaming a video is not covered; its rules get
+properties of their own.
 
 *Sketch (as specified):*
 
 ```rust
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 pub const MOST_FILE_BYTES: u64 = 536_870_912;
 pub const MOST_LONGER_SIDE: u32 = 8_192;
 pub const MOST_SHORTER_SIDE: u32 = 2_896;
+pub const MOST_TO_CLEAN_BYTES: u64 = 33_554_432;
+pub const MOST_CLEAN_BYTES: u64 = 67_108_864;
 pub const MOST_PIXEL_BYTES: u64 = 268_435_456;
 pub const MOST_IN_HAND: u32 = 3;
 pub struct ProcessReport { protocol: u32, reads_files: bool, writes_files: bool, network: bool,
     programs: bool, parent: bool, new_code: bool }
 pub enum Unfit { OtherProtocol, NotConfined, NoReport }
 pub struct DecodePermit { /* private */ }
-pub enum Bound { Shorter(u32), Longer(u32) }
-pub struct Request { /* private: bound(), bytes(), again(), answer_bytes() */ }
+pub enum Bound { Shorter(u32), Longer(u32), File(u64) }
+pub struct Request { /* private: bound(), bytes(), again(), answer_bytes(), file_fits() */ }
 pub enum Unanswered { Ended, TookTooLong, Refused }
 pub struct Again { /* private */ }
 pub enum NextStep { AskAgain(Again), GiveUp }
@@ -41609,7 +41626,10 @@ pub fn started(starts: Starts, report: Option<ProcessReport>, now_ms: u64)
 pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64);
 pub fn request(permit: DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Request>);
 pub fn request_again(permit: DecodePermit, again: Again) -> (r: Request);
-impl Request { pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>); }
+impl Request {
+    pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>);
+    pub fn file_fits(&self, length: u64) -> (fits: bool);
+}
 pub fn after_unanswered(why: Unanswered, request: Request) -> (next: NextStep);
 ```
 
@@ -41635,15 +41655,21 @@ What the shell is to do beside that:
   asked. A file whose first process had ended while it waited, and whose
   second one had too, would be given up for no fault of its own.
 - **Kyubi's own lack is no end of a request.** Where no process starts,
-  no thread can watch the time, or there is no memory for the pixels,
-  the file is neither shown nor refused, and whoever wants it asks
-  later, from the start.
+  no thread can watch the time, or there is no memory for the pixels or
+  the cleaned font, the file is neither shown nor refused, and whoever
+  wants it asks later, from the start.
 - **A `Request` is sent once**, nothing else is written to the pipe, and
   the process ends with its answer. Where `request` gives none, the
   permit is spent all the same and the process ends unused.
-- **A size is judged before room is made for its pixels**, by the
-  request the answer belongs to. On `None` the shell ends the process,
-  and the request is then `Ended`.
+- **An answer is judged before room is made for it**, by the request it
+  belongs to: a picture's size by `answer_bytes`, a file's length by
+  `file_fits`, as the answer says which of the two it is. On `None` or
+  `false` the shell ends the process, and the request is then `Ended`.
+- **A theme's font is asked for with `File(MOST_CLEAN_BYTES)`**, and
+  nothing else is asked for with `File`. The cleaner (`kyubi-fonts`) is
+  not told the bound, so under a smaller one it could give an honest
+  answer that does not fit. Its own limits, 32 MiB in and 64 MiB out,
+  are to be the core's two numbers.
 - **Each request that got no whole answer goes to `after_unanswered`.**
   An `Again` is used for the next process at once. Where none starts it
   is dropped, and a later question is a first one again. A file that
@@ -41651,10 +41677,10 @@ What the shell is to do beside that:
   count.
 - **The clock is monotonic**, in milliseconds, and one for a `Starts`.
 
-**Properties.** DC-1, DC-3, DC-4 and DC-5 are the ones for the owner to
-read: a wrong DC-1 or DC-3 hands a hostile file to a decoder that can
-reach the user's data, and a wrong DC-4 or DC-5 believes a process that
-was taken over.
+**Properties.** DC-1, DC-3 to DC-5 and DC-11 to DC-13 are the ones for
+the owner to read: a wrong DC-1, DC-3 or DC-11 hands a hostile file to a
+decoder that can reach the user's data, and a wrong DC-4, DC-5, DC-12 or
+DC-13 believes a process that was taken over.
 
 - DC-1. When a permit is given. Exactly when the process reported,
   speaks kyubi's version of the messages, and reported that none of the
@@ -41671,16 +41697,17 @@ was taken over.
   and one of the six worked. Second statements: the clauses of `started`
   on each reason and `lemma_dc1_each_report_in_values`.
 
-- DC-3. What may be asked. For a file of at most 512 MiB (536,870,912
-  bytes), a picture whose bound is `Longer` of at most 8192 pixels or
-  `Shorter` of at most 2896; for nothing beyond either limit; with the
-  bound and the length that were given; and only under a permit, so only
-  of a process that DC-1 lets through. What is beyond them is not
-  decoded at all. Second statements: the literal clauses of `request`;
-  `Request::bound` and `Request::bytes`, which say for every request
-  that it is within the limits; and `lemma_dc5_the_most_in_values`.
+- DC-3. What picture may be asked for. For a file of at most 512 MiB
+  (536,870,912 bytes), a picture whose bound is `Longer` of at most 8192
+  pixels or `Shorter` of at most 2896; for nothing beyond either limit;
+  with the bound and the length that were given; and only under a
+  permit, so only of a process that DC-1 lets through. What is beyond
+  them is not decoded at all. Second statements: the literal clauses of
+  `request`; `Request::bound` and `Request::bytes`, which say for every
+  request that it is within the limits; and
+  `lemma_dc5_the_most_in_values`.
 
-- DC-4. Which answers fit. Exactly those with at least one pixel each
+- DC-4. Which pictures fit. Exactly those with at least one pixel each
   way that keep the bound of the request. `Shorter(side)`, for avatars
   and stickers: the shorter side is at most `side` and the longer at
   most eight times `side`. `Longer(side)`, for previews, the viewer and
@@ -41739,13 +41766,56 @@ was taken over.
   two first requests under one permit, a second one after a first, and a
   copy.
 
-**Readings chosen**, where D850 is silent or leaves room:
+- DC-11. What file may be asked for. For a file of at most 32 MiB
+  (33,554,432 bytes), another file of at most as many bytes as were
+  asked, where that is no more than 64 MiB (67,108,864); for nothing
+  beyond either limit; with the bound and the length that were given;
+  and only under a permit, as in DC-3. The limits of DC-3 for a picture
+  are unchanged by it. Second statements: the literal clause of
+  `request`, which has a line for each of the three bounds;
+  `Request::bound` and `Request::bytes`, which say for every request
+  that it is within the limits; and `lemma_dc11_files_in_values`.
+
+- DC-12. Which files fit. For a request for a file exactly those with at
+  least one byte and at most as many as its bound, so never more than 64
+  MiB. Nothing else is looked at. Second statements: the clauses of
+  `Request::file_fits` for each bound and on the most of it, and
+  `lemma_dc12_lengths_in_values`.
+
+- DC-13. An answer of the other sort never fits: no size of a picture a
+  request for a file, and no length of a file a request for a picture,
+  whatever the numbers. Second statements: the lines for the other sort
+  in the clauses of `Request::answer_bytes` and `Request::file_fits`,
+  and `lemma_dc13_one_sort_of_answer`, by which no request has answers
+  of both sorts and each has one, but for `File(0)`.
+
+DC-1, DC-2 and DC-6 to DC-10 hold of a request for a file as of one for
+a picture; no clause of theirs asks which it is. DC-1's version is 2
+since the messages also carry files, so a process of the first version
+gets nothing.
+
+**Readings chosen**, where D850 and D888 are silent or leave room:
 
 - **A process that speaks another version is not said to be confined or
   not.** Its flags may mean something else, so the version is named
   first.
 - **The version stands in the core**, so that both programs read one
   number.
+- **An answer may be a file.** D850 says that an answer is never "a file
+  that something else would decode". A cleaned font is one, which the
+  system reads inside kyubi. D888 has the font cleaned in this process,
+  and that cannot be without it. A decision record has to say so before
+  the shell uses `File`.
+- **The limits on a font are the cleaner's**, 32 MiB in and 64 MiB out,
+  which no decision record names. The one on the question is smaller
+  than a picture's, since no font needs more and the cleaner refuses it.
+- **A cleaned font of exactly 64 MiB fits, and one of a single byte.**
+  Whether the bytes are a font is not asked here.
+- **`File(0)` may be asked, and nothing answers it.** A side of 0 counts
+  as 1, since the functions that shrink a picture have it so. The
+  cleaner has nothing of the kind.
+- **The limit is one for all files that are asked for.** The core is not
+  told that it is a font: `File` says only that no picture is wanted.
 - **A file of exactly 512 MiB is handed over, and so is an empty one**,
   which the process then refuses. The limit is on the file, not on the
   message round it.
@@ -41782,6 +41852,12 @@ was taken over.
 
 **Not proved.**
 
+- That a cleaned font is clean, or a font. The core counts its bytes. A
+  process that a crafted font took over can answer with any 64 MiB, and
+  the system would then read those in kyubi's own process. For a picture
+  this cannot be, since pixels are read by nothing.
+- That `File` is used for a theme's font only, and not for received
+  media.
 - That the report is true. A process that lies here would have to be
   taken over before it was given anything. What `reach` tries is what is
   known: a system call it does not try is not covered.
@@ -41967,6 +42043,232 @@ timer) fail both contracts.
   badge takes a key, a click or the focus.
 
 **Effort.** The ledger entry gives it.
+
+### 156. Theme lookup
+
+**Purpose.** A theme is a directory, may extend another, and gives its
+values one by one; parts of several themes can be combined, and the
+user's own values win over all of them
+([D880, D881](architecture.md#decision-records),
+[the plan](plans/runtime-theming.md#which-value-wins)). This component
+answers which themes give a part its values and in what order, why a
+chain of themes stopped before it was whole, and which value wins. It
+also makes a colour readable ([D883](architecture.md#decision-records)):
+the security marks need it on a stranger's theme
+([D885](architecture.md#decision-records)), and later the accent colour,
+the high-contrast schemes a theme leaves out, and the theme editor's
+"Fix it". It is `kyubi-core::theme_lookup`.
+
+**Status.** Specified and frozen 2026-12-25, audited
+([D89](architecture.md#decision-records)) and amended the same day after
+D885 (`part_order` finds Kyubi's own theme itself, and `mark_colour`
+with TV-10 is new); not proved. The proof, the independent property test
+and the mutation pass are open ([TODO.md](../TODO.md)).
+
+*Sketch:*
+
+```rust
+pub const MAX_CHAIN: usize = 8;
+pub struct ThemeEntry { pub id: String, pub own: bool, pub extends: Option<String> }
+pub enum ChainFault { Missing, Circle, TooLong }
+pub struct ThemeChain { pub places: Vec<usize>, pub fault: Option<ChainFault> }
+pub struct PartOrder { pub places: Vec<usize>, pub from: Option<ThemeChain>, pub chosen: ThemeChain }
+pub enum Contrast { Three, FourAndAHalf, Seven }
+
+pub fn theme_chain(themes: &[ThemeEntry], id: &str) -> (r: ThemeChain);
+pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi: &str)
+    -> (r: PartOrder);
+pub fn merge_layers<T: Copy>(layers: &[&[Option<T>]], keys: usize) -> (r: Vec<Option<T>>);
+pub fn readable(colour: Rgb, backs: &[Rgb], need: Contrast) -> (r: Option<Rgb>);
+pub fn mark_colour(colour: Rgb, back: Rgb, high_contrast: bool) -> (r: Rgb);
+```
+
+**The caller** is `kyubi-ui`'s theme loader, in the same milestone. What
+it is to do:
+
+- `themes` has one entry for each theme it could read, own or bundled.
+  The id is the name of the directory, and `extends` the text of the
+  theme's `extends`, both as they are written. A theme whose file does
+  not parse is left out, so its id then names the bundled theme of that
+  id, or nothing.
+- It calls `part_order` for each part (colours, shape, text, icons,
+  window), with `from` the setting `appearance.from.<part>` and `chosen`
+  `appearance.theme`. `kyubi` is the id of Kyubi's own theme, a constant
+  of the program and never a setting. The core finds the bundled entry
+  itself (D885), so the caller has only to say rightly of each entry
+  whether it is the user's own.
+- It makes one row for each place of `PartOrder::places`, in that order,
+  puts the user's own values in front, and calls `merge_layers`. It must
+  not move Kyubi's row to the end: see TV-4.
+- It tells the user of each `fault`. The theme at fault is the last of
+  the chain's `places`, whose `extends` could not be followed; a chain
+  without places could not find the id that the setting names.
+- **The security marks' colours are no keys of the merge** (D885).
+  Neither a theme nor `appearance.custom` has a name for them, and
+  `merge_layers` is never asked for them. The caller takes `success`,
+  `warning` and `danger` from the bundled Kyubi theme, the entry that is
+  not the user's own, in the colour scheme in use. It gives one of them
+  to `mark_colour` with the one surface the mark is drawn on, as that is
+  painted, and with whether the scheme is one of high contrast. A mark
+  on several surfaces, a row that is selected or pointed at among them,
+  gets an answer for each. It draws the mark in the answer and in
+  nothing else.
+- Where `readable` answers `None` it draws the theme's text colour
+  (D883). It never asks `readable` for a security mark.
+
+`theme_chain` by itself is for the theme editor, which shows a theme and
+what it extends; `part_order` gives the same chains.
+
+**Properties.**
+
+- TV-1. Names. An id names the user's own theme with that id before the
+  bundled one. Only where the user's own theme `x` extends `x`, that
+  names the bundled `x`, and nothing when there is none. Second
+  statements: `spec_is_named`, which says of the theme itself that it is
+  the one named, link by link in the clause `spec_is_chain` of
+  `theme_chain`; and `lemma_tk1_a_changed_copy_extends_the_bundled_one`.
+- TV-2. The chain. It holds the theme asked for, then the one that this
+  extends, and so on, by their places in the list, at most eight and
+  none twice. Second statements: `spec_is_chain`, and the eight themes
+  in a line of `lemma_tk3_eight_and_no_more`.
+- TV-3. Why it stops. It is whole exactly when its last theme extends
+  nothing. It is `Missing` exactly when no theme has the id named next,
+  the id asked for among them; a `Circle` exactly when the theme named
+  next is in the chain already; and `TooLong` when that theme is there,
+  is not in the chain, and would be the ninth. What was found up to
+  there stays. Second statements: the four clauses on the fault in
+  `spec_is_chain`, `lemma_tk3_circles` and
+  `lemma_tk3_eight_and_no_more`.
+- TV-4. The order for a part: the chain of the theme it is taken from,
+  the chain of the chosen theme, then Kyubi's own theme, each theme only
+  where it comes first. The answer holds both chains with their faults.
+  Kyubi's own theme is the first bundled entry with the id `kyubi` names
+  (D885). A theme of the user's own with that id is never taken for it
+  and is in the order only where one of the two chains has it. Kyubi's
+  theme is always in the order when the list has it, but
+  **not always last**: a theme that extends it brings it in earlier, and
+  what comes after it then gives no value, since Kyubi's theme has them
+  all. When no bundled entry has the id, nothing is added, whatever the
+  user's own themes are called, and the order is then the two chains and
+  may be empty. Second statements: the clause of `part_order` that
+  writes the order as the first chain, what is new of the second, and
+  Kyubi's theme unless one of them had it, with Kyubi's theme said by
+  `spec_is_kyubis` and not by a search; the clauses that each place is
+  one of the list, comes once, that Kyubi's is there and that a theme of
+  the user's own comes from a chain; and `lemma_tk4_in_values` and
+  `lemma_tk4_the_last_theme_is_the_bundled_one`.
+- TV-5. The merge. The value of a key is the one of the first layer that
+  sets it, and nothing exactly when no layer does. A row that is too
+  short does not set what is past its end, and values past `keys` are
+  not read, so rows of unequal length are no error; the answer always
+  has `keys` places. When any one layer sets every key, wherever it
+  stands, every key has a value: with TV-4, a look is always whole.
+  Second statements: the two literal clauses of `merge_layers` on a
+  value and on a missing one, and the clause on a layer that sets every
+  key.
+- TV-6. The mix. A colour is mixed with white or black channel by
+  channel in sRGB: after `n` of 255 steps a channel is
+  `((255 - n) * channel + n * 255) / 255` with white and
+  `((255 - n) * channel) / 255` with black, rounded to the nearest whole
+  number. 255 is odd, so no value lies half way. No step is the colour
+  itself, and 255 steps are white or black. Each mix is made from the
+  colour and not from the mix before it. Second statements:
+  `lemma_tk6_a_mix_is_the_nearest` and `lemma_tk6_mixes_in_values`.
+- TV-7. The contrast. 3:1, 4.5:1 and 7:1 as WCAG counts them, over
+  HS-7's luminance in integers, the same whichever colour is drawn on
+  the other. The first two are BC-1's, so a colour made readable is no
+  finding of [component 37](#37-theme-contrast). Second statements:
+  `lemma_tk7_as_the_theme_check_counts`, and the greys of
+  `lemma_tk8_greys_in_values`, a step apart on either side of each
+  ratio.
+- TV-8. Making a colour readable. A colour that has the contrast on
+  every background is not changed. Otherwise the answer is the mix that
+  has it on every background after the fewest steps, and with as many
+  steps either way the mix with white. It is `None` exactly when none of
+  the 511 mixes has it. With one background, 3:1 and 4.5:1 can always be
+  reached; 7:1 cannot be reached on a middle grey, and a dark grey and a
+  light grey background together, such as `#404040` and `#aaaaaa`, leave
+  nothing that has even 3:1 on both. Second statements: the four literal
+  clauses of `readable`; `lemma_tk8_greys_in_values`, the greys known
+  for WCAG's ratios on white (`#949494`, `#767676`, `#595959`); and
+  `lemma_tk8_black_and_white_at_seven`.
+- TV-9. Totality. No function has a precondition, changes anything or
+  panics. The signatures state it.
+- TV-10. The colour of a security mark. It is TV-8's colour for 4.5:1 on
+  the one surface the mark is drawn on; in high contrast TV-8's colour
+  for 7:1 where any mix has that, and for 4.5:1 where none has. There is
+  always an answer, and it always has 4.5:1, since on every single
+  colour white or black has it. In high contrast it has 7:1 exactly when
+  white or black has 7:1 on the surface, which is when any mix has it;
+  of the greys, that is all but those from `#5a5a5a` to `#949494`. A
+  colour that has the contrast is not changed. Second statements: the
+  literal clauses of `mark_colour`, on 4.5:1, on 7:1 whenever any mix
+  has it and exactly where white or black has, and on the mix after the
+  fewest steps for a need that `spec_mark_need` says of the surface
+  alone; `lemma_tk10_white_or_black_can_be_read`; and
+  `lemma_tk10_marks_in_values`, with marks in the colour of their own
+  surface.
+
+**Readings chosen**, where D881, D883 and D885 are silent:
+
+1. A circle is a theme met again, not an id met again. The user's own
+   `x` over the bundled `x` is no circle. A bundled theme `x` that
+   extends `x` names the user's own `x`, as D881's "only" says, and is a
+   circle when that one extends it.
+2. A circle and a missing theme are said before the length is: after
+   eight themes a ninth that is missing is `Missing`.
+3. The user's own `x` that extends `x` where nothing of that name is
+   bundled is `Missing`, not a circle.
+4. Ids are compared character by character: `Nord` is not `nord`.
+5. Of two entries with one id and of one kind the first counts. The
+   shell gives none twice.
+6. "Then Kyubi's bundled theme" is that one theme and not what it
+   extends. It extends nothing.
+7. A chain whose first theme is missing is empty, and the part goes on
+   with the next chain.
+8. The mix is rounded to the nearest whole number, and is made each time
+   from the colour itself.
+9. The contrast does not always grow with the steps: mixing black into a
+   light colour on a grey first takes contrast away. The answer is the
+   first mix that has it.
+10. Without a background a colour is readable as it is.
+11. The ratio `readable` is asked for is the caller's to name. D883 says
+    "the contrast asked for". A security mark's is not: D885 sets it,
+    and `mark_colour` holds it.
+12. A list without a bundled Kyubi theme is no error of `part_order`. It
+    adds nothing, and its answer has no word for it: the program bundles
+    the theme, and a test over the bundled themes holds that.
+13. A mark in high contrast goes for 7:1 also where its own colour has
+    4.5:1. Where no mix has 7:1 it is TV-8's colour for 4.5:1, not the
+    mix that has the most, so a mark that has 4.5:1 stays as it is.
+
+[Q1170 and Q1171](open-questions.md#for-the-user), what is drawn when a
+security mark cannot be made readable and whether a theme that extends
+Kyubi's hides the chosen one, are settled by
+[D885](architecture.md#decision-records): the first by `mark_colour`,
+the second by keeping TV-4's order. Open is
+[Q1172](open-questions.md#for-the-user): a see-through surface has no
+one colour.
+
+**Not proved.**
+
+- That the shell lists each theme once and rightly says which are the
+  user's, gives the id of Kyubi's own theme, makes the rows in the order
+  answered, and tells the faults.
+- That Kyubi's own theme sets every key. A test over the bundled themes
+  holds it.
+- That the theme's text colour, drawn where the answer is `None`, can be
+  read there. No security mark is drawn that way (D885).
+- That a mark's colour comes from the bundled Kyubi theme in the scheme
+  in use, that no value of a theme or of the user reaches it, that every
+  mark is drawn in the answer of `mark_colour`, and that the surface
+  given is the one behind it as it is painted, so solid (Q1172).
+- That the backgrounds given are the ones the colour is drawn on, and
+  that a colour keeps its hue but for the rounding, which D883 gives as
+  its reason.
+
+**Effort.** 150 to 250 exec lines and 350 to 700 proof lines; the walk
+and its statement link by link are the larger part.
 
 ### 157. The message index
 
@@ -42468,6 +42770,551 @@ registry needs a new freeze of AF-2, and no table depends on it.
 **Effort.** The ledger entry gives what the specification and the proof
 took.
 
+### 171. See-through surfaces
+
+([D884, D1000, D1004](architecture.md#decision-records),
+[the plan](plans/runtime-theming.md#see-through-windows-and-the-accent-colour)).
+A theme can ask for a window that lets the desktop shine through, and a
+background picture and a grain put something under the text that Kyubi
+did not choose. This component answers what a window is drawn with, how
+opaque a surface has to be so that what is written on it can be read
+whatever is behind, and which colour near a given one can be read there.
+It is `kyubi-core::see_through`.
+
+**Status.** Specified, audited, frozen and proved 2026-12-26 for a
+ground over anything. Widened the same day to what lies behind it being
+known (D1004): TW-3 to TW-8 with the shades in them, and TW-9 to TW-11.
+A picture then became one more reason for a solid window in TW-1 and
+TW-2 (D1004), which are proved with it. The rest of the widened
+specification is frozen and **not proved** yet. Until it is, the two
+private functions that find the darkest and the lightest colour seen
+still answer as over black and over white.
+
+**Status.** Specified and frozen 2026-12-26. Not audited and not proved:
+the bodies are stubs.
+
+*Sketch:*
+
+```rust
+pub enum Effect { Solid, Wallpaper, Blur, Glass }
+pub enum Transparency { On, Off, Unknown }
+pub struct Can { pub wallpaper: bool, pub blur: bool }
+pub enum Drawn { Solid, Wallpaper, Blur }
+pub struct Behind { pub darkest: Rgb, pub lightest: Rgb }
+pub const ANYTHING: Behind; // from black to white in every channel
+pub struct Ground { pub colour: Rgb, pub cover: u8, pub behind: Behind }
+
+pub fn window_effect(
+    wanted: Effect, high_contrast: bool, picture: bool, transparency: Transparency, can: Can,
+) -> (r: Drawn);
+pub fn cover(ground: Rgb, inks: &[Rgb], need: Contrast, wanted: u8, behind: Behind) -> (r: u8);
+pub fn readable_through(colour: Rgb, grounds: &[Ground], need: Contrast) -> (r: Option<Rgb>);
+```
+
+`Contrast` and the mix are [component 156](#156-theme-lookup)'s (TV-6,
+TV-7).
+
+**The caller** is `kyubi-ui`'s theme code, in the same step of the plan;
+it is not written yet. What it is to do:
+
+- It asks `window_effect` when the theme, the contrast, or the system's
+  transparency setting changes, and sets the window's background to the
+  answer. A system without such a setting is `Unknown`; one that has it
+  and cannot be read counts as `Off`.
+- `picture` is whether a picture is drawn behind everything in the
+  window (D1004). It counts as drawn only once its shades are known, so
+  the caller is to ask again, for the window and for each cover, when
+  they become known and when the picture goes. While it is being
+  decoded, and where it could not be, `picture` is `false` and the
+  window is what it would be without one. The caller draws no picture
+  yet and passes `false`.
+- For each surface that is not solid it asks `cover` with the surface's
+  colour, every ink drawn on it and 4.5:1, and paints the surface at
+  that percentage, **in one layer**. A hovered or chosen row is a ground
+  of its own that takes the place of the surface's and does not lie on
+  top of it.
+- Among the inks are the security marks, as `mark_colour` (TV-10)
+  answers for the surface's solid colour, and not as Kyubi's theme has
+  them. Such a colour always has 4.5:1 there, so a mark never forces the
+  surface to be solid, and at the answered cover it can be read as it is
+  (`lemma_tw7_a_mark_among_the_inks_stays`). This is meant to settle
+  [Q1172](open-questions.md#for-the-user) without a small solid ground
+  for each mark.
+- An ink that lacks the contrast on the surface itself, such as the
+  colour of disabled text, makes the surface solid. The caller leaves
+  out what need not be read.
+- A colour it learns apart from the theme, the system's accent colour,
+  it gives to `readable_through` with the grounds at the covers they are
+  painted with. Where the answer is `None` it draws the theme's text
+  colour (D883), which is among the inks.
+- What is behind is `ANYTHING` for the desktop and for the grain. For a
+  picture (D1004) it is to be the least and the greatest value that any
+  of its pixels has in each channel, taken from the pixels
+  **as they are drawn**: after they were made smaller, because a filter
+  such as Lanczos gives values outside those it was given, and with what
+  lies under a pixel that is itself see-through mixed in. Drawing it at
+  another size with a filter that only averages stays between the two
+  ends. The caller does not do this yet and passes `ANYTHING`
+  everywhere.
+- A surface that is painted with more cover than `cover` answered, over
+  a picture, is asked for again with that cover as the one wanted
+  (TW-6).
+
+**Properties.**
+
+- TW-1. What a window is drawn with. Solid where solid is wanted, in
+  high contrast, with a picture behind everything in the window (D1004),
+  and where the system's transparency is off. Otherwise `Wallpaper` is
+  drawn as a wallpaper where the system can, else as a blur where it
+  can, else solid; `Blur` and `Glass` as a blur where the system can,
+  else solid. Second statements: the two clauses of `window_effect` that
+  say exactly when a wallpaper and when a blur is drawn, and
+  `lemma_tw1_the_plans_table`.
+- TW-2. What allows it. A see-through answer is always one that the
+  system can draw, and is never given in high contrast, with a picture
+  or with the system's transparency off. `Unknown` forbids nothing, nor
+  does a picture that is not drawn. Second statements: the last five
+  clauses of `window_effect`, and the last six lines of
+  `lemma_tw1_the_plans_table`.
+- TW-3. What is seen. Where `p` percent of a ground lie over a colour,
+  each channel is seen as `(p * ground + (100 - p) * behind) / 100`,
+  rounded down or up, each channel by itself. Second statements:
+  `spec_shows`, a channel less than one whole step from the exact mix,
+  in which `cover` and `readable_through` say their answers;
+  `lemma_tw3_seen_is_less_than_a_step_away`; and
+  `lemma_tw3_seen_in_values`.
+- TW-4. Readable whatever is behind. An ink can be read at a cover when
+  it has the contrast on every colour that can be seen there, for every
+  shade that can be behind (TW-9) and either rounding of each channel.
+  That it has the contrast over the darkest and over the lightest shade
+  is not enough: `#767676` has 4.5:1 on black and on white and is hidden
+  by a grey like itself. It is enough, and needed, that it has the
+  contrast on the darkest and on the lightest colour that can be seen
+  and does not lie between them in luminance. Second statements: the
+  clause of `cover` in numbers; `lemma_tw4_the_two_ends_decide`;
+  `lemma_tw4_anything_between_can_be_seen`; and
+  `lemma_tw4_a_middle_grey_is_hidden`.
+- TW-5. The cover. The least percentage from the one wanted up at which
+  every ink can be read, and 100 where there is none. So where every ink
+  can be read on the ground itself, every ink can be read at the answer,
+  and where the answer is less than 100 as well. Where one cannot be
+  read even there, and the ground's own colour is among the shades, the
+  answer is 100. Without an ink it is the one wanted. Second statements:
+  the literal clauses of `cover`, on what is seen at the answer, on an
+  ink that every lower cover leaves to be hidden (`spec_hides`), on an
+  ink that the ground itself hides and on no ink; and
+  `lemma_tw5_covers_in_values`. At 4.5:1 over anything, `#a8b3b7` on
+  `#161a1c` needs 82 percent, its light counterpart `#4a5559` on
+  `#f5f7f8` 81, white on black 54, `#767676` on black 99, and white on
+  `#767676` a solid ground.
+- TW-6. More cover never hurts, where the ground's own colour is among
+  the shades, as it is among all colours: what can be read at a cover
+  can then be read at every greater one. Elsewhere it need not be:
+  `#767676` can be read over white without a cover and on solid black,
+  and not where black covers half of the white. It is a relational
+  property of the rule, and a second statement of TW-3 and TW-5:
+  `lemma_tw6_more_cover_never_hurts`. That the condition is needed is
+  `lemma_tw6_a_ground_outside_the_shades`.
+- TW-7. A colour that can be read there. It is TV-8's answer, asked of
+  every colour that can be seen on each ground at its cover: the colour
+  itself where it can be read, else the mix after the fewest steps,
+  white before black, and `None` exactly when none of the 511 mixes can
+  be read. Where every ground is solid it is the answer of `readable`.
+  Second statements: the literal clauses of `readable_through`,
+  `lemma_tw7_colours_in_values`, and
+  `lemma_tw7_a_mark_among_the_inks_stays`.
+- TW-8. Totality. No function has a precondition, changes anything or
+  panics. The signatures state it.
+- TW-9. What can be behind. In each channel every value from the one of
+  `darkest` to the one of `lightest`, both of them too, so every colour
+  within the two and not only the two. Where they are crossed in a
+  channel, that channel can have any value and the others are as given.
+  `ANYTHING` holds every colour, and over it each property says what it
+  said before there were pictures. Second statements:
+  `lemma_tw9_shades_in_values`, `lemma_tw9_the_ends_of_the_shades` and
+  `lemma_tw9_over_anything`.
+- TW-10. Known shades need less. Of two sets of shades, one of which
+  holds the other, the smaller never needs more cover, so anything needs
+  the most. What has the ground's own colour alone needs none above the
+  one wanted. Second statements: it is a relation itself,
+  `lemma_tw10_fewer_shades_never_need_more`; the last clause of `cover`
+  with `lemma_tw10_its_own_colour_needs_no_cover`; and
+  `lemma_tw10_covers_over_a_picture_in_values`. On Kyubi's own dark
+  surface its muted text at 4.5:1 needs 85 percent over anything, 66
+  over shades from `#101010` to `#808080`, and none over a faint pattern
+  from the surface up to `#2d363a`; on the light one 82, 62 from
+  `#808080` to white, and none from `#dce4e5` up to the surface.
+- TW-11. Known shades lose no colour. A colour that can be read on
+  grounds with more shades behind them can be read on the same grounds
+  with fewer, so `readable_through` finds one wherever it did, after no
+  more steps. Second statements: it is a relation itself,
+  `lemma_tw11_fewer_shades_lose_no_colour`, and
+  `lemma_tw11_colours_over_a_picture_in_values`.
+
+**Readings chosen**, where D884, D1004 and the plan are silent:
+
+1. The least cover is meant over the strong rule of TW-4, for every
+   colour behind, and not over the two ends.
+2. An answer of 100 does not say whether the inks can be read. Where the
+   solid ground hides one, no cover helps, and a solid ground is the
+   nearest to what the theme's author saw.
+3. More than 100 percent counts as 100, in `wanted` and in a ground.
+4. All inks of one question have one contrast. A surface whose inks
+   differ in that takes the greatest of the answers (TW-6).
+5. `Glass` is a blur everywhere until Liquid Glass is built, and is
+   never drawn as a wallpaper, nor is `Blur`. D884's "the nearest it
+   has" does not say so; the plan's table does.
+6. A system that says nothing of transparency is taken for one that
+   allows it.
+7. No bound below 100 is set on what a theme may want; the core raises
+   it where the inks need it.
+8. A channel whose darkest value is above its lightest counts as one
+   that can have any value. Putting the two in order would trust numbers
+   that are known to be wrong; this way a mistake covers more and never
+   less. A picture without a pixel, whose search for the two never
+   began, is then as the desktop.
+9. An ink that the ground hides does not make the surface solid where
+   the ground is not among the shades and the ink can be read over them
+   (`#303030` on `#202020` over white). D1004 has the core cover no more
+   than the shades need, and solid is where that ink cannot be read.
+10. Where a cover between the one wanted and a solid ground hides an ink
+    that both can show, the answer is the first that shows it, also when
+    a greater one would not (TW-6). It is the least that D1004 asks for.
+11. The shades are a box and not the picture's own colours: a picture of
+    pure reds and pure blues counts as one with purple and black in it.
+    That can cover more than the picture needs and never less.
+
+**How a system mixes.** GPUI 0.3.0 draws a window into a target of 8
+bits a channel, `BGRA8` or `RGBA8` without the sRGB suffix, on every
+system (with wgpu wherever the surface offers one;
+`directx_renderer.rs`, `metal_renderer.rs`, `wgpu_renderer.rs`, read
+2026-12-26), so it mixes the sRGB values themselves. For a window that
+is not opaque the target then holds the colour times its opacity, and
+the opacity, each rounded to 8 bits, and the system's compositor rounds
+once more. A channel can then be off by one more step than TW-3 says. A
+scratch model of these three roundings, each to the nearest, over every
+value of a channel, every percentage and every value behind, found that
+in 1.6 percent of the cases, but never a channel darker than the darkest
+or lighter than the lightest that TW-3 allows. By
+`lemma_tw4_anything_between_can_be_seen` the inks can then be read all
+the same. The model is not a proof, and a compositor is not GPUI's.
+
+**Not proved.**
+
+- That the shades given are those of the picture as it is drawn, and
+  that nothing else lies between it and the surface. A window with a
+  picture is solid (D1004), so a colour is mixed into it once, in GPUI,
+  and rounded once.
+- That the compositor mixes sRGB values. One that mixes in linear light
+  shows a dark ground over white much lighter than TW-3 says, and the
+  answer is then too low. Which do is not checked.
+- That the surface is painted in one layer and at the answer, that every
+  ink on it was given, and that `can` and the system's setting are read
+  rightly.
+- That text is drawn in the full strength of its ink. The edges of
+  letters are mixed with what is behind them.
+- That what shines through leaves the surface calm to look at. Contrast
+  is all that is asked.
+
+**Effort.** 80 to 150 exec lines and 300 to 600 proof lines. The larger
+part is that black and white decide (TW-4): between two neighbouring
+colours the contrast cannot jump from one side of an ink to the other.
+The proof needs that a higher channel never has a lower luminance, and
+TV-7's three ratios written out, which are private to `rich_text` and
+`theme_lookup`.
+
+### 172. Strengthened colour schemes
+
+([D1003](architecture.md#decision-records),
+[D883 and D400](architecture.md#decision-records)). A theme may leave
+its high-contrast schemes out. This component makes one from the theme's
+ordinary scheme of the same brightness, and holds that everything in it
+can be read, whatever colours the theme has. It is
+`kyubi-core::strong_scheme`.
+
+**Status.** Specified and frozen 2026-12-26. Neither audited
+([D89](architecture.md#decision-records)) nor proved yet.
+
+*Sketch:*
+
+```rust
+pub const SHARE: u32 = 170;
+pub struct Filled { pub colours: Vec<Rgb>, pub ink: Rgb }
+pub struct SchemeColours {
+    pub grounds: Vec<Rgb>, pub texts: Vec<Rgb>, pub lines: Vec<Rgb>, pub fills: Vec<Filled>,
+}
+
+pub fn strengthen(scheme: &SchemeColours, mode: ThemeMode) -> (r: SchemeColours);
+```
+
+The mix and the search for a readable colour are
+[component 156](#156-theme-lookup)'s (TV-6 to TV-8), and `ThemeMode` is
+[component 12](#12-appearance-resolution)'s.
+
+**The caller** is to be `kyubi-ui`'s theme loader (`theme/library.rs`),
+in the same milestone. It is not written yet. What it is to do:
+
+- It sorts the colours of the ordinary scheme by what they are for, asks
+  `strengthen` once when a look is made, and puts each answer back at
+  its place.
+- Grounds: `background`, `surface`, `surface_raised`, `overlay`,
+  `selection`, `hover`, `mention_highlight`, `own_message`,
+  `code_background`, `unread_badge` and `spoiler`. Everything that
+  `text` or another of the texts is drawn on is one of them.
+- Texts: `text`, `text_muted`, `link`, `danger`, `warning`, `success`
+  and the identity colours. Lines: `border` and `focus_ring`.
+- Fills: `accent` and `highlight_badge` together, with `on_accent` as
+  their one ink, and `hint_label_background` with `hint_label_text`. An
+  ink that is written on two colours has to be given with both at once.
+- A colour that is both a text or a line and a fill, as the accent is,
+  is given as a fill. A text and a fill of one colour get one answer.
+- `divider` and `text_disabled` are of no kind here. Nothing is read on
+  or by the first, and WCAG exempts the second. D1003 leaves open what
+  colour they get.
+- The contrast holds between the colours of one answer. A value taken
+  from anywhere else is not covered: see "Not proved".
+
+**Properties.**
+
+- HC-1. The grounds. Each is mixed 170 of 255 steps (TV-6), two thirds
+  of the way, with white in a light scheme and with black in a dark one.
+  So no channel of a light scheme's ground is below 170 and none of a
+  dark one's above 85. Second statements: the clause of `strengthen` in
+  thirds (`spec_a_third_is_left`), `lemma_hc1_grounds_in_values`, and
+  `lemma_hc1_a_ground_is_light_or_dark`.
+- HC-2. Texts. Each becomes TV-8's colour for 7:1 on all the new
+  grounds: itself where it has that, else the mix with white or black
+  after the fewest steps. Each is moved by itself. Second statements:
+  the clause with `spec_all_have` at 70 tenths, which says the contrast
+  in luminances; the one with `spec_all_as_little`; and
+  `lemma_hc5_the_hardest_grounds_in_values`.
+- HC-3. Lines. As HC-2, at 4.5:1. Second statements: the same clauses at
+  45 tenths, and the same lemma.
+- HC-4. Fills. Each colour that fills something is moved as a text is,
+  to 7:1 on all the new grounds. The ink of a fill then becomes TV-8's
+  colour for 7:1 on every new colour of that fill, and the grounds have
+  no say in it. Second statements: the four clauses on `r.fills`, and
+  the same lemma.
+- HC-5. It always works. Whatever the colours are, as long as there is
+  one ground, every text, line, fill and ink has an answer, so each has
+  the contrast that HC-2 to HC-4 name. Black has at least 9.04:1 on
+  every ground of a light scheme, and white at least 7.45:1 on every one
+  of a dark scheme. What has 7:1 on a light scheme's ground is so dark
+  that white has 7:1 on it, and the other way round, so an ink has an
+  answer on any number of fills at once. Second statements: the clauses
+  of `strengthen` with `spec_all_have`, none of which goes through the
+  search, `lemma_hc5_black_or_white_reads_on_the_grounds` and
+  `lemma_hc5_white_or_black_reads_on_the_fills`.
+- HC-6. Places. The answer has as many colours of each kind, and as many
+  fills with as many colours each, as were given, each at its place.
+  Second statement: the clauses place by place, `spec_a_third_is_left`
+  and `spec_all_as_little`.
+- HC-7. Totality. The function has no precondition, changes nothing and
+  never panics. Without a ground, texts, lines and fills stay, and an
+  ink is TV-8's colour for 7:1 on its fill where any mix has that, and
+  stays where none has. Second statements: the last clause of
+  `strengthen` and `lemma_hc7_without_a_ground_in_values`.
+
+**Readings chosen**, where D1003 is silent:
+
+1. "Two thirds" is 170 of 255 steps, which is exact, and each channel is
+   then rounded to the nearest (TV-6).
+2. All texts are held to all grounds, although some are never drawn on
+   some. D1003 says "on every ground".
+3. The fills are moved after the grounds and the inks after the fills,
+   so each is held to what is drawn and not to what the theme had.
+4. An ink on several fills is one colour that serves them all.
+5. The ink of a fill is a text, so it too is moved by the fewest steps.
+   D1003 says only that it has 7:1.
+6. A colour that has its contrast already stays (D883), though the
+   grounds under it have changed.
+7. The core does not know the tokens. Which colour is of which kind is
+   the caller's to say, and a kind may be empty.
+8. Where there is no ground nothing is asked of a fill, and an ink that
+   cannot reach 7:1 stays rather than going to 4.5:1. The shell always
+   has grounds.
+
+**How much room there is.** By a scratch model with HS-7's table, the
+least share with which HC-5 holds for every theme is 149 of 255 steps in
+a light scheme and 166 in a dark one. D1003's two thirds can hardly be
+made smaller for dark schemes.
+
+**Not proved.**
+
+- **That a look is made of one answer.** D1003 looks up each value by
+  itself, so a colour of the user's own, of a high-contrast scheme that
+  a theme has in part, or of Kyubi's own such scheme can stand among
+  strengthened ones, and nothing holds the two together. A theme that
+  sets no more than a middle grey `surface` in its light scheme gets
+  `#d5d5d5` there, on which Kyubi's own high-contrast `accent` has
+  5.56:1 and its `danger` 6.84:1 (the same model). It holds for the
+  whole look where the caller gives a whole scheme, with Kyubi's
+  ordinary values in the places the theme leaves out, and takes every
+  colour from the answer.
+- That grounds can still be told from one another. What is left between
+  two is about a third. Kyubi's own `selection` has 1.17:1 to its
+  `surface` in the light scheme and 1.30:1 in the dark one, and 1.05:1
+  in both once made stronger; Kyubi's own high-contrast schemes have
+  1.24:1 and 1.43:1. So a chosen row needs a mark that is a line or a
+  text.
+- That every colour is given, and as the kind it is; that what is drawn
+  faint elsewhere is drawn in full (D400); and that a grown identity
+  palette keeps 7:1 on the rows' grounds: PX-4 holds what is grown to
+  the anchors' contrast on the four surfaces alone.
+- That a colour can still be told by its hue. It keeps that but for
+  rounding (D883), but on a dark scheme's lightest grounds a red has to
+  become almost white, `#fff6f6`.
+
+**Effort.** 60 to 100 exec lines and 250 to 450 proof lines. The larger
+part is the worked examples and the loop over the fills; HC-5 itself
+follows from the two bounds of `lemma_hc1_a_ground_is_light_or_dark`.
+
+### 173. Fonts a theme brings
+
+([D1006, D1005, D888, D881](architecture.md#decision-records),
+[the plan](plans/runtime-theming.md#fonts-from-a-theme)). A theme can
+bring font files. They are a stranger's, and the system reads them in
+Kyubi's own process once they are cleaned, so the user decides about
+them. This component answers which files may be one font, what is done
+about it before and after the user was asked, and which font a name in
+the settings means. It is `kyubi-core::theme_fonts`.
+
+**Status.** Specified 2026-12-26 by the verus-specifier and frozen. The
+bodies of the three functions are **not proved yet**: they are stubs
+that refuse every folder, stay with Kyubi's own font and find none.
+
+*Sketch:*
+
+```rust
+pub const MOST_FONT_FILES: usize = 16;
+pub const MOST_FONT_BYTES: u64 = 67_108_864;
+pub enum Answer { Yes, No }
+pub enum Cleaning { NotYet, Underway, Ready, Refused }
+pub enum FontStep { Ask, Clean, Wait, Draw, KeepOwn, Unusable }
+pub struct FontPlaces { pub theme: bool, pub kyubi: bool, pub system: bool }
+pub enum FontSource { Theme, Kyubi, System }
+
+pub fn one_font(sizes: &[u64]) -> (fits: bool);
+pub fn font_step(answer: Option<Answer>, cleaning: Cleaning) -> (r: FontStep);
+pub fn which_font(places: FontPlaces) -> (r: Option<FontSource>);
+```
+
+The limit on one file is `decoding::MOST_TO_CLEAN_BYTES`, 32 MiB
+(DC-11).
+
+**The caller** is to be `kyubi-ui`'s theme code (`theme/fonts.rs` and
+`theme/library.rs`), in the same feature. It is not written yet. What it
+is to do:
+
+- **It asks `which_font` first**, for `appearance.fonts.interface` and
+  `.code`. Of the themes that the fonts are taken from, the first in
+  D881's order that has a folder of the name gives it. An earlier place
+  settles the answer, so the system's list need not be read where a
+  theme or Kyubi has the font. No font at all is D888's fault, and
+  Kyubi's own is drawn.
+- **What Matrix identifiers are drawn in is never asked here** (D123,
+  D888). A folder may have the name of Kyubi's own font and is then
+  drawn in its place, which is why Kyubi's own is taken as the bundled
+  face wherever it stands in, and never by its name.
+- **It asks `one_font` before anything else** is done with a folder: by
+  the sizes the system lists, so that nothing larger is read, and again
+  by the numbers of bytes it then read, since a file can grow in
+  between. A folder that is no font is a fault, and `font_step` isn't
+  asked about it, so neither is the user.
+- **The bytes that were hashed are the ones that are cleaned.** The
+  files are read once. The answer is looked up under the hash of those
+  bytes, and a file that changed is another font without an answer.
+- **It asks `font_step` again before each effect**, with the answer as
+  it then is: when the answer, the theme or a file changes, and when the
+  cleaner is done. A yes can be taken back while the cleaner works.
+- **`Ready` and `Refused` are said of all files together**: ready when
+  each is cleaned, refused as soon as one is. Where no cleaner starts
+  (`NotDecoded::Unavailable`) nothing is known of the files, so the font
+  is `NotYet` again. The shell then waits as
+  [component 153](#153-the-decoding-process) does (DC-7) and does not
+  hand them over at once.
+- **`Draw` is the only step after which `add_fonts` is called**, once
+  for a font. Every other step draws Kyubi's own.
+
+**Properties.** FT-2 is the one for the owner to read: a wrong FT-2
+hands a stranger's file to the system's font reader without a yes.
+
+- FT-1. What may be one font. Files may exactly when there are 1 to 16
+  of them, each has at most 32 MiB (33,554,432 bytes) and all together
+  have at most 64 MiB (67,108,864). The order in which they are given
+  doesn't count. Second statements: the literal clause of `one_font`;
+  `lemma_ft1_folders_in_values`, which alone holds what "together"
+  means; and `lemma_ft1_the_order_does_not_count`.
+- FT-2. Nothing without a yes. Files go to the cleaner, and a font is
+  drawn or handed to the system, only where the user said yes to exactly
+  these files and hasn't taken it back, however far the font is. Second
+  statements: the first literal clause of `font_step`, and the lines
+  without a yes of `lemma_ft2_to_ft4_every_case`.
+- FT-3. When the user is asked. Exactly when there is no answer for
+  these files, however far they are, so again where an answer was taken
+  back. After a no Kyubi's own font stays, and only then does it stay
+  without a word: the user isn't asked again, and a no is never a fault.
+  Second statements: the clauses of `font_step` on `Ask` and `KeepOwn`,
+  and the same lemma.
+- FT-4. What follows a yes. The files go to the cleaner exactly when
+  they weren't there yet, the font is waited for exactly while the
+  cleaner has them, and it is drawn exactly when it is ready. That it
+  can't be used is said exactly when the user said yes and the cleaner
+  refused it, and it isn't cleaned again then. Second statements: the
+  clauses of `font_step` on each step, and the same lemma.
+- FT-5. Which font a name means. A theme's folder of that name; without
+  one Kyubi's own font; without that one the system has; and none
+  exactly where no place has it. What a later place has never changes
+  what an earlier one settles. Second statements: the clauses of
+  `which_font` on each answer, and
+  `lemma_ft5_an_earlier_place_settles_it`.
+- FT-6. Totality. No function has a precondition, none panics, and no
+  sum overflows, whatever the sizes. It has no clause: Verus checks it
+  of each body.
+
+**Why three functions.** A folder that is no font has no part in
+`font_step`: nothing is hashed for it, so there are no files the user
+could have answered for, and a step for it would break "asked exactly
+when there is no answer". `which_font` is four lines. It is here because
+it decides over plain data (D15) and because the wrong order would draw
+the system's font where the user agreed to the theme's.
+
+**Readings chosen**, where D1006 is silent:
+
+1. An empty file counts as a file here. The cleaner refuses it.
+2. A name that means a theme's folder means it to the end. Where the
+   user said no, or the folder is no font, or the cleaner refused it,
+   Kyubi's own is drawn and never the system's font of that name: D1006
+   has "Kyubi's own font stays".
+3. A yes that is taken back leaves no answer, or a no where the user
+   says that. Without an answer the user is asked again, also where the
+   font was cleaned before.
+4. Without a yes nothing is said of what the cleaner found, not even
+   where it refused the files under an earlier yes.
+5. Without a yes a font isn't waited for either, though the cleaner may
+   still have files from an earlier one. What comes back isn't used.
+6. Where no cleaner starts, that is not the font's fault, and
+   `font_step` doesn't say that it is.
+
+**Not proved.**
+
+- **That the shell does as it is told**: that it asks again before each
+  effect, that the answer is looked up under the hash of the very bytes
+  that are cleaned, and that a hash tells two sets of files apart.
+  `FontStep` is no token, as a permit is: it says what to do, and a test
+  of the shell holds that nothing is cleaned or added without it.
+- **That a font is gone after its yes is taken back.** GPUI keeps what
+  `add_fonts` was given until the process ends. It is no longer drawn.
+- That a cleaned font is harmless, which D1005 leaves to the cleaner,
+  Kyubi's look at the answer, and the system.
+- That a name is that of a folder within the theme (D882), and what
+  counts as the same name.
+
+**Effort.** 40 exec lines and about 20 proof lines, the most of them for
+the loop in `one_font`. `lemma_total_of_two` is there for it: what is
+too much for the first files is too much for all of them, once it is
+known that a total is never below 0.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -42707,7 +43554,7 @@ island lands.
 | When an account is connected | `kyubi-matrix` for the accounts, `kyubi-ui` for the profiles | Not built: `kyubi-core::connect_when` is specified, audited and proved (2026-12-23), and the shell that calls it has tests of its own (`tests/pausing.rs`, `workspace/pausing_tests.rs`, `workspace/stage_tests/apart.rs`). An open item of [TODO.md](../TODO.md) ("The tests of when an account is connected"), by neither Verus role ([D77](architecture.md#decision-records)), written from D594 to D596 and the prose of CW-1 to CW-18 without reading the module's specification functions: `begin`, `connects`, `after_act` and `after_restart` over every input, each list built through a `match` with no wildcard, against tables written from D594, D595, D541 and component 18's edges; `idle` in every state, around its limit and a quarter more, looked at again with the same seed, with the clock put back and at the ends of the numbers; `wait_ms` over random seeds and bounds, both ways round; and `Connections` over random runs of every step with up to five profiles in random groups that overlap, against a model that keeps for each profile when it began and ended: never two of a group together but where a change of the groups found them so, no start sooner than the bound but by *Connect now*, no profile disconnected or connected that nobody asked for, never two that wait nor two starts at one moment without a wish between them, also where the clock jumps past every wait, `ends` naming every wish that is over, the disconnects of one yes once each within ten seconds with one at once, and `held` right at every step; and in the shell, with a clock that is moved by hand, that a resume acts on no two accounts and on no account and the profile that waits in one moment, and that a profile that waits is left when it is removed |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Asking to join (KN-1 to KN-14) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of asking to join"), by neither Verus role ([D77](architecture.md#decision-records)), from D740 to D742: the way in for every rule and an unknown one, every membership and an unknown room, before and after a refused join, and what became of a request for every pair of memberships, made by the account, by somebody else and by nobody knows whom, as `match`es with no wildcard arm; the step for every membership, reasons around the limit, blanks of every kind and both answers to the question, with the room and the reason of its permit; whom a request is listed for and who is told, against `act_step`'s own answers, in a read-only room and outside one; which requests are listed, against a stable sort by time cut at 500, over random times with many ties; the wait before a list is read again, at the edges of the ten seconds and with a clock that went back; the watch against a naive model that remembers everybody it was handed, over random runs of lists, quiet, starts and looks by up to 2000 people, and at that limit; what is drawn of random texts, by code point; and against the mock homeserver, that nothing is sent without a permit and that the reason goes out as it is |
-| The decoding process | `kyubi-media` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the decoding process's decisions"), by neither Verus role and by somebody who has not read `decoding`'s specification functions ([D77](architecture.md#decision-records)), from D841, D850 and the prose of DC-1 to DC-10: `started` with no report and with all 64 reports of kyubi's version and of others, built through a `match` with no wildcard arm; `request` over lengths and sides at and around each limit; `Request::answer_bytes` over sizes at and around each edge against a comparison in 128-bit numbers written from the two sentences on the bound, and over what `kyubi-media`'s own shrinking gives for random pictures and the sides kyubi asks for, all of which must fit; `after_unanswered` over every end of a first and of a second request; and random runs of starts and times against the waits of D850 written out as a table, among them starts that overlap, counted in the order they end. The doctests of DC-10 stand in `decoding` itself |
+| The decoding process | `kyubi-media` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the decoding process's decisions"), by neither Verus role and by somebody who has not read `decoding`'s specification functions ([D77](architecture.md#decision-records)), from D841, D850, D888 and the prose of DC-1 to DC-13: `started` with no report and with all 64 reports of kyubi's version and of others, built through a `match` with no wildcard arm; `request` over lengths and sides at and around each limit; `Request::answer_bytes` over sizes at and around each edge against a comparison in 128-bit numbers written from the two sentences on the bound, and over what `kyubi-media`'s own shrinking gives for random pictures and the sides kyubi asks for, all of which must fit; `request` for a file and `Request::file_fits` over lengths at and around 0, the bound, 32 MiB and 64 MiB, and each sort of answer against each sort of request; `after_unanswered` over every end of a first and of a second request; and random runs of starts and times against the waits of D850 written out as a table, among them starts that overlap, counted in the order they end. The doctests of DC-10 stand in `decoding` itself |
 | Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
 | Folders and moves of the keys (ST-23 to ST-30) | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-30 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 36 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; `old_keys_file_step` over every input with 0, 6, 7, 8 days and the greatest number, and with the functions of a start on a model of a root and of a keyring that keeps, forgets or does not open on some days, day after day from a move on, with accounts added in between and a second move to a passphrase, where no registry is ever set aside, no key is lost that an old file held while the place of the keys lacks it, an account added since the move is open whenever the keyring is and has not forgotten the state key, and once a new `keys.enc` has opened that holds a key for every account no file stays that opens with an earlier passphrase; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
 | The lock | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
@@ -42715,6 +43562,10 @@ island lands.
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
+| Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TV-1 to TV-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
+| See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, D1004, the plan's table and the prose of TW-1 to TW-11: `window_effect` over all 192 inputs, built through a `match` with no wildcard, against the plan's table and, with a picture, D1004; `cover` with `ANYTHING` behind over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100. Both also over shades drawn at random, crossed ones among them, with the colours behind drawn from between the two ends, the ends themselves, and the inks where they lie between: at the answer every ink can be read, at each lower percentage from the one wanted some ink cannot, a set of shades inside another never gives more, and `ANYTHING` gives the most |
+| Strengthened colour schemes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of strengthened colour schemes"). By neither Verus role and by somebody who has not read `strong_scheme`'s specification functions ([D77](architecture.md#decision-records)), from D1003, D883 and the prose of HC-1 to HC-7: `strengthen` over random schemes, light and dark, of one to twelve grounds, up to eight texts and lines and up to three fills of one to three colours, with black, white, middle greys and equal colours frequent among them. Held against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open: 7:1 of each text and fill on each ground and of each ink on each colour of its fill, and 4.5:1 of each line; each ground against two thirds of the way in floating point; each moved colour against a walk over all 511 mixes; lengths and places; and no ground at all. That a whole look of every bundled theme, made by the loader in high contrast, holds 7:1 and 4.5:1 is a test of the loader |
+| Fonts a theme brings | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the fonts a theme brings"), by neither Verus role and by somebody who has not read `theme_fonts`'s specification functions ([D77](architecture.md#decision-records)), from D1006, D1005 and the prose of FT-1 to FT-6: `font_step` over its twelve inputs and `which_font` over its eight, the lists built through a `match` with no wildcard arm, against tables written from D1006's sentences; `one_font` over random lists of up to twenty sizes at and around 0, 4 MiB, 32 MiB, 64 MiB and the greatest number, in several orders, against counts and sums in 128-bit numbers; and random runs of a user who says yes, says no and takes either back while a font is read, cleaned and refused, in which no file goes to the cleaner and nothing is drawn at a moment without a yes |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
