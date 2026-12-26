@@ -171,6 +171,10 @@ icons! {
     Keep => "lucide/anchor",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
+    /// A triangle to the right: play.
+    Play => "lucide/play",
+    /// Two bars: pause.
+    Pause => "lucide/pause",
     /// A loudspeaker with waves: the sound is on.
     SoundOn => "lucide/volume-2",
     /// A loudspeaker with a cross: the sound is off.
