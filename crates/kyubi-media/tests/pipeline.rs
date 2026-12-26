@@ -39,7 +39,6 @@ fn settings(strip: bool, original_quality: bool) -> Settings {
         unstrippable: Unstrippable::Ask,
         max_dimension: 2048,
         jpeg_quality: 85,
-        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     }
 }

@@ -28,6 +28,9 @@
 //!   [`Playing::is_over`] after an answer. A process whose talk is over is
 //!   ended.
 //! - [`Patience`] for when a process that doesn't answer is ended.
+//!
+//! What becomes of a file that is still being fetched is in [`arriving`], and
+//! the time of a file that plays in [`clock`].
 #![expect(
     clippy::manual_clamp,
     clippy::manual_map,
@@ -35,6 +38,9 @@
     reason = "Verus has no specification of `clamp`, `contains` for a range, or a closure's result \
               without one written out"
 )]
+pub mod arriving;
+pub mod clock;
+
 use vstd::prelude::*;
 
 use crate::decoding::DecodePermit;

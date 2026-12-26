@@ -777,7 +777,7 @@ socket or decides anything. All rows are API, read 2026-11-29.
 
 | Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | decoding with `Limits`, `apply_orientation`, downscaling, JPEG and PNG encoding | **`default-features = false`**, then `jpeg`, `png`, `gif`, `webp`. Not `avif` (an AVIF encoder through `ravif`), `avif-native` (the C `dav1d` decoder; HEIC and AVIF go through the user's ffmpeg instead, [D51](architecture.md#decision-records)), `nasm` or `rayon` | API. Defaults are `rayon` and `default-formats`, which is 15 formats including `avif`, `exr`, `tiff` and `dds`. `moxcms ^0.8.0` is a non-optional dependency |
+| `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | decoding with `Limits`, `apply_orientation`, downscaling, JPEG and PNG encoding | **`default-features = false`**, then `jpeg`, `png`, `gif`, `webp`. Not `avif` (an AVIF encoder through `ravif`), `avif-native` (the C `dav1d` decoder; HEIC and AVIF are to go through FFmpeg's libraries instead, [D852](architecture.md#decision-records)), `nasm` or `rayon` | API. Defaults are `rayon` and `default-formats`, which is 15 formats including `avif`, `exr`, `tiff` and `dds`. `moxcms ^0.8.0` is a non-optional dependency |
 | `moxcms` | `0.8.1` | 2026-03-07 | BSD-3-Clause OR Apache-2.0 | 1.85.0 | ICC profile to sRGB conversion | default (SIMD code paths, `lut`) | API. 0.9.2 (2026-11-07, MSRV 1.89.0) is newer. Declaring it would put a second moxcms beside the 0.8.x line that image requires, so kyubi declares `0.8.1` and moves with image |
 | `img-parts` | `0.4.2` | 2026-11-03 | MIT OR Apache-2.0 | 1.63 | original-quality path: segment and chunk allow-lists for JPEG, PNG and WebP | default `std` | API |
 | `nom-exif` | `3.8.0` | 2026-09-07 | MIT, by licence file (the API reports `non-standard`) | 1.83 | reading video metadata for the review panel | none; not `tokio` | API. The manifest has `license-file = "LICENSE"` and no `license` key, and that file is the MIT licence text (src: the 3.8.0 `.crate`, read 2026-11-29). Depends on `chrono ^0.4` and `regex` unconditionally |
@@ -814,10 +814,10 @@ Notes:
   compiles C (inferred from the dependency lists: `zune-jpeg`, `png`,
   `gif` and `image-webp` are Rust crates, and `dav1d`, `zstd` and
   `bzip2` stay off).
-- **HEIC and AVIF decoding** needs no crate: kyubi uses the user's own
-  ffmpeg ([D51](architecture.md#decision-records), from
-  [Q106](open-questions.md#for-the-user), 2026-12-03). The candidate
-  that was weighed, `libheif-rs` 3.0.0 (2026-08-18, MSRV 1.82.0) with
+- **HEIC and AVIF decoding** needs no crate: FFmpeg's libraries, which
+  come with the player, are to do it
+  ([D852](architecture.md#decision-records)). The candidate that was
+  weighed, `libheif-rs` 3.0.0 (2026-08-18, MSRV 1.82.0) with
   `libheif-sys` 5.3.2+1.23.7 (2026-11-20), is MIT on crates.io (API,
   read 2026-11-29). It binds the C libheif library, which Q106 describes
   as LGPL. cargo-deny reads a crate's manifest and licence files, not

@@ -23,9 +23,7 @@
 //!   told, which for an attachment the core decides;
 //! - [`mod@avatar`] makes an avatar the homeserver sent small, and a PNG of it;
 //! - [`sized`] makes pictures the exact size the interface draws them at
-//!   (D143), and decodes a module's thumbnail for it;
-//! - [`ffmpeg`] runs the user's ffmpeg for HEIC, AVIF and video, with the
-//!   arguments that limit it.
+//!   (D143), and decodes a module's thumbnail for it.
 //!
 //! Not built yet ([TODO.md](../../TODO.md)): thumbnails and blurhash.
 
@@ -34,7 +32,6 @@
 pub mod avatar;
 pub mod decode;
 mod exif_block;
-pub mod ffmpeg;
 pub mod inventory;
 mod item;
 mod metadata;
@@ -79,7 +76,6 @@ use thiserror as _;
 
 pub use avatar::avatar_png;
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, dimensions, encode, prepare};
-pub use ffmpeg::Ffmpeg;
 pub use inventory::inventory;
 pub use item::{Done, Prepared};
 pub use process::{Examined, Outcome, Settings, examine, process};
@@ -117,17 +113,6 @@ pub enum MediaError {
     /// pixels, or its bound is 0.
     #[error("the image has no size it may be sent at")]
     Size,
-    /// The action runs the user's ffmpeg, and none was given.
-    #[error("no ffmpeg was given for an action that runs it")]
-    NoFfmpeg,
-    /// ffmpeg did not start, failed, wrote nothing, wrote too much or took
-    /// too long. Its own messages are never read: they can quote the file.
-    #[error("ffmpeg could not convert the file")]
-    Ffmpeg,
-    /// ffmpeg was asked to run for a `tor` or `tor-external` account, which
-    /// it never does while Q107 is open.
-    #[error("ffmpeg does not run for a Tor account")]
-    FfmpegRefused,
     /// The action names work this step has none of for the item's type.
     #[error("the processing step has no work for this action and type")]
     NoStep,

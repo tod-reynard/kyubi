@@ -26,7 +26,7 @@ use vstd::prelude::*;
 verus! {
 
 /// AT-9. How kyubi can process a sniffed type: an image it can re-encode or
-/// strip by allow-list; an image it reads only through the user's ffmpeg; a
+/// strip by allow-list; an image it reads only through ffmpeg; a
 /// video ffmpeg can copy without its metadata; audio whose tags it removes;
 /// and everything it cannot rewrite.
 pub closed spec fn spec_class(mime: Option<MimeKey>) -> Class {
@@ -50,10 +50,9 @@ pub closed spec fn spec_class(mime: Option<MimeKey>) -> Class {
     }
 }
 
-/// AT-9. Whether kyubi may run the user's ffmpeg for an item: one is
-/// configured or approved, and the account does not use Tor. ffmpeg is a
-/// network client of its own, so it never runs for a `tor` or `tor-external`
-/// account while Q107 is open.
+/// AT-9. Whether kyubi may run ffmpeg for an item: there is one, and the
+/// account does not use Tor, since the user's own, for which this was written,
+/// is a network client (D852 has it looked at again).
 pub closed spec fn spec_ffmpeg_usable(facts: ActionFacts) -> bool {
     facts.ffmpeg && !(facts.policy is Tor || facts.policy is TorExternal)
 }
@@ -137,10 +136,10 @@ pub enum Class {
     /// A JPEG, PNG, WebP or GIF image: kyubi decodes and re-encodes it, or
     /// strips it by allow-list.
     Raster,
-    /// A HEIC or AVIF image: kyubi bundles no decoder, and the user's ffmpeg
-    /// converts it before the image pipeline (D51, D637).
+    /// A HEIC or AVIF image: ffmpeg converts it before the image
+    /// pipeline (D852).
     Converted,
-    /// An MP4 or `QuickTime` video: the user's ffmpeg copies its streams
+    /// An MP4 or `QuickTime` video: ffmpeg copies its streams
     /// without the metadata.
     Remuxed,
     /// An audio file whose tags can be removed.
@@ -184,9 +183,8 @@ pub struct ActionFacts {
     pub original_quality: bool,
     /// The resolved `privacy.attachments.unstrippable`.
     pub unstrippable: Unstrippable,
-    /// Whether there is an ffmpeg kyubi may run: the one
-    /// `privacy.attachments.ffmpeg_path` names, or one on `PATH` the user
-    /// approved.
+    /// Whether there is an ffmpeg kyubi may run. None since D852 took out the
+    /// user's own, until FFmpeg's libraries do this work.
     pub ffmpeg: bool,
     /// The network policy of the account that uploads.
     pub policy: NetworkPolicy,

@@ -83,6 +83,7 @@ CONFIGURE = [
     "--enable-zlib",
     *(f"--disable-demuxer={name}" for name in NO_DEMUXERS),
 ]
+LIBRARIES = "libavformat libavcodec libswscale libswresample libavutil".split()
 HARDENED = "-fstack-protector-strong -D_FORTIFY_SOURCE=2"
 DAV1D = ["--buildtype=release", "--default-library=static", "-Denable_tools=false", "-Denable_tests=false"]
 ZLIB = "adler32 crc32 deflate infback inffast inflate inftrees trees zutil compress uncompr".split()
@@ -177,7 +178,13 @@ def ffmpeg(source: Path, to: Path, log: Path) -> None:
     configure = ["sh", "./configure", f"--prefix={to.as_posix()}", f"--pkg-config={answers.as_posix()}"]
     run([*configure, *CONFIGURE, *own], source, log)
     run(["make", f"-j{os.cpu_count() or 2}"], source, log)
-    run(["make", "install"], source, log)
+    # `make install` names every header in one command, which is longer than
+    # Windows lets a command be.
+    for name in LIBRARIES:
+        shutil.copy2(source / name / (f"{name[3:]}.lib" if WINDOWS else f"{name}.a"), to / "lib")
+        (to / "include" / name).mkdir()
+        for header in (source / name).glob("*.h"):
+            shutil.copy2(header, to / "include" / name)
 
 
 def main() -> int:
