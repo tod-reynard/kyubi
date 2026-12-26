@@ -92,18 +92,69 @@ fn get_defaults_and_schema() {
     let out = kyubi(&dir, &["get", "no.such.key"]);
     assert_eq!(out.status.code(), Some(2));
 
-    let out = kyubi(&dir, &["defaults"]);
+    let out = kyubi(&dir, &["defaults", "--format", "json"]);
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
     assert_eq!(json["log.filter"], "warn,kyubi=info");
+    // TOML unless another format is named, with the schema's line first.
+    let toml = stdout(&kyubi(&dir, &["defaults"]));
+    assert!(toml.starts_with("#:schema "), "{toml}");
+    assert!(toml.contains("filter = \"warn,kyubi=info\""), "{toml}");
 
     let out = kyubi(&dir, &["schema"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(stdout(&out).contains("schemas/application.schema.json: written"));
+    assert!(stdout(&out).contains("schemas/keymap.schema.json: written"));
     let out = kyubi(&dir, &["schema"]);
     assert!(stdout(&out).contains("schemas/application.schema.json: unchanged"));
 
     let out = kyubi(&dir, &["path"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(stdout(&out).contains("application: "));
+    assert!(stdout(&out).contains("keymap: "));
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// `convert` writes a file in another format with its comments, keeps the
+/// old one under a name that is not read, and refuses where there is
+/// nothing to convert.
+#[test]
+fn convert_leaves_one_file_and_a_copy() {
+    let dir = root("convert");
+    let config = dir.join("config");
+    let old = "{\n  // the send key\n  \"composer.send_key\": \"ctrl-enter\"\n}\n";
+    std::fs::write(config.join("settings.jsonc"), old).expect("the file is written");
+    let out = kyubi(&dir, &["convert", "application", "--to", "toml"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert!(!config.join("settings.jsonc").exists());
+    let kept = std::fs::read_to_string(config.join("settings.jsonc.bak"));
+    assert_eq!(kept.expect("the copy"), old);
+    let new = std::fs::read_to_string(config.join("settings.toml")).expect("the new file");
+    assert!(new.contains("# the send key"), "{new}");
+    let out = kyubi(&dir, &["get", "composer.send_key"]);
+    assert!(stdout(&out).contains("ctrl-enter"), "{}", stdout(&out));
+    assert_eq!(kyubi(&dir, &["check"]).status.code(), Some(0));
+
+    // Again, and for a scope with no file.
+    for scope in ["application", "keymap"] {
+        let out = kyubi(&dir, &["convert", scope, "--to", "toml"]);
+        assert_eq!(out.status.code(), Some(2), "{scope}: {}", stdout(&out));
+    }
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// `check` says what is wrong with the keyboard shortcuts file, and where.
+#[test]
+fn check_reads_the_keymap_file() {
+    let dir = root("keymap");
+    let file = dir.join("config").join("keymap.toml");
+    let entry = |action: &str| format!("[[bindings]]\nkeys = \"f4\"\naction = \"{action}\"\n");
+    std::fs::write(&file, entry("workspace::OpenLog")).expect("the file is written");
+    let out = kyubi(&dir, &["check"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    std::fs::write(&file, entry("workspace::OpenLgo")).expect("the file is written");
+    let out = kyubi(&dir, &["check"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let said = "keymap.toml:3:10: error[unknown-action]: there is no action `workspace::OpenLgo`";
+    assert!(stdout(&out).starts_with(said), "{}", stdout(&out));
     let _removed = std::fs::remove_dir_all(&dir);
 }

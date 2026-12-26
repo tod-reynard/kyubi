@@ -357,6 +357,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([plans/performance-and-responsiveness.md](docs/plans/performance-and-responsiveness.md)).
       Done when both are recorded here.
 
+- [ ] The navigator's selection when a room moves
+      ([D824](docs/architecture.md#decision-records), NV-9). A room that
+      moves to another space is in no list for a moment, since the
+      rooms, the spaces and their children are told one after the other,
+      or since the space's admin removes it before adding it elsewhere.
+      The selection then goes to the row that takes its place and stays
+      there. It should go back when the room is listed again, unless the
+      user chose another meanwhile. While the navigator has the focus
+      and new messages move the selected row out of sight, the list
+      should scroll after it, as it does for the open room with
+      `navigator.follow_open_room` on. Done when the core says both and
+      a view test covers each.
+
+- [ ] The tests of the row a selection keeps and of the open room (NV-8
+      to NV-13,
+      [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
+      [D77](docs/architecture.md#decision-records)). The independent
+      check of `row_of`, `kept_row` and `follow` of
+      `kyubi_core::navigator`, for neither Verus role, from D453 and
+      D824 alone: every list of up to five rows of three rooms under two
+      subspaces, before and after a change, and every run of up to four
+      frames in which the setting, the open room, the filter and the
+      list change. Done when the test is in `kyubi-ui`, passes on CI and
+      has its row in verification.md's *Property tests in the shell*.
+
 - [ ] The n-th room's test (NV-6, NV-7,
       [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
       [D77](docs/architecture.md#decision-records)). The independent
@@ -569,6 +594,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       shaped glyphs that a sequence with emoji presentation comes from a
       colour face and one with text presentation from the text face.
       Done when it runs in every `kyubi-ui` run on each OS.
+
+- [ ] The second check of where threads open (LT-16, LT-20, LT-30 and
+      LT-35 as amended for
+      [D615](docs/architecture.md#decision-records)). *Problem:* the
+      hand-drawn workspaces in `thread_places.rs` were written by the
+      author of the specification. *Intended outcome:* tests in
+      `kyubi-ui` by neither Verus role (D77), written from
+      ui-and-keyboard.md's "Threads beside their timeline", with random
+      runs of opens and jumps against the test's own model, and the
+      mutation pass (D84). *Done when* both are in
+      docs/verification-ledger.md.
 
 - [ ] View tests of emoji in every kind of site
       ([D133, D640](docs/architecture.md#decision-records)). Every site
@@ -958,6 +994,32 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The test of the operating system in a condition block (SR-2, SR-7,
+      SR-13, SR-14, SR-18 and SR-27, component 2;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row of that name). Built 2026-12-23 in `kyubi-settings`, from
+      [D530](docs/architecture.md#decision-records) and
+      configuration.md: `tests/random_stacks.rs` draws a system and
+      blocks for each, and `tests/systems.rs` has the cases of a write.
+      Left: its author also wrote the shell and had read `settings`'
+      specification functions, so somebody who has not (D77) goes
+      through the oracle, and it is run on the frozen spec's stub
+      bodies, where it must fail.
+
+- [ ] The test of the operating system in `when` (KW-1 to KW-5,
+      component 120; the row "The operating system in `when`" of the
+      same table). Built 2026-12-23 in `kyubi-ui`
+      (`keymap/user/tests.rs`), from
+      [D531](docs/architecture.md#decision-records) and
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#user-keymap-files):
+      conditions drawn at random are asked of GPUI's own matcher, as
+      they were written on contexts that carry the system, and as what
+      is left of them on contexts that do not. `os=macosx` is an error
+      of its entry on every system. Left: its author also wrote the
+      shell and had read `keys::when`'s specification functions, so
+      somebody who has not (D77) goes through the oracle, and it is run
+      on the frozen spec's stub bodies, where it must fail.
+
 - [ ] The property test of the privacy audit (PD-1 to PD-14, component
       126;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1331,21 +1393,6 @@ What M6 built is under Done. What is left of the rules in
       verification (KV-13 to KV-16) takes every profile's accounts too.
       Done when the invite dialog, a link, the members view and the room
       dialog ask it, with a test for each that a refusal sends nothing.
-
-- [ ] The navigator's selection follows its room (B221,
-      [Q322](docs/open-questions.md#for-the-user)). It is a place in the
-      list, so a new message or a new room puts another room under it,
-      and `enter` opens that one; the GUI tier met it on 2026-12-14 and
-      works around it in `open_room`. Wanted: after the list, the folds
-      or the order change, the selection is on the room it was on, under
-      the same subspace where that still lists it, or else on the
-      nearest row (the owner, 2026-12-23,
-      [D824](docs/architecture.md#decision-records)). Which row that is,
-      is a decision over plain data and belongs in
-      `kyubi_core::navigator` (D15), and `nav_style.rs` already makes it
-      in the shell after a change of order. Done when the core decides
-      it, every path uses it, and `Workspace::note_strayed` with its
-      refusal is gone.
 
 - [ ] Record what matrix-rust-sdk answers about `Room::leave`, which
       follows a room's `predecessor` without checking it
@@ -3312,6 +3359,16 @@ What M6 built is under Done. What is left of the rules in
     that takes it back (0.3.0, read 2026-12-23). Done when the end of a
     flash (TB-6) clears it (upstream wait `gpui-attention-end`).
 
+- [ ] **The property test of the log button's badge** (LU-1 to LU-5,
+      [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),
+      in `kyubi-ui`, by neither Verus role (D77), from D814 without
+      reading `log_badge`'s specification functions. Done when random
+      runs of records of every level (listed through a `match` with no
+      wildcard) and of looks at the log are checked against a list the
+      test keeps of what came since the last look, the largest numbers
+      are tried, the property-test table has a row that says so, and the
+      test fails on the frozen stubs.
+
 - [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
       [verification.md §152](docs/verification.md#152-the-taskbars-icon)),
       in `kyubi-ui`, by neither Verus role (D77), from D830 and D831
@@ -4495,9 +4552,7 @@ What is left:
       to all accounts in a room; the confirmation before moving a
       security-ordered setting toward its unsafe end; hiding deprecated
       settings; the settings text view and the Problems panel; and
-      writes off the UI thread. A file edited outside kyubi is seen only
-      at the next start until the watcher exists (the settings store
-      item below). Done when each is built or dropped from
+      writes off the UI thread. Done when each is built or dropped from
       configuration.md.
 
 - [ ] Settings per profile, account and room
@@ -4571,22 +4626,33 @@ What is left:
       ([configuration.md](docs/configuration.md#as-built-in-kyubi-settings);
       evidence in `crates/kyubi-settings/tests/`: `resolve.rs` with
       configuration.md's worked examples 1 to 6, `write.rs`,
-      `convert.rs`). Left: the watcher (the store records its own
-      writes' hashes for it); built-in profiles and conditional
-      defaults; and the actors' use of the store (the GUI's began
-      2026-12-01: the settings editor and account markers). Done when a
-      file edited outside kyubi re-resolves its contexts.
+      `convert.rs`). Built 2026-12-23: files edited outside kyubi are
+      read again as they are saved
+      ([D533](docs/architecture.md#decision-records), `tests/look.rs`).
+      Left: built-in profiles and conditional defaults; and the actors'
+      use of the store (the GUI's began 2026-12-01: the settings editor
+      and account markers). Done when each is built or dropped from
+      configuration.md.
+
+- [ ] Drop `notify-debouncer-full`: nothing uses it since 2026-12-26
+      ([D533](docs/architecture.md#decision-records)). It was left in
+      the manifests because other waiting branches change the same lines
+      of the lockfiles, and `watch.rs` names it with a bare `use` for
+      cargo's unused_dependencies lint. Done when that line is gone and
+      `Cargo.toml`, `kyubi-settings`' manifest, both lockfiles and
+      [docs/dependencies.md](docs/dependencies.md) no longer name it.
 
 - [ ] `kyubi config`: the parts left after the first subcommands. Built
       (M3, 2026-12-01): `check`, `path`, `defaults`, `schema` and
       `get <key> [--explain] [--profile <name>]`
-      ([configuration.md](docs/configuration.md#where-diagnostics-appear)).
-      Left: miette rendering of `check`; `defaults --format`
-      `jsonc|yaml|toml`; `get` for an account, room or space context,
-      which needs the account registry without opening the keyring;
-      `config convert`; and the machine policy directory, whose
-      locations are only proposed, so `kyubi` passes none to the store
-      yet. Done when each is built or dropped from configuration.md.
+      ([configuration.md](docs/configuration.md#where-diagnostics-appear));
+      since 2026-12-23 `defaults --format`, `convert`, and the keymap
+      file in `check`, `path` and `schema`. Left: miette rendering of
+      `check`; `get` for an account, room or space context, which needs
+      the account registry without opening the keyring; and the machine
+      policy directory, whose locations are only proposed, so `kyubi`
+      passes none to the store yet. Done when each is built or dropped
+      from configuration.md.
 
 - [ ] Settings registry and schemas: the parts left after the first
       registry. Built (M3, 2026-12-01): `#[derive(Setting)]` and
@@ -4594,12 +4660,12 @@ What is left:
       registry and the keys in `crates/kyubi-settings/src/groups.rs`,
       and `kyubi config schema`, which writes the four scope schemas
       from the core's `permits` answer, only those whose text changed
-      (`kyubi_settings::schema::write_schemas`). Left: the write at
-      startup, the keymap and theme schemas, conditional defaults,
-      runtime enums (`replace_subschema`), and the registry test that
-      inline code spans in descriptions name registered keys. Done when
-      kyubi writes the schemas at startup and an editor completes keys
-      from them.
+      (`kyubi_settings::schema::write_schemas`); since 2026-12-23 the
+      keymap's schema and the write at every start, checked with Tombi.
+      Left: the theme schema, conditional defaults, runtime enums
+      (`replace_subschema`), and the registry test that inline code
+      spans in descriptions name registered keys. Done when each is
+      built.
 
 - [ ] Tests for the key pool's rejected-token and own-decryption paths
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool),
@@ -5204,14 +5270,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
       - [Q341](docs/open-questions.md#for-the-user): four readings the
         navigator now follows, for the owner to confirm;
-      - which of several rows of one room a reveal selects. The shell
-        takes the first (`settle_reveal` in
-        `crates/kyubi-ui/src/workspace/navigator.rs`); it is a decision
-        over plain data and belongs in the core (D15), once the owner
-        has said which.
+      - which of several rows of one room a reveal selects is the core's
+        since 2026-12-25 (`kyubi_core::navigator::row_of`, NV-8): the
+        nearest to the selection, proposed in D453, for the owner to
+        confirm.
 
-      *Done when:* Q341 is answered or its readings confirmed, and the
-      core names the row a reveal selects.
+      *Done when:* Q341 is answered or its readings confirmed.
 
 - [ ] Reconcile the multi-account navigator with free split panels
       ([plan](docs/plans/navigator-and-splits.md),
@@ -5255,8 +5319,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       focused/hovered, add empty-split creation with an inline
       cross-account room picker plus `o` + hint group targeting and
       drag-and-drop split zones, add explicit `navigator::RevealFocused`
-      (`space n s`) with optional `navigator.sync = "follow_focus"`, and
-      keep named layout perspectives keyboard/palette-driven by default
+      (`space n s`) with optional `navigator.sync = "follow_focus"`
+      (built 2026-12-25 as `navigator.follow_open_room`, D453), and keep
+      named layout perspectives keyboard/palette-driven by default
       (titlebar pills opt-in). *Done when:* G2 mockup details (account
       overflow, rail expand toggle, preview promotion on draft/receipt
       focus) are confirmed (updating D38 and `ui-and-keyboard.md`),
@@ -5624,25 +5689,33 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       steps of the workspace walk, and random keys pressed one by one
       against the same given to `vim::Press` (B560 to B563).
 
+- [ ] The user's keymap file: what is left of it
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#user-keymap-files),
+      [D531](docs/architecture.md#decision-records)). Built 2026-12-23:
+      the file with `when`, `os=` and `secondary-`, its schema, its
+      problems in the status bar and in `kyubi config check`, the
+      commands that open it and read it again, and a new read whenever
+      it is saved. Left: the conflict checker on the user's entries,
+      names for key groups, and an editor for keys in the settings view.
+      Done when each is built or dropped.
+
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
       ([plan](docs/plans/configuration-ergonomics.md),
       [configuration.md](docs/configuration.md),
       [D9, D20, D26, D40](docs/architecture.md#decision-records)).
       *Problem:* `directories` 6.0.0 ignores `XDG_*` on macOS/Windows,
-      only `--data-root` exists for CLI path overrides,
-      `settings.new_file_format` defaults to `jsonc` (`main.rs:240`)
-      instead of `toml`, `keymap`/`theme`/`layout` schemas and startup
-      schema writes are missing, and `kyubi config check` validates only
-      the installed store rather than arbitrary files or stdin buffers
-      with editor-friendly paths. *Intended outcome:* honour `XDG_*`
+      only `--data-root` exists for CLI path overrides, the `theme` and
+      `layout` schemas are missing, and `kyubi config check` validates
+      only the installed store rather than arbitrary files or stdin
+      buffers with editor-friendly paths. (TOML as the default, the
+      keymap's schema and the write at a start are built since
+      2026-12-23, [D532](docs/architecture.md#decision-records).) *Intended outcome:* honour `XDG_*`
       environment variables cross-platform (evaluating `etcetera`
       0.11.0) and add `--config-dir`, `--data-dir`, `--cache-dir` and
       `--config <file>` flags with precedence proved in
-      `kyubi-core::dirs`; switch default `settings.new_file_format` and
-      `kyubi config defaults` to `toml`; auto-write all JSON Schemas
-      (including `keymap`, `theme`, `layout`) on registry hash change
-      with `--print`/`--out`; extend `kyubi config check [FILE...]`
+      `kyubi-core::dirs`; write the `theme` and `layout` schemas with the
+      others, with `--print`/`--out`; extend `kyubi config check [FILE...]`
       with `--kind`, `--lang`, `--stdin`, `--strict`, caller-relative
       paths, `--format compact|pretty|json` (`miette` 7.6.0 for
       `pretty`) and documented Vim `:make` / `errorformat` support.
@@ -5993,6 +6066,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Windows, Linux and macOS, and no decoder of received media runs in
       the main process.
 
+- [ ] Draw the SVG pictures people send
+      ([D930](docs/architecture.md#decision-records)). *Problem:* kyubi
+      decodes only JPEG, PNG, GIF and WebP, so an SVG picture is a file
+      to be opened in a browser, which runs its scripts. *Outcome:* it
+      is drawn in the timeline and the viewer like any other picture, by
+      resvg in the decoding process, within the record's limits, which
+      the core decides. It waits for that process
+      ([D841](docs/architecture.md#decision-records)) to be on `master`.
+      *Done when:* everyday SVGs with text and embedded pictures are
+      drawn on Windows, Linux and macOS; an SVG that names a local file
+      or an address shows nothing of it and asks for nothing; the
+      hostile files of
+      [the research](docs/research/2026-12-25-svg-and-mermaid.md) end as
+      a file card within the time limit, with the app still responsive;
+      and a fuzz target covers the drawing.
+
 ## Work from questions decided by recommendation
 
 What the answers of 2026-12-23 call for and no other item holds
@@ -6245,6 +6334,18 @@ to a verified rule begins with the verus-specifier.
       `mentions::tests::a_key_is_only_its_accounts`, and
       `actor_timelines::a_broadcast_replies_in_a_thread_and_writes_in_its_room`
       for what reaches the homeserver.
+
+- [x] The navigator stays on its room and can show the open one
+      (2026-12-25, B221 in [docs/bug-ledger.md](docs/bug-ledger.md),
+      [D824, D453](docs/architecture.md#decision-records)). The
+      selection stays on its room when the list changes, and goes to the
+      row that takes its place when the room leaves; an answer to an
+      invitation is still refused in that one case. With
+      `navigator.follow_open_room` on, the navigator goes to the room of
+      the focused panel once whenever that becomes another one. Verified
+      in `kyubi-core` (NV-8 to NV-13); tested in `kyubi-ui`'s
+      `workspace::view_tests::follow` and
+      `an_answer_never_goes_to_an_invitation_that_moved_in`.
 
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts

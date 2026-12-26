@@ -75,20 +75,20 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `knocking`, `taskbar`, `ticks`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it. Kept sends (component 99) are `send_queue`'s. Message edits and
-forwarding (component 93) are `message_edit`'s, completion (component
-108) is `completion`'s, and a broadcast's message in its room's send
-queue (component 91) is `broadcast_queue`'s. What a file gives away
-(component 125) is `exposure`'s. Sealed settings (component 129) are
-`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
-`badges` module. The message a reply answers (component 139) is
-`replied`'s. Vim keys (component 123) are `vim`'s. Long messages
-(component 135) are `long_message`'s. The message index (component 157)
-is `message_index`'s. Beyond the two crates,
+`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`,
+`ticks`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it. Kept sends (component 99) are `send_queue`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s. What a
+file gives away (component 125) is `exposure`'s. Sealed settings
+(component 129) are `sealed_settings`'s. Key badges (component 154) are
+in `keys`, in its `badges` module. The message a reply answers
+(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
+Long messages (component 135) are `long_message`'s. The message index
+(component 157) is `message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -272,8 +272,12 @@ From
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`KW-`** is the prefix of the operating system in a key binding's
+  `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
+- **`LU-`** is the prefix of the badge of the log's button (component
+  151).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
@@ -1468,6 +1472,31 @@ the ledger entry is "The command language, verified".
   premises and calls the frozen one verifies by itself, whether or not
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
+
+### Findings of 2026-12-23, conditions on the operating system
+
+Found by the verus-specifier's run on component 120 and on D530's
+amendment of component 2, at the pinned release; both are in their
+ledger entries.
+
+- **`when` is a keyword too.** A variable named `when` before
+  `decreases` or in it is a syntax error, "expected an expression"
+  (`decreases x when y via z` is Verus's grammar). A module, an enum's
+  variant and an enum may keep the name in other cases of letters; the
+  parameter is `cond` in `keys::when`.
+- **A recursive specification function may call itself under a
+  quantifier**, and over a tree of `Box`es: `spec_holds` recurs inside a
+  `forall` over depths and an `exists` over places, with
+  `decreases cond` alone, and `Box::new` builds a tree in a
+  specification function.
+- **A struct pattern without `..` works in a specification function**,
+  and makes the compiler ask about a field added later (E0027, in a run
+  of Verus and not in a plain build, which erases the function). Use it
+  where a flag left out of a list would fail open, as in
+  `settings::layer`'s `asks_room`.
+- **A stub that takes an owned tree must use it.** Clippy's
+  `needless_pass_by_value` refuses one that ignores or only borrows it,
+  and `let_underscore_drop` a `let _ =` of it. Return it in one case.
 
 ### Findings of 2026-12-23, editing an account
 

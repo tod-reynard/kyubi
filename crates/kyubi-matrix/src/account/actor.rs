@@ -3473,6 +3473,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     Err(refusal) => command.refuse(refusal),
                 }
             }
+            Command::Threads(ThreadCommand::Page { room, thread, done }) => {
+                let busy = actor.busy.raise();
+                actor.threads.page(room, thread, done, Some(busy));
+            }
             Command::Threads(command) => {
                 let _busy = actor.busy.raise();
                 // The key pool's question comes before the send-as check.
