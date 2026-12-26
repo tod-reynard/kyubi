@@ -324,6 +324,440 @@ pub closed spec fn spec_all_box(ticked: Set<u64>, rows: Seq<u64>) -> AllBox {
     }
 }
 
+/// A key among the rows stands at a place of theirs.
+broadcast proof fn lemma_shown(rows: Seq<u64>, key: u64)
+    ensures
+        #[trigger] rows.to_set().contains(key) <==> exists|k: int|
+            0 <= k < rows.len() && #[trigger] rows[k] == key,
+        rows.contains(key) <==> exists|k: int| 0 <= k < rows.len() && #[trigger] rows[k] == key,
+{
+    broadcast use vstd::seq_lib::group_to_multiset_ensures;
+
+}
+
+/// A key in a stretch stands at a place between its ends.
+broadcast proof fn lemma_stretch(rows: Seq<u64>, a: usize, b: usize, key: u64)
+    requires
+        a < rows.len(),
+        b < rows.len(),
+    ensures
+        #[trigger] spec_stretch(rows, a, b).contains(key) <==> exists|k: int|
+            (a <= k <= b || b <= k <= a) && #[trigger] rows[k] == key,
+{
+    let (lo, hi) = if a <= b {
+        (a as int, b + 1)
+    } else {
+        (b as int, a + 1)
+    };
+    let cut = rows.subrange(lo, hi);
+    if cut.to_set().contains(key) {
+        let j = choose|j: int| 0 <= j < cut.len() && cut[j] == key;
+        assert(rows[lo + j] == key);
+    }
+    if exists|k: int| (a <= k <= b || b <= k <= a) && #[trigger] rows[k] == key {
+        let k = choose|k: int| (a <= k <= b || b <= k <= a) && #[trigger] rows[k] == key;
+        assert(cut[k - lo] == key);
+        assert(cut.contains(key));
+    }
+}
+
+/// Unfolds [`spec_each_once`] over a literal, which `seq!` builds by pushes.
+broadcast proof fn lemma_once_push(list: Seq<u64>, x: u64, wanted: Set<u64>)
+    ensures
+        #[trigger] spec_each_once(list.push(x), wanted) == {
+            let before = spec_each_once(list, wanted);
+            if wanted.contains(x) && !before.contains(x) {
+                before.push(x)
+            } else {
+                before
+            }
+        },
+{
+    assert(list.push(x).drop_last() =~= list);
+}
+
+broadcast proof fn lemma_once_none(wanted: Set<u64>)
+    ensures
+        #[trigger] spec_each_once(Seq::<u64>::empty(), wanted) == Seq::<u64>::empty(),
+{
+}
+
+/// What a push adds, for the keys taken so far.
+broadcast proof fn lemma_push_has(list: Seq<u64>, x: u64, key: u64)
+    ensures
+        #[trigger] list.push(x).contains(key) <==> list.contains(key) || key == x,
+{
+    if list.contains(key) {
+        let k = choose|k: int| 0 <= k < list.len() && list[k] == key;
+        assert(list.push(x)[k] == key);
+    }
+    assert(list.push(x)[list.len() as int] == x);
+    if list.push(x).contains(key) {
+        let k = choose|k: int| 0 <= k < list.push(x).len() && list.push(x)[k] == key;
+        if k < list.len() {
+            assert(list[k] == key);
+        }
+    }
+}
+
+/// TK-12. One more place of the list.
+proof fn lemma_once(list: Seq<u64>, wanted: Set<u64>)
+    ensures
+        spec_each_once(list, wanted).no_duplicates(),
+        forall|key: u64| #[trigger]
+            spec_each_once(list, wanted).contains(key) <==> wanted.contains(key) && list.contains(
+                key,
+            ),
+        forall|i: int, j: int, b: int|
+            #![trigger spec_each_once(list, wanted)[i], spec_each_once(list, wanted)[j], list[b]]
+            0 <= i < j < spec_each_once(list, wanted).len() && 0 <= b < list.len() && list[b]
+                == spec_each_once(list, wanted)[j] ==> spec_stands_before(
+                list,
+                spec_each_once(list, wanted)[i],
+                b,
+            ),
+    decreases list.len(),
+{
+    if list.len() > 0 {
+        let short = list.drop_last();
+        let last = list.last();
+        lemma_once(short, wanted);
+        let before = spec_each_once(short, wanted);
+        let r = spec_each_once(list, wanted);
+        assert forall|key: u64| list.contains(key) <==> short.contains(key) || key == last by {
+            if list.contains(key) {
+                let k = choose|k: int| 0 <= k < list.len() && list[k] == key;
+                if k < list.len() - 1 {
+                    assert(short[k] == key);
+                }
+            }
+            if short.contains(key) {
+                let k = choose|k: int| 0 <= k < short.len() && short[k] == key;
+                assert(list[k] == key);
+            }
+            assert(list[list.len() - 1] == last);
+        }
+        assert forall|key: u64| #[trigger]
+            r.contains(key) <==> wanted.contains(key) && list.contains(key) by {
+            if r != before {
+                assert(r[r.len() - 1] == last);
+                assert(r =~= before.push(last));
+                if before.contains(key) {
+                    let k = choose|k: int| 0 <= k < before.len() && before[k] == key;
+                    assert(r[k] == key);
+                }
+                if r.contains(key) {
+                    let k = choose|k: int| 0 <= k < r.len() && r[k] == key;
+                    if k < before.len() {
+                        assert(before[k] == key);
+                    }
+                }
+            }
+        }
+        assert forall|i: int, j: int, b: int|
+            #![trigger r[i], r[j], list[b]]
+            0 <= i < j < r.len() && 0 <= b < list.len() && list[b]
+                == r[j] implies spec_stands_before(list, r[i], b) by {
+            assert(r[i] == before[i]);
+            assert(before.contains(before[i]));
+            if b < short.len() {
+                assert(short[b] == list[b]);
+                assert(short.contains(list[b]));
+                assert(before.contains(r[j]));
+                if j == before.len() {
+                    assert(r[j] == last);
+                }
+                assert(before[j] == short[b]);
+                assert(spec_stands_before(short, before[i], b));
+                let a = choose|a: int| 0 <= a < b && #[trigger] short[a] == before[i];
+                assert(list[a] == r[i]);
+            } else {
+                assert(short.contains(before[i]));
+                let a = choose|a: int| 0 <= a < short.len() && short[a] == before[i];
+                assert(list[a] == r[i]);
+            }
+        }
+    }
+}
+
+/// TK-12. The keys of an act on what is ticked: those of the rows, then those of
+/// `all` that no row shows.
+proof fn lemma_taken(rows: Seq<u64>, ticked: Set<u64>, all: Seq<u64>)
+    ensures
+        ({
+            let keys = spec_each_once(rows, ticked) + spec_each_once(
+                all,
+                ticked.difference(rows.to_set()),
+            );
+            &&& keys.no_duplicates()
+            &&& forall|key: u64| #[trigger]
+                keys.contains(key) <==> ticked.contains(key) && (rows.contains(key) || all.contains(
+                    key,
+                ))
+            &&& forall|i: int, j: int, b: int|
+                #![trigger keys[i], keys[j], (rows + all)[b]]
+                0 <= i < j < keys.len() && 0 <= b < rows.len() + all.len() && (rows + all)[b]
+                    == keys[j] ==> spec_stands_before(rows + all, keys[i], b)
+        }),
+{
+    broadcast use lemma_shown;
+
+    let behind = ticked.difference(rows.to_set());
+    let first = spec_each_once(rows, ticked);
+    let second = spec_each_once(all, behind);
+    let keys = first + second;
+    lemma_once(rows, ticked);
+    lemma_once(all, behind);
+    assert forall|key: u64| #[trigger]
+        keys.contains(key) <==> first.contains(key) || second.contains(key) by {
+        if first.contains(key) {
+            assert(keys[first.index_of(key)] == key);
+        }
+        if second.contains(key) {
+            assert(keys[first.len() + second.index_of(key)] == key);
+        }
+    }
+    assert forall|i: int, j: int| 0 <= i < j < keys.len() implies keys[i] != keys[j] by {
+        if i < first.len() && j >= first.len() {
+            assert(first.contains(first[i]));
+            assert(second.contains(second[j - first.len()]));
+        }
+    }
+    assert forall|i: int, j: int, b: int|
+        #![trigger keys[i], keys[j], (rows + all)[b]]
+        0 <= i < j < keys.len() && 0 <= b < rows.len() + all.len() && (rows + all)[b]
+            == keys[j] implies spec_stands_before(rows + all, keys[i], b) by {
+        if j < first.len() {
+            assert(first.contains(first[j]));
+            if b < rows.len() {
+                assert(rows[b] == first[j]);
+                assert(spec_stands_before(rows, first[i], b));
+                let a = choose|a: int| 0 <= a < b && #[trigger] rows[a] == first[i];
+                assert((rows + all)[a] == keys[i]);
+            } else {
+                assert(first.contains(first[i]));
+                let a = choose|a: int| 0 <= a < rows.len() && #[trigger] rows[a] == first[i];
+                assert((rows + all)[a] == keys[i]);
+            }
+        } else {
+            let y = j - first.len();
+            assert(second.contains(second[y]));
+            if b < rows.len() {
+                assert(rows.contains(rows[b]));
+            }
+            if i < first.len() {
+                assert(first.contains(first[i]));
+                let a = choose|a: int| 0 <= a < rows.len() && #[trigger] rows[a] == first[i];
+                assert((rows + all)[a] == keys[i]);
+            } else {
+                let x = i - first.len();
+                assert(all[b - rows.len()] == second[y]);
+                assert(spec_stands_before(all, second[x], b - rows.len()));
+                let a = choose|a: int| 0 <= a < b - rows.len() && #[trigger] all[a] == second[x];
+                assert((rows + all)[rows.len() + a] == keys[i]);
+            }
+        }
+    }
+}
+
+/// A set is empty where it holds nothing.
+proof fn lemma_none(of: Set<u64>)
+    ensures
+        of.is_empty() <==> forall|key: u64| !of.contains(key),
+        of.len() == 0 <==> of.is_empty(),
+{
+    if forall|key: u64| !of.contains(key) {
+        assert(of =~= Set::empty());
+    }
+}
+
+/// Two sets are disjoint where they share nothing.
+proof fn lemma_apart(a: Set<u64>, b: Set<u64>)
+    ensures
+        a.disjoint(b) <==> a.intersect(b).is_empty(),
+{
+    lemma_none(a.intersect(b));
+    if a.disjoint(b) {
+        assert forall|key: u64| !a.intersect(b).contains(key) by {}
+    } else {
+        let key = choose|key: u64| a.contains(key) && b.contains(key);
+        assert(a.intersect(b).contains(key));
+    }
+}
+
+/// Turns every thing of `list`: takes its tick off, or ticks it.
+fn turn(ticked: &mut BTreeSet<u64>, list: &[u64], off: bool)
+    requires
+        vstd::std_specs::btree::btree_set_wf(old(ticked)),
+    ensures
+        vstd::std_specs::btree::btree_set_wf(final(ticked)),
+        final(ticked)@ == if off {
+            old(ticked)@.difference(list@.to_set())
+        } else {
+            old(ticked)@.union(list@.to_set())
+        },
+{
+    broadcast use lemma_shown;
+
+    let ghost start = ticked@;
+    let mut at: usize = 0;
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            vstd::std_specs::btree::btree_set_wf(ticked),
+            forall|key: u64| #[trigger]
+                ticked@.contains(key) <==> if exists|k: int|
+                    0 <= k < at && #[trigger] list@[k] == key {
+                    !off
+                } else {
+                    start.contains(key)
+                },
+        decreases list@.len() - at,
+    {
+        if off {
+            ticked.remove(&list[at]);
+        } else {
+            ticked.insert(list[at]);
+        }
+        at += 1;
+    }
+}
+
+/// The things of `list` that are in `wanted`.
+fn both(list: &[u64], wanted: &BTreeSet<u64>) -> (r: BTreeSet<u64>)
+    requires
+        vstd::std_specs::btree::btree_set_wf(wanted),
+    ensures
+        vstd::std_specs::btree::btree_set_wf(&r),
+        r@ == wanted@.intersect(list@.to_set()),
+{
+    broadcast use lemma_shown;
+
+    let mut r: BTreeSet<u64> = BTreeSet::new();
+    let mut at: usize = 0;
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            vstd::std_specs::btree::btree_set_wf(wanted),
+            vstd::std_specs::btree::btree_set_wf(&r),
+            forall|key: u64| #[trigger]
+                r@.contains(key) <==> wanted@.contains(key) && exists|k: int|
+                    0 <= k < at && #[trigger] list@[k] == key,
+        decreases list@.len() - at,
+    {
+        if wanted.contains(&list[at]) {
+            r.insert(list[at]);
+        }
+        at += 1;
+    }
+    r
+}
+
+/// Whether every thing of `list` is in `wanted`.
+fn all_in(list: &[u64], wanted: &BTreeSet<u64>) -> (r: bool)
+    requires
+        vstd::std_specs::btree::btree_set_wf(wanted),
+    ensures
+        r == list@.to_set().subset_of(wanted@),
+        r <==> forall|k: int| 0 <= k < list@.len() ==> wanted@.contains(#[trigger] list@[k]),
+{
+    broadcast use lemma_shown;
+
+    let mut at: usize = 0;
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            vstd::std_specs::btree::btree_set_wf(wanted),
+            forall|k: int| 0 <= k < at ==> wanted@.contains(#[trigger] list@[k]),
+        decreases list@.len() - at,
+    {
+        if !wanted.contains(&list[at]) {
+            assert(list@.to_set().contains(list@[at as int]));
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// TK-2. What is ticked with a range drawn: `drawn` for the things that have a
+/// row, and what it was for the others.
+fn settle(ticked: &mut BTreeSet<u64>, rows: &[u64], drawn: &BTreeSet<u64>)
+    requires
+        vstd::std_specs::btree::btree_set_wf(old(ticked)),
+        vstd::std_specs::btree::btree_set_wf(drawn),
+    ensures
+        vstd::std_specs::btree::btree_set_wf(final(ticked)),
+        final(ticked)@ == drawn@.intersect(rows@.to_set()).union(
+            old(ticked)@.difference(rows@.to_set()),
+        ),
+{
+    broadcast use lemma_shown;
+
+    let ghost start = ticked@;
+    let mut at: usize = 0;
+    while at < rows.len()
+        invariant
+            at <= rows@.len(),
+            vstd::std_specs::btree::btree_set_wf(ticked),
+            vstd::std_specs::btree::btree_set_wf(drawn),
+            forall|key: u64| #[trigger]
+                ticked@.contains(key) <==> if exists|k: int|
+                    0 <= k < at && #[trigger] rows@[k] == key {
+                    drawn@.contains(key)
+                } else {
+                    start.contains(key)
+                },
+        decreases rows@.len() - at,
+    {
+        if drawn.contains(&rows[at]) {
+            ticked.insert(rows[at]);
+        } else {
+            ticked.remove(&rows[at]);
+        }
+        at += 1;
+    }
+}
+
+/// TK-12. The keys of `list` that are in `wanted` and not in `but`, each once.
+fn once(list: &[u64], wanted: &BTreeSet<u64>, but: &BTreeSet<u64>) -> (r: Vec<u64>)
+    requires
+        vstd::std_specs::btree::btree_set_wf(wanted),
+        vstd::std_specs::btree::btree_set_wf(but),
+    ensures
+        r@ == spec_each_once(list@, wanted@.difference(but@)),
+{
+    let ghost take = wanted@.difference(but@);
+    let mut r: Vec<u64> = Vec::new();
+    let mut seen: BTreeSet<u64> = BTreeSet::new();
+    let mut at: usize = 0;
+    assert(list@.take(0) =~= Seq::empty());
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            take == wanted@.difference(but@),
+            vstd::std_specs::btree::btree_set_wf(wanted),
+            vstd::std_specs::btree::btree_set_wf(but),
+            vstd::std_specs::btree::btree_set_wf(&seen),
+            r@ == spec_each_once(list@.take(at as int), take),
+            forall|key: u64| #[trigger] seen@.contains(key) <==> r@.contains(key),
+        decreases list@.len() - at,
+    {
+        let key = list[at];
+        assert(list@.take(at + 1).drop_last() =~= list@.take(at as int));
+        if wanted.contains(&key) && !but.contains(&key) && seen.insert(key) {
+            proof {
+                broadcast use lemma_push_has;
+
+            }
+            r.push(key);
+        }
+        at += 1;
+    }
+    assert(list@.take(list@.len() as int) =~= list@);
+    r
+}
+
 impl View for Range {
     type V = RangeModel;
 
@@ -384,8 +818,10 @@ impl Ticks {
         ensures
             r == self@.ticked.contains(key),
     {
-        let _ = (key, &self.ticked);
-        false
+        proof {
+            use_type_invariant(self);
+        }
+        self.ticked.contains(&key)
     }
 
     /// Whether anything is ticked, shown or not: every row then shows its box.
@@ -393,8 +829,11 @@ impl Ticks {
         ensures
             r <==> exists|key: u64| self@.ticked.contains(key),
     {
-        let _ = &self.ticked;
-        false
+        proof {
+            lemma_none(self@.ticked);
+            assert(self@.ticked == self.ticked@);
+        }
+        !self.ticked.is_empty()
     }
 
     /// Whether everything ticked has left the list since the user last chose
@@ -404,8 +843,10 @@ impl Ticks {
             r == self@.lost,
             r ==> forall|key: u64| !self@.ticked.contains(key),
     {
-        let _ = self.lost;
-        false
+        proof {
+            use_type_invariant(self);
+        }
+        self.lost
     }
 
     /// The place where the open range starts, for [`Ticks::relist`].
@@ -414,7 +855,9 @@ impl Ticks {
             r is Some <==> self@.range is Some,
             r matches Some(at) ==> self@.range matches Some(range) && range.start == at,
     {
-        let _ = &self.range;
+        if let Some(range) = &self.range {
+            return Some(range.start);
+        }
         None
     }
 
@@ -523,8 +966,100 @@ impl Ticks {
                 Step::Clear => false,
             } ==> final(self)@ == old(self)@ && next == selection,
     {
-        let _ = (&self.range, rows, step);
-        selection
+        broadcast use lemma_shown;
+
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost before = self@;
+        let mut now = Ticks::new();
+        core::mem::swap(&mut now, self);
+        let mut ticked = now.ticked;
+        let range = now.range;
+        let lost = now.lost;
+        match step {
+            Step::Tick(at) if at < rows.len() => {
+                let key = rows[at];
+                let was = ticked.contains(&key);
+                if was {
+                    ticked.remove(&key);
+                } else {
+                    ticked.insert(key);
+                }
+                let left = both(rows, &ticked);
+                proof {
+                    lemma_none(left@);
+                }
+                let off = was && !left.is_empty();
+                let beside = ticked.clone();
+                *self =
+                Ticks { ticked, range: Some(Range { start: at, off, beside }), lost: false };
+                proof {
+                    let then = spec_step(before, rows@, selection, step).0;
+                    lemma_apart(self.ticked@, rows@.to_set());
+                    assert(self@.ticked =~= then.ticked);
+                    if off {
+                        let other = choose|other: u64| left@.contains(other);
+                        let k = choose|k: int| 0 <= k < rows@.len() && rows@[k] == other;
+                        assert(rows@[k] != key && before.ticked.contains(rows@[k]));
+                    } else if was {
+                        assert forall|k: int|
+                            0 <= k < rows@.len() && #[trigger] rows@[k]
+                                != key implies !before.ticked.contains(rows@[k]) by {
+                            assert(!left@.contains(rows@[k]));
+                            assert(rows@.to_set().contains(rows@[k]));
+                        }
+                    }
+                }
+                Some(at)
+            },
+            Step::Draw(to) if to < rows.len() => {
+                broadcast use lemma_stretch;
+
+                let range = match range {
+                    Some(open) if open.start < rows.len() => open,
+                    _ => Range {
+                        start: match selection {
+                            Some(at) if at < rows.len() => at,
+                            _ => to,
+                        },
+                        off: false,
+                        beside: ticked.clone(),
+                    },
+                };
+                let (low, high) = if range.start <= to {
+                    (range.start, to)
+                } else {
+                    (to, range.start)
+                };
+                let mut drawn = range.beside.clone();
+                turn(&mut drawn, vstd::slice::slice_subrange(rows, low, high + 1), range.off);
+                settle(&mut ticked, rows, &drawn);
+                *self = Ticks { ticked, range: Some(range), lost: false };
+                proof {
+                    let then = spec_step(before, rows@, selection, step).0;
+                    assert(self@.range == then.range);
+                    assert(self@.ticked =~= then.ticked);
+                }
+                Some(to)
+            },
+            Step::Move(at) if at < rows.len() => {
+                *self = Ticks { ticked, range: None, lost: false };
+                Some(at)
+            },
+            Step::All if !rows.is_empty() => {
+                let off = all_in(rows, &ticked);
+                turn(&mut ticked, rows, off);
+                *self = Ticks { ticked, range: None, lost: false };
+                selection
+            },
+            // The ticks are empty since they were taken out above.
+            Step::Clear => selection,
+            _ => {
+                *self = Ticks { ticked, range, lost };
+                selection
+            },
+        }
     }
 
     /// The list was made anew: `still` has the keys of all that exists, shown
@@ -556,7 +1091,40 @@ impl Ticks {
                 old(self)@.ticked.contains(key) ==> !still@.contains(key)) && (old(self)@.lost
                 || exists|key: u64| old(self)@.ticked.contains(key)),
     {
-        let _ = (&self.range, still, start);
+        broadcast use lemma_shown;
+
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost before = self@;
+        let mut now = Ticks::new();
+        core::mem::swap(&mut now, self);
+        let ticked = now.ticked;
+        let range = now.range;
+        let lost = now.lost;
+        let kept = both(still, &ticked);
+        proof {
+            lemma_none(kept@);
+            lemma_none(ticked@);
+            if kept@.is_empty() {
+                assert forall|key: u64| before.ticked.contains(key) implies !still@.contains(
+                    key,
+                ) by {
+                    assert(!kept@.contains(key));
+                }
+            } else {
+                let key = choose|key: u64| kept@.contains(key);
+                assert(before.ticked.contains(key) && still@.contains(key));
+            }
+        }
+        let lost = kept.is_empty() && (lost || !ticked.is_empty());
+        let range = match (range, start) {
+            (Some(open), Some(start)) => Some(
+                Range { start, off: open.off, beside: both(still, &open.beside) },
+            ),
+            _ => None,
+        };
+        *self = Ticks { ticked: kept, range, lost };
     }
 
     /// Whom an act is about, with the selection at `selection` in the list
@@ -574,8 +1142,16 @@ impl Ticks {
             r is Selected ==> selection is Some && selection->0 < rows@.len(),
             r is Nobody && !self@.lost ==> selection is None || selection->0 >= rows@.len(),
     {
-        let _ = (self, rows, selection);
-        Takes::Nobody
+        proof {
+            use_type_invariant(self);
+        }
+        if self.any() {
+            return Takes::Ticked;
+        }
+        match selection {
+            Some(at) if at < rows.len() && !self.lost => Takes::Selected,
+            _ => Takes::Nobody,
+        }
     }
 
     /// What a menu on the row at `at` is about, in the list whose rows have the
@@ -603,8 +1179,16 @@ impl Ticks {
                     !self@.ticked.contains(key)
             },
     {
-        let _ = (self, rows, at, by);
-        Takes::Nobody
+        match by {
+            MenuBy::Pointer => if at >= rows.len() {
+                Takes::Nobody
+            } else if self.is_ticked(rows[at]) {
+                Takes::Ticked
+            } else {
+                Takes::Selected
+            },
+            MenuBy::Key => self.takes(rows, Some(at)),
+        }
     }
 
     /// The keys an act takes. `all` has the keys of all that exists, in the
@@ -633,8 +1217,30 @@ impl Ticks {
                 keys@.len() == 0
             },
     {
-        let _ = (self, rows, selection, all);
-        Vec::new()
+        proof {
+            use_type_invariant(self);
+        }
+        match self.takes(rows, selection) {
+            Takes::Ticked => {
+                let shown = both(rows, &self.ticked);
+                let mut keys = once(rows, &self.ticked, &BTreeSet::new());
+                let mut hidden = once(all, &self.ticked, &shown);
+                keys.append(&mut hidden);
+                proof {
+                    let ticked = self@.ticked;
+                    let behind = ticked.difference(rows@.to_set());
+                    assert(ticked.difference(Set::empty()) =~= ticked);
+                    assert(ticked.difference(shown@) =~= behind);
+                    lemma_taken(rows@, ticked, all@);
+                }
+                keys
+            },
+            Takes::Selected => match selection {
+                Some(at) => vec![rows[at]],
+                None => Vec::new(),
+            },
+            Takes::Nobody => Vec::new(),
+        }
     }
 
     /// How many things are ticked, how many of these no row shows, and how the
@@ -658,8 +1264,32 @@ impl Ticks {
             r.all is Empty <==> forall|k: int|
                 0 <= k < rows@.len() ==> !self@.ticked.contains(#[trigger] rows@[k]),
     {
-        let _ = (self, rows);
-        Counts { ticked: 0, hidden: 0, all: AllBox::Empty }
+        broadcast use lemma_shown;
+
+        proof {
+            use_type_invariant(self);
+        }
+        let shown = both(rows, &self.ticked);
+        let all = if shown.is_empty() {
+            AllBox::Empty
+        } else if all_in(rows, &self.ticked) {
+            AllBox::Full
+        } else {
+            AllBox::Partial
+        };
+        proof {
+            let hidden = self.ticked@.difference(rows@.to_set());
+            vstd::set_lib::lemma_set_disjoint_lens(shown@, hidden);
+            assert(shown@.union(hidden) =~= self.ticked@);
+            lemma_none(self.ticked@);
+            lemma_none(shown@);
+            lemma_none(hidden);
+            lemma_apart(self.ticked@, rows@.to_set());
+            if rows@.len() > 0 {
+                assert(rows@.to_set().contains(rows@[0]));
+            }
+        }
+        Counts { ticked: self.ticked.len(), hidden: self.ticked.len() - shown.len(), all }
     }
 }
 
@@ -729,8 +1359,42 @@ pub fn react_all(chosen: &[Reactable]) -> (r: Vec<React>)
             0 <= k < r@.len() ==> ((#[trigger] r@[k]) is TakeBack <==> chosen@[k].own
                 && chosen@[k].may_take_back),
 {
-    let _ = chosen;
-    Vec::new()
+    let mut adding = false;
+    let mut at: usize = 0;
+    while at < chosen.len()
+        invariant
+            at <= chosen@.len(),
+            adding <==> exists|k: int|
+                0 <= k < at && (#[trigger] chosen@[k]).may_add && !chosen@[k].own,
+        decreases chosen@.len() - at,
+    {
+        if chosen[at].may_add && !chosen[at].own {
+            adding = true;
+        }
+        at += 1;
+    }
+    let mut r: Vec<React> = Vec::new();
+    at = 0;
+    while at < chosen.len()
+        invariant
+            at <= chosen@.len(),
+            adding == spec_adding(chosen@),
+            r@ =~= Seq::new(at as nat, |k: int| spec_react(chosen@, k)),
+        decreases chosen@.len() - at,
+    {
+        let one = chosen[at];
+        r.push(
+            if adding && one.may_add && !one.own {
+                React::Add
+            } else if !adding && one.may_take_back && one.own {
+                React::TakeBack
+            } else {
+                React::Leave
+            },
+        );
+        at += 1;
+    }
+    r
 }
 
 /// Ticks on `ticked`, with no range open and nothing lost.
@@ -760,6 +1424,34 @@ pub proof fn lemma_tk2_clicks_in_values()
             &&& f.0.ticked =~= set![11u64, 12, 15] && f.1 == Some(5usize)
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let a = spec_step(spec_only(Set::empty()), rows, Some(0), Step::Tick(1));
+    let b = spec_step(a.0, rows, a.1, Step::Draw(4));
+    let c = spec_step(b.0, rows, b.1, Step::Draw(2));
+    let d = spec_step(c.0, rows, c.1, Step::Move(5));
+    let e = spec_step(d.0, rows, d.1, Step::Draw(4));
+    let f = spec_step(e.0, rows, e.1, Step::Draw(5));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+
+    assert(a.0.ticked =~= set![11u64]);
+    assert(a.1 == Some(1usize));
+    assert(b.0.ticked =~= set![11u64, 12, 13, 14]);
+    assert(b.1 == Some(4usize));
+    assert(c.0.ticked =~= set![11u64, 12]);
+    assert(c.1 == Some(2usize));
+    assert(d.0.ticked =~= set![11u64, 12]);
+    assert(d.1 == Some(5usize));
+    assert(e.0.ticked =~= set![11u64, 12, 14, 15]);
+    assert(e.1 == Some(4usize));
+    assert(f.0.ticked =~= set![11u64, 12, 15]);
+    assert(f.1 == Some(5usize));
 }
 
 /// TK-2 and TK-3 with the keys, on the row at 2: `x`, `shift-j` twice and
@@ -778,6 +1470,27 @@ pub proof fn lemma_tk2_keys_in_values()
             &&& alone.0.ticked =~= set![12u64, 13] && alone.1 == Some(3usize)
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let a = spec_step(spec_only(Set::empty()), rows, Some(2), Step::Tick(2));
+    let b = spec_step(a.0, rows, a.1, Step::Draw(3));
+    let c = spec_step(b.0, rows, b.1, Step::Draw(4));
+    let d = spec_step(c.0, rows, c.1, Step::Draw(3));
+    let alone = spec_step(spec_only(Set::empty()), rows, Some(2), Step::Draw(3));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+
+    assert(c.0.ticked =~= set![12u64, 13, 14]);
+    assert(c.1 == Some(4usize));
+    assert(d.0.ticked =~= set![12u64, 13]);
+    assert(d.1 == Some(3usize));
+    assert(alone.0.ticked =~= set![12u64, 13]);
+    assert(alone.1 == Some(3usize));
 }
 
 /// TK-3. A range that starts at a row whose tick was taken off takes ticks
@@ -798,6 +1511,28 @@ pub proof fn lemma_tk3_a_range_takes_off_in_values()
             &&& d.0.ticked =~= set![12u64, 13, 15]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let now = spec_only(set![11u64, 12, 13, 15]);
+    let a = spec_step(now, rows, None, Step::Tick(1));
+    let b = spec_step(a.0, rows, a.1, Step::Draw(5));
+    let c = spec_step(b.0, rows, b.1, Step::Draw(2));
+    let d = spec_step(c.0, rows, c.1, Step::Draw(0));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+    assert(a.0.ticked.contains(rows[2]) && rows.to_set().contains(rows[2]));
+    assert(!a.0.ticked.disjoint(rows.to_set()));
+    assert(a.0.range->0.off);
+
+    assert(a.0.ticked =~= set![12u64, 13, 15]);
+    assert(b.0.ticked =~= Set::<u64>::empty());
+    assert(c.0.ticked =~= set![13u64, 15]);
+    assert(d.0.ticked =~= set![12u64, 13, 15]);
 }
 
 /// TK-2 in values, from the audit. A range from 11 to 14 took four ticks off,
@@ -816,6 +1551,34 @@ pub proof fn lemma_tk2_a_range_ticks_nothing_hidden_in_values()
             &&& c.0.ticked =~= Set::<u64>::empty()
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let few = seq![10u64, 11, 14, 15];
+    let a = spec_step(spec_only(set![11u64, 12, 13, 14]), rows, Some(0), Step::Tick(1));
+    let b = spec_step(a.0, rows, a.1, Step::Draw(4));
+    let c = spec_step(spec_relisted(b.0, rows, Some(1)), few, Some(2), Step::Draw(2));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+    assert(few[0] == 10u64);
+    assert(few[1] == 11);
+    assert(few[2] == 14);
+    assert(few[3] == 15);
+    assert(a.0.ticked.contains(rows[2]) && rows.to_set().contains(rows[2]));
+    assert(!a.0.ticked.disjoint(rows.to_set()));
+    assert(a.0.range->0.off);
+
+    assert(a.0.ticked =~= set![12u64, 13, 14]);
+    assert(b.0.ticked =~= Set::<u64>::empty());
+    let ghost r1 = spec_relisted(b.0, rows, Some(1usize));
+    assert(r1.ticked =~= Set::<u64>::empty());
+    assert(r1.range->0.beside =~= set![12u64, 13, 14]);
+
+    assert(c.0.ticked =~= Set::<u64>::empty());
 }
 
 /// TK-2 in values, from the audit. A range ticked 11 to 14, and then a filter
@@ -835,6 +1598,35 @@ pub proof fn lemma_tk2_a_range_unticks_nothing_hidden_in_values()
             &&& d.0.ticked =~= set![11u64, 12]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let few = seq![10u64, 11, 14, 15];
+    let a = spec_step(spec_only(Set::empty()), rows, Some(0), Step::Tick(1));
+    let b = spec_step(a.0, rows, a.1, Step::Draw(4));
+    let c = spec_step(spec_relisted(b.0, rows, Some(1)), few, Some(2), Step::Draw(3));
+    let d = spec_step(spec_relisted(c.0, rows, Some(1)), rows, Some(5), Step::Draw(2));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+    assert(few[0] == 10u64);
+    assert(few[1] == 11);
+    assert(few[2] == 14);
+    assert(few[3] == 15);
+
+    assert(a.0.ticked =~= set![11u64]);
+    assert(b.0.ticked =~= set![11u64, 12, 13, 14]);
+    let ghost r2 = spec_relisted(b.0, rows, Some(1usize));
+    assert(r2.range->0.beside =~= set![11u64]);
+    assert(r2.ticked =~= set![11u64, 12, 13, 14]);
+    assert(c.0.ticked =~= set![11u64, 12, 13, 14, 15]);
+    let ghost r3 = spec_relisted(c.0, rows, Some(1usize));
+    assert(r3.range->0.beside =~= set![11u64]);
+
+    assert(d.0.ticked =~= set![11u64, 12]);
 }
 
 /// TK-3 in values, with the keys on the row at 2: `x`, `x` and `shift-j` ticks
@@ -867,6 +1659,46 @@ pub proof fn lemma_tk3_the_last_tick_off_in_values()
             &&& j.0.ticked =~= set![13u64]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let a = spec_step(spec_only(Set::empty()), rows, Some(2), Step::Tick(2));
+    let b = spec_step(a.0, rows, a.1, Step::Tick(2));
+    let c = spec_step(b.0, rows, b.1, Step::Draw(3));
+    let d = spec_step(spec_only(set![99u64]), rows, Some(2), Step::Tick(2));
+    let e = spec_step(d.0, rows, d.1, Step::Tick(2));
+    let f = spec_step(e.0, rows, e.1, Step::Draw(3));
+    let more = rows + seq![99u64];
+    let g = spec_step(spec_relisted(e.0, more, Some(2)), more, Some(2), Step::Draw(3));
+    let h = spec_step(spec_only(set![12u64, 13]), rows, Some(2), Step::Tick(2));
+    let i = spec_step(h.0, rows, h.1, Step::Draw(3));
+    let few = seq![10u64, 11, 12, 14];
+    let j = spec_step(spec_relisted(h.0, rows, Some(2)), few, Some(2), Step::Draw(3));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+    assert(few[0] == 10u64);
+    assert(few[1] == 11);
+    assert(few[2] == 12);
+    assert(few[3] == 14);
+    assert(h.0.ticked.contains(rows[3]) && rows.to_set().contains(rows[3]));
+    assert(!h.0.ticked.disjoint(rows.to_set()));
+    assert(h.0.range->0.off);
+
+    assert(more.len() == 7);
+    assert(more[0] == 10u64 && more[1] == 11u64 && more[2] == 12u64 && more[3] == 13u64 && more[4]
+        == 14u64 && more[5] == 15u64 && more[6] == 99u64);
+
+    assert(b.0.ticked =~= Set::<u64>::empty());
+    assert(c.0.ticked =~= set![12u64, 13]);
+    assert(e.0.ticked =~= set![99u64]);
+    assert(f.0.ticked =~= set![12u64, 13, 99]);
+    assert(g.0.ticked =~= set![12u64, 13, 99]);
+    assert(i.0.ticked =~= Set::<u64>::empty());
+    assert(j.0.ticked =~= set![13u64]);
 }
 
 /// TK-3. Where a range starts: at the row itself without a selection, or with
@@ -889,6 +1721,27 @@ pub proof fn lemma_tk3_where_it_starts_in_values()
             &&& short.0.ticked =~= set![15u64, 21, 22]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let nowhere = spec_step(spec_only(Set::empty()), rows, None, Step::Draw(3));
+    let gone = spec_step(spec_only(Set::empty()), rows, Some(6), Step::Draw(3));
+    let a = spec_step(spec_only(Set::empty()), rows, None, Step::Tick(5));
+    let b = spec_step(a.0, rows, a.1, Step::Move(0));
+    let c = spec_step(b.0, rows, b.1, Step::Draw(1));
+    let short = spec_step(a.0, seq![20u64, 21, 22], Some(2), Step::Draw(1));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+
+    assert(nowhere.0.ticked =~= set![13u64]);
+    assert(nowhere.1 == Some(3usize));
+    assert(gone.0.ticked =~= set![13u64]);
+    assert(c.0.ticked =~= set![10u64, 11, 15]);
+    assert(short.0.ticked =~= set![15u64, 21, 22]);
 }
 
 /// TK-2. However a range was drawn on the way, what is ticked in the end is as
@@ -952,6 +1805,25 @@ pub proof fn lemma_tk5_all_in_values()
             &&& none.0.ticked =~= set![99u64]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12];
+    let a = spec_step(spec_only(set![11u64, 99]), rows, Some(1), Step::All);
+    let b = spec_step(a.0, rows, a.1, Step::All);
+    let c = spec_step(a.0, rows, a.1, Step::Draw(2));
+    let none = spec_step(spec_only(set![99u64]), Seq::empty(), None, Step::All);
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(!rows.to_set().subset_of(set![11u64, 99])) by {
+        assert(rows.to_set().contains(rows[0]));
+    }
+    assert(a.0.ticked =~= set![10u64, 11, 12, 99]);
+    assert(a.1 == Some(1usize));
+    assert(b.0.ticked =~= set![99u64]);
+    assert(b.1 == Some(1usize));
+    assert(c.0.ticked =~= set![10u64, 11, 12, 99]);
+    assert(none.0.ticked =~= set![99u64]);
 }
 
 /// TK-7 in values. With 11 and 12 ticked and the pointer, a menu on 11 is about
@@ -983,6 +1855,39 @@ pub proof fn lemma_tk7_menus_in_values()
             &&& spec_menu(lost, left, 2, MenuBy::Key) is Nobody
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let now = spec_only(set![11u64, 12]);
+    let beside = spec_step(now, rows, Some(3), Step::Move(4));
+    let added = spec_step(beside.0, rows, beside.1, Step::Tick(4));
+    let none = spec_only(Set::empty());
+    let lost = spec_relisted(now, seq![10u64, 13, 14, 15], None);
+    let left = seq![10u64, 13, 14, 15];
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+    assert(left[0] == 10u64);
+    assert(left[1] == 13);
+    assert(left[2] == 14);
+    assert(left[3] == 15);
+
+    assert(spec_menu(now, rows, 1, MenuBy::Pointer) is Ticked);
+    assert(spec_menu(now, rows, 4, MenuBy::Pointer) is Selected);
+    assert(spec_menu(beside.0, rows, 4, MenuBy::Pointer) is Selected);
+    assert(beside.0.ticked =~= set![11u64, 12]);
+    assert(beside.1 == Some(4usize));
+    assert(added.0.ticked =~= set![11u64, 12, 14]);
+    assert(spec_menu(now, rows, 4, MenuBy::Key) is Ticked);
+    assert(spec_menu(now, rows, 6, MenuBy::Pointer) is Nobody);
+    assert(spec_menu(none, rows, 4, MenuBy::Pointer) is Selected);
+    assert(spec_menu(none, rows, 4, MenuBy::Key) is Selected);
+    assert(spec_menu(none, rows, 6, MenuBy::Key) is Nobody);
+    assert(spec_menu(lost, left, 2, MenuBy::Pointer) is Selected);
+    assert(spec_menu(lost, left, 2, MenuBy::Key) is Nobody);
 }
 
 /// TK-6 and TK-11 in values. With 11 and 12 ticked an act is about both, and
@@ -998,6 +1903,29 @@ pub proof fn lemma_tk6_clear_in_values()
             &&& spec_taken(clear.0, rows, clear.1, rows) =~= seq![13u64]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch, lemma_once_push, lemma_once_none, lemma_push_has};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let now = spec_only(set![11u64, 12]);
+    let clear = spec_step(now, rows, Some(3), Step::Clear);
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+    assert(rows =~= Seq::empty().push(10u64).push(11u64).push(12u64).push(13u64).push(14u64).push(
+        15u64,
+    ));
+    assert(now.ticked.contains(11));
+    assert(spec_takes(now, rows, Some(3usize)) is Ticked);
+    assert(now.ticked.difference(rows.to_set()) =~= Set::<u64>::empty());
+    assert(spec_each_once(rows, now.ticked) =~= seq![11u64, 12]);
+    assert(spec_each_once(rows, Set::empty()) =~= Seq::empty());
+    assert(spec_taken(now, rows, Some(3), rows) =~= seq![11u64, 12]);
+    assert(clear.0.ticked =~= Set::<u64>::empty());
+    assert(clear.1 == Some(3usize));
+    assert(spec_taken(clear.0, rows, clear.1, rows) =~= seq![13u64]);
 }
 
 /// TK-4 and TK-7. A menu opened with the pointer, a move to its row, ends the
@@ -1013,6 +1941,21 @@ pub proof fn lemma_tk7_a_menu_ends_the_range()
             d.0.ticked =~= set![11u64, 12, 13, 14, 15]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let a = spec_step(spec_only(Set::empty()), rows, None, Step::Tick(1));
+    let b = spec_step(a.0, rows, a.1, Step::Draw(4));
+    let c = spec_step(b.0, rows, b.1, Step::Move(3));
+    let d = spec_step(c.0, rows, c.1, Step::Draw(5));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+
+    assert(d.0.ticked =~= set![11u64, 12, 13, 14, 15]);
 }
 
 /// TK-8 in values. A range from 11 to 13 beside 15. Then 12 and 15 are gone,
@@ -1040,6 +1983,34 @@ pub proof fn lemma_tk8_a_new_list_in_values()
             &&& f.0.ticked =~= set![11u64, 12, 13, 14, 15]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 14, 15];
+    let anew = seq![11u64, 16, 13, 14];
+    let a = spec_step(spec_only(set![15u64]), rows, None, Step::Tick(1));
+    let b = spec_step(a.0, rows, a.1, Step::Draw(3));
+    let c = spec_relisted(b.0, seq![14u64, 13, 16, 11, 10], Some(0));
+    let d = spec_step(c, anew, Some(2), Step::Draw(3));
+    let e = spec_step(d.0, anew, d.1, Step::Draw(0));
+    let hidden = spec_relisted(b.0, rows, None);
+    let f = spec_step(hidden, seq![13u64, 14, 15], Some(0), Step::Draw(1));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 14);
+    assert(rows[5] == 15);
+    assert(anew[0] == 11u64);
+    assert(anew[1] == 16);
+    assert(anew[2] == 13);
+    assert(anew[3] == 14);
+
+    assert(b.0.ticked =~= set![11u64, 12, 13, 15]);
+    assert(c.ticked =~= set![11u64, 13]);
+    assert(d.0.ticked =~= set![11u64, 16, 13, 14]);
+    assert(e.0.ticked =~= set![11u64]);
+    assert(hidden.ticked =~= set![11u64, 12, 13, 15]);
+    assert(f.0.ticked =~= set![11u64, 12, 13, 14, 15]);
 }
 
 /// TK-8. A tick that is gone does not come back with its thing: 15 was ticked
@@ -1060,6 +2031,24 @@ pub proof fn lemma_tk8_none_comes_back_in_values()
             &&& c.0.ticked =~= set![11u64, 12]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let rows = seq![10u64, 11, 12, 13, 15];
+    let a = spec_step(spec_only(set![15u64]), rows, None, Step::Tick(1));
+    let b = spec_step(a.0, rows, a.1, Step::Draw(3));
+    let gone = spec_relisted(b.0, seq![10u64, 11, 12, 13], Some(1));
+    let back = spec_relisted(gone, rows, Some(1));
+    let c = spec_step(back, rows, Some(3), Step::Draw(2));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 13);
+    assert(rows[4] == 15);
+
+    assert(b.0.ticked =~= set![11u64, 12, 13, 15]);
+    assert(gone.ticked =~= set![11u64, 12, 13]);
+    assert(back.ticked =~= set![11u64, 12, 13]);
+    assert(c.0.ticked =~= set![11u64, 12]);
 }
 
 /// TK-9 in values. With 11 and 12 ticked: one of them gone is no loss; with
@@ -1084,6 +2073,35 @@ pub proof fn lemma_tk9_lost_in_values()
             &&& !nothing.lost && spec_taken(nothing, rows, Some(0), rows) =~= seq![13u64]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch, lemma_once_push, lemma_once_none, lemma_push_has};
+
+    let rows = seq![13u64, 14];
+    let now = spec_only(set![11u64, 12]);
+    let one = spec_relisted(now, seq![12u64, 13, 14], None);
+    let both = spec_relisted(now, rows, None);
+    let again = spec_relisted(both, seq![11u64, 13, 14], None);
+    let moved = spec_step(again, rows, Some(0), Step::Move(1));
+    let nothing = spec_relisted(spec_only(Set::empty()), rows, None);
+    assert(rows[0] == 13u64);
+    assert(rows[1] == 14);
+    assert(rows =~= Seq::empty().push(13u64).push(14u64));
+    assert(seq![13u64, 14, 12] =~= Seq::empty().push(13u64).push(14u64).push(12u64));
+    assert(rows + seq![12u64] =~= seq![13u64, 14, 12]);
+    assert(one.ticked =~= set![12u64]);
+    assert(one.ticked.difference(rows.to_set()) =~= set![12u64]);
+    assert(one.ticked.contains(12));
+    assert(spec_takes(one, rows, Some(0usize)) is Ticked);
+    assert(spec_each_once(rows, one.ticked) =~= Seq::empty());
+    assert(spec_each_once(seq![13u64, 14, 12], one.ticked) =~= seq![12u64]);
+    assert(!one.lost);
+    assert(spec_taken(one, rows, Some(0), rows + seq![12u64]) =~= seq![12u64]);
+    assert(both.lost);
+    assert(spec_taken(both, rows, Some(0), rows) =~= Seq::<u64>::empty());
+    assert(again.lost);
+    assert(again.ticked =~= Set::<u64>::empty());
+    assert(spec_taken(moved.0, rows, moved.1, rows) =~= seq![14u64]);
+    assert(!nothing.lost);
+    assert(spec_taken(nothing, rows, Some(0), rows) =~= seq![13u64]);
 }
 
 /// TK-9. No step but one that changes nothing leaves the ticks lost, whatever
@@ -1126,6 +2144,36 @@ pub proof fn lemma_tk1_a_thing_in_two_rows()
             &&& spec_taken(d.0, rows, d.1, rows) =~= seq![11u64, 12, 13]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch, lemma_once_push, lemma_once_none, lemma_push_has};
+
+    let rows = seq![10u64, 11, 12, 11, 13];
+    let empty = spec_only(Set::empty());
+    let a = spec_step(empty, rows, None, Step::Tick(3));
+    let b = spec_step(a.0, rows, a.1, Step::Tick(1));
+    let c = spec_step(empty, rows, Some(4), Step::Draw(3));
+    let d = spec_step(c.0, rows, c.1, Step::Draw(2));
+    assert(rows[0] == 10u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 12);
+    assert(rows[3] == 11);
+    assert(rows[4] == 13);
+    assert(rows =~= Seq::empty().push(10u64).push(11u64).push(12u64).push(11u64).push(13u64));
+    assert(c.0.ticked.contains(11));
+    assert(spec_takes(c.0, rows, c.1) is Ticked);
+    assert(d.0.ticked.contains(11));
+    assert(spec_takes(d.0, rows, d.1) is Ticked);
+    assert(c.0.ticked =~= set![11u64, 13]);
+    assert(d.0.ticked =~= set![11u64, 12, 13]);
+    assert(c.0.ticked.difference(rows.to_set()) =~= Set::<u64>::empty());
+    assert(d.0.ticked.difference(rows.to_set()) =~= Set::<u64>::empty());
+    assert(spec_each_once(rows, c.0.ticked) =~= seq![11u64, 13]);
+    assert(spec_each_once(rows, d.0.ticked) =~= seq![11u64, 12, 13]);
+    assert(spec_each_once(rows, Set::empty()) =~= Seq::empty());
+    assert(a.0.ticked =~= set![11u64]);
+    assert(a.0.ticked.len() == 1);
+    assert(b.0.ticked =~= Set::<u64>::empty());
+    assert(spec_taken(c.0, rows, c.1, rows) =~= seq![11u64, 13]);
+    assert(spec_taken(d.0, rows, d.1, rows) =~= seq![11u64, 12, 13]);
 }
 
 /// TK-12 in values. Of those ticked, the ones shown come in the order of the
@@ -1141,6 +2189,36 @@ pub proof fn lemma_tk12_order_in_values()
             &&& spec_taken(now, Seq::empty(), None, all) =~= seq![10u64, 14, 12, 13]
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch, lemma_once_push, lemma_once_none, lemma_push_has};
+
+    let rows = seq![12u64, 11, 10, 12];
+    let all = seq![10u64, 14, 11, 12, 13, 14];
+    let now = spec_only(set![10u64, 12, 13, 14, 77]);
+    assert(rows[0] == 12u64);
+    assert(rows[1] == 11);
+    assert(rows[2] == 10);
+    assert(rows[3] == 12);
+    assert(all[0] == 10u64);
+    assert(all[1] == 14);
+    assert(all[2] == 11);
+    assert(all[3] == 12);
+    assert(all[4] == 13);
+    assert(all[5] == 14);
+    assert(rows =~= Seq::empty().push(12u64).push(11u64).push(10u64).push(12u64));
+    assert(all =~= Seq::empty().push(10u64).push(14u64).push(11u64).push(12u64).push(13u64).push(
+        14u64,
+    ));
+    assert(now.ticked.contains(10));
+    assert(!rows.to_set().contains(14) && !rows.to_set().contains(13));
+    assert(now.ticked.difference(rows.to_set()) =~= set![13u64, 14, 77]);
+    assert(now.ticked.difference(Seq::<u64>::empty().to_set()) =~= now.ticked);
+    assert(spec_takes(now, rows, Some(1usize)) is Ticked);
+    assert(spec_takes(now, Seq::empty(), None) is Ticked);
+    assert(spec_each_once(rows, now.ticked) =~= seq![12u64, 10]);
+    assert(spec_each_once(all, set![13u64, 14, 77]) =~= seq![14u64, 13]);
+    assert(spec_each_once(all, now.ticked) =~= seq![10u64, 14, 12, 13]);
+    assert(spec_taken(now, rows, Some(1), all) =~= seq![12u64, 10, 14, 13]);
+    assert(spec_taken(now, Seq::empty(), None, all) =~= seq![10u64, 14, 12, 13]);
 }
 
 /// TK-13 in values. How many are ticked and hidden, and the box, over the same
@@ -1158,6 +2236,25 @@ pub proof fn lemma_tk13_counts_in_values()
             &&& spec_all_box(ticked, Seq::empty()) is Empty
         }),
 {
+    broadcast use {lemma_shown, lemma_stretch};
+
+    let ticked = set![10u64, 13];
+    let r3 = seq![10u64, 11, 10];
+    assert(r3[0] == 10u64 && r3[1] == 11u64 && r3[2] == 10u64);
+    assert(ticked.difference(r3.to_set()) =~= set![13u64]);
+    assert(ticked.difference(Seq::<u64>::empty().to_set()) =~= ticked);
+    assert(r3.to_set().contains(r3[1]));
+    assert(r3.to_set().contains(r3[0]));
+    assert(ticked.contains(10));
+    assert(!ticked.disjoint(r3.to_set()));
+    assert(!r3.to_set().subset_of(ticked));
+    assert(ticked.len() == 2);
+    assert(ticked.difference(seq![10u64, 11, 10].to_set()).len() == 1);
+    assert(ticked.difference(Seq::<u64>::empty().to_set()).len() == 2);
+    assert(spec_all_box(ticked, seq![10u64, 11, 10]) is Partial);
+    assert(spec_all_box(ticked, seq![10u64, 10]) is Full);
+    assert(spec_all_box(ticked, seq![11u64, 12]) is Empty);
+    assert(spec_all_box(ticked, Seq::empty()) is Empty);
 }
 
 /// TK-5 and TK-13. *All* does what its box shows: from a full one every tick on
@@ -1179,6 +2276,9 @@ pub proof fn lemma_tk13_the_box_is_what_all_does(
             }
         }),
 {
+    broadcast use lemma_shown;
+
+    assert(rows.to_set().contains(rows[0]));
 }
 
 /// TK-15 in values. Some may take it and lack it, so it is added to these and

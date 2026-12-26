@@ -66723,3 +66723,59 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   second. A field of a type with an invariant takes no `insert` in
   place; the trial built new sets and assigned the whole `Ticks`. Clippy
   warns of the stubs alone: the fields of `Range` are not read yet.
+
+### 2026-12-26, Ticks, verified
+
+- **Component and properties**: [174. Ticks](verification.md#174-ticks),
+  TK-1 to TK-15, all proved, on the specification frozen again in the
+  entry before this one. No specification, `requires` or `ensures` was
+  changed.
+
+- **Kind**: core, `kyubi-core::ticks`.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the proof, `claude-opus-5-6` at a
+  reasoning-effort setting of 8 (Claude Code harness, cloud container),
+  by the session that builds D1010 itself and not by a verus-prover
+  subagent. It had asked for the specification and answered the audit,
+  so the two roles were not wholly apart.
+
+- **Size**: `ticks.rs` has 2,308 lines by `wc`, documentation included;
+  the frozen text had 1,212. The eleven bodies and the six private
+  functions under them are about 300 lines, invariants included, and the
+  rest of the growth is lemmas.
+
+- **Effort**: four runs of the module, one session. The first left five
+  functions failing, each for want of a hint: that a set is empty where
+  it holds nothing, that two sets are disjoint where they share nothing,
+  the order of two runs of keys one behind the other, and the length of
+  a set cut in two. The later ones closed them. The module verifies in
+  23 s, 64 verified and 0 errors, with one thread and by itself.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the earlier entry; none is changed.
+
+- **Mutants**: not run again on these bodies. The specifier's 39 were
+  all rejected in its own trial, on bodies thrown away since.
+
+- **Second check**: owed, as the earlier entry says.
+
+- **Human help**: none. The lemmas in values were proved with the hints
+  of the specifier's trial, which hold no body.
+
+- **Unsupported features met**: none. `step` and `relist` swap the whole
+  `Ticks` out, work on its parts and assign a new one, as other types
+  with an invariant do here.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the audit; not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 174 lists under *Not proved*.
+
+- **Notes**: the hints were trimmed only of those that stood twice.
