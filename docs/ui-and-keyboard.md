@@ -2179,7 +2179,7 @@ The tables below hold the keys of all of them. Which has what:
 |---|---|
 | bare keys (`j`, `r`, `shift-d`, `g g`) outside text | the `kyubi` preset, and Vim keys |
 | `ctrl-w` and a key | the `standard` preset, and Vim keys |
-| `space` and more, but for the feature modules' own ([Q202](open-questions.md#for-the-user)) | Vim keys alone |
+| `space` and more, the feature modules' own among them ([D564](architecture.md#decision-records)) | Vim keys alone |
 | `f` and `shift-f` for hint mode, `ctrl-o` and `ctrl-i` | Vim keys alone |
 | `1` … `9` on a message | the `kyubi` preset without Vim keys |
 
@@ -2766,7 +2766,7 @@ the browser's key context (2026-12-13); none does yet. The earlier names
 
 | Keys | Action | Not in text |
 |---|---|---|
-| `space o b` | open the browser of the navigator's space tab, or of the subspace selected in a browser (`spaces::OpenBrowser`) | yes |
+| `b` (`kyubi`), `secondary-shift-b` (`standard`), `space o b` with Vim keys | in the navigator or a browser: open the browser of the navigator's space tab, or of the subspace selected in a browser (`spaces::OpenBrowser`) | yes |
 | `j` / `down`, `k` / `up` | next / previous child (`spaces::SelectNext`, `SelectPrev`); reaching the last child loads the next page | yes |
 | `enter`, `o`, `l` | open the selected child (`spaces::Open`): a joined room's timeline, a subspace's own browser, or the join question for an unjoined room | yes |
 | `shift-enter` | ask to join the selected room through the panel's account (`spaces::Join`) | yes |
@@ -3115,7 +3115,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
-| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
+| `o`; `enter` in the `standard` preset | open what the message holds (`media::Open`, D301): an image or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-v`; `v` too with Vim keys | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it. With Vim keys it opens in Normal mode, with every motion, object and yank (D563) | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
@@ -3138,7 +3138,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
 | `space i u` | invite a user to the room through the panel's account, sharing the room's history (`invite::Open`; in the dialog `tab` goes to the field for a reason and back, `enter` invites, `escape` cancels) | yes |
 | `space i r` / `space i w` | for the room's failed invite: retry, sharing the history again / invite without history (`invite::RetryWithHistory` / `SendWithoutHistory`; [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)) | yes |
-| `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
+| `v 1` … `v 9` / `v e` (`kyubi`); `secondary-shift-v` (`standard`) or `space v` (Vim keys) in place of `v` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
 
 *Built (2026-12-22, [D250](architecture.md#decision-records)):* editing
@@ -3294,13 +3294,14 @@ panel. `space o p` shows the list above the rows, a `List`
 (`kyubi.panel.timeline.<p>.pinned`) of `ListItem`s labelled "sender,
 text" (`.pinned.entry.<k>`, with `<k>` the entry's row key, which the
 list makes in a key space of its own); `]` and `[` select in it, and
-`space p u` then unpins the selected entry, unless a message of the
-timeline was chosen by pointer since. A button in the header shows it
-too, and a click on an entry goes to it (D262). `space p p` and
-`space p u` are the pins module's fragment and act only where its
-handlers are installed, which is where the user may pin. `space r r`,
-`space r e` and `space r u` are the reporting module's; each opens the
-report dialog under the rows, a `Dialog`
+*Unpin* (`pins::Unpin`) then unpins the selected entry, unless a message
+of the timeline was chosen by pointer since. A button in the header
+shows it too, and a click on an entry goes to it (D262). With Vim keys,
+`space p p` and `space p u` are the pins module's fragment and act only
+where its handlers are installed, which is where the user may pin.
+`space r r`, `space r e` and `space r u` are the reporting module's,
+with Vim keys too; without them the menus and the palette pin and report
+(D564). Each opens the report dialog under the rows, a `Dialog`
 (`kyubi.panel.timeline.<p>.report`) that says what is reported and that
 the homeserver's administrators see it, with its reason field, a
 `TextInput` labelled "Reason for the report" (`.report.reason`), which
@@ -3310,16 +3311,17 @@ drops it, both in `ReportDialog > Input`, and focus returns to the
 panel. The status line says whether the homeserver took the report. A
 panel's snapshot gives the shown list (entries and selection) and the
 open dialog (what it reports, and the reason's length only). In the
-navigator, `space r r` opens the same dialog for the selected room
-(2026-12-06), under the room tree: the `Dialog` is
+navigator, `reporting::ReportRoom` opens the same dialog for the
+selected room (2026-12-06), under the room tree: the `Dialog` is
 `kyubi.panel.navigator.<p>.report` and its field
 `kyubi.panel.navigator.<p>.report.reason`, and the navigator's snapshot
 gives it as the timeline's does.
 
-*Built (2026-12-06, M6):* the polls module's keys and its dialog.
-`space v 1` to `space v 9` toggle that answer of the selected poll row
-(`polls::Vote` with the answer's `number`, since answer IDs are random)
-and `space v e` ends it (`polls::End`), in
+*Built (2026-12-06, M6):* the polls module's keys and its dialog. `v 1`
+to `v 9` toggle that answer of the selected poll row (`polls::Vote` with
+the answer's `number`, since answer IDs are random) and `v e` ends it
+(`polls::End`; `space v` with Vim keys and `secondary-shift-v` in
+`standard` in place of `v`, since 2026-12-25, D564), in
 `(Timeline || ThreadPanel) && !Input`; given no `row`, both act on the
 panel's selected row, which the view host gives the module with the
 panel's thread (`PanelPlace`). A refused vote or end says why in the
@@ -3442,8 +3444,8 @@ hosted by `kyubi-ui`.
 `ThreadPanel`) and the thread list (view `thread_list`, key context
 `Navigation ThreadList`), hosted in `kyubi-ui`
 (`src/workspace/threads.rs`) for the threads module. The module's
-fragment binds `t` and `space o h` (`threads::OpenList`) in
-`Timeline && !Input`; `g r`, `g p`, `q`, `shift-s`, `r`
+fragment binds `t` and, with Vim keys, `space o h` (`threads::OpenList`)
+in `Timeline && !Input`; `g r`, `g p`, `q`, `shift-s`, `r`
 (`threads::ReplyInThread`), `shift-r` (`threads::MarkRead`, a threaded
 read receipt), `n`/`shift-n` (`threads::NextUnread`/`PrevUnread`) and
 `j`/`k` (`threads::SelectNext`/`SelectPrev`) in `ThreadPanel && !Input`;
@@ -3600,20 +3602,20 @@ room only on its `Chat`
 ([privacy-and-security.md](privacy-and-security.md#the-inventory), row
 47), and `escape` (`room::CancelStartDm`) drops the question. Nothing is
 created without it. `r` (`members::Refresh`) reads the list again, and
-`space r u` (`reporting::ReportUser`, the reporting module's binding in
-`Members && !Input`) reports the selected member through the report
-dialog. Key context `Navigation Members`; accessibility IDs
-`kyubi.panel.members.<p>`, its `.membership` (a `Heading` naming the
-membership shown and its count), `.filter` (a `SearchInput`), `.state`,
-`.list`, `.member.<k>` (each a `ListItem` labelled with the name, role
-and power, the selection `aria-selected`), `.identity` and `.report`.
-Its snapshot model is `members` (automation protocol 13): the account,
-the room, `state`, `membership`, `filter`, the members listed in the
-view's order (`ref` `user:<k>`, the display name, `own`, `membership`,
-`power`, `role`), `selected` and the report dialog. In the `standard`
-preset the bare keys above are not bound: `enter` opens the direct room,
-the filter field's `escape` and `enter` are the same, and the palette
-runs the rest.
+`reporting::ReportUser` (in the member's menu; `space r u` with Vim
+keys, the reporting module's binding in `Members && !Input`) reports the
+selected member through the report dialog. Key context
+`Navigation Members`; accessibility IDs `kyubi.panel.members.<p>`, its
+`.membership` (a `Heading` naming the membership shown and its count),
+`.filter` (a `SearchInput`), `.state`, `.list`, `.member.<k>` (each a
+`ListItem` labelled with the name, role and power, the selection
+`aria-selected`), `.identity` and `.report`. Its snapshot model is
+`members` (automation protocol 13): the account, the room, `state`,
+`membership`, `filter`, the members listed in the view's order (`ref`
+`user:<k>`, the display name, `own`, `membership`, `power`, `role`),
+`selected` and the report dialog. In the `standard` preset the bare keys
+above are not bound: `enter` opens the direct room, the filter field's
+`escape` and `enter` are the same, and the palette runs the rest.
 
 How the panel's account trusts a member's identity is told in the
 member's profile, which `u` opens, and not in the list
@@ -4131,14 +4133,14 @@ has no `shift`.
 verification, focusing a dock by name, moving a panel or a group to a
 named dock, auto-hide, resetting the layout, revealing the focused room
 in the navigator, invites, a link's target and filter, the pinned list,
-the members view, do not disturb, the n-th tab group of the centre
+pinning and unpinning, reporting, the list of threads as a panel of its
+own, the members view, do not disturb, the n-th tab group of the centre
 (`workspace::FocusGroup`), and zoom, merging, swapping, rotating, equal
 sizes, collapsing and keyboard resizing. The feature modules' own
-`space` sequences (`space p p`, `space r r`, `space o h`, `space o b`,
-`space v 1` …) are bound whatever the preset, so they are still there;
-whether they leave `kyubi` too is
-[Q202](open-questions.md#for-the-user). The plan's other keys wait for
-the actions they name
+`space` sequences belong to the Vim keys too since 2026-12-25
+([D564](architecture.md#decision-records)): here `v` leads the answers
+of a selected poll and `b` opens the browser of the navigator's space.
+The plan's other keys wait for the actions they name
 ([TODO.md](../TODO.md#planned-features-and-exploratory-plans)).
 
 `secondary-shift-t` (reopen the panel closed last,
@@ -4175,6 +4177,8 @@ shifted chord each and the rest stay in the palette
 | `secondary-shift-e` | open the navigator | `space o r` |
 | `secondary-shift-o` | list the layouts, to open or save one | `space w o` |
 | `secondary-,` | open settings (the platforms' own chord for settings, unshifted) | `space o s` |
+| `secondary-shift-b` | in the navigator or a space browser: browse the space ([D564](architecture.md#decision-records)) | `space o b` |
+| `secondary-shift-v` and `1` … `9`, `e` | toggle that answer of the selected poll, end it (D564); outside text | `space v 1` … `space v e` |
 
 The chords work in text too, so they reach the docks from the composer.
 `secondary-shift-a` is not used, because the composer binds it to "send
@@ -4190,9 +4194,9 @@ key or `space` and `ctrl-,`, which `secondary-,` replaces, and the
 chords above. `secondary-shift-s`, which D50 meant for saving a layout,
 is the profile switcher's; a layout is saved from the list
 `secondary-shift-o` opens, with `secondary-s`. The `ctrl-w` sequences
-stay ([Q203](open-questions.md#for-the-user)), and feature modules'
-bindings are bound whatever the preset
-([Q202](open-questions.md#for-the-user)). `keymap.preset` is read at
+stay ([Q203](open-questions.md#for-the-user)), and so do the feature
+modules' bindings but for their `space` sequences
+([D564](architecture.md#decision-records)). `keymap.preset` is read at
 startup. Since 2026-12-12 the palette's preset entries reach the dock
 toggles, the moves and `navigator::BrowseAccount` in `standard`
 ([Command palette](#command-palette)). Since 2026-12-17 it has
@@ -5420,8 +5424,8 @@ panel it came from.
 
 | Keys (context `MediaViewer`) | Action |
 |---|---|
-| `left` / `right`, and `h` / `l` in the vim-like preset | the image or text file before / after it among those the panel has loaded; at either end it stays |
-| `enter` (`kyubi`), `r` (vim-like) | reply to its message (`timeline::Reply`) |
+| `left` / `right`, and `h` / `l` with Vim keys | the image or text file before / after it among those the panel has loaded; at either end it stays |
+| `enter` (`kyubi`), `shift-r` with Vim keys | reply to its message (`timeline::Reply`) |
 | `r` | pick a reaction to it (`timeline::PickReaction`) |
 | `l` / `h` / `d` (`kyubi`, not with Vim keys) | react with a thumb up / a heart / a thumb down, or take that back (`timeline::React`) |
 | `+`, `=`, `up`, `k` / `-`, `down`, `j` | closer / farther, by fixed steps |
