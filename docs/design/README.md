@@ -266,11 +266,12 @@ Key query parameters on `mockups/workspace.html`:
 - `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
 - `?style=flush|cards|iron98|irc` applies a declarative style recipe.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate|rooms`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
-  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1` for
-  variants).
+  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1`,
+  `&step=select|more|manage|review|review-room|settings|leave|running`
+  for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
 
@@ -299,6 +300,10 @@ Key query parameters on `mockups/workspace.html`:
 | Translation — Timeline & composer | [mockups/workspace-translate-dark.png](mockups/workspace-translate-dark.png) | Silent local language detection, quiet clickable translate icon beside the timestamp (`g o` to toggle original), right-click menu, and slim outgoing composer preview |
 | Translation — Bilingual & `/translate` | [mockups/workspace-translate-slash-dark.png](mockups/workspace-translate-slash-dark.png) | Optional bilingual stacked view, per-room translation popover, and `/translate` composer slash command draft preview |
 | Translation — Engines & LLM privacy | [mockups/workspace-translate-setup-dark.png](mockups/workspace-translate-setup-dark.png) | Pure-Rust GlotLID, Bergamot (`fxtranslate`) vs `Hy-MT3-1.8B` vs opt-in AI Agent LLMs, privacy packs, fail-closed remote/auto gates (D16 item 9), and sealed per-space/per-room overrides |
+| Several rooms — Selected | [mockups/workspace-rooms-select.png](mockups/workspace-rooms-select.png) | Checkboxes in the navigator and on the space rail, the bar with what can be done to the ticked rooms |
+| Several rooms — Manage | [mockups/workspace-rooms-manage.png](mockups/workspace-rooms-manage.png) | Rooms with different values on one page, an edited setting and what it changes |
+| Several rooms — Review | [mockups/workspace-rooms-review.png](mockups/workspace-rooms-review.png) | Every change by room, old and new value, before anything is sent |
+| Several rooms — Leave | [mockups/workspace-rooms-leave.png](mockups/workspace-rooms-leave.png) | The question before leaving several rooms, with what cannot be taken back |
 
 Note that several scenes above illustrate post-M6 designs recorded under
 [../plans/](../plans/README.md) rather than behaviour already shipped in

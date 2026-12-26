@@ -5860,6 +5860,24 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
 
+- **Q1280. What ticking a space selects.** The space itself, with a
+  separate "Select the rooms in this space", or its rooms with it?
+  Recommended: the space itself, so that one tick never leaves or
+  changes rooms the user did not look at.
+  [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#selecting)
+
+- **Q1281. Whether changes to Kyubi's own settings of several rooms are
+  reviewed first.** They are local and can be changed back, but the old
+  values of many rooms are gone once overwritten. Recommended: review
+  them as Matrix state is reviewed.
+  [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#the-list-of-changes)
+
+- **Q1282. Whether a run over several rooms can be put back.** Kyubi
+  knows the old values, so it could offer the same list the other way
+  round. Encryption stays on, and everyone in the rooms sees both
+  changes. Recommended: yes, as a later step.
+  [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#order-of-work)
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

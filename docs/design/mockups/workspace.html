@@ -3705,6 +3705,121 @@ input[type="range"] {
 .tr-model-tbl th, .tr-model-tbl td { padding: 4.5px 6px; border-bottom: 1px solid var(--divider); text-align: left; }
 .tr-model-tbl th { font-size: 10.2px; color: var(--text-muted); font-weight: 600; }
 
+/* ==========================================================================
+   SEVERAL ROOMS AT ONCE (docs/plans/several-rooms-at-once.md)
+   ========================================================================== */
+.pick-box {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--border);
+  border-radius: 3.5px;
+  background: transparent;
+  color: transparent;
+  padding: 0;
+}
+.pick-box svg { width: 10px; height: 10px; }
+.pick-box:hover { border-color: var(--accent); }
+.pick-box.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pick-box.some { border-color: var(--accent); color: var(--accent); }
+.room-row > .pick-box { margin-left: -4px; opacity: 0; }
+.subspace-row > .pick-box { display: none; }
+.picking .room-row > .pick-box, .room-row:hover > .pick-box { opacity: 1; }
+.space-btn > .pick-box { position: absolute; left: 1px; top: 1px; z-index: 2; background: var(--surface); opacity: 0; }
+.space-btn > .pick-box.on { background: var(--accent); }
+.picking .space-btn > .pick-box, .space-btn:hover > .pick-box { opacity: 1; }
+.subspace-row.picked { background: var(--accent-wash); }
+.picking .subspace-row > .pick-box { display: inline-flex; }
+.room-row.picked { background: var(--accent-wash); color: var(--text); }
+.pick-bar {
+  flex-shrink: 0;
+  border-top: 1px solid var(--accent-line);
+  background: var(--surface-raised);
+  padding: 7px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+.pick-bar-top { display: flex; align-items: center; gap: 6px; font-size: 12.4px; }
+.pick-bar-acts { display: flex; gap: 5px; }
+.pick-bar-acts .btn { flex: 1 1 auto; padding: 0 6px; }
+.pick-more {
+  position: absolute;
+  right: 6px;
+  bottom: calc(100% - 26px);
+  width: 236px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--r-overlay);
+  box-shadow: var(--shadow-overlay);
+  padding: 5px;
+  z-index: 25;
+}
+.link-btn { color: var(--link); background: none; border: 0; padding: 0; font-size: inherit; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+
+.br-panel { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); position: relative; }
+.br-head { padding: 11px 18px 10px; border-bottom: 1px solid var(--divider); display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.br-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.br-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 23px; padding: 0 4px 0 5px;
+  font-size: 11.8px;
+  border: 1px solid var(--divider); border-radius: var(--r-control);
+  background: var(--surface-raised);
+}
+.br-chip button { border: 0; background: none; color: var(--text-muted); padding: 2px; display: inline-flex; cursor: pointer; }
+.br-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 18px 22px; }
+.br-body > * { max-width: 860px; }
+.br-sec { font-size: 13.4px; font-weight: 650; margin: 12px 0 3px; }
+.br-line { padding: 8px 9px; margin: 0 -9px; border-radius: var(--r-control); border-left: 2px solid transparent; }
+.br-line + .br-line { margin-top: 1px; }
+.br-line.sel { background: var(--hover); }
+.br-line.edited { border-left-color: var(--accent); background: var(--accent-wash); }
+.br-line-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; min-height: 25px; }
+.br-line-name { flex: 1 1 190px; min-width: 0; font-size: 12.9px; }
+.br-differs { font-size: 11.3px; color: var(--text-muted); white-space: nowrap; }
+.br-same { font-size: 11.3px; color: var(--text-muted); white-space: nowrap; }
+.br-opt { display: flex; align-items: center; gap: 8px; padding: 3.5px 4px 3.5px 8px; font-size: 12.6px; color: var(--text-muted); cursor: pointer; border-radius: var(--r-control); width: 100%; text-align: left; background: none; border: 0; }
+.br-opt:hover { background: var(--hover); color: var(--text); }
+.br-opt.on { color: var(--text); }
+.br-opt .who { margin-left: auto; font-size: 11.2px; color: var(--text-muted); text-align: right; }
+.br-dot { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--border); flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.br-opt.on .br-dot { border-color: var(--accent); }
+.br-opt.on .br-dot::after { content: ''; width: 6.5px; height: 6.5px; border-radius: 50%; background: var(--accent); }
+.br-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.br-seg button {
+  height: 25px; padding: 0 9px; border: 0; border-radius: var(--r-control);
+  background: none; color: var(--text-muted); font-size: 12px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.br-seg button:hover { background: var(--hover); color: var(--text); }
+.br-seg button.on { background: var(--selection); color: var(--text); font-weight: 600; }
+.br-seg button.new { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.br-seg button:disabled { opacity: 0.45; cursor: default; }
+.br-n { font-family: var(--font-mono); font-size: 10.2px; opacity: 0.85; }
+.br-effect { display: flex; align-items: center; gap: 8px; font-size: 11.6px; color: var(--text); padding: 4px 0 1px; }
+.br-who { margin: 5px 0 3px; padding: 6px 9px; background: var(--bg); border-radius: var(--r-control); font-size: 11.8px; display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; }
+.br-who span:nth-child(odd) { color: var(--text-muted); }
+.br-foot { flex-shrink: 0; display: flex; align-items: center; gap: 9px; padding: 9px 18px; border-top: 1px solid var(--divider); background: var(--surface-raised); font-size: 12.3px; }
+.br-group { border: 1px solid var(--divider); border-radius: var(--r-control); margin: 9px 0; overflow: hidden; }
+.br-group-h { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--surface-raised); font-size: 12.7px; font-weight: 600; }
+.br-row { display: grid; grid-template-columns: 18px minmax(130px, 1fr) minmax(150px, 1.25fr) 16px minmax(150px, 1.25fr); gap: 8px; align-items: center; padding: 5.5px 10px; border-top: 1px solid var(--divider); font-size: 12.3px; }
+.br-row .was { color: var(--text-muted); }
+.br-row.off { opacity: 0.55; }
+.br-row.off .was, .br-row.off .to { text-decoration: line-through; }
+.br-rest { padding: 6px 10px; border-top: 1px solid var(--divider); font-size: 11.7px; color: var(--text-muted); display: flex; flex-direction: column; gap: 3px; }
+.br-room { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.br-ask { width: min(610px, 100%); max-height: 100%; background: var(--overlay); border: 1px solid var(--border); border-radius: var(--r-overlay); box-shadow: var(--shadow-overlay); display: flex; flex-direction: column; overflow: hidden; }
+.br-ask-rows { overflow-y: auto; border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider); }
+.br-ask-row { display: grid; grid-template-columns: 18px 150px 1fr; gap: 8px; align-items: center; padding: 6px 16px; font-size: 12.4px; }
+.br-ask-row + .br-ask-row { border-top: 1px solid var(--divider); }
+.br-warn { color: var(--warning); display: inline-flex; gap: 5px; align-items: center; font-size: 11.8px; }
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -4609,6 +4724,7 @@ const SCENES = [
   { id: 'threads', label: 'Threads' },
   { id: 'redact', label: 'Image Redact' },
   { id: 'tasks', label: 'Tasks' },
+  { id: 'rooms', label: 'Several rooms' },
   { id: 'privacy', label: 'Privacy' },
   { id: 'vpn', label: 'VPN Pools' },
   { id: 'theming', label: 'Theming' },
@@ -5007,6 +5123,14 @@ function applyScenePreset(scene, opts = {}) {
     state.focusedGroup = 'g1';
     state.targetGroup = 'g1';
     state.tasksOpen = true;
+  } else if (scene === 'rooms') {
+    state.browsedAccts = ['wrk'];
+    state.browsedSpaces = ['wrk:core'];
+    state.layout = makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }], { membersOpen: false });
+    state.focusedGroup = 'g1';
+    state.targetGroup = 'g1';
+    state.expandedThreads = {};
+    brPreset(opts.step);
   } else if (scene === 'redact') {
     state.browsedAccts = ['wrk'];
     state.browsedSpaces = ['wrk:core'];
@@ -5065,7 +5189,8 @@ function hydrateFromQuery() {
   const tr = q.get('tr') || '';
   const trmenu = q.get('trmenu');
   const slash = q.get('slash') || '';
-  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash });
+  const step = q.get('step') || '';
+  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash, step });
 
   const trEngine = q.get('engine');
   if (['bergamot', 'hy-mt3-1.8b', 'tee-tinfoil', 'nanogpt-zdr'].includes(trEngine)) state.trEngine = trEngine;
@@ -5105,7 +5230,7 @@ const T = () => LOCALES[state.locale] || LOCALES.en;
 function visibleLivePresence() {
   const visAccts = new Set(), bgAccts = new Set();
   const visSpaces = new Set(), bgSpaces = new Set();
-  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'redact') {
+  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'rooms' || state.scene === 'redact') {
     allGroups().forEach(g => {
       g.tabs.forEach((tab, idx) => {
         const rm = ROOMS[tab.key];
@@ -5196,7 +5321,7 @@ function renderLeftDock() {
   const isMulti = state.browsedAccts.length > 1 || state.browsedSpaces.length > 1;
   const groups = allGroups();
   const totalOpenPanels = groups.reduce((n, g) => n + (g.empty ? 1 : g.tabs.length), 0);
-  const showOnScreen = (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks') && (groups.length >= 2 || totalOpenPanels >= 2);
+  const showOnScreen = (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'rooms') && (groups.length >= 2 || totalOpenPanels >= 2);
 
   // Horizontal account avatar strip (profile picture or deterministic initials on MXID-hashed colour)
   const chipsHtml = ACCOUNTS.map(a => {
@@ -5230,6 +5355,7 @@ function renderLeftDock() {
         data-space-btn="${spKey}"
         title="${esc(acct.name)}: ${esc(sp.name)} — click to browse, ctrl-click to multi-select">
         ${live ? '<span class="space-live-pip"></span>' : ''}
+        ${pickBox('room', `sp:${spKey}`, br.picked.has(`sp:${spKey}`), `Select the space ${sp.name}`)}
         ${spaceAvatar(sp, avSize)}
         <span class="space-label">${esc(sp.name)}</span>
         ${state.browsedAccts.length > 1 && state.railMode === 'wide' ? acctAvatar(acct, 15) : ''}
@@ -5309,17 +5435,18 @@ function renderLeftDock() {
     const subNames = [...new Set(rooms.filter(r => r.subspace).map(r => r.subspace))];
 
     const renderRoom = (r) => {
-      const isFoc = foc && foc.key === r.key && (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks');
+      const isFoc = foc && foc.key === r.key && (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'rooms');
       const hasTh = r.threads && r.threads.length > 0;
       const thOpen = hasTh && state.expandedThreads[r.key];
       const showAv = state.browsedAccts.length > 1;
       return `
-        <div class="room-row ${r.unread ? 'unread' : ''} ${isFoc ? 'active' : ''}"
+        <div class="room-row ${r.unread ? 'unread' : ''} ${isFoc ? 'active' : ''} ${br.picked.has(r.key) ? 'picked' : ''}"
           draggable="true"
           data-drag-room="${r.key}"
           data-open-room="${r.key}"
           ${hcOn('roomListBar') ? `style="--row-ind:${userColorFor(roomIdOf(r)).color};"` : ''}
           title="Click: preview tab · Double-click: kept tab · Drag onto any panel edge to split · v / s: split right / below">
+          ${pickBox('room', r.key, br.picked.has(r.key), `Select ${r.name}`)}
           ${roomAvatar(r, 20, 'roomListAvatar')}
           <span class="room-name truncate"${hcOn('roomListName') ? ` style="color:${userColorFor(roomIdOf(r)).color};"` : ''}>${esc(r.name)}</span>
           ${!r.encrypted ? `<span class="room-unenc" title="Unencrypted room">${IC.unlock}</span>` : ''}
@@ -5380,7 +5507,8 @@ function renderLeftDock() {
           const col = !!state.collapsedSubspaces[sk];
           const children = rooms.filter(r => r.subspace === sn);
           return `
-            <button class="subspace-row" data-toggle-sub="${sk}">
+            <button class="subspace-row ${br.picked.has(`sub:${sk}`) ? 'picked' : ''}" data-toggle-sub="${sk}">
+              ${pickBox('room', `sub:${sk}`, br.picked.has(`sub:${sk}`), `Select the space ${sn}`)}
               ${col ? IC.chevR : IC.chevD}
               ${subspaceAvatar(sn, spKey, 16)}
               <span class="truncate"${hcOn('subspaceName') ? ` style="color:${userColorFor(`!sub:${spKey}:${sn}`).color};"` : ''}>${esc(sn)}</span>
@@ -5418,7 +5546,7 @@ function renderLeftDock() {
         <div class="es-row" data-act="toggle-create-join"><span class="space-add-chip" style="width:22px;height:22px;border-radius:5px;">${IC.plus}</span><span style="flex:1;font-weight:550;">Create or join…</span></div>
       </div>
     ` : ''}
-    <div class="nav-split">
+    <div class="nav-split ${br.picked.size ? 'picking' : ''}">
       <div class="space-rail" aria-label="Spaces for selected account">
         <button class="space-btn" title="All accounts" data-act="select-all-accts">${IC.home}<span class="space-label">All accounts</span></button>
         <button class="space-btn" title="Direct messages" data-open-room="tor:sora-dm">${IC.dm}<span class="space-label">Direct messages</span></button>
@@ -5465,6 +5593,7 @@ function renderLeftDock() {
           ${onScreenHtml}
           ${sectionsHtml}
         </div>
+        ${renderPickBar()}
       </div>
     </div>
   `;
@@ -5942,7 +6071,7 @@ function renderBottomTasks() {
       caps: { pause: false, cancel: false, retry: false },
     },
   ];
-  const tasks = state.scene === 'ai' ? [...aiTasks, ...baseTasks] : [...baseTasks.slice(0, 4), ...aiTasks, ...baseTasks.slice(4)];
+  const tasks = br.step === 'running' || br.step === 'leaving' ? [brTask(), ...baseTasks.filter(x => x.id !== 't2')] : state.scene === 'ai' ? [...aiTasks, ...baseTasks] : [...baseTasks.slice(0, 4), ...aiTasks, ...baseTasks.slice(4)];
 
   const rows = tasks.filter(x =>
     (state.taskFilter === 'all' || x.group === state.taskFilter) &&
@@ -6019,6 +6148,432 @@ function renderBottomTasks() {
     </div>
   `;
 }
+
+/* ==========================================================================
+   SCENE: SEVERAL ROOMS AT ONCE (docs/plans/several-rooms-at-once.md)
+   Ticks in the navigator, one view for what the ticked rooms are set to, and
+   a page that lists every change, room by room, before anything is sent.
+   ========================================================================== */
+const BR_JOIN = {
+  anyone: 'Anyone', spaceAsk: 'Members of its spaces, and people who are invited; others can ask',
+  space: 'Members of its spaces, and people who are invited',
+  ask: 'People who are invited; others can ask', invite: 'People who are invited',
+};
+const BR_JOIN_SHORT = { anyone: 'Anyone', spaceAsk: 'Its spaces; others ask', space: 'Members of its spaces', ask: 'Invited; others ask', invite: 'People who are invited' };
+const BR_HISTORY = { all: 'Members, from the beginning', invited: 'Members, from when they were invited', joined: 'Members, from when they joined', world: 'Anyone, without joining' };
+const BR_ONOFF = { on: 'On', off: 'Off' };
+const BR_ROLES = { everyone: 'Everyone', mods: 'Moderators', admins: 'Admins' };
+const BR_LEVELS = { all: 'All messages', mentions: 'Mentions and keywords', quiet: 'Quiet', mute: 'Mute', unset: 'Usual' };
+const BR_OWN = { on: 'On', off: 'Off', unset: 'Usual' };
+const BR_LINES = {
+  manage: [
+    { sec: 'Overview', id: 'topic', name: 'Topic', kind: 'text' },
+    { sec: 'Overview', id: 'encrypt', name: 'Encrypt messages', kind: 'seg', opts: BR_ONOFF, never: 'off', note: 'Encryption cannot be turned off again.' },
+    { sec: 'Access', id: 'join', name: 'Who can join', kind: 'radio', opts: BR_JOIN, short: BR_JOIN_SHORT },
+    { sec: 'Access', id: 'history', name: 'Who can read earlier messages', kind: 'radio', opts: BR_HISTORY },
+    { sec: 'Access', id: 'listed', name: "Show in the server's public list", kind: 'seg', opts: BR_ONOFF },
+    { sec: 'Permissions', id: 'send', name: 'Send messages', kind: 'seg', opts: BR_ROLES },
+    { sec: 'Permissions', id: 'invitep', name: 'Invite people', kind: 'seg', opts: BR_ROLES },
+    { sec: 'Permissions', id: 'del', name: "Delete other people's messages", kind: 'seg', opts: BR_ROLES },
+    { sec: 'Permissions', id: 'pin', name: 'Pin messages', kind: 'seg', opts: BR_ROLES },
+  ],
+  settings: [
+    { sec: 'Notifications', id: 'level', name: 'How much these rooms notify', kind: 'seg', opts: BR_LEVELS, usual: 'Mentions and keywords' },
+    { sec: 'Privacy', id: 'receipts', name: 'Show others what I have read', kind: 'seg', opts: BR_OWN, usual: 'Off' },
+    { sec: 'Privacy', id: 'previews', name: 'Load images by themselves', kind: 'seg', opts: BR_OWN, usual: 'On' },
+    { sec: 'Writing', id: 'readonly', name: 'Read only: refuse to send', kind: 'seg', opts: BR_OWN, usual: 'Off' },
+    { sec: 'Writing', id: 'markdown', name: 'Format messages with Markdown', kind: 'seg', opts: BR_OWN, usual: 'On' },
+  ],
+};
+const BR_VALUES = {
+  'wrk:gpui-dev':     { encrypt: 'on',  join: 'invite', history: 'all',   listed: 'off', send: 'everyone', invitep: 'mods',     del: 'mods', pin: 'mods',     level: 'all',   receipts: 'unset', previews: 'unset', readonly: 'unset', markdown: 'unset' },
+  'wrk:verus-proofs': { encrypt: 'on',  join: 'space',  history: 'all',   listed: 'off', send: 'everyone', invitep: 'everyone', del: 'mods', pin: 'everyone', level: 'unset', receipts: 'unset', previews: 'unset', readonly: 'unset', markdown: 'unset' },
+  'wrk:mutants':      { encrypt: 'off', join: 'anyone', history: 'world', listed: 'on',  send: 'everyone', invitep: 'everyone', del: 'mods', pin: 'mods',     level: 'mute',  receipts: 'on',    previews: 'off',   readonly: 'unset', markdown: 'unset' },
+  'wrk:tor-harness':  { encrypt: 'on',  join: 'space',  history: 'all',   listed: 'off', send: 'everyone', invitep: 'mods',     del: 'mods', pin: 'mods',     level: 'unset', receipts: 'unset', previews: 'unset', readonly: 'unset', markdown: 'unset' },
+  'wrk:ci-gate':      { encrypt: 'off', join: 'anyone', history: 'all',   listed: 'off', send: 'mods',     invitep: 'everyone', del: 'mods', pin: 'mods',     level: 'mute',  receipts: 'unset', previews: 'unset', readonly: 'on',    markdown: 'unset' },
+  'wrk:release':      { encrypt: 'on',  join: 'anyone', history: 'all',   listed: 'off', send: 'everyone', invitep: 'everyone', del: 'mods', pin: 'mods',     level: 'all',   receipts: 'unset', previews: 'unset', readonly: 'unset', markdown: 'unset' },
+};
+/* Spaces that can be ticked: what is only for rooms has no value here. */
+const BR_SPACES = {
+  'sub:wrk:core:Verification': { name: 'Verification', join: 'invite', history: 'all', listed: 'off', invitep: 'mods', level: 'unset', receipts: 'unset', previews: 'unset', readonly: 'unset', markdown: 'unset' },
+  'sub:wrk:core:Infrastructure': { name: 'Infrastructure', join: 'space', history: 'all', listed: 'off', invitep: 'admins', level: 'mute', receipts: 'unset', previews: 'unset', readonly: 'unset', markdown: 'unset' },
+  ...Object.fromEntries(SPACES.filter(sp => sp.acct === 'wrk').map(sp => [`sp:${sp.acct}:${sp.id}`, { name: sp.name, sp, join: 'invite', history: 'all', listed: 'off', invitep: 'mods', level: 'unset', receipts: 'unset', previews: 'unset', readonly: 'unset', markdown: 'unset' }])),
+};
+const brIsSpace = key => key in BR_SPACES;
+const brName = key => brIsSpace(key) ? BR_SPACES[key].name : ROOMS[key].name;
+function brAvatar(key, size) {
+  if (!brIsSpace(key)) return roomAvatar(ROOMS[key], size, 'roomListAvatar');
+  const sp = BR_SPACES[key];
+  return sp.sp ? spaceAvatar(sp.sp, size) : subspaceAvatar(sp.name, key.slice(4, 12), size);
+}
+const BR_NO_POWER = ['wrk:ci-gate'];
+const BR_LEAVE_WARN = {
+  'wrk:gpui-dev': 'Coming back takes a new invitation',
+  'wrk:verus-proofs': 'You are its only admin: nobody can change its settings after you leave',
+  'wrk:release': 'You are its only admin: nobody can change its settings after you leave',
+};
+const BR_TICK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 8.6l3 3 6.2-7"/></svg>';
+const BR_ALL = Object.keys(BR_VALUES);
+const br = { picked: new Set(), step: 'select', tab: 'manage', rooms: [], edits: {}, out: new Set(), who: new Set(), by: 'setting', more: false, ran: 0 };
+
+const brPlural = (n, one = 'room', many = 'rooms') => `${n} ${n === 1 ? one : many}`;
+function brValue(key, id) {
+  if (brIsSpace(key)) return id === 'topic' && !BR_SPACES[key].topic ? `Rooms of ${BR_SPACES[key].name}` : BR_SPACES[key][id];
+  return id === 'topic' ? ROOMS[key].topic : (BR_VALUES[key] || {})[id];
+}
+const brWord = (line, v) => line.kind === 'text' ? `“${v}”` : ((line.short || line.opts)[v] + (v === 'unset' ? ` (${line.usual})` : ''));
+const brKnown = () => br.rooms.filter(k => BR_VALUES[k] || brIsSpace(k));
+/* What is only for rooms leaves the spaces out. */
+const brFor = line => brKnown().filter(k => brValue(k, line.id) !== undefined);
+/* "5 rooms and 1 space" */
+function brWhat(keys) {
+  const spaces = keys.filter(brIsSpace).length, rooms = keys.length - spaces;
+  return [rooms || !spaces ? brPlural(rooms) : '', spaces ? brPlural(spaces, 'space', 'spaces') : ''].filter(Boolean).join(' and ');
+}
+const brLines = () => BR_LINES[br.tab];
+/* What an edit of a line does in each room. */
+function brPlan(line) {
+  const to = br.edits[line.id];
+  return brFor(line).map(key => {
+    const from = brValue(key, line.id);
+    if (from === to) return { key, from, to, how: 'same' };
+    if (br.tab === 'manage' && BR_NO_POWER.includes(key)) return { key, from, to, how: 'cannot' };
+    return { key, from, to, how: br.out.has(`${line.id}|${key}`) ? 'out' : 'change' };
+  });
+}
+function brTotals() {
+  const all = brLines().filter(l => l.id in br.edits).flatMap(l => brPlan(l)).filter(p => p.how === 'change');
+  return { changes: all.length, rooms: brWhat([...new Set(all.map(p => p.key))]) };
+}
+function pickBox(kind, id, on, label) {
+  return `<span class="pick-box ${on === 'some' ? 'some' : (on ? 'on' : '')}" role="checkbox" aria-checked="${on === 'some' ? 'mixed' : !!on}" aria-label="${esc(label)}" data-pick-${kind}="${esc(id)}" title="${kind === 'room' ? 'Select (x) · shift-click for a range' : esc(label)}">${on === 'some' ? '–' : BR_TICK}</span>`;
+}
+function renderPickBar() {
+  const n = br.picked.size;
+  if (!n) return '';
+  const elsewhere = [...br.picked].filter(k => ROOMS[k] && !state.browsedSpaces.includes(`${ROOMS[k].acct}:${ROOMS[k].space}`)).length;
+  return `
+    <div class="pick-bar" role="toolbar" aria-label="Selected rooms">
+      <div class="pick-bar-top">
+        <strong>${brWhat([...br.picked])} selected</strong>
+        ${elsewhere ? `<span style="color:var(--text-muted);font-size:11.4px;" title="Selected in another space. The next page names every one.">${elsewhere} not listed here</span>` : ''}
+        <button class="icon-btn" style="margin-left:auto;height:20px;min-width:20px;" data-br="clear" title="Clear the selection (escape)">${IC.x}</button>
+      </div>
+      <div class="pick-bar-acts">
+        <button class="btn btn-sm" data-br="open-manage" title="What everyone in the rooms sees (space o e)">Manage</button>
+        <button class="btn btn-sm" data-br="open-settings" title="What Kyubi does with them for you alone">Settings</button>
+        <button class="btn btn-sm btn-danger" data-br="open-leave">Leave…</button>
+        <button class="btn btn-sm" style="flex:0 0 27px;" data-br="more" aria-label="More for the selected rooms" title="More">⋯</button>
+      </div>
+      ${br.more ? `
+        <div class="pick-more" role="menu">
+          ${['Mark as read', 'Notifications…', 'Send a message to them…', 'Invite someone to them…', 'Add to a space…', 'Take out of Matrix Core…', 'Open each in a tab'].map(x => `<div class="es-row" role="menuitem">${esc(x)}</div>`).join('')}
+        </div>` : ''}
+    </div>`;
+}
+const brRoomCell = (key, size = 16) => `<span class="br-room">${brAvatar(key, size)}<span class="truncate">${esc(brName(key))}</span></span>`;
+
+function renderBrLine(line, i) {
+  const rooms = brFor(line);
+  const leftOut = brKnown().filter(k => !rooms.includes(k));
+  const values = rooms.map(k => brValue(k, line.id));
+  if (!rooms.length) return '';
+  const kinds = [...new Set(values)];
+  const uniform = kinds.length === 1;
+  const edited = line.id in br.edits;
+  const to = br.edits[line.id];
+  const count = v => values.filter(x => x === v).length;
+  const who = br.who.has(line.id);
+  const status = uniform
+    ? `<span class="br-same">${rooms.length > 1 ? `The same in all ${rooms.length}` : ''}</span>`
+    : `<button class="link-btn br-differs" data-br-who="${line.id}" title="Which room has what (e)">Not the same in all ${who ? '▴' : '▾'}</button>`;
+  let control = '', below = '';
+  if (line.kind === 'seg') {
+    control = `<span class="br-seg" role="radiogroup" aria-label="${esc(line.name)}">
+      ${!uniform ? `<button class="${edited ? '' : 'on'}" role="radio" aria-checked="${!edited}" data-br-set="${line.id}|" title="Change nothing here">As they are</button>` : ''}
+      ${Object.entries(line.opts).map(([v, w]) => `<button class="${edited && to === v ? 'new' : (!edited && uniform && kinds[0] === v ? 'on' : '')}" role="radio" aria-checked="${edited ? to === v : uniform && kinds[0] === v}" ${line.never === v ? 'disabled title="Cannot be turned off again"' : ''} data-br-set="${line.id}|${v}">${esc(w)}${!uniform && count(v) ? ` <span class="br-n">${count(v)}</span>` : ''}</button>`).join('')}
+    </span>`;
+  } else if (line.kind === 'radio') {
+    below = `<div role="radiogroup" aria-label="${esc(line.name)}" style="padding:2px 0 0;">
+      ${!uniform ? `<button class="br-opt ${edited ? '' : 'on'}" role="radio" aria-checked="${!edited}" data-br-set="${line.id}|"><span class="br-dot"></span>Leave them as they are</button>` : ''}
+      ${Object.entries(line.opts).map(([v, w]) => {
+        const on = edited ? to === v : (uniform && kinds[0] === v);
+        const c = count(v);
+        return `<button class="br-opt ${on ? 'on' : ''}" role="radio" aria-checked="${on}" data-br-set="${line.id}|${v}"><span class="br-dot"></span>${esc(w)}${!uniform && c ? `<span class="who">now in ${c > 3 ? `${c} of ${rooms.length}` : esc(rooms.filter(k => brValue(k, line.id) === v).map(brName).join(', '))}</span>` : ''}</button>`;
+      }).join('')}</div>`;
+  } else {
+    control = edited ? '' : `<button class="btn btn-sm" data-br-set="${line.id}|One place for the core team">Write one for all…</button>`;
+    if (edited) below = `<input class="truncate" style="width:100%;height:29px;padding:0 9px;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-input);color:var(--text);margin-top:4px;" value="${esc(to)}" readonly>`;
+  }
+  let effect = '';
+  if (edited) {
+    const plan = brPlan(line);
+    const cannot = plan.filter(p => p.how === 'cannot');
+    effect = `<div class="br-effect"><span>Changes <strong>${brWhat(plan.filter(p => p.how === 'change').map(p => p.key))}</strong>${cannot.length ? `, and not ${esc(cannot.map(p => brName(p.key)).join(', '))}: that takes an admin` : ''}.${line.note ? ` ${esc(line.note)}` : ''}</span><button class="link-btn" data-br-set="${line.id}|" title="Take this change back (u)">Undo</button></div>`;
+  }
+  return `<div class="br-line ${edited ? 'edited' : ''}" data-line="${i}">
+    <div class="br-line-top"><span class="br-line-name">${esc(line.name)}</span>${line.kind === 'radio' ? '' : ''}${status}${control}</div>
+    ${who && !uniform ? `<div class="br-who">${kinds.map(v => `<span>${esc(brWord(line, v))}</span><span>${esc(rooms.filter(k => brValue(k, line.id) === v).map(k => brName(k)).join(', '))}</span>`).join('')}</div>` : ''}
+    ${below}${effect}
+    ${leftOut.length && !uniform || leftOut.length && edited ? `<div class="br-same" style="padding-top:3px;">Only for rooms, so not for ${esc(leftOut.map(brName).join(', '))}</div>` : ''}
+  </div>`;
+}
+
+function renderBrEditor() {
+  const t = brTotals();
+  const staged = Object.keys(br.edits).length;
+  let sec = '';
+  const manage = br.tab === 'manage';
+  return `
+    <div class="br-body">
+      ${brLines().map((l, i) => {
+        const h = l.sec !== sec ? `<div class="br-sec">${esc(l.sec)}${l.sec === 'Permissions' ? ' <span style="font-weight:400;font-size:11.8px;color:var(--text-muted);">who is allowed to</span>' : ''}</div>` : '';
+        sec = l.sec;
+        return h + renderBrLine(l, i);
+      }).join('')}
+      ${manage ? '<div class="br-sec">Servers</div><div class="br-line"><div class="br-line-top"><span class="br-line-name">Keep a server out, or let one in again, on top of what each room has</span><button class="btn btn-sm">Add a server…</button></div></div>' : ''}
+      ${manage ? '<p style="font-size:11.7px;color:var(--text-muted);margin:14px 0 0;">Names and pictures are each room\'s own: change them in the room itself.</p>' : '<p style="font-size:11.7px;color:var(--text-muted);margin:14px 0 0;">“Usual” takes a room\'s own value away, so it follows its space, the account and the profile again.</p>'}
+    </div>
+    <div class="br-foot">
+      ${staged
+        ? `<span><strong>${brPlural(staged, 'setting', 'settings')}</strong> to change in <strong>${t.rooms}</strong>. Nothing is ${manage ? 'sent' : 'changed'} yet.</span>`
+        : `<span style="color:var(--text-muted);">Nothing changed. What you do not touch stays as each room has it.</span>`}
+      <span style="margin-left:auto;display:inline-flex;gap:6px;">
+        <button class="btn" data-br="discard" ${staged ? '' : 'disabled style="opacity:.5"'}>Discard <span class="kbd">shift-u</span></button>
+        <button class="btn ${staged ? 'btn-primary' : ''}" data-br="review" ${staged ? '' : 'disabled style="opacity:.5"'}>Review changes… <span class="kbd">ctrl-s</span></button>
+      </span>
+    </div>`;
+}
+
+function renderBrReview() {
+  const lines = brLines().filter(l => l.id in br.edits);
+  const t = brTotals();
+  const manage = br.tab === 'manage';
+  const running = br.step === 'running';
+  const order = lines.flatMap(l => brPlan(l).filter(p => p.how === 'change').map(p => `${l.id}|${p.key}`));
+  const state1 = id => { const at = order.indexOf(id); return at < br.ran ? `<span style="color:var(--success);display:inline-flex;width:14px;" title="Done">${BR_TICK}</span>` : `<span style="color:var(--text-muted);display:inline-flex;" title="${at === br.ran ? 'On its way' : 'Waiting'}">${at === br.ran ? IC.send : IC.clock}</span>`; };
+  const row = (l, p, first) => running && p.how === 'out' ? '' : `
+    <div class="br-row ${p.how === 'out' ? 'off' : ''}">
+      ${running ? state1(`${l.id}|${p.key}`) : pickBox('change', `${l.id}|${p.key}`, p.how === 'change', 'Make this change')}
+      ${first}
+      <span class="was truncate" title="${esc(brWord(l, p.from))}">${esc(brWord(l, p.from))}</span>
+      <span style="color:var(--text-muted);">→</span>
+      <span class="to truncate" title="${esc(brWord(l, p.to))}"><strong style="font-weight:600;">${esc(brWord(l, p.to))}</strong></span>
+    </div>`;
+  const rest = (skipped, said) => skipped.length ? `<div class="br-rest">${skipped.map(said).join('')}</div>` : '';
+  const why = p => p.how === 'same' ? 'is so already' : 'cannot be changed: it takes an admin, and you are a moderator there';
+  let groups = '';
+  if (br.by === 'setting') {
+    groups = lines.map(l => {
+      const plan = brPlan(l);
+      const act = plan.filter(p => p.how === 'change' || p.how === 'out');
+      const same = plan.filter(p => p.how === 'same');
+      const cannot = plan.filter(p => p.how === 'cannot');
+      return `<div class="br-group">
+        <div class="br-group-h"><span style="flex:1;">${esc(l.name)}</span><span class="br-same">${brWhat(act.filter(p => p.how === 'change').map(p => p.key))}</span></div>
+        ${act.map(p => row(l, p, brRoomCell(p.key))).join('')}
+        ${same.length || cannot.length || (!manage && act.some(p => brIsSpace(p.key))) ? `<div class="br-rest">
+          ${cannot.map(p => `<span class="br-warn">${IC.warn} ${esc(brName(p.key))} ${why(p)}. It stays at “${esc(brWord(l, p.from))}”.</span>`).join('')}
+          ${!manage && act.some(p => brIsSpace(p.key)) ? `<span>A space's value also counts for every room in it that has none of its own, and for rooms that join it later.</span>` : ''}
+          ${same.length ? `<span>So already: ${esc(same.map(p => brName(p.key)).join(', '))}</span>` : ''}
+        </div>` : ''}
+      </div>`;
+    }).join('');
+  } else {
+    groups = brKnown().map(key => {
+      const mine = lines.map(l => [l, brPlan(l).find(p => p.key === key)]).filter(([, p]) => p);
+      const act = mine.filter(([, p]) => p.how === 'change' || p.how === 'out');
+      return `<div class="br-group">
+        <div class="br-group-h"><span style="flex:1;">${brRoomCell(key)}</span><span class="br-same">${act.length ? brPlural(act.filter(([, p]) => p.how === 'change').length, 'change', 'changes') : 'nothing changes'}</span></div>
+        ${act.map(([l, p]) => row(l, p, `<span>${esc(l.name)}</span>`)).join('')}
+        ${rest(mine.filter(([, p]) => p.how === 'cannot' || p.how === 'same'), ([l, p]) => `<span class="${p.how === 'cannot' ? 'br-warn' : ''}">${p.how === 'cannot' ? IC.warn : ''} ${esc(l.name)} ${why(p)}</span>`)}
+      </div>`;
+    }).join('');
+  }
+  return `
+    <div class="br-body">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="flex:1;">
+          <div style="font-size:15px;font-weight:650;">${running ? (br.ran >= order.length ? 'These changes were made' : 'Making these changes') : 'Make these changes?'}</div>
+          <div style="font-size:12.2px;color:var(--text-muted);margin-top:2px;">${running ? 'They go on in the background tasks when you close this page.' : manage
+            ? 'Everyone in the rooms sees them. Clear a tick to leave a room as it is.'
+            : 'Only you see them: nothing is sent. Clear a tick to leave a room as it is.'}</div>
+        </div>
+        <span class="chip-tabs">
+          <button class="chip-tab ${br.by === 'setting' ? 'active' : ''}" data-br="by-setting">By setting</button>
+          <button class="chip-tab ${br.by === 'room' ? 'active' : ''}" data-br="by-room">By room</button>
+        </span>
+      </div>
+      ${groups}
+    </div>
+    ${running ? `<div class="br-foot"><span><strong>${Math.min(br.ran, order.length)} of ${order.length}</strong> made</span>
+      <span style="margin-left:auto;display:inline-flex;gap:6px;">${br.ran < order.length ? `<button class="btn" data-toggle-tpause="br">${state.taskPaused.br ? 'Go on' : 'Pause'}</button><button class="btn" data-br="to-select">Cancel the rest</button>` : `<button class="btn" data-br="to-select">Close</button>`}</span></div>` : `<div class="br-foot">
+      <span style="color:var(--text-muted);">${manage
+        ? 'Sent one after another. If somebody changes one of these values first, that room is left alone and you are told.'
+        : 'Takes effect at once.'}</span>
+      <span style="margin-left:auto;display:inline-flex;gap:6px;">
+        <button class="btn" data-br="back">Go back <span class="kbd">escape</span></button>
+        <button class="btn btn-primary" data-br="run" ${t.changes ? '' : 'disabled style="opacity:.5"'}>Make ${brPlural(t.changes, 'change', 'changes')} in ${t.rooms}</button>
+      </span>
+    </div>`}`;
+}
+
+function renderBrLeave() {
+  const going = br.rooms.filter(k => !br.out.has(`leave|${k}`));
+  return `<div class="modal-scrim" style="z-index:5;">
+    <div class="br-ask" role="alertdialog" aria-label="Leave these rooms?">
+      <div style="padding:13px 16px 10px;">
+        <div style="font-size:15px;font-weight:650;">Leave ${brWhat(going)}?</div>
+        <div style="font-size:12.2px;color:var(--text-muted);margin-top:2px;">As <span class="mono">@kai:work.example</span>. The others in each room see that you left.</div>
+      </div>
+      <div class="br-ask-rows">
+        ${br.rooms.map(k => `<div class="br-ask-row">${pickBox('leave', k, going.includes(k), 'Leave this room')}${brRoomCell(k)}<span>${BR_LEAVE_WARN[k] ? `<span class="br-warn">${IC.warn} ${esc(BR_LEAVE_WARN[k])}</span>` : ''}</span></div>`).join('')}
+      </div>
+      <div style="padding:10px 16px;display:flex;flex-direction:column;gap:9px;">
+        <input type="text" placeholder="Reason, which everyone in these rooms can read (optional)" style="height:29px;padding:0 9px;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-input);color:var(--text);">
+        <div style="display:flex;justify-content:flex-end;gap:6px;">
+          <button class="btn" data-br="to-select">Cancel <span class="kbd">escape</span></button>
+          <button class="btn btn-danger" data-br="leave-run" ${going.length ? '' : 'disabled'}>Leave ${brWhat(going)}</button>
+        </div>
+      </div>
+    </div></div>`;
+}
+
+function brTask() {
+  const leave = br.step === 'leaving';
+  const names = leave
+    ? br.rooms.filter(k => !br.out.has(`leave|${k}`)).map(k => brName(k))
+    : brLines().filter(l => l.id in br.edits).flatMap(l => brPlan(l).filter(p => p.how === 'change').map(p => `${brName(p.key)}: ${l.name}`));
+  const n = names.length, at = Math.min(br.ran, n);
+  const paused = state.taskPaused.br;
+  return {
+    id: 'br', group: at >= n ? 'finished' : 'active', acct: 'wrk',
+    title: leave ? `Leaving ${brPlural(n)}` : `Changing ${brTotals().rooms}`,
+    sub: at >= n ? 'Done' : (paused ? 'Paused: what is left waits for you' : `Now: ${names[at]}`),
+    kind: 'items', pct: n ? Math.round(at / n * 100) : 100, right: `${at} of ${n}`,
+    state: at >= n ? 'done' : (paused ? 'paused' : 'running'),
+    caps: { pause: at < n, cancel: at < n },
+    expandable: true,
+    children: names.map((x, i) => ({ name: x, st: i < at ? 'Done' : (i === at ? (paused ? 'Paused' : 'On its way') : 'Waiting'), cls: i < at ? 'st-ok' : (i === at ? 'st-warn' : 'st-muted') })),
+  };
+}
+
+function renderRoomsScene() {
+  const stage = document.getElementById('centre-stage');
+  if (br.step === 'select' || br.step === 'leave' || br.step === 'leaving') {
+    renderSplitWorkspace();
+    if (br.step === 'leave') stage.insertAdjacentHTML('beforeend', renderBrLeave());
+    return;
+  }
+  stage.className = '';
+  const manage = br.tab === 'manage';
+  stage.innerHTML = `
+    <section class="tab-group focused"><div class="br-panel">
+      <div class="br-head">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="font-size:15px;font-weight:650;">${manage ? 'Manage' : 'Settings of'} ${brWhat(br.rooms)}</span>
+          <span class="mono" style="font-size:11.4px;color:var(--text-muted);">as @kai:work.example</span>
+          <span class="chip-tabs" style="margin-left:auto;">
+            <button class="chip-tab ${manage ? 'active' : ''}" data-br="open-manage">For everyone in them</button>
+            <button class="chip-tab ${manage ? '' : 'active'}" data-br="open-settings">For you alone</button>
+          </span>
+          <button class="icon-btn" data-br="to-select" title="Close">${IC.x}</button>
+        </div>
+        <div class="br-chips" aria-label="The rooms this page is about">
+          ${br.rooms.map(k => `<span class="br-chip">${brAvatar(k, 15)}${esc(brName(k))}${br.step === 'edit' ? `<button data-br-drop="${k}" title="Take this room off the page">${IC.x}</button>` : ''}</span>`).join('')}
+        </div>
+        <div style="font-size:11.9px;color:var(--text-muted);">${manage
+          ? 'Everyone in these rooms can see what is set here.'
+          : 'What Kyubi does with these rooms for you, on this computer. Nobody else sees it.'}</div>
+      </div>
+      ${br.step === 'edit' ? renderBrEditor() : ''}
+      ${br.step === 'review' || br.step === 'running' ? renderBrReview() : ''}
+    </div></section>`;
+}
+
+function brPreset(step) {
+  br.picked = new Set(BR_ALL);
+  br.rooms = [...BR_ALL];
+  br.out = new Set();
+  br.who = new Set();
+  br.edits = {};
+  br.more = step === 'more';
+  br.step = ({ manage: 'edit', settings: 'edit', more: 'select', 'review-room': 'review' })[step] || step || 'select';
+  br.tab = step === 'settings' ? 'settings' : 'manage';
+  br.by = step === 'review-room' ? 'room' : 'setting';
+  if (['manage', 'review', 'review-room', 'running'].includes(step)) br.edits = { join: 'invite', invitep: 'mods' };
+  if (step === 'settings') br.edits = { level: 'mentions' };
+  br.ran = 3;
+  state.tasksOpen = br.step === 'running' || br.step === 'leaving';
+  if (state.tasksOpen) { state.taskBatchExpanded = true; state.taskFilter = 'active'; }
+}
+function brStart(step) {
+  br.step = step;
+  br.ran = 0;
+  br.picked = new Set();
+  state.tasksOpen = true;
+  state.taskBatchExpanded = true;
+  state.taskPaused.br = false;
+  const turn = () => {
+    if (br.step !== step) return;
+    if (!state.taskPaused.br) br.ran += 1;
+    render();
+    if (brTask().group === 'active') setTimeout(turn, 900);
+  };
+  setTimeout(turn, 900);
+}
+/* The clicks of this scene and of the ticks in the navigator, before the
+   page's own handler. */
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-pick-room],[data-pick-change],[data-pick-leave],[data-br],[data-br-set],[data-br-who],[data-br-drop]');
+  const row = e.target.closest('[data-open-room]');
+  const d = el ? el.dataset : {};
+  const toggle = (set, k) => { if (set.has(k)) set.delete(k); else set.add(k); };
+  if (!el && !(row && (e.ctrlKey || e.metaKey || e.shiftKey))) return;
+  e.stopImmediatePropagation();
+  if (!el || d.pickRoom) {
+    const key = el ? d.pickRoom : row.dataset.openRoom;
+    if (e.shiftKey && br.last) {
+      const keys = [...document.querySelectorAll('#left-dock [data-open-room][data-drag-room]')].map(x => x.dataset.openRoom);
+      const [a, b] = [keys.indexOf(br.last), keys.indexOf(key)].sort((x, y) => x - y);
+      if (a >= 0) keys.slice(a, b + 1).forEach(k => br.picked.add(k));
+    } else toggle(br.picked, key);
+    br.last = key;
+    if (!br.picked.size) br.more = false;
+  }
+  else if (d.pickChange) toggle(br.out, d.pickChange);
+  else if (d.pickLeave) toggle(br.out, `leave|${d.pickLeave}`);
+  else if (d.brWho) toggle(br.who, d.brWho);
+  else if (d.brDrop) { br.rooms = br.rooms.filter(k => k !== d.brDrop); if (!br.rooms.length) br.step = 'select'; }
+  else if ('brSet' in d) {
+    const at = d.brSet.indexOf('|');
+    const id = d.brSet.slice(0, at), v = d.brSet.slice(at + 1);
+    const now = [...new Set(brKnown().map(k => brValue(k, id)))];
+    if (!v || (now.length === 1 && now[0] === v)) delete br.edits[id]; else br.edits[id] = v;
+    br.out = new Set();
+  }
+  else if (d.br === 'clear') { br.picked = new Set(); br.more = false; }
+  else if (d.br === 'more') br.more = !br.more;
+  else if (d.br === 'open-manage' || d.br === 'open-settings') {
+    const tab = d.br.slice(5);
+    if (state.scene !== 'rooms' || br.step === 'select' || br.step === 'leaving') br.rooms = [...br.picked].filter(k => BR_VALUES[k] || brIsSpace(k));
+    if (br.tab !== tab || br.step !== 'edit') br.edits = {};
+    br.out = new Set(); br.tab = tab; br.step = br.rooms.length ? 'edit' : 'select'; br.more = false; state.scene = 'rooms';
+  }
+  else if (d.br === 'open-leave') { br.rooms = [...br.picked]; br.out = new Set(); br.step = 'leave'; br.more = false; state.scene = 'rooms'; }
+  else if (d.br === 'to-select') br.step = 'select';
+  else if (d.br === 'discard') br.edits = {};
+  else if (d.br === 'review') br.step = 'review';
+  else if (d.br === 'back') br.step = 'edit';
+  else if (d.br === 'by-setting' || d.br === 'by-room') br.by = d.br.slice(3);
+  else if (d.br === 'run' && br.tab === 'manage') brStart('running');
+  else if (d.br === 'run') {
+    brLines().filter(l => l.id in br.edits).forEach(l => brPlan(l).filter(p => p.how === 'change').forEach(p => { (BR_VALUES[p.key] || BR_SPACES[p.key])[l.id] = p.to; }));
+    br.edits = {}; br.step = 'edit';
+  }
+  else if (d.br === 'leave-run') brStart('leaving');
+  render();
+}, true);
 
 /* ==========================================================================
    SCENE: DISCORD-GRADE THREADS (ThreadInbox + Standalone Thread + Policy Menu)
@@ -8315,7 +8870,7 @@ function renderStatusbar() {
   const ac = acctById(foc.acct);
   const ctxLabel = {
     single: 'Timeline', split: 'Timeline', threads: 'Thread inbox',
-    redact: 'Image redaction', tasks: 'Tasks', privacy: 'Privacy',
+    redact: 'Image redaction', tasks: 'Tasks', rooms: 'Rooms', privacy: 'Privacy',
     vpn: 'Network', theming: 'Themes', i18n: 'Language',
     translate: state.trView === 'setup' ? 'Translate Setup' : 'Translate',
     ai: state.aiView === 'setup' ? 'AI Setup' : 'AI Agent',
@@ -8544,6 +9099,8 @@ function render() {
     renderSplitWorkspace();
   } else if (state.scene === 'ai' && state.aiView === 'setup') {
     renderAiSetupScene();
+  } else if (state.scene === 'rooms') {
+    renderRoomsScene();
   } else if (state.scene === 'threads') {
     renderThreadsScene();
   } else if (state.scene === 'privacy') {

@@ -5959,6 +5959,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Windows, Linux and macOS, and no decoder of received media runs in
       the main process.
 
+- [ ] Act on several rooms and spaces at once
+      ([plan](docs/plans/several-rooms-at-once.md), proposed
+      2026-12-26). *Problem:* leaving or configuring many rooms goes
+      room by room. *Outcome:* rooms and spaces are ticked in the
+      navigator, left together, and changed on one page that shows where
+      they differ and lists every change before it is made. Done when
+      selecting, leaving and both tabs of the page work by mouse alone
+      and by keyboard alone, component 175 is verified, tests cover
+      rooms with different values, missing power and a value that
+      changed meanwhile, and the Matrix part runs in the background
+      tasks view.
+
 ## Work from questions decided by recommendation
 
 What the answers of 2026-12-23 call for and no other item holds
