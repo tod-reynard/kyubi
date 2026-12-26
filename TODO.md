@@ -3503,6 +3503,19 @@ What M6 built is under Done. What is left of the rules in
       Done when the cause is named, and either the actor or the tests
       are repaired and 60 such runs pass.
 
+- [ ] An error on the machine that waits keeps a landing's place. Of the
+      script's ways to stop, `scripts/land_together.py` takes the
+      request back for all but a conflict once D797 has landed. On
+      2026-12-26 a full disk made a `git log` fail while a script
+      waited, and its feature, which nothing was wrong with, went from
+      9th to the end of a line of 54. Intended outcome: the request
+      stays when a command fails on the machine (no space, no network),
+      as when the script is killed, and goes only when the feature
+      failed alone or the user withdraws it. Done when a test of
+      `land_together.py` makes git fail while the script waits, finds
+      the request on origin, and finds that the next landing of the
+      branch has its place.
+
 - [ ] Take out the shared CI runs once their days are over (D220, D229,
       [architecture.md](docs/architecture.md#decision-records)). The
       owner allows them until 2027-01-04, 00:00 UTC, when
