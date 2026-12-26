@@ -233,6 +233,8 @@ pub(super) fn workspace_in(
     cx.update(|cx| {
         gpui_component::init(cx);
         crate::keymap::bind_preset(cx, preset);
+        // A test looks at where a scroll ends; `smooth` looks at the way.
+        cx.set_reduce_motion(true);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {
@@ -2111,6 +2113,9 @@ mod paging;
 /// The turns several accounts' requests for older rows take
 /// (`view_tests/page_turns.rs`).
 mod page_turns;
+
+/// How the wheel and a jump to a message glide (`view_tests/smooth.rs`).
+mod smooth;
 
 // The messages that replies answer (`quotes.rs`), in their own file.
 mod quotes;

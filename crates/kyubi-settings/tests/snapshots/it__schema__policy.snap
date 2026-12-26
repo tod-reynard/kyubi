@@ -562,6 +562,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.smooth_scrolling": {
+      "type": "boolean",
+      "title": "Smooth scrolling",
+      "description": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
+      "markdownDescription": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.status_bar.accounts": {
       "type": "boolean",
       "title": "Show accounts",
@@ -2958,6 +2968,16 @@ expression: s
           "title": "Colour mode",
           "markdownDescription": "Whether Kyubi is light, dark, or follows the system.",
           "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "smooth_scrolling": {
+          "type": "boolean",
+          "title": "Smooth scrolling",
+          "description": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
+          "markdownDescription": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
+          "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

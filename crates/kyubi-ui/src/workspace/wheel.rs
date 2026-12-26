@@ -66,6 +66,13 @@ impl Wheel {
         self.epoch.set(Some(epoch));
         u64::try_from(now.saturating_duration_since(epoch).as_micros()).unwrap_or(u64::MAX)
     }
+
+    /// Whether the next frame is asked for. GPUI has callbacks of its own
+    /// for it, so a test cannot tell by their number.
+    #[cfg(test)]
+    pub(super) fn waits(&self) -> bool {
+        self.due.get()
+    }
 }
 
 /// `units` as lines or pixels.
@@ -142,7 +149,11 @@ impl Workspace {
         self.wheel.due.set(false);
         self.slide_step(cx);
         let now = self.wheel.now(cx);
-        let answer = step(self.wheel.glide, now, self.panel_under(window.mouse_position()));
+        let answer = step(
+            self.wheel.glide,
+            now,
+            self.panel_under(window.mouse_position()),
+        );
         self.wheel.glide = answer.glide;
         if answer.glide.moving() || self.slides.moving() {
             glide_on(&cx.weak_entity(), &self.wheel.due, window);

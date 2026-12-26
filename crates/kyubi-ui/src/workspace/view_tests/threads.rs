@@ -727,6 +727,48 @@ fn a_threads_composer_is_left_as_a_rooms(cx: &mut TestAppContext) {
     assert_eq!(selected(cx), Some(1));
 }
 
+/// With motion a thread's messages slide where the keys lead, and follow
+/// the newest from the end of the slide on (D1040).
+#[gpui::test]
+fn a_threads_messages_are_slid_to(cx: &mut TestAppContext) {
+    let (handle, _heard, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    cx.simulate_resize(gpui::size(px(1200.), px(420.)));
+    let panel = open_thread_panel(&workspace, cx, 7);
+    let rows = ThreadEvent::Timeline {
+        room: RoomKey(1),
+        thread: ThreadKey(7),
+        diffs: vec![VectorDiff::Reset {
+            values: (1..=300).map(|k| message_row(k, false)).collect(),
+        }],
+    };
+    thread_event(&workspace, cx, rows);
+    let mac = crate::keymap::host_os() == gpui::OperatingSystem::Mac;
+    let up = if mac { "ctrl-alt-up" } else { "ctrl-up" };
+    workspace.update_in(cx, Workspace::focus_composer);
+    cx.run_until_parked();
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    let at_tail = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |ws, _| ws.threads.at_tail(panel.raw()))
+    };
+    let press = |cx: &mut VisualTestContext, key: &str| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        let on_its_way = !at_tail(cx);
+        (on_its_way, super::smooth::frames(&workspace, cx))
+    };
+    let slid: usize = (0..20).map(|_| press(cx, up).1).sum();
+    assert!(slid > 5, "the keys left the view: {slid}");
+    assert!(!at_tail(cx));
+    // From the composer the key leads to the newest message (D863).
+    workspace.update_in(cx, Workspace::focus_composer);
+    let (on_its_way, slid) = press(cx, up);
+    assert!(on_its_way && slid > 5, "{slid}");
+    assert!(at_tail(cx));
+}
+
 /// A thread panel draws its rows through a list that follows its thread's
 /// mirror through the core's calls, and reports whether it shows its
 /// newest row from that list: following its tail it does, and the focused

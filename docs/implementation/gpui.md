@@ -610,6 +610,15 @@ Do not use gpui-component's `MessageScroller` for the timeline: it fixes
 `splice_focusable` and the diff mapping. Read it for its scroll-handler
 `cx.defer` pattern.
 
+**A scroll glides without the element knowing** (`gpui` 0.3.0, D1041).
+`workspace/wheel.rs` keeps back a wheel's event (`ScrollDelta::Lines`)
+and sends it again in parts from `Window::on_next_frame`, so a new
+scroller needs nothing. A new place that jumps to a row of a `ListState`
+puts `jump_begins` and `jump_ends` (`workspace/slide.rs`) around the
+calls that jump, and one that moves a selection by key calls `end_slide`
+first. View tests ask for less motion; one that turns it off makes its
+own frames (`view_tests/smooth.rs`), since a test window has none.
+
 **A list's scroll bar needs a height for every row** (`gpui` 0.3.0,
 `list.rs`, read 2026-12-22). A `ListState` counts a row it has not drawn
 as nothing, so a bar over it spans only the rows drawn so far, and a

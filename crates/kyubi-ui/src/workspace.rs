@@ -278,8 +278,6 @@ mod shared_rooms;
 mod sidebar_tests;
 mod slash;
 mod slide;
-#[cfg(test)]
-mod slide_tests;
 mod source;
 mod space_browser;
 mod space_edit;

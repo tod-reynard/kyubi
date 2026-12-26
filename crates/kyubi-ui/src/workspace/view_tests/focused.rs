@@ -582,4 +582,22 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     cx.dispatch_action(event::SelectPrevRow);
     assert_eq!(selected(&workspace, cx), Some(100), "no wrap at the oldest");
     assert_eq!(said(&heard), Vec::<String>::new(), "one request at a time");
+
+    // With motion the list slides to where it goes without (D1040).
+    let mut newest = |less: bool| {
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        cx.dispatch_action(event::SelectOldestRow);
+        cx.update(|_, cx| cx.set_reduce_motion(less));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.dispatch_action(event::SelectNewestRow);
+        let slid = super::smooth::frames(&workspace, cx);
+        assert_eq!(slid > 5, !less, "{slid}");
+        let list = workspace.read_with(cx, |ws, _| ws.focused.list_of(focus).cloned());
+        list.expect("the panel's list")
+            .scroll_px_offset_for_scrollbar()
+    };
+    let plain = newest(true);
+    assert!(plain.y < gpui::px(-1.), "{plain:?}");
+    assert_eq!(newest(false), plain);
 }

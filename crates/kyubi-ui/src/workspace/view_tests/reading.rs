@@ -622,6 +622,44 @@ fn a_split_that_gets_the_focus_stays(cx: &mut TestAppContext) {
     assert_eq!(buttons(&workspace, cx), ["first_unread"]);
 }
 
+/// Going to the first unread message slides there from below, and ends with
+/// it exactly where it is without the slide (D1040).
+#[gpui::test]
+fn the_unread_mark_is_slid_to(cx: &mut TestAppContext) {
+    let (workspace, cx, _fake) = room(cx, 1..=300, Some(12));
+    let p = focused(&workspace, cx).raw();
+    let list = workspace.read_with(cx, |ws, _| ws.lists.list(p).cloned());
+    let list = list.expect("the panel's list");
+    keys(cx, "escape");
+    let mut ends = Vec::new();
+    for less in [true, false] {
+        // Down by a view and a half, by parts, so that the rows are drawn.
+        for _ in 0..6 {
+            let view = list.viewport_bounds();
+            cx.simulate_event(gpui::ScrollEvent {
+                position: view.center(),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(
+                    gpui::px(0.),
+                    view.size.height * -0.25,
+                )),
+                ..gpui::ScrollEvent::default()
+            });
+            cx.run_until_parked();
+        }
+        assert!(look(&workspace, cx).screen.0 > 13, "past the mark");
+        cx.update(|_, cx| cx.set_reduce_motion(less));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        keys(cx, "g u");
+        let slid = super::smooth::frames(&workspace, cx);
+        assert_eq!(slid > 5, !less, "{slid}");
+        let top = list.logical_scroll_top();
+        ends.push((top.item_ix, top.offset_in_item, look(&workspace, cx)));
+    }
+    assert_eq!(ends[0].2.selected, Some(13));
+    assert_eq!(ends[0], ends[1]);
+}
+
 /// The next mention is the first one below the view, and else the first of
 /// all, until each was on screen.
 #[gpui::test]

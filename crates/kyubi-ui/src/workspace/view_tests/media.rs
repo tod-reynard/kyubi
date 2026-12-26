@@ -524,6 +524,8 @@ fn the_viewer_zooms_and_moves(cx: &mut TestAppContext) {
         .expect("the stage is drawn");
     let middle = stage.center();
     let none = Modifiers::default();
+    // A notch is a step at once, also with motion (D1040).
+    shown.cx.update(|_, cx| cx.set_reduce_motion(false));
     shown.cx.simulate_event(ScrollEvent {
         position: middle,
         delta: ScrollDelta::Lines(point(0., 1.)),

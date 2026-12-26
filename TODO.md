@@ -3275,6 +3275,18 @@ What M6 built is under Done. What is left of the rules in
     that takes it back (0.3.0, read 2026-12-23). Done when the end of a
     flash (TB-6) clears it (upstream wait `gpui-attention-end`).
 
+- [ ] **Smooth scrolling, what is left** (D1040, from 2026-12-26). Three
+      places still jump: lists that follow a selection (the rooms, the
+      palette, the inbox), the settings when a section is chosen, and a
+      jump over messages that were never drawn, such as from the unread
+      mark to the newest, for GPUI knows no height of them. On X11 a
+      touchpad's quick scroll arrives as whole lines and glides like a
+      wheel's, and on Windows a wheel set to "one screen at a time"
+      scrolls to the end of the list, with or without the glide, since
+      GPUI 0.3.0 takes that setting for a number of lines
+      (`WHEEL_PAGESCROLL`; read in its source, not tried). Done when
+      each is built, or decided against with the reason here.
+
 - [ ] **The property test of smooth scrolling** (GL-1 to GL-10,
       [verification.md §179](docs/verification.md#179-smooth-scrolling)),
       in `kyubi-ui`, by neither Verus role (D77), from D1040 and D1041
