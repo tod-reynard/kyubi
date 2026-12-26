@@ -38,7 +38,7 @@ use matrix_sdk::ruma::{
     DeviceId, EventId, MxcUri, OwnedDeviceId, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId,
     RoomId, UInt, UserId,
 };
-use matrix_sdk::{QueueWedgeError, RoomHero};
+use matrix_sdk::{QueueWedgeError, Room, RoomHero};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{
@@ -1485,6 +1485,12 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry 
         direct_with: direct_with(item),
         latest,
     }
+}
+
+/// The entry of a room the account is out of, which the room list has no
+/// more, as the client's store has the room (D438).
+pub(super) fn out_entry(keys: &Keys, room: Room) -> RoomEntry {
+    entry(keys, &RoomListItem::from(room), None)
 }
 
 /// A room-list item's [`RoomActivity`], with the room's key.

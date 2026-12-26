@@ -6917,6 +6917,11 @@ impl fmt::Debug for crate::person::Field {
     }
 }
 
+debug_variants!(crate::inbox::Tab {
+    Notifications,
+    Invites
+});
+
 impl fmt::Debug for crate::person::Local {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Local")
@@ -6979,11 +6984,6 @@ impl fmt::Debug for crate::person::SharedRoom {
             .finish()
     }
 }
-
-debug_variants!(crate::inbox::Tab {
-    Notifications,
-    Invites
-});
 
 debug_variants!(crate::inbox::Filter {
     All,

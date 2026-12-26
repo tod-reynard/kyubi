@@ -57,8 +57,8 @@ pub mod actions {
         pub minutes: Option<u64>,
     }
 
-    /// Open the room a desktop notification is about, through the account
-    /// it names first; with no `id`, the latest notification's.
+    /// Open the message a desktop notification is about in its room, through
+    /// the account it names first; with no `id`, the latest notification's.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = notifications)]
     pub struct Open {
@@ -67,7 +67,7 @@ pub mod actions {
         pub id: Option<u64>,
     }
 
-    /// What the inbox lists.
+    /// Which messages the inbox lists.
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
     #[serde(rename_all = "snake_case")]
     pub enum FilterArg {
@@ -79,11 +79,27 @@ pub mod actions {
         Direct,
         /// Replies in threads.
         Threads,
-        /// Invitations.
+    }
+
+    /// A tab of the inbox (D437).
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum TabArg {
+        /// The messages that would have notified.
+        Notifications,
+        /// The invitations.
         Invites,
     }
 
-    /// List only one kind of thing in the inbox, or everything.
+    /// Show a tab of the inbox, and open the inbox where it is not shown.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct SetTab {
+        /// The tab.
+        pub tab: TabArg,
+    }
+
+    /// List only one kind of message in the inbox, or all.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = notifications)]
     pub struct SetFilter {
@@ -102,6 +118,40 @@ pub mod actions {
         /// A message's row, by its number, as in its `.message.<n>` ID.
         #[serde(default)]
         pub message: Option<u64>,
+        /// Another row of `room` than its own.
+        #[serde(default)]
+        pub row: Option<RowArg>,
+    }
+
+    /// A row under a room of the inbox that is no message.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum RowArg {
+        /// The one that shows its other messages.
+        More,
+        /// The one that looks for its older messages.
+        Older,
+    }
+
+    /// List all messages the inbox holds of a room, or only the newest five
+    /// again.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct ShowMore {
+        /// The room, by its interned (account, room) key; the selected
+        /// row's when absent.
+        #[serde(default)]
+        pub room: Option<u64>,
+    }
+
+    /// Look further back for unread messages of a room (D434).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct LookFurther {
+        /// The room, by its interned (account, room) key; the selected
+        /// row's when absent.
+        #[serde(default)]
+        pub room: Option<u64>,
     }
 
     /// Which side of the target a split opens on.
@@ -161,9 +211,13 @@ pub mod actions {
             ConfirmMarkAll,
             /// Close the question and mark nothing read.
             CancelMarkAll,
-            /// List the next kind of thing in the inbox.
+            /// Show the inbox's next tab.
+            NextTab,
+            /// Show the inbox's previous tab.
+            PrevTab,
+            /// List the next kind of message in the inbox.
             NextFilter,
-            /// List the previous kind of thing in the inbox.
+            /// List the previous kind of message in the inbox.
             PrevFilter,
             /// Show or hide the messages already read.
             ToggleRead,

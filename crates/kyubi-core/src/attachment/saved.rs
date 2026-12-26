@@ -2037,6 +2037,7 @@ pub proof fn lemma_at37_no_listed_extension_is_interpreted(mime: Option<MimeKey>
 /// for what was sniffed, the saved name has that extension, as it was
 /// written, and nothing after it; where the name begins with a full stop, it
 /// is the cut name and the type's own extension after it (AT-36).
+#[verifier::spinoff_prover]
 pub proof fn lemma_at38_a_cut_keeps_the_extension(sniffed: Sniffed, offered: Seq<char>)
     ensures
         ({
@@ -5074,6 +5075,7 @@ proof fn lemma_neutral(sniffed: Sniffed)
 
 /// The characters of a cut name are characters of the name: when every
 /// character of the name stays, every one of the cut name does.
+#[verifier::spinoff_prover]
 proof fn lemma_cut_chars(name: Seq<char>)
     requires
         forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]),

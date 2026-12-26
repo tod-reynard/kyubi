@@ -265,7 +265,9 @@ impl Workspace {
                     .chain(self.render_paste_ask(THREAD_VIEW, panel))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
-            .children(if self.reads_only(panel) {
+            .children(if self.is_out_of(panel) {
+                self.render_put_out(THREAD_VIEW, panel)
+            } else if self.reads_only(panel) {
                 Some(self.render_read_only(THREAD_VIEW, p, account))
             } else {
                 composer

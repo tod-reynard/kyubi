@@ -3113,6 +3113,7 @@ impl Workspace {
                     long_message: self.long_ask(panel.raw()).map(LongAsk::snap),
                     read_only: self.reads_only(panel),
                     paste: self.paste_question(Reader::Tree, panel),
+                    put_out: self.put_out_snap(account, room),
                 })
             }
             PanelKind::ThreadList(account, room) => self.thread_list_model(panel, account, room),

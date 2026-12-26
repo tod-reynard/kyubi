@@ -232,6 +232,19 @@ pub const ACCOUNT_MUTES_KEPT: &str = "account.mutes_kept";
 /// The account's sealed mutes could not be read, and count as none;
 /// `reason` says whether the store or the seal failed.
 pub const ACCOUNT_MUTES_UNREADABLE: &str = "account.mutes_unreadable";
+/// The account was put out of a room, or what is kept of that changed
+/// (D438); `told` says whether it is a new entry of the inbox.
+pub const ACCOUNT_PUT_OUT: &str = "account.put_out";
+/// The account's sealed list of the rooms it was put out of could not be
+/// read, and counts as empty; `reason` says whether the store or the seal
+/// failed.
+pub const ACCOUNT_PUT_OUT_UNREADABLE: &str = "account.put_out_unreadable";
+/// That list could not be written, and is lost with the session.
+pub const ACCOUNT_PUT_OUT_UNWRITTEN: &str = "account.put_out_unwritten";
+/// The homeserver was asked which rooms the account is in (D438);
+/// `answered` says whether it said, and `missing` counts the rooms the
+/// client had as joined that it did not name.
+pub const ACCOUNT_ROOMS_CHECKED: &str = "account.rooms_checked";
 /// A pin or unpin finished (`m.room.pinned_events`); `pin` says which and
 /// `changed` whether the pinned list changed.
 pub const ACCOUNT_PIN_CHANGED: &str = "account.pin_changed";
@@ -351,6 +364,14 @@ pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
 /// (D432): `flagged` is how many of the missed events the push rules flag,
 /// `failed` whether a request failed or took too long.
 pub const ACCOUNT_MISSED_ASKED: &str = "account.missed_asked";
+/// A room was looked through for messages that waited before the session
+/// started (D434): `found` is how many wait, `requests` how many were made,
+/// `failed` whether the last one did, `further` whether older messages may
+/// wait still.
+pub const ACCOUNT_LOOKED: &str = "account.looked";
+/// An open timeline was loaded back to an event the UI goes to (D435);
+/// `found` is whether it holds the event now.
+pub const ACCOUNT_EVENT_REACHED: &str = "account.event_reached";
 /// Kyubi's toast history was cleared on Windows (D62), on exit or because
 /// notifications were turned off; `ok` says whether Windows took it.
 pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
@@ -1081,6 +1102,41 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MISSED_ASKED,
         level: "debug",
         fields: &[("flagged", "number"), ("failed", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_LOOKED,
+        level: "debug|warn",
+        fields: &[
+            ("found", "number"),
+            ("requests", "number"),
+            ("failed", "boolean"),
+            ("further", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_PUT_OUT,
+        level: "info",
+        fields: &[("told", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_PUT_OUT_UNREADABLE,
+        level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_PUT_OUT_UNWRITTEN,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOMS_CHECKED,
+        level: "debug|warn",
+        fields: &[("answered", "boolean"), ("missing", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_EVENT_REACHED,
+        level: "debug|warn",
+        fields: &[("found", "boolean")],
     },
     EventDecl {
         name: NOTIFICATIONS_HISTORY_CLEARED,

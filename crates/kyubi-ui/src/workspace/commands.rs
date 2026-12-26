@@ -298,6 +298,14 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_marks(line)),
             &["notifications::MarkRead"],
         );
+        needs(
+            line.is_some_and(|line| self.inbox_has_more(line)),
+            &["notifications::ShowMore"],
+        );
+        needs(
+            line.is_some_and(|line| self.inbox_has_older(line)),
+            &["notifications::LookFurther"],
+        );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
         needs(
             self.privacy_can_act(),
@@ -406,6 +414,7 @@ impl Workspace {
             &["room::DeclineInvitation", "room::DeclineWithReason"],
         );
         needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(self.can_rejoin(), &["room::JoinAgain"]);
         needs(offered.leave, &["room::Leave"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
         needs(self.pins_offered(), &["timeline::ShowPinned"]);

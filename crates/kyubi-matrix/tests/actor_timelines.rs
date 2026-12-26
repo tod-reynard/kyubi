@@ -29,7 +29,7 @@ use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::levels::Levels;
-use kyubi_matrix::account::links::{LinkCommand, LinkError};
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkedEvent, Reach};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
 use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
@@ -47,7 +47,7 @@ use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use kyubi_media::Prepared;
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, room_id, user_id};
+use matrix_sdk::ruma::{EventId, RoomId, event_id, mxc_uri, owned_device_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk::test_utils::wiremock::matchers::path_regex;
 use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
@@ -754,6 +754,63 @@ async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
         back_requests - filled_requests <= 1,
         "the old depth is read back from the store, all but the page below it"
     );
+    account.stop().await;
+}
+
+/// Bug B377: a live timeline can hold more rows than it has handed to the
+/// UI, as after a sync of many messages. A message among those is no row the
+/// UI could go to, so it is not said to be there until the pages before it
+/// have come, from the store.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_reached_only_once_its_row_is_here() {
+    const HISTORY: u64 = 200;
+    const SYNCED: u64 = 150;
+    const WANTED: u64 = 80;
+    let ids = ProfileIds::default();
+    let options = Options {
+        notify: Some(ids.clone()),
+        ..Options::default()
+    };
+    let mut account = Account::start_with("reach", HISTORY, SYNCED, options).await;
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    // Another claim set builds the timeline anew, over what the event cache
+    // has read by now: all of it, of which the UI is given the newest.
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    assert!(!account.shown().contains(&WANTED), "it is not here yet");
+    let asked = account.messages_requests().await;
+
+    let name = |n: u64| EventId::parse(format!("$m{n}:hs.test")).expect("an event ID");
+    let room = RoomId::parse(ROOM).expect("a room ID");
+    let event = ids.event(&room, &name(WANTED));
+    let (done, answer) = oneshot::channel();
+    account.command(Command::Links(LinkCommand::Locate {
+        room: account.room,
+        event,
+        done,
+    }));
+    let found = account.answer(answer).await;
+    assert!(
+        matches!(found, Some(LinkedEvent::NotLoaded(_))),
+        "{found:?}"
+    );
+
+    let (done, answer) = oneshot::channel();
+    account.command(Command::Reach(Reach {
+        room: account.room,
+        thread: None,
+        event,
+        done,
+    }));
+    let found = account.answer(answer).await;
+    let Some(LinkedEvent::Row(row)) = found else {
+        panic!("the message is reached: {found:?}");
+    };
+    account.settle().await;
+    let here = account.rows.iter().find(|held| held.key == row);
+    assert_eq!(here.and_then(number), Some(WANTED));
+    assert_eq!(account.messages_requests().await, asked, "from the store");
     account.stop().await;
 }
 

@@ -107,6 +107,34 @@ pub(super) fn facts(read: &Invitation) -> Vec<Fact> {
     all
 }
 
+/// What the device knows of the sender on one line, for a list of
+/// invitations: the verification, what is shared, and the encryption where
+/// the invitation says so. That it is to a space comes first.
+pub(super) fn known_in_short(read: &Invitation) -> String {
+    let mut known = Vec::new();
+    if read.space {
+        known.push("To a space".to_owned());
+    }
+    match read.verified {
+        Verified::Yes => known.push("Verified".to_owned()),
+        Verified::Changed => known.push("Verified before, and their identity changed".to_owned()),
+        Verified::No | Verified::Unknown => {}
+    }
+    if read.rooms.all > 0 {
+        known.push(counted(read.rooms.all, "room", "rooms"));
+    }
+    if read.spaces.all > 0 {
+        known.push(counted(read.spaces.all, "space", "spaces"));
+    }
+    if none_known(read) {
+        known.push("No room in common known here".to_owned());
+    }
+    if read.encrypted && !read.space {
+        known.push("Encrypted".to_owned());
+    }
+    known.join(" · ")
+}
+
 /// Whether the device knows of nothing the account shares with the sender.
 const fn none_known(read: &Invitation) -> bool {
     read.rooms.all == 0 && read.spaces.all == 0

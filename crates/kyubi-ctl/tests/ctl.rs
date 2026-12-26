@@ -213,6 +213,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             invite: None,
             failed_invites: Vec::new(),
             invitation: None,
+            put_out: None,
             leaving: None,
             members: None,
             threads: None,

@@ -302,9 +302,12 @@ impl Account {
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
+            | AccountEvent::Unread(_)
+            | AccountEvent::Looks(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
             | AccountEvent::Levels(_)
+            | AccountEvent::AccountMuted(_)
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
@@ -324,6 +327,8 @@ impl Account {
             | AccountEvent::Person(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
+            | AccountEvent::PutOut(_)
+            | AccountEvent::PutOutNotifies(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
             | AccountEvent::ServiceStatus { .. } => {}

@@ -42,6 +42,11 @@ pub mod actions {
 /// What stands above the field.
 pub(super) const LABEL: &str = "Reason (optional; everyone in the room can read it)";
 
+/// What stands above it where the account is about to remove or ban somebody
+/// (D438).
+pub(super) const REMOVAL_LABEL: &str = "Reason (optional). They can read it, though not every app \
+     shows it to them, and so can everyone in the room.";
+
 /// What the empty field says.
 const PLACEHOLDER: &str = "Why, in a few words";
 

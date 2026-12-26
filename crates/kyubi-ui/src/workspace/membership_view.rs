@@ -78,7 +78,7 @@ pub(super) fn warnings(
 }
 
 /// A text somebody else wrote, with a mark where it was cut.
-fn marked(text: &CutText) -> String {
+pub(super) fn marked(text: &CutText) -> String {
     if text.cut {
         format!("{}…", text.text)
     } else {
@@ -87,7 +87,7 @@ fn marked(text: &CutText) -> String {
 }
 
 /// What an ask that is out says while it waits.
-const fn waiting_text(ask: MembershipAsk) -> &'static str {
+pub(super) const fn waiting_text(ask: MembershipAsk) -> &'static str {
     match ask {
         MembershipAsk::Accept => "Joining…",
         MembershipAsk::Decline => "Declining…",
