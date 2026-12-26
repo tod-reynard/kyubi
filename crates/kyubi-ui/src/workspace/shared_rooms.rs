@@ -55,7 +55,7 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 /// The side of an account's badge, in design pixels.
 const BADGE: f32 = 18.;
 /// How many badges stand in a line; the others are counted.
-const BADGES: usize = 5;
+pub(super) const BADGES: usize = 5;
 /// What a room is called that has no name.
 const UNNAMED_ROOM: &str = "A room without a name";
 
@@ -502,15 +502,29 @@ impl Workspace {
         let _stopped = self.tell_person(account, PersonCommand::LookAsk { who, cause, turn });
     }
 
+    /// Whom account `index` is looked through for.
+    pub(super) fn looked_at_through(&self, index: usize) -> Vec<PersonRef> {
+        let looks = self.through.looks.keys();
+        let through = looks.filter(|(account, _)| *account == index);
+        through.map(|(_, who)| who.clone()).collect()
+    }
+
     /// Whether the profile has more than one account, so that it says which
     /// one something is about.
     pub(super) fn several_accounts(&self) -> bool {
         self.live_accounts().len() > 1
     }
 
-    /// How far asking for the shared rooms got, over all the accounts looked
-    /// through, in words; none where there is nothing to say.
-    pub(super) fn shared_note(&self, whom: Whom, details: &PersonDetails) -> Option<String> {
+    /// Whether the user had anybody asked for the rooms shared with `whom`.
+    pub(super) fn shared_asked(&self, whom: Whom, details: &PersonDetails) -> bool {
+        let acts = self.through.acts.get(&whom);
+        details.mutual_asked != Asked::No || acts.is_some_and(|acts| acts.asked.is_some())
+    }
+
+    /// Why there may be more shared rooms than those listed, over all the
+    /// accounts looked through, in words: one is asking, one could not ask,
+    /// or one has not said what its store has.
+    pub(super) fn shared_may_miss(&self, whom: Whom, details: &PersonDetails) -> Option<String> {
         let through = self.looked_through(whom, details);
         let seen: Vec<&Seen> = through
             .rooms
@@ -533,38 +547,56 @@ impl Workspace {
             .filter_map(|account| self.accounts.get(*account))
             .filter(|model| model.state != AccountState::Syncing)
             .count();
-        let none = self
-            .shared_with(whom)
-            .is_none_or(|with| with.rooms.is_empty() && with.spaces.is_empty());
-        let alone = through.rooms.is_empty();
-        let text = if waits || says(Asked::Running) {
-            "Asking for rooms this device has not read".to_owned()
+        // A paused account does not run, and says nothing of its store.
+        let unread = through.rooms.len() - seen.len();
+        let of_yours = |count: usize, one: &str, many: &str| {
+            if count == 1 {
+                format!("One of your accounts {one}")
+            } else {
+                format!("{count} of your accounts {many}")
+            }
+        };
+        if waits || says(Asked::Running) {
+            Some("Asking for rooms this device has not read".to_owned())
         } else if stuck || says(Asked::Failed) {
-            if alone {
+            Some(if through.rooms.is_empty() {
                 "The homeserver did not say which others there are".to_owned()
             } else {
                 "Not every homeserver said which others there are".to_owned()
-            }
+            })
         } else if offline > 0 && act.is_some() {
-            let whose = if offline == 1 {
-                "One of your accounts is".to_owned()
+            let whose = of_yours(offline, "is", "are");
+            Some(format!("{whose} offline, so there may be more"))
+        } else if unread > 0 {
+            let whose = of_yours(unread, "has", "have");
+            Some(format!("{whose} not been read, so there may be more"))
+        } else {
+            None
+        }
+    }
+
+    /// How far asking for the shared rooms got, or that there is none, in
+    /// words; none where there is nothing to say.
+    pub(super) fn shared_note(&self, whom: Whom, details: &PersonDetails) -> Option<String> {
+        if let Some(why) = self.shared_may_miss(whom, details) {
+            return Some(why);
+        }
+        let none = self
+            .shared_with(whom)
+            .is_none_or(|with| with.rooms.is_empty() && with.spaces.is_empty());
+        let text = if none {
+            if self.looked_through(whom, details).rooms.is_empty() {
+                "No room that this account knows of"
             } else {
-                format!("{offline} of your accounts are")
-            };
-            format!("{whose} offline, so there may be more")
-        } else if none {
-            if alone {
-                "No room that this account knows of".to_owned()
-            } else {
-                "No room that your accounts know of".to_owned()
+                "No room that your accounts know of"
             }
         } else if details.mutual_asked == Asked::No {
             // A restored view shows what the stores have read so far (D441).
-            "Those this device has read; there may be more".to_owned()
+            "Those this device has read; there may be more"
         } else {
             return None;
         };
-        Some(text)
+        Some(text.to_owned())
     }
 
     /// The name of a device of `whom`: the one the view's account has, or else

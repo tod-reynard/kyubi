@@ -29,21 +29,21 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
     BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
-    CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
-    DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
-    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
-    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
-    LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot,
-    MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
-    PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot,
-    PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
-    Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
-    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot, VimSnapshot,
+    CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot,
+    CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletionSnapshot, DeviceSnapshot,
+    DevicesSnapshot, Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode,
+    FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
+    HintSnapshot, InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot,
+    LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
+    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
+    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
+    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
+    ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
+    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1424,10 +1424,17 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
     }
 }
 
-fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
+fn common_snapshot(common: &kyubi_ui::workspace::CommonSnap) -> InCommonSnapshot {
     InCommonSnapshot {
-        all: *all,
-        listed: listed.iter().map(|room| format!("room:{room}")).collect(),
+        all: common.all,
+        listed: common
+            .listed
+            .iter()
+            .map(|(room, accounts)| CommonRoomSnapshot {
+                reference: format!("shared:{room}"),
+                accounts: accounts.iter().map(|n| format!("acct:{n}")).collect(),
+            })
+            .collect(),
     }
 }
 

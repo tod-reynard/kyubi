@@ -36,8 +36,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use futures_util::stream::{BoxStream, FuturesUnordered, SelectAll};
+use futures_util::stream::{self, BoxStream, FuturesUnordered, SelectAll};
 use futures_util::{FutureExt as _, StreamExt as _};
+use kyubi_core::membership::JoinRule;
 use kyubi_core::person::{
     self, Cause, DeviceReads, Field, LookAsk, LookFacts, OwnIdentity, OwnerIdentity, PersonAsk,
     PersonDevice, PersonFacts, RoomSeen, Trust,
@@ -50,13 +51,17 @@ use matrix_sdk::ruma::api::Metadata as _;
 use matrix_sdk::ruma::api::client::keys::get_keys;
 use matrix_sdk::ruma::api::client::membership::get_mutual_rooms;
 use matrix_sdk::ruma::events::room::MediaSource;
+use matrix_sdk::ruma::events::room::avatar::SyncRoomAvatarEvent;
+use matrix_sdk::ruma::events::room::join_rules::SyncRoomJoinRulesEvent;
 use matrix_sdk::ruma::events::room::member::{
     MembershipState, RoomMemberEventContent, SyncRoomMemberEvent,
 };
 use matrix_sdk::ruma::events::room::power_levels::SyncRoomPowerLevelsEvent;
 use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, OwnedUserId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
+use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use serde_json::Value;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tracing::Instrument as _;
@@ -335,6 +340,8 @@ pub struct SeenRoom {
     pub face: Face,
     /// Whether it is a space.
     pub space: bool,
+    /// Who can join it.
+    pub rule: JoinRule,
     /// Whether the person is in it, by this account's store or its
     /// homeserver's word (`kyubi_core::person::mutual_rooms`).
     pub person: bool,
@@ -583,7 +590,7 @@ impl People {
     }
 
     /// A beat for each member event of `user` or of the account, and for each
-    /// change of a room's power levels.
+    /// change of a room's power levels, its avatar or who can join it.
     fn hear_of(
         &self,
         user: &UserId,
@@ -601,8 +608,22 @@ impl People {
                     std::future::ready(())
                 }
             }),
+            self.client.add_event_handler({
+                let changed = changed.clone();
+                move |_: SyncRoomPowerLevelsEvent| {
+                    let _gone = changed.send(());
+                    std::future::ready(())
+                }
+            }),
+            self.client.add_event_handler({
+                let changed = changed.clone();
+                move |_: SyncRoomJoinRulesEvent| {
+                    let _gone = changed.send(());
+                    std::future::ready(())
+                }
+            }),
             self.client
-                .add_event_handler(move |_: SyncRoomPowerLevelsEvent| {
+                .add_event_handler(move |_: SyncRoomAvatarEvent| {
                     let _gone = changed.send(());
                     std::future::ready(())
                 }),
@@ -799,8 +820,8 @@ impl Follower {
         mut wanted: mpsc::UnboundedReceiver<Wanted>,
         mut changes: mpsc::UnboundedReceiver<()>,
     ) {
-        let mut keys_changed =
-            key_changes(&self.client, [&self.user, self.room.own_user_id()]).await;
+        let mut store_changed =
+            store_changes(&self.client, [&self.user, self.room.own_user_id()]).await;
         // Held here, not in tasks of their own: they end with this one.
         let mut answers = Answers::new();
         loop {
@@ -826,11 +847,11 @@ impl Follower {
                         return;
                     }
                 }
-                Some(()) = keys_changed.next() => {}
+                Some(()) = store_changed.next() => {}
             }
             // A burst of changes is read once.
             while changes.try_recv().is_ok() {}
-            while keys_changed.next().now_or_never().flatten().is_some() {}
+            while store_changed.next().now_or_never().flatten().is_some() {}
             let details = answers.while_out(self.read()).await;
             if self.sent.as_ref() != Some(&details) {
                 let sent = self.events.send(AccountEvent::Person(PersonEvent::Read {
@@ -1066,7 +1087,7 @@ impl Looker {
         mut wanted: mpsc::UnboundedReceiver<LookWanted>,
         mut changes: mpsc::UnboundedReceiver<()>,
     ) {
-        let mut keys_changed = key_changes(&self.client, [&self.who.0, &self.own]).await;
+        let mut store_changed = store_changes(&self.client, [&self.who.0, &self.own]).await;
         // Held here, not in tasks of their own: they end with this one.
         let mut answers = Answers::new();
         // What keeps the account busy until an answer was told.
@@ -1099,11 +1120,11 @@ impl Looker {
                         return;
                     }
                 }
-                Some(()) = keys_changed.next() => {}
+                Some(()) = store_changed.next() => {}
             }
             // A burst of changes is read once.
             while changes.try_recv().is_ok() {}
-            while keys_changed.next().now_or_never().flatten().is_some() {}
+            while store_changed.next().now_or_never().flatten().is_some() {}
         }
     }
 
@@ -1174,11 +1195,32 @@ async fn follows(client: &Client, user: &UserId) -> Option<bool> {
     Some(tracked.contains(user))
 }
 
-/// A beat for each change of a device or an identity of one of `whose`.
-async fn key_changes(client: &Client, whose: [&UserId; 2]) -> SelectAll<BoxStream<'static, ()>> {
+/// A beat for each room that got another name or that the account joined or
+/// left.
+fn room_changes(client: &Client) -> BoxStream<'static, ()> {
+    let updates = client.room_info_notable_update_receiver();
+    stream::unfold(updates, async |mut updates| {
+        let told =
+            RoomInfoNotableUpdateReasons::DISPLAY_NAME | RoomInfoNotableUpdateReasons::MEMBERSHIP;
+        loop {
+            match updates.recv().await {
+                Ok(update) if !update.reasons.intersects(told) => {}
+                // One that was missed may have been such a change.
+                Ok(_) | Err(RecvError::Lagged(_)) => return Some(((), updates)),
+                Err(RecvError::Closed) => return None,
+            }
+        }
+    })
+    .boxed()
+}
+
+/// A beat for each change of a device or an identity of one of `whose`, and
+/// for each of [`room_changes`].
+async fn store_changes(client: &Client, whose: [&UserId; 2]) -> SelectAll<BoxStream<'static, ()>> {
     let encryption = client.encryption();
     let whose = whose.map(ToOwned::to_owned);
     let mut changes = SelectAll::new();
+    changes.push(room_changes(client));
     if let Ok(devices) = encryption.devices_stream().await {
         let whose = whose.clone();
         changes.push(
@@ -1255,6 +1297,7 @@ async fn seen_rooms(
                 .map_or_else(String::new, |name| name.to_string()),
             face: keys.room_face(room.room_id(), avatar.as_deref()),
             space: room.is_space(),
+            rule: super::membership::rule(room.join_rule().as_ref()),
             person,
             nick: nick.filter(|_| person),
             role,

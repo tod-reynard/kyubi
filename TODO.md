@@ -1328,14 +1328,13 @@ What M6 built is under Done. What is left of the rules in
       it, every path uses it, and `Workspace::note_strayed` with its
       refusal is gone.
 
-- [ ] Report to matrix-rust-sdk that `Room::leave` follows a room's
-      `predecessor` without checking it
-      ([D281](docs/architecture.md#decision-records), B220). The report
-      is the owner's to send, to the project's security contact first.
-      Done when it is reported and the answer is recorded; once the SDK
-      checks (upstream wait `sdk-leave-room`; 0.21.0 does not, read
-      2026-12-23), `ThisRoomOnly` is needed only where the client holds
-      no create event.
+- [ ] Record what matrix-rust-sdk answers about `Room::leave`, which
+      follows a room's `predecessor` without checking it
+      ([D281](docs/architecture.md#decision-records), B220). The owner
+      has reported it, as told on 2026-12-25. Done when the answer is
+      recorded; once the SDK checks (upstream wait `sdk-leave-room`;
+      0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
+      where the client holds no create event.
 
 - [ ] The tests of joining and leaving a room, and of an invitation to a
       space (JL-1 to JL-5, JL-7, RL-24;
@@ -1366,13 +1365,6 @@ What M6 built is under Done. What is left of the rules in
       lines, with characters of more than one byte; and lists of rooms
       of every join rule, the sender in them or not, of none to more
       than five of each kind, against a plain filter and sort.
-
-- [ ] What an invitation's page still leaves out
-      ([D282](docs/architecture.md#decision-records)): the rooms the
-      sender shares with the profile's other accounts, once the profile
-      view has them (D442), each marked with its account. Done when they
-      stand there by the page's own functions. The inbox's list of
-      invitations has the facts in short since 2026-12-23.
 
 - [ ] The tests of moderation (MO-1 to MO-23;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -7512,6 +7504,16 @@ to a verified rule begins with the verus-specifier.
       `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
       `tests/saved.rs`.
 
+- [x] What an invitation's page still left out
+      ([D282, D283](docs/architecture.md#decision-records)). Done
+      2026-12-26: the page lists the rooms and spaces that any account
+      of the profile shares with the sender, each with a badge for the
+      accounts in it, and says when an account has not been read. The
+      inbox's list of invitations has the facts in short since the same
+      day, of the invited account alone, and says so. Tested:
+      `kyubi-ui`'s `workspace/membership_tests.rs` and
+      `view_tests/inbox/tabs.rs`, and `kyubi-matrix`'s `person` tests.
+
 - [x] An invitation says what this device knows of its sender
       ([D282](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
@@ -7520,9 +7522,8 @@ to a verified rule begins with the verus-specifier.
       spaces are shared, cuts what the sender wrote, asks no server, and
       opens the profile on `u` or a click. The core cuts and picks (JL-8
       to JL-10, verified). Tested: `kyubi-matrix`'s `membership` tests
-      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as open
-      items: the independent tests of component 95, and other accounts
-      and the inbox.
+      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as an open
+      item: the independent tests of component 95.
 
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),

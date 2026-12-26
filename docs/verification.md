@@ -29444,7 +29444,11 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   where they are no more. Second statements: the literal clauses, one of
   which says that a room left out would have come after every listed
   one, `lemma_jl9_which_rooms_are_guarded` and
-  `lemma_jl9_the_list_by_example`.
+  `lemma_jl9_the_list_by_example`. Since 2026-12-26 the page gives it
+  the rooms that `person::shared_rooms` put together for the accounts of
+  the profile ([PV-18 and on](#111-person-panel),
+  [D283](architecture.md#decision-records)), all of which the sender is
+  in.
 - JL-10. How many. `all` counts every room the sender is in, listed or
   not, and is 0 exactly where they are in none. Second statement: the
   literal clause.

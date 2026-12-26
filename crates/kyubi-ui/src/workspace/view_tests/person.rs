@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Context, Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{NodeView, OpenKind, PanelId, Region};
+use kyubi_core::membership::JoinRule;
 use kyubi_core::person::{Cause, DeviceReads};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
@@ -147,7 +148,7 @@ pub(super) fn text(text: &str) -> CutText {
 
 /// Room `!<id>:example.org` as an account sees it that calls it `room`, with
 /// the person in it.
-pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
+pub(in crate::workspace) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
     let keys = Keys::default();
     let full = format!("!{id}:example.org");
     let interned = keys.room(full.as_str().try_into().expect("a room ID"));
@@ -157,6 +158,7 @@ pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
         name: name.to_owned(),
         face: Face::default(),
         space: false,
+        rule: JoinRule::Invite,
         person: true,
         nick: None,
         role: Some(RoleThere {
@@ -167,7 +169,7 @@ pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
     }
 }
 
-pub(super) fn details() -> PersonDetails {
+pub(in crate::workspace) fn details() -> PersonDetails {
     let mut profile = ProfileFields::default();
     profile.name = Some(text("Hana on tour"));
     profile.status = Some(text("Out for tea"));

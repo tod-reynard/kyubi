@@ -369,7 +369,8 @@ fn an_invitation_says_who_sent_it(cx: &mut TestAppContext) {
     let tab = TabArg::Invites;
     act(cx, SetTab { tab });
     cx.run_until_parked();
-    let known = "Verified before, and their identity changed · No room in common known here";
+    let known =
+        "Verified before, and their identity changed · This account knows of no room in common";
     for (at, sender) in [((0, 2), "Ada"), ((1, 9), UNNAMED_PERSON)] {
         let said = format!("from {sender}. {known}. Join us");
         let (heard, id) = words(cx, at).expect("it was read");

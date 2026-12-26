@@ -16,6 +16,7 @@
 
 use std::time::Duration;
 
+use kyubi_core::membership::JoinRule as Rule;
 use kyubi_core::person::{Cause, DeviceReads, Unsent};
 use kyubi_matrix::account::SendTo;
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
@@ -27,14 +28,16 @@ use kyubi_matrix::account::person::{
 use kyubi_matrix::account::rows::Keys;
 use matrix_sdk::Client;
 use matrix_sdk::encryption::LocalTrust;
-use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, room_id, user_id};
+use matrix_sdk::ruma::events::room::join_rules::JoinRule;
+use matrix_sdk::ruma::events::room::member::MembershipState;
+use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, mxc_uri, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{
     method, path, path_regex, query_param, query_param_is_missing,
 };
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
-use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
+use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -581,6 +584,65 @@ async fn every_shared_room_has_its_own_role() {
         (true, there(Role::User, 30, 30)),
         "as everyone in that one"
     );
+}
+
+/// Who can join a shared room comes with it, and a change of that is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_room_says_who_can_join_it() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let f = EventFactory::new().room(tea()).sender(ken());
+    let joined = JoinedRoomBuilder::new(tea()).add_state_event(f.member(ken()));
+    server.sync_room(&client, joined).await;
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    rig.open(Cause::Restored);
+    let read = rig.next(|_| true).await;
+    assert!(read.rooms[0].rule == Rule::Other, "nothing said so");
+    for (says, rule) in [
+        (JoinRule::Invite, Rule::Invite),
+        (JoinRule::Public, Rule::Public),
+    ] {
+        let changed = JoinedRoomBuilder::new(tea()).add_state_event(f.room_join_rules(says));
+        server.sync_room(&client, changed).await;
+        rig.next(|read| read.rooms[0].rule == rule).await;
+    }
+}
+
+/// A view that stays open reads the shared rooms again when one of them gets
+/// another name or picture, and when the account leaves one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_room_that_changes_is_read_again() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let f = EventFactory::new().room(tea()).sender(ken());
+    let joined = JoinedRoomBuilder::new(tea()).add_state_event(f.member(ken()));
+    server.sync_room(&client, joined).await;
+    // One that shows the person, and one another account's view looks through.
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    rig.open(Cause::Restored);
+    let read = rig.next(|_| true).await;
+    assert!(read.rooms[0].face.avatar.is_none());
+    let mut through = Rig::new(&client, &Keys::default(), ken());
+    through.look(ken());
+    through.seen(|seen| seen.rooms.len() == 1).await;
+
+    let named = JoinedRoomBuilder::new(tea()).add_state_event(f.room_name("Night trains"));
+    server.sync_room(&client, named).await;
+    let called = |rooms: &[SeenRoom]| rooms[0].name == "Night trains";
+    rig.next(|read| called(&read.rooms)).await;
+    through.seen(|seen| called(&seen.rooms)).await;
+
+    let picture = f.room_avatar().url(mxc_uri!("mxc://hs.test/tea"));
+    let pictured = JoinedRoomBuilder::new(tea()).add_state_event(picture);
+    server.sync_room(&client, pictured).await;
+    rig.next(|read| read.rooms[0].face.avatar.is_some()).await;
+
+    let own = client.user_id().expect("a session");
+    let left = f.member(own).membership(MembershipState::Leave);
+    let left = LeftRoomBuilder::new(tea()).add_timeline_event(left);
+    server.sync_room(&client, left).await;
+    rig.next(|read| read.rooms.is_empty()).await;
+    through.seen(|seen| seen.rooms.is_empty()).await;
 }
 
 /// How another account's panel looks through this one.
