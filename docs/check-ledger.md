@@ -7434,3 +7434,73 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the fetch waits for a tag to exist; the whole workflow
   was run again on the programs of master before this landed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on the check of older pictures, slip
+
+- **Check**: clippy over the workspace with warnings denied, in the
+  cloud container.
+- **Change under test**: the check the user starts (D584) and the fixes
+  its review asked for (B900 to B904).
+- **What failed**: two match arms with one body, `assert!` on an empty
+  list, text formatted onto a string, and a reply's type written out.
+- **Cause**: clippy ran only once the tests had passed.
+- **Bug**: none.
+- **Follow-up**: all written as clippy asks; it passes.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, the inventory names a function the change took away, slip
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::inventory_rows_name_code_that_exists`, in the cloud
+  container, before the landing.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**: row 3 of the egress inventory still named
+  `file_facts::check`, which had become `file_facts::download`.
+- **Cause**: the function was renamed without a look at the inventory.
+- **Bug**: none.
+- **Follow-up**: the function has its old name back.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, two tests press keys that only the Vim presets have, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in the cloud container, before the
+  landing.
+- **Change under test**: the check of older pictures (D584), moved onto
+  a `master` with D560.
+- **What failed**: `older_photos_are_checked_on_request` and
+  `a_file_found_further_back_is_gone_to`: `space n p` did nothing.
+- **Cause**: `space` leads to commands only where Vim's keys are on now.
+- **Bug**: none; everybody else has the command palette.
+- **Follow-up**: the tests run the actions. The keymap's own tests hold
+  that the keys are bound.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a test takes a count for an answer under load, wrong test
+
+- **Check**: `kyubi-matrix`'s tests, run whole in another thread, on a
+  merge with its change; the landing had begun.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**:
+  `after_a_stop_the_rooms_setting_decides_for_a_drawn_message`, once,
+  and then 7 of 300 times with twelve running at once.
+- **Cause**: the counts of the older pictures come over the same channel
+  as the answers, and one more may come after the stop. The test's
+  helper took whatever came next for the answer.
+- **Bug**: none.
+- **Follow-up**: the helper passes over the counts.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a test of the older pictures hangs in the mock server, upstream
+
+- **Check**: `kyubi-matrix`'s tests, run whole in another thread, on a
+  merge with its change; it never landed so.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**: `a_picture_deleted_in_one_room_counts_for_the_other`
+  ran for 19 minutes with one core busy.
+- **Cause**: wiremock 0.6.5 waits for a lock while a scoped mock is
+  dropped, inside one poll. Once tokio's budget for that poll is used
+  up, which takes many syncs in one test, the lock is never given.
+- **Bug**: none in kyubi.
+- **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
+  runs unconstrained, as `tests/pins.rs` does.
+- **Model**: Claude Opus 5.6 in Claude Code.
