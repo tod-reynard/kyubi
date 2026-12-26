@@ -20,11 +20,12 @@
 //! in the first release (the owner's decision of 2026-12-06,
 //! features-and-mscs.md, Threads).
 
-use jiff::civil::Weekday;
+use jiff::civil::{Date, Weekday};
 use jiff::{Timestamp, tz::TimeZone};
 use kyubi_core::layout::PanelId;
 use kyubi_core::levels::{Level, level_marks, total_marks};
 use kyubi_core::membership::offers;
+use kyubi_core::message_search::{Day, Narrowing, Stretch};
 use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge, thread_badge};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
 
@@ -47,6 +48,35 @@ pub(super) fn time_text(ms: u64, zone: &TimeZone) -> Option<String> {
         t.hour(),
         t.minute()
     ))
+}
+
+/// When `day` begins in `zone`, in milliseconds since the Unix epoch: the
+/// first moment after where the zone's clocks skip its midnight, 0 for a day
+/// before the epoch, and `u64::MAX`, which no message has, for a day after
+/// the last that jiff's calendar holds.
+fn day_start(day: Day, zone: &TimeZone) -> u64 {
+    let date = || {
+        let (year, month) = (i16::try_from(day.year).ok()?, i8::try_from(day.month).ok()?);
+        Date::new(year, month, i8::try_from(day.day).ok()?).ok()
+    };
+    date()
+        .and_then(|date| date.to_zoned_datetime(zone.clone()).ok())
+        .map_or(u64::MAX, |start| {
+            u64::try_from(start.timestamp().as_millisecond()).unwrap_or(0)
+        })
+}
+
+/// The moments of the days a search wants (MS-17), in `zone`.
+fn stretch_in(narrowing: &Narrowing, zone: &TimeZone) -> Stretch {
+    Stretch {
+        from: narrowing.first.map(|day| day_start(day, zone)),
+        until: narrowing.end.map(|day| day_start(day, zone)),
+    }
+}
+
+/// [`stretch_in`] in this machine's zone.
+pub(super) fn stretch(narrowing: &Narrowing) -> Stretch {
+    stretch_in(narrowing, &system_zone())
 }
 
 /// The head of a timeline row's label, "sender, time, text", or
@@ -352,9 +382,10 @@ mod tests {
     use jiff::tz::{TimeZone, offset};
     use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
     use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
+    use kyubi_matrix::account::search::narrowed;
 
     use super::super::preset_tests::account_one;
-    use super::{entry_badge, entry_label, entry_marks, row_head_in, time_text};
+    use super::{entry_badge, entry_label, entry_marks, row_head_in, stretch_in, time_text};
 
     /// 2026-12-13 09:05:30.250 UTC.
     const MS: u64 = 1_797_152_730_250;
@@ -375,6 +406,36 @@ mod tests {
             time_text(0, &TimeZone::UTC).as_deref(),
             Some("1970-01-01 00:00")
         );
+    }
+
+    /// The days a search names are this computer's, from their first moment
+    /// to the first of the next, also where its clocks skip midnight.
+    #[test]
+    fn a_searchs_days_begin_when_the_zones_do() {
+        let stretch = |query: &str, zone: &TimeZone| {
+            let stretch = stretch_in(&narrowed(query), zone);
+            (stretch.from, stretch.until)
+        };
+        let utc = TimeZone::UTC;
+        assert_eq!(stretch("tea", &utc), (None, None));
+        let (from, until) = stretch("after:2026-12-12 before:2026-12-14", &utc);
+        assert_eq!(from, Some(1_797_120_000_000));
+        assert_eq!(until, Some(1_797_120_000_000 + 86_400_000));
+        let hour = 3_600_000;
+        let west = TimeZone::fixed(offset(-10));
+        let east = TimeZone::fixed(offset(10));
+        let day = "after:2026-12-12";
+        assert_eq!(stretch(day, &west).0, Some(1_797_120_000_000 + 10 * hour));
+        assert_eq!(stretch(day, &east).0, Some(1_797_120_000_000 - 10 * hour));
+        // Sao Paulo's clocks went from midnight to one on 2015-10-18.
+        let skips = TimeZone::posix("<-03>3<-02>,M10.3.0/0,M2.3.0/0").expect("a zone");
+        assert_eq!(
+            stretch("before:2015-10-18", &skips).1,
+            stretch("before:2015-10-18", &TimeZone::fixed(offset(-3))).1
+        );
+        // Before the epoch, and after the last day there is.
+        assert_eq!(stretch("before:1812", &utc).1, Some(0));
+        assert_eq!(stretch("after:9999", &utc).0, Some(u64::MAX));
     }
 
     #[test]

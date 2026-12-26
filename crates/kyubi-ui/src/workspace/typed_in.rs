@@ -9,12 +9,30 @@
 //! a `y` of it would answer the question. So the command goes on only where
 //! nothing was typed or opened since ([`Workspace::goes_on`]), and its draft
 //! is taken away only once it was carried out ([`Workspace::take_command`]).
+//!
+//! A click or a key in a panel that waits in the same way is a [`Stand`],
+//! taken when the user pressed it and not when a later answer leads to the
+//! next step.
 
-use gpui::{App, Context, Focusable as _, Window};
+use gpui::{App, Context, FocusHandle, Focusable as _, Window};
+use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::mentions::DraftText;
 
 use super::Workspace;
 use super::messages_at::MessagesAt;
+use super::saved_layouts::AskedAt;
+
+/// Where the user was when they pressed something in a panel whose answer
+/// may open a question there.
+#[derive(Clone, Debug)]
+pub(super) struct Stand {
+    /// The panel, with what it showed.
+    pub(super) asked: AskedAt,
+    /// What its composer held, and whether that had the keys.
+    composer: Option<(DraftText, bool)>,
+    /// What had the keys.
+    keys: Option<FocusHandle>,
+}
 
 /// The composer of a command, as it stood when the command ran.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +78,33 @@ impl Workspace {
             && self.messages_at(panel) == Some(typed.at)
             && self.in_composer(typed.at, window, cx) == Some((typed.held.clone(), typed.keys))
             && !self.holds_the_keys()
+            && !self.question_waits(panel.raw())
+    }
+
+    /// Where the user is, for something pressed in `panel` now.
+    pub(super) fn stand(&self, panel: PanelId, window: &Window, cx: &App) -> Stand {
+        Stand {
+            asked: self.asked_at(panel),
+            composer: self.composer_of(panel, window, cx),
+            keys: window.focused(cx),
+        }
+    }
+
+    fn composer_of(&self, panel: PanelId, window: &Window, cx: &App) -> Option<(DraftText, bool)> {
+        self.in_composer(self.messages_at(panel)?, window, cx)
+    }
+
+    /// Whether a question may open where the user pressed something at
+    /// `stand`: they are still there, nothing else waits for an answer, and
+    /// they have not begun to type. The keys are where they were, or with
+    /// the panel itself, which is no text field.
+    pub(super) fn stands(&self, stand: &Stand, window: &Window, cx: &App) -> bool {
+        let panel = stand.asked.at.panel;
+        self.has_the_window()
+            && self.still_asking(stand.asked)
+            && self.composer_of(panel, window, cx) == stand.composer
+            && (window.focused(cx) == stand.keys
+                || self.read_list_keys(window) == Some(panel.raw()))
             && !self.question_waits(panel.raw())
     }
 

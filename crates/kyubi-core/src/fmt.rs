@@ -947,6 +947,38 @@ debug_variants!(crate::keys::System {
     Linux,
 });
 
+// A key binding's condition (KW-1 to KW-6): the systems it names, and the
+// places of its other leaves, whose text the shell keeps.
+impl fmt::Debug for crate::keys::When {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Os { system, is } => f
+                .debug_struct("Os")
+                .field("system", system)
+                .field("is", is)
+                .finish(),
+            Self::Atom(at) => f.debug_tuple("Atom").field(at).finish(),
+            Self::Not(inner) => f.debug_tuple("Not").field(inner).finish(),
+            Self::And(left, right) => f.debug_tuple("And").field(left).field(right).finish(),
+            Self::Or(left, right) => f.debug_tuple("Or").field(left).field(right).finish(),
+            Self::Under(parent, child) => {
+                f.debug_tuple("Under").field(parent).field(child).finish()
+            }
+        }
+    }
+}
+
+impl fmt::Debug for crate::keys::Settled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Always => f.write_str("Always"),
+            Self::Never => f.write_str("Never"),
+            Self::When(when) => f.debug_tuple("When").field(when).finish(),
+            Self::BesideArrow => f.write_str("BesideArrow"),
+        }
+    }
+}
+
 // A chord of a keymap (KT-20 to KT-22): modifiers and a key's name, which
 // are the keymap's own and name nothing of an account.
 impl fmt::Debug for crate::keys::ChordKey {
@@ -2245,6 +2277,9 @@ impl fmt::Debug for crate::settings::CondSet {
             .field("favourite", &self.favourite)
             .field("invite", &self.invite)
             .field("low_priority", &self.low_priority)
+            .field("linux", &self.linux)
+            .field("macos", &self.macos)
+            .field("windows", &self.windows)
             .field("public", &self.public)
             .field("thread", &self.thread)
             .finish()
@@ -2261,6 +2296,7 @@ impl fmt::Debug for crate::settings::Facts {
             .field("low_priority", &self.low_priority)
             .field("favourite", &self.favourite)
             .field("thread", &self.thread)
+            .field("os", &self.os)
             .finish()
     }
 }
@@ -5953,7 +5989,7 @@ impl fmt::Debug for crate::timeline_list::EventOpen {
     }
 }
 
-// What a file gives away (MX-1 to MX-11): kinds, settings, a size and counts.
+// What a file gives away (MX-1 to MX-15): kinds, settings, a size and counts.
 // No value a file holds comes to the core, so none can be written here. The
 // files a queue holds are left out of what it writes.
 debug_variants!(crate::exposure::TraceKind {
@@ -5974,6 +6010,11 @@ debug_variants!(crate::exposure::CheckOwn {
     Fetch
 });
 debug_variants!(crate::exposure::Look { No, Here, Fetch });
+debug_variants!(crate::exposure::End {
+    Arrived,
+    TooLarge,
+    Failed
+});
 debug_variants!(crate::exposure::TagGroup {
     Image,
     Exif,
@@ -5997,6 +6038,30 @@ debug_variants!(crate::exposure::TrackTag {
 impl fmt::Debug for crate::exposure::Checks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Checks").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::exposure::Tried {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::No => f.write_str("No"),
+            Self::Running => f.write_str("Running"),
+            Self::Done => f.write_str("Done"),
+            Self::Failed { check } => f.debug_struct("Failed").field("check", check).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::exposure::Asker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Drawn { newest } => f.debug_struct("Drawn").field("newest", newest).finish(),
+            Self::Older { check, runs } => f
+                .debug_struct("Older")
+                .field("check", check)
+                .field("runs", runs)
+                .finish(),
+        }
     }
 }
 
@@ -6596,6 +6661,78 @@ impl fmt::Debug for crate::message_search::EditSeen {
         f.debug_struct("EditSeen")
             .field("valid", &self.valid)
             .finish_non_exhaustive()
+    }
+}
+
+// Days, moments and what is left of a query (MS-15 to MS-18) are what the user
+// typed, so only what they ask for in general is said.
+impl fmt::Debug for crate::message_search::Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Day").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Period {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Period").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Narrowing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Narrowing")
+            .field("narrows", &self.narrows)
+            .field("first", &self.first.is_some())
+            .field("end", &self.end.is_some())
+            .field("unread", &self.unread)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Account => "Account",
+            Self::Room => "Room",
+        })
+    }
+}
+
+impl fmt::Debug for crate::message_search::Stretch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stretch")
+            .field("from", &self.from.is_some())
+            .field("until", &self.until.is_some())
+            .finish()
+    }
+}
+
+// The results of several accounts (MS-19), as a hit is.
+impl fmt::Debug for crate::message_search::Joined {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Joined")
+            .field("hits", &self.hits)
+            .field("different", &self.different)
+            .finish()
+    }
+}
+
+// How much accounts found (MS-21): counts.
+impl fmt::Debug for crate::message_search::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("found", &self.found)
+            .field("listed", &self.listed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Total {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Total")
+            .field("most", &self.most)
+            .field("exact", &self.exact)
+            .finish()
     }
 }
 
@@ -7484,7 +7621,7 @@ impl fmt::Debug for crate::identity_reset::SaferWays {
     }
 }
 
-// Sending to several rooms (BR-1 to BR-14). The numbers are interned and name
+// Sending to several rooms (BR-1 to BR-15). The numbers are interned and name
 // nothing, but a list of targets ties accounts together: a selection, a plan, a
 // question and a run print how many they hold, never which.
 impl fmt::Debug for crate::broadcast::Target {
@@ -7529,6 +7666,15 @@ impl fmt::Debug for crate::broadcast::TargetFacts {
             .field("may_send_encrypted", &self.may_send_encrypted)
             .field("threads_active", &self.threads_active)
             .field("online", &self.online)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Calls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Calls")
+            .field("people", &self.people)
+            .field("everyone", &self.everyone)
             .finish()
     }
 }
@@ -9299,6 +9445,27 @@ impl fmt::Debug for crate::privacy_audit::devices::Renewed {
     }
 }
 
+// The badge of the log's button (LU-1 to LU-5): counts and a flag.
+impl fmt::Debug for crate::log_badge::LogCounts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogCounts")
+            .field("warnings", &self.warnings)
+            .field("errors", &self.errors)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::log_badge::LogBadge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogBadge")
+            .field("warnings", &self.warnings)
+            .field("errors", &self.errors)
+            .field("count", &self.count)
+            .field("loud", &self.loud)
+            .finish()
+    }
+}
+
 // The taskbar's icon (TB-1 to TB-7): interned rooms, counts and flags.
 debug_variants!(crate::taskbar::BadgeStyle { Number, Dot, Off });
 debug_variants!(crate::taskbar::BadgeProfiles { Active, Shown });
@@ -10100,3 +10267,92 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
             .finish()
     }
 }
+
+// Asking to join (KN-1 to KN-14). A reason is what somebody wrote, so only its
+// length is printed; a watch holds who asked, which nobody needs in a log.
+debug_variants!(crate::knocking::WayIn {
+    Open,
+    Invitation,
+    Waiting,
+    Barred,
+    Ask,
+    Join,
+    Closed
+});
+debug_variants!(crate::knocking::Refusal {
+    AlreadyIn,
+    Invited,
+    AlreadyAsked,
+    Banned,
+    ReasonTooLong
+});
+debug_variants!(crate::knocking::Outcome {
+    LetIn,
+    Joined,
+    TurnedDown,
+    Banned,
+    Withdrawn,
+    Ended
+});
+debug_variants!(crate::knocking::Listing {
+    Hidden,
+    Listed,
+    Told
+});
+debug_variants!(crate::knocking::Stage { Listening, Told });
+
+impl fmt::Debug for crate::knocking::KnockPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KnockPermit")
+            .field("room", &self.room())
+            .field(
+                "reason_chars",
+                &self.reason().map(|reason| reason.chars().count()),
+            )
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::knocking::KnockStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Confirm => f.write_str("Confirm"),
+            Self::Send(permit) => f.debug_tuple("Send").field(permit).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::knocking::Watch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Watch").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::knocking::ShownReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShownReason")
+            .field("chars", &self.text.chars().count())
+            .field("cut", &self.cut)
+            .finish()
+    }
+}
+
+// The message index (MI-1 to MI-8): how much is known of an event, and its
+// kind, which name nothing.
+debug_variants!(crate::message_index::Held {
+    Nothing,
+    Unreadable,
+    Read,
+    Gone
+});
+debug_variants!(crate::message_index::Seen {
+    Unreadable,
+    Read,
+    Gone
+});
+debug_variants!(crate::message_index::Kind {
+    Message,
+    Sticker,
+    Poll
+});

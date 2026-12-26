@@ -222,7 +222,7 @@ fn bytes_of(file: &ReceivedFile) -> Vec<u8> {
     let _gone = std::fs::remove_file(&target);
     assert!(matches!(
         mark,
-        Ok(InternetMark::Set | InternetMark::Unknown)
+        Ok(InternetMark::Set | InternetMark::NoRoom | InternetMark::Unknown)
     ));
     assert_eq!(again, Err(NotSaved::Exists));
     bytes.expect("it is read")
