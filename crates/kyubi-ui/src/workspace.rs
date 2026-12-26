@@ -1240,8 +1240,11 @@ impl Workspace {
         faults.append(&mut missing);
         faults.dedup();
         self.mode = look.mode;
-        if tokens.made.window() != self.tokens.made.window() {
-            window.set_background_appearance(tokens.made.window());
+        // Windows forgets the dark or light form when the system's changes.
+        if tokens.made.is_through() || self.tokens.made.is_through() {
+            tokens
+                .made
+                .draw(window, look.mode == kyubi_core::appearance::ThemeMode::Dark);
         }
         self.tokens = tokens;
         self.tell_theme_faults(faults);

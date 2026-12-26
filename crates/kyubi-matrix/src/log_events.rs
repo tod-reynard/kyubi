@@ -367,6 +367,9 @@ pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
+/// Windows refused to draw anything behind a see-through window, which then
+/// is black there.
+pub const UI_BACKDROP_REFUSED: &str = "ui.backdrop_refused";
 /// A space's child was added or removed under the core's permit; `add`
 /// says which, `ok` whether the SDK's edit succeeded.
 pub const ACCOUNT_SPACE_EDITED: &str = "account.space_edited";
@@ -1069,6 +1072,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: UI_FONTS_NOT_LOADED,
         level: "warn",
         fields: &[("count", "number")],
+    },
+    EventDecl {
+        name: UI_BACKDROP_REFUSED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_AVATAR,

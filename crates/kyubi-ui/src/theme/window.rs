@@ -65,6 +65,48 @@ impl Made {
             Drawn::Blur => WindowBackgroundAppearance::Blurred,
         }
     }
+
+    /// Has `window` drawn so, in its dark or its light form.
+    pub(crate) fn draw(self, window: &mut Window, dark: bool) {
+        #[cfg(windows)]
+        if kyubi_platform::draws_behind() {
+            return backdrop::draw(self.effect, window, dark);
+        }
+        #[cfg(not(windows))]
+        let _windows_only = dark;
+        window.set_background_appearance(self.window());
+    }
+}
+
+/// What lies behind a window on Windows 11, which GPUI 0.3.0 asks for in a
+/// way that shows black (B915).
+#[cfg(windows)]
+mod backdrop {
+    use gpui::{Window, WindowBackgroundAppearance};
+    use kyubi_core::see_through::Drawn;
+    use kyubi_matrix::log_events;
+    use kyubi_platform::Backdrop;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    pub(super) fn draw(effect: Drawn, window: &mut Window, dark: bool) {
+        // GPUI then draws see-through pixels, and sets nothing that
+        // `draw_behind` doesn't set again.
+        let (drawn, behind) = match effect {
+            Drawn::Solid => (WindowBackgroundAppearance::Opaque, Backdrop::Nothing),
+            Drawn::Wallpaper => (
+                WindowBackgroundAppearance::MicaBackdrop,
+                Backdrop::Wallpaper,
+            ),
+            Drawn::Blur => (WindowBackgroundAppearance::MicaBackdrop, Backdrop::Blur),
+        };
+        window.set_background_appearance(drawn);
+        let handle = HasWindowHandle::window_handle(window).ok();
+        if let Some(RawWindowHandle::Win32(raw)) = handle.map(|handle| handle.as_raw())
+            && kyubi_platform::draw_behind(raw.hwnd.get(), behind, dark).is_err()
+        {
+            tracing::warn!(name: log_events::UI_BACKDROP_REFUSED,);
+        }
+    }
 }
 
 impl Tokens {

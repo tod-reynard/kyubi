@@ -1169,7 +1169,8 @@ impl Workspace {
     /// its `active` panel shows, or the theme's accent where it shows none,
     /// or the accent or the text as `appearance.focus_border` says, mixed
     /// into the theme's ordinary border ([`quiet_frame`], D141); nothing for
-    /// a lone centre group or a group in a dock.
+    /// a lone centre group or a group in a dock, which in a see-through
+    /// window is the panel's own ground.
     pub(super) fn group_frame(&self, id: NodeId, active: Option<PanelId>) -> gpui::Hsla {
         let room = active
             .and_then(|panel| self.panel_room(panel))
@@ -1178,6 +1179,11 @@ impl Workspace {
         match self.group_look(id, room) {
             // A card needs an edge.
             Frame::Clear | Frame::Dimmed if shape::gap().is_some() => t.divider,
+            // Nothing else is painted under a frame, and here what lies behind
+            // the window would show there bare (B914).
+            Frame::Clear | Frame::Dimmed if self.is_through() => {
+                active.map_or(t.surface, |panel| self.navigator_ground(panel, t.surface))
+            }
             Frame::Clear | Frame::Dimmed => transparent_black(),
             Frame::Accent => quiet_frame(t, t.accent),
             Frame::Neutral => quiet_frame(t, t.text),

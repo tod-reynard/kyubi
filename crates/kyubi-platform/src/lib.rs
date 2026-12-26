@@ -308,6 +308,36 @@ pub struct WindowLooks {
     pub accent: Option<[u8; 3]>,
 }
 
+/// What Windows draws behind a window.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backdrop {
+    /// Nothing.
+    Nothing,
+    /// The colours of the wallpaper: Mica.
+    Wallpaper,
+    /// What is behind the window, blurred: Acrylic.
+    Blur,
+}
+
+/// Whether [`draw_behind`] does anything: from Windows build 22621.
+#[cfg(windows)]
+#[must_use]
+pub fn draws_behind() -> bool {
+    windows::draws_behind()
+}
+
+/// Has Windows draw `what` behind the window whose `HWND` is `window`, in its
+/// dark or its light form, and nothing where [`draws_behind`] says no.
+///
+/// # Errors
+///
+/// When Windows refuses, as for a window that is gone.
+#[cfg(windows)]
+pub fn draw_behind(window: isize, what: Backdrop, dark: bool) -> io::Result<()> {
+    windows::draw_behind(window, what, dark)
+}
+
 /// What the operating system says of a window's looks. Where a desktop is
 /// asked over its own protocols, which is no call of this crate's, nothing.
 #[must_use]

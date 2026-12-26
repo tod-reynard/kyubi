@@ -154,6 +154,51 @@ pub(crate) fn window_looks() -> crate::WindowLooks {
     }
 }
 
+/// Whether this build of Windows has `DWMWA_SYSTEMBACKDROP_TYPE`.
+pub(crate) fn draws_behind() -> bool {
+    build_number().is_some_and(|build| build >= 22621)
+}
+
+/// Sets what the window manager draws behind a window, and extends the
+/// window's frame under all of it: Windows draws a backdrop only where the
+/// frame is, and GPUI 0.3.0 doesn't extend it (B915).
+#[expect(unsafe_code, reason = "Win32 window backdrop (D35, D1001)")]
+pub(crate) fn draw_behind(window: isize, what: crate::Backdrop, dark: bool) -> io::Result<()> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmExtendFrameIntoClientArea,
+        DwmSetWindowAttribute,
+    };
+    use windows::Win32::UI::Controls::MARGINS;
+
+    if !draws_behind() {
+        return Ok(());
+    }
+    let window = HWND(std::ptr::without_provenance_mut(window.cast_unsigned()));
+    let (kind, margin) = match what {
+        crate::Backdrop::Nothing => (DWMSBT_NONE, 0),
+        crate::Backdrop::Wallpaper => (DWMSBT_MAINWINDOW, -1),
+        crate::Backdrop::Blur => (DWMSBT_TRANSIENTWINDOW, -1),
+    };
+    let margins = MARGINS {
+        cxLeftWidth: margin,
+        cxRightWidth: margin,
+        cyTopHeight: margin,
+        cyBottomHeight: margin,
+    };
+    let set = |name: DWMWINDOWATTRIBUTE, value: i32| {
+        // SAFETY: both attributes used here are four bytes wide, read during
+        // the call from `value`. The call checks the handle.
+        unsafe { DwmSetWindowAttribute(window, name, (&raw const value).cast(), 4) }
+    };
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(dark))?;
+    set(DWMWA_SYSTEMBACKDROP_TYPE, kind.0)?;
+    // SAFETY: `margins` is read during the call, which checks the handle.
+    unsafe { DwmExtendFrameIntoClientArea(window, &raw const margins) }?;
+    Ok(())
+}
+
 /// The build of Windows, such as 22621.
 #[expect(unsafe_code, reason = "the system's version (D35, D1001)")]
 fn build_number() -> Option<u32> {

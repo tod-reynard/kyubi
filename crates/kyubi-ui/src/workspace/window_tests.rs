@@ -182,11 +182,19 @@ fn what_is_behind_shows_where_it_should_and_nowhere_else(cx: &mut TestAppContext
         let (quads, _, scale) = crate::paint::redraw(cx);
         let covered = |x: f32, y: f32| {
             let at = point(px(x), px(y)).scale(scale);
-            let holding = quads
+            let left: f32 = quads
                 .iter()
-                .filter(|q| q.bounds.contains(&at) && q.content_mask.bounds.contains(&at));
-            let left: f32 = holding
-                .map(|q| 1. - q.background.as_solid().map_or(0., |fill| fill.a))
+                .filter(|q| q.bounds.contains(&at) && q.content_mask.bounds.contains(&at))
+                .map(|q| {
+                    let (from, to) = (q.bounds.origin, q.bounds.bottom_right());
+                    let (x, y, w) = (at.x, at.y, &q.border_widths);
+                    let line = x < from.x + w.left
+                        || y < from.y + w.top
+                        || x >= to.x - w.right
+                        || y >= to.y - w.bottom;
+                    let fill = q.background.as_solid().map_or(0., |fill| fill.a);
+                    (1. - fill) * (1. - if line { q.border_color.a } else { 0. })
+                })
                 .product();
             1. - left
         };
@@ -196,6 +204,14 @@ fn what_is_behind_shows_where_it_should_and_nowhere_else(cx: &mut TestAppContext
                 assert!(covered(x, y) > least - 0.01, "{x}, {y}: {}", covered(x, y));
             }
         }
+        // Pixel by pixel across every edge between two parts.
+        let least_on = |along: &dyn Fn(f32) -> f32, to: u16| {
+            (0..to * 2)
+                .map(|at| along(f32::from(at) / 2. + 0.25))
+                .fold(1., f32::min)
+        };
+        assert!(least_on(&|x| covered(x, 300.), 1400) > least - 0.01);
+        assert!(least_on(&|y| covered(150., y), 1000) > least - 0.01);
         let bounds = |name: &'static str, cx: &mut VisualTestContext| {
             cx.debug_bounds(name).expect("it is drawn")
         };
