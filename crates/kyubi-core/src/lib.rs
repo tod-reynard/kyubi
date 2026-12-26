@@ -103,6 +103,10 @@
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
+//! For the index a search looks messages up in: what it holds of an event
+//! however often and in whatever order the event is seen, which edits may
+//! change a message, and which rooms are read again after a crash
+//! ([`message_index`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -287,6 +291,8 @@ pub mod long_message;
 pub mod members;
 
 pub mod message_search;
+
+pub mod message_index;
 
 pub mod message_edit;
 

@@ -67128,3 +67128,60 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: how long the sort takes, which is tested.
 - **Notes**: the ledger's sketch of 2026-12-07 already allowed another
   sort, since MB-5 fixes the answer.
+
+### 2026-12-25, The message index, not verified
+
+- **Component and properties**:
+  [157. The message index](verification.md#157-the-message-index), a new
+  component, MI-1 to MI-8, in a new module, `kyubi-core::message_index`;
+  and MS-12 to MS-14 of
+  [103. Message search](verification.md#103-message-search), `lookups`
+  and `reads_senders`, in a new submodule, `message_search::lookups`.
+  MS-1 to MS-11 are unchanged. Frozen here with a stub for each body.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container, at a reasoning-effort setting of 8), in the session that
+  wrote D890, D891 and the shell; no verus-specifier took part. The
+  proof was tried before the freeze, so the text here is known to be
+  provable.
+
+- **Effort**: the two modules alone gave 8 verified and 13 errors, which
+  are the nine stubs and the four lemmas with empty bodies: each stub
+  fails its contract.
+
+- **Spec review**: audited before the freeze; what it found is in the
+  entry "The message index, verified".
+
+- **Left unverified**: everything, until that entry.
+
+### 2026-12-26, Search in all accounts, specified
+
+- **Component and properties**: MS-15 to MS-21 of
+  [103. Message search](verification.md#103-message-search):
+  `narrowing`, `place_wanted` and `message_wanted` in a new submodule,
+  `message_search::narrowing`, and `joined`, `found_by` and
+  `found_together` in another, `message_search::joined`. MS-1 to MS-14
+  are unchanged. Frozen here with a stub for each body.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container, at a reasoning-effort setting of 8), in the session that
+  wrote D892; no verus-specifier took part. The proof was tried before
+  the freeze, so the text here is known to be provable.
+
+- **Effort**: the two modules alone gave 9 verified and 9 errors: each
+  stub fails its contract, and so do the lemmas with empty bodies.
+
+- **Spec review**: audited before the freeze; what it found is in the
+  entry "Search in all accounts, verified".
+
+- **Left unverified**: everything, until that entry.

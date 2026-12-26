@@ -54,6 +54,7 @@ on that date.
 | [Settings per profile, account and room](settings-scopes.md) | Which scope each setting gets, "All profiles" beneath the profiles, one room's values in a sealed file per account, and presets as a later step; accepted in outline as D145 and D146, Q420 and Q421 answered 2026-12-21 | the safe end for an unreadable file; a preset layer source; safety order of `privacy.attachments.review` | Supersedes D32 for room and space tables; narrows D9; extends D54; relates to Q347 |
 | [Moving to matrix-sdk 0.21](matrix-sdk-0.21.md) | What the bump breaks, what a homeserver would see of it, and which workarounds can go; written 2026-12-23 from the sources, not compiled | None beyond how `Ok(false)` of an identity reset counts (IR-4) | Applies D23; moves the patched SQLite of D630 |
 | [AI agent](ai-agent.md) | Privacy-first in-app AI agent: local Qwen 4, attested TEE/Tinfoil, NanoGPT Private Mode and ZDR, ACP/CLI subscriptions, built-in Exa and stdio MCP, system prompt and skills, right-side dock/split/tab UI, `/ai`, data-minimised obfuscated tools, prompt-injection taint guards, inspectable sealed Monty scripts, fine-grained `Allow`/`Ask`/`Deny` and per-room controls | `kyubi-core::ai_policy`, `kyubi-core::ai_taint`, `kyubi-core::ai_handle`, `kyubi-core::ai_script` (`AI-1`..`AI-22`) | Separate `ai/` workspace (parallels D5); extends D16, D17, D20, D23, D25, D36, D46, D134, D146, D462 |
+| [Search over all past messages](message-search-index.md) | Fetching every room's history in the background, an encrypted full-text index per account, one search across the accounts of the profile, limits on age and disk space, and later finding by meaning on this computer; accepted in outline as D890 on 2026-12-25 | `kyubi-core::message_index` (component 157): index steps in any order, lookups that hide nothing, coverage, fetch order, deletion | Supersedes part of D360; keeps D361; uses D630, D680, D146; upholds D11, D134, D16 |
 | [Local machine translation](machine-translation.md) | Offline-first live language detection (pure-Rust `fasttext-pure-rs` + GlotLID v4-small, zero Java) and local translation (`fxtranslate` Bergamot CPU + optional `Hy-MT3-1.8B/7B`), auto timeline mode with `Show original`, outgoing composer auto-translate + back-check, manual action/menu/`/translate`, viewport-deferred encrypted caching, per-space/room overrides, and explicit opt-in AI Agent LLM backend | `kyubi-core::translate` (`TR-1`..`TR-16`): pre-clean, known-language skip, spoiler isolation, remote/auto opt-in gates, URL-injection guard | Shares `ai/` workspace (`kyubi-ai-host`); enforces D16 item 9 (no sender-triggered cloud egress), D23 clean wire, D146 `rooms.enc`, D462, D630 |
 
 ## Reading order and connections
@@ -97,5 +98,8 @@ on that date.
   (**Settings per profile, account and room**), tracks model pack
   downloads in the **Background tasks view**, and keeps on-disk caches
   inside the D630 encrypted SQLite store (**On-device data security**).
+- **Search over all past messages** runs its fetching in the
+  **Background tasks view** and would run its language model in the
+  helper process of the **AI agent** plan.
 - Every open tracking entry lives in
   [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).

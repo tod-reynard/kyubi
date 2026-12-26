@@ -5,7 +5,7 @@
 //! D361).
 //!
 //! Component 103 of [verification.md](../../../docs/verification.md),
-//! properties MS-1 to MS-11.
+//! properties MS-1 to MS-21.
 //!
 //! [`message_found`] decides over one message at a time, so that the shell
 //! never holds a whole account's messages for it. The query is split into
@@ -21,8 +21,27 @@
 //! show. [`standing_edit`] says which edit of a message is searched, and
 //! [`loads_on`] whether a search asks the homeserver for one more page of a
 //! room's older messages.
+//!
+//! The messages are looked up in an index before they are decided over
+//! (D890): [`lookups`] names what every message a query finds must hold, and
+//! [`reads_senders`] says whether the query asks who sent a message at all.
+//!
+//! What a query says of where and when to look is read first (D892):
+//! [`narrowing`] takes it out of the query, [`place_wanted`] and
+//! [`message_wanted`] decide by it. The answers of several accounts become
+//! one list with [`joined`], [`found_by`] and [`found_together`].
 use vstd::prelude::*;
 use vstd::slice::slice_subrange;
+
+mod joined;
+mod lookups;
+mod narrowing;
+
+pub use joined::{Joined, Tally, Total, found_by, found_together, joined};
+pub use lookups::{lookups, reads_senders};
+pub use narrowing::{
+    Day, Narrowing, Period, Place, Stretch, message_wanted, narrowing, place_wanted,
+};
 
 verus! {
 
@@ -223,10 +242,10 @@ pub struct Span {
 /// An edit of a message, as the account holds it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct EditSeen {
-    /// Whether the edit may change the message at all: matrix-sdk's
-    /// `check_validity_of_replacement_events` accepts it against its original
-    /// (the same sender, the same type, encrypted if the message is, and the
-    /// rest of Matrix's rules), and its `m.new_content` parses as a message.
+    /// Whether the edit may change the message at all, as
+    /// [`edit_may_change`](crate::message_index::edit_may_change) decides:
+    /// the same sender, the same kind, encrypted if the message is, and an
+    /// `m.new_content` that parses as a message.
     pub valid: bool,
     /// When the edit was sent, as its event says.
     pub time: u64,
