@@ -10,6 +10,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use emojis::Emoji;
 use gpui::SharedString;
@@ -46,6 +47,10 @@ pub(super) struct Search<'a> {
 /// ones, the length of its name, and Unicode's before a custom one.
 type Place = (Reverse<bool>, usize, usize, bool);
 
+/// What finds an entry, and what it is: its place among equals, its name and
+/// its other text, and the emoji.
+type Entry = (Place, (Vec<u32>, Vec<u32>), Found);
+
 impl Search<'_> {
     /// What `query` finds, the best first and each emoji once, with whether
     /// it is near what was typed: near enough for `enter` to take it.
@@ -63,7 +68,7 @@ impl Search<'_> {
             let used = used.get(key).copied().unwrap_or(usize::MAX);
             (Reverse(whole), used, name.len(), custom)
         };
-        let mut entries: Vec<(Place, (Vec<u32>, Vec<u32>), Found)> = Vec::new();
+        let mut entries: Vec<Entry> = Vec::new();
         if self.unicode {
             for (name, words, emoji) in emoji_table::entries() {
                 if !self.words && emoji.shortcode().is_none() {
@@ -143,7 +148,7 @@ impl Workspace {
         for key in most.into_iter().flatten() {
             let key = match unicode_emoji(key) {
                 Some(emoji) => toned(emoji, 0).as_str().into(),
-                None => SharedString::from(key.clone()),
+                None => SharedString::from(Arc::clone(key)),
             };
             if !used.contains(&key) {
                 used.push(key);
