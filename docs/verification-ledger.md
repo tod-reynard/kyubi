@@ -53546,6 +53546,634 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
 
+### 2026-12-23, Reading a room, not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), a new
+  component, RR-1 to RR-11, in a new module, `kyubi-core::reading`
+  (`opening_step` and the methods of `Reading`), for
+  [D520 and D521](architecture.md#decision-records). Specified and
+  frozen with stub bodies in the commit that adds this entry; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D520 and D521
+  and builds the shell (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `reading.rs` 1,216 lines, 862 without blank and comment
+  lines: 33 specification functions, nine lemmas with empty bodies and
+  fourteen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The first run on the module was well formed. The whole
+  crate with `--no-cheating` and `--check-toolchain`: 7,588 verified and
+  23 errors, all postconditions of the fourteen stubs and the nine
+  lemmas. Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and the
+  API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as section 119 lists them: for each function
+  literal clauses over the rows, with the numbers 10 and 32, beside the
+  equality with its specification function; the relations
+  `lemma_rr2_it_lands_at_the_line`,
+  `lemma_rr4_the_same_receipt_starts_over_once`,
+  `lemma_rr5_found_is_opened`, `lemma_rr7_an_arrival_counts_once`,
+  `lemma_rr8_it_leads_somewhere_while_it_counts` and
+  `lemma_rr9_a_jump_is_gone_back`; and the values of
+  `lemma_rr2_in_values`, `lemma_rr6_in_values` and
+  `lemma_rr9_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  against Verus but the stubs. Misreadings, applied to the specification
+  function and the body together: (1) RR-1, an own message is new: every
+  literal clause that reads `spec_unread`, and the values; (2) RR-1, the
+  receipt's own row is new: the same; (3) RR-1, a change of topic is
+  new, or a poll is not: the same; (4) RR-1, a key no row has makes
+  every row new, or `Never` does: the clauses on `Land` and the line;
+  (5) RR-2, eleven pages, or nine: the clause on `Older`; (6) RR-2,
+  `Earlier` lands on the first loaded row once the search ended: the
+  clause on `Land`, and `lemma_rr2_it_lands_at_the_line`; (7) RR-3, with
+  `Never` the receipt stays nowhere: the clause on the receipt's place;
+  (8) RR-3, `Earlier` gets a line over the first loaded new row: the
+  clause on the line; (9) RR-4, any new row after the receipt starts the
+  reader over, whatever the line: the clause for a loaded row, and
+  `lemma_rr4_the_same_receipt_starts_over_once`; (10) RR-4, `Earlier`
+  starts over each time: the clause for it, and the same lemma; (11)
+  RR-4, `Earlier` never does, or does while the held row is loaded: the
+  clause for it, and two values; (12) RR-4, starting over forgets the
+  places to go back to: the relation with `old`'s places in the clause
+  on `spec_start`; a mutant of the call and not of that function; (13)
+  RR-5, `found` sets the place for a key no row has, or where it was
+  known: the two clauses on no change; (14) RR-5, `found` clears what
+  was seen: the clauses on the rest; (15) RR-6, the newest new row on
+  screen always takes the place, so it goes back on scrolling up: the
+  clause that it never does, and a value; (16) RR-6, a mention is seen
+  only when it is new, or only the last one on screen is: the clause on
+  the mentions; (17) RR-7, `first` shows while its row is on screen, or
+  not with `Earlier`: the clause on `first`, and a value; (18) RR-7,
+  `newest` only for a message of somebody else: the clause on it; (19)
+  RR-7, `new` leaves out what was seen, or counts what is on screen: its
+  clause, the lemma on arrivals and the values; (20) RR-8, a mention on
+  screen counts, or one of the account's own: the clauses on `mentions`,
+  and the values; (21) RR-8, the next mention is always the first of
+  all, or none where none is below: the clauses of `next_mention`, and
+  the values; (22) RR-9, a place on screen is gone back to: the clause
+  on `spec_below`, and a value; (23) RR-9, the places passed over stay:
+  the clause that the row is that of the first place not kept; (24)
+  RR-9, without an answer the places are forgotten: the clause on
+  `None`; (25) RR-9, 31 places or 33, or the newest goes: the clauses of
+  `left`, and `lemma_rr9_a_jump_is_gone_back`; (26) RR-10, the pairs
+  applied one after another: `spec_renames`, and the values of an
+  exchange; (27) RR-10, a key no pair has is dropped: the same clauses.
+  Slips, the body alone: (28) `<=` for `<` at `screen.end`; (29) an
+  index past the end where `screen.end` is behind the rows; (30) the
+  search for the last place that begins at the front; (31) the mentions
+  not carried; (32) `line` or `reached` left as they were by
+  `read_again`.
+
+- **Second check**: missing. `kyubi-ui` is the crate that owes it, from
+  D520, D521, ui-and-keyboard.md and the prose of RR-1 to RR-11, by an
+  author of neither Verus role who has not read the specification
+  functions (D77). Neither its row in *Property tests in the shell* nor
+  its `TODO.md` item is there yet: both belong to the session that
+  builds the shell.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520, D521,
+  ui-and-keyboard.md and the brief of the session that wrote them. A
+  script outside the tree, not committed, held a transcription of the
+  specification functions against one of the literal clauses, over
+  120,000 random cases of up to five rows and five keys, repeated ones
+  and places past the end among them: the literal clauses, the six
+  relations and all values hold, and each of four misreadings, (1), (2),
+  (9) with (10), and (15), breaks a literal clause. It is the
+  specifier's own and no second check. Two rules of the brief were
+  changed or settled: read again, a receipt starts the reader over only
+  for another line, and `Earlier` only once and while no row has the key
+  held; section 119 says why (readings 1 and 2). Not on the high-stakes
+  list. Not audited yet (D89), and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `spec_first` recurses from the front and
+  `spec_last` and `spec_count` from the back, so a loop from the front
+  carries `spec_first(p, from, end) == spec_first(p, at, end)` and
+  `n == spec_count(p, from, at)`, and one from the back the like for
+  `spec_last`. Three lemmas on them, over any `spec_fn`, should serve
+  every function: `None` exactly where nothing is picked, and else the
+  first, or the last; and a count is 0 exactly where nothing is picked,
+  and no more than its places. One lemma ties `spec_place` to
+  `spec_stands`, and one `spec_new` to `spec_unread`. Two predicates
+  that agree on a stretch give the same count and the same first place
+  there; that is what the lemma on arrivals and that on the same receipt
+  need, for `rows + more`. The set of mentions is an `ISet` made from
+  the held vector, so its order and its repeats are free.
+
+### 2026-12-23, Reading a room (frozen again after its audit), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13 (RR-12 and RR-13 are new), in `kyubi-core::reading` (`entry` and
+  the methods of `Reading`). The second freeze of the spec whose first
+  is the entry "Reading a room, not verified" of this date (commit
+  `05ff4da4`), after the verus-auditor's review of it (D89) and with
+  D520 and D521 completed for what it found. Stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The audit, `claude-fable-5-2`, as the verus-auditor. No switch
+  of model; no subagent was started.
+
+- **Size**: `reading.rs` 1,886 lines, 1,352 without blank and comment
+  lines: 53 specification functions, twelve lemmas with empty bodies and
+  seventeen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. One run failed on syntax (`matches` with `&&` to the right
+  of `||`); the next was well formed. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 7,595 verified and 27 errors,
+  all postconditions of this module: of the seventeen stubs and of ten
+  lemmas. The other two, `lemma_rr2_no_landing_after_the_reader_acted`
+  and `lemma_rr4_the_same_receipt_starts_over_once`, verify with their
+  empty bodies. Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and
+  the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as section 119 lists them, for each property.
+  New are `spec_searched`, the table of the search in literal terms;
+  `lemma_rr2_ten_pages_at_most`, over any sequence of steps;
+  `lemma_rr2_no_landing_after_the_reader_acted`; and
+  `lemma_rr4_what_comes_after_a_moved_receipt`. The two lemmas that
+  verify already only unfold definitions, and their properties are
+  carried by the literal clauses of `look` and `read_again`.
+
+- **Mutants**: planned for the independent mutation pass (D84), against
+  the proved module. Those marked T were tried in the transcription
+  named under *Spec review*, applied to the specification functions
+  alone, and each breaks at least one literal clause, named here first.
+  Misreadings: (1, T) RR-1, an own message is new: every clause that
+  reads `spec_unread`; (2, T) RR-1, the mark's own row is new: the same;
+  (3) RR-1, a change of topic is new, or a poll is not: the same; (4, T)
+  RR-1, a mark whose row has gone makes nothing new, as the first freeze
+  had it: the same, and a value; (5, T) RR-1, without a mark every row
+  is new: the same; (6, T) RR-2, eleven pages: `spec_searched`, and
+  `lemma_rr2_ten_pages_at_most`; (7, T) RR-2, the pages asked for are
+  not counted: the same two; (8, T) RR-2, a page is asked for while one
+  is out: `spec_searched`; (9, T) RR-2, a page that failed or reached
+  the start does not end the search: `spec_searched`; (10, T) RR-2, a
+  search given up lands on the first loaded new row: `spec_searched`,
+  and `lemma_rr2_it_lands_at_the_line`; (11, T) RR-2, a receipt named at
+  a row that is not there ends the search: the same; (12, T) RR-2, a
+  mark found after the reader acted still lands: the clause of `look` on
+  a settled room; (13, T) RR-3, nothing stands for a missing receipt:
+  `spec_fresh`; (14, T) RR-3, a line while the mark is not loaded:
+  `spec_line_over`; (15, T) RR-3, a room opened for a message lands: the
+  clause of `opened`; (16, T) RR-4, the line and not the event decides,
+  as the first freeze had it: the clauses of `read_again`, and
+  `lemma_rr4_the_same_receipt_starts_over_once`; (17, T) RR-4, the same
+  receipt starts over each time: the same; (18, T) RR-4, a receipt with
+  nothing new after it is held from then on: the clause that nothing
+  changes, and `lemma_rr4_what_comes_after_a_moved_receipt`; (19, T)
+  RR-4, a search begun by `read_again` lands: `spec_searched` with
+  `lands` false; (20, T) RR-4, starting over forgets the places to go
+  back to: the clause on `jumps`; (21, T) RR-5, the line is drawn anew
+  although the mark was loaded: the clause of `look` on the line; (22,
+  T) RR-5, a mark that is found takes back what was reached: the clause
+  on the rest; (23, T) RR-6, rows drawn while the room looks count as
+  seen: the clause on it; (24, T) RR-6, the newest new row goes back on
+  scrolling up: the clause that it never does; (25) RR-6, a mention is
+  seen only when it is new: the clause on the mentions; (26, T) RR-7,
+  `first` shows while the room looks: its clause; (27, T) RR-7, a change
+  of topic below counts as the newest message: `spec_message_below`;
+  (28) RR-7, `new` leaves out what was seen, or counts what is on
+  screen: its clause and the lemma on arrivals; (29) RR-8, a mention on
+  screen counts; the next one is always the first of all: the clauses of
+  `buttons` and `next_mention`; (30, T) RR-9, a jump down is noted: the
+  clause that no other is; (31, T) RR-9, a jump made from none is noted
+  at the highest row on screen: `spec_made_from`; (32, T) RR-9, a row
+  that is not loaded leaves the jump without an origin: the same; (33,
+  T) RR-9, the newest message on screen forgets nothing: the clause of
+  `drawn` on `jumps`; (34) RR-9, a place on screen is gone back to:
+  `spec_below`; (35) RR-10, the pairs applied one after another:
+  `spec_renames`; (36) RR-12, a tab that stood elsewhere opens, or one
+  that stood at its newest message does not: the cases of `entry`; (37)
+  RR-13, a panel counts as showing its newest message while the room
+  looks: its clause. Slips, the body alone: (38) `<=` for `<` at
+  `screen.end`; (39) an index past the end where `screen.end` is behind
+  the rows; (40) `out` left as it was by an answered page; (41) `event`
+  not set by `read_again` where it starts over; (42) the mentions kept
+  in order but not when they are carried; (43) `jumped` that leaves the
+  search running.
+
+- **Second check**: missing, as the first entry says: from D520, D521,
+  ui-and-keyboard.md and the prose of RR-1 to RR-13, in `kyubi-ui`, by
+  an author of neither Verus role (D77). Its row in
+  *Property tests in the shell* and its `TODO.md` item belong to the
+  session that builds the shell and are not there yet.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor's findings on the first freeze, and
+  the answers. (1) A receipt that is not loaded had no identity, so a
+  second one never started the reader over, and a redacted first new row
+  did so with the same receipt: `ReadUpTo` carries the receipt's event,
+  which decides (RR-4). (2) A held row that is not among the rows made
+  nothing new: it makes all of them new (RR-1), and at opening it is
+  waited for (RR-2). (3) The search was in no contract: it is the state
+  `Opening`, with RR-2 and RR-13 and the steps `opened`, `look`,
+  `read_again` and `acted`. (4) `new` is counted from the newest new row
+  seen: kept, as D521 now says; the comment on the field says so. (5)
+  Settled by (1). (6) The row the SDK draws the receipt at may stand
+  before the receipt's own: a matter of the shell, whose duty in section
+  119 is corrected. (7) Going back left choices to the shell: `jumped`
+  takes the rows, the screen and both ends of the jump and notes only
+  one that goes up; `spec_newest_below` is what the button, the
+  forgetting and `stays_on_send` go by; `at_newest` is gone. (8), (9)
+  What arrives while the room is on screen gets no line, and a receipt
+  moved by another device moves it: no change, as D520 now says. The
+  specifier settled for itself that the receipt held does not advance
+  where nothing is new after it (reading 1), and set `entry` apart.
+
+  A script outside the tree, not committed, held a transcription of the
+  specification functions against one of the literal clauses, over
+  450,000 random cases of up to five rows and five keys, repeated ones,
+  receipts out of step and places past the end among them, with the
+  relations and all values. It found one contradiction, in a room
+  without a receipt whose newest row has the key of an earlier one,
+  where the specification function landed and the literal clauses did
+  not: a room without a receipt now has no line and never lands,
+  whatever the keys. After that all hold. It is the specifier's own and
+  no second check. Not on the high-stakes list. This freeze is not
+  audited, and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover, beside those of the first entry. The
+  private fields may get a type invariant for the order of `mentions`,
+  which the view does not show (section 119, *Cost*). `spec_mark` does
+  not depend on the rows but for a missing receipt. `spec_asks` recurses
+  over the steps from the front, so its lemma is one induction, with
+  `spec_look` unfolded once.
+
+### 2026-12-23, Reading a room (frozen a third time, two cases of RR-4), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-4 of
+  RR-1 to RR-13, in `kyubi-core::reading` (`read_again`). The third
+  freeze of the spec, after commit `9786040`, for two sentences added to
+  [D520](architecture.md#decision-records) in commit `13c7fcf`: a room
+  without a line gets one at the next focus, and a receipt that moved to
+  an event that is not loaded is not looked for while the event it stood
+  on before is loaded. No signature, no other contract and no body
+  changed. Stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `reading.rs` 2,031 lines, 1,455 without blank and comment
+  lines: 55 specification functions, fourteen lemmas with empty bodies
+  and seventeen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The first run was well formed. On the module alone: 15
+  verified and 30 errors, all postconditions: of the seventeen stubs and
+  of thirteen lemmas. `lemma_rr2_no_landing_after_the_reader_acted`
+  verifies with its empty body, and
+  `lemma_rr4_the_same_receipt_starts_over_once` does not any more. The
+  whole crate was not run. Clippy with warnings denied, rustdoc,
+  verusfmt 0.7.4 and the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: for RR-4, as section 119 lists them. New are
+  `spec_held_there` in the literal clauses, the clause on a reader with
+  a line, `lemma_rr4_a_room_without_a_line_gets_one` and
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`.
+  `lemma_rr4_the_same_receipt_starts_over_once` now also speaks of the
+  reader whose search has ended.
+  `lemma_rr4_what_comes_after_a_moved_receipt` was false for a receipt
+  ahead of the rows and leaves that case out. One value of
+  `lemma_rr2_in_values` turned round (a reader on a loaded row and a
+  receipt that is not), and thirteen are new.
+
+- **Mutants**: planned beside those of the second entry, of which (16),
+  (17), (18) and (20) are read against the new clauses. All were tried
+  in the transcription, applied to the specification functions alone,
+  and each breaks a literal clause or a lemma, named here first.
+  Misreadings: (44) RR-4, a receipt ahead of the rows is looked for all
+  the same, as the second freeze had it: the clause for `Earlier`, and
+  the lemma on it; (45) it is held from then on: the same two; (46) none
+  that is not loaded is looked for after a loaded one, also where the
+  held row has gone: the clause for `Earlier`, and a value; (47) the row
+  that stands for a missing receipt counts as a held one: the same; (48)
+  the same receipt never draws a line, as the second freeze had it: the
+  clause for `Row`, and `lemma_rr4_a_room_without_a_line_gets_one`; (49)
+  without a line the same receipt starts over also where it is not
+  loaded, and so asks for ten pages at each focus: the clause for
+  `Earlier`, and `lemma_rr4_the_same_receipt_starts_over_once`; (50) it
+  does also where the mark was not loaded, and takes back what was seen
+  or gone to: the clause for `Row`, and the same lemma; (51) a line
+  whose row has gone counts as none: the clause on a reader with a line,
+  and the same lemma. Slip, the body alone: (52) `line` tested after it
+  was drawn anew.
+
+- **Second check**: missing, as the entries before say, and by an author
+  of neither Verus role (D77). It owes the two cases as well: a room
+  left with nothing new and refocused after a message came, and a
+  receipt of another device that is ahead of the loaded messages.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520 as completed.
+  The brief asked that the same receipt start over wherever no line is
+  held. The spec has it only where the receipt's row and the mark's are
+  loaded (reading 2): D520 looks again only for a receipt that has
+  moved, and otherwise each focus of a room whose search was given up
+  would ask for ten pages more and bring back a button that went away. A
+  first receipt after none, and one where the held row has gone, are
+  looked for as before (reading 5). The lemmas of RR-4 were changed as
+  said above; RR-12 has no lemma, and its five cases stand. The script
+  outside the tree, not committed, was changed in the same places and
+  held against the literal clauses, the lemmas and the values over
+  480,000 random cases: all hold, and all 37 misreadings, eight of them
+  new, break something. It is the specifier's own and no second check.
+  Not on the high-stakes list. Neither this freeze nor the second is
+  audited, and none is reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `spec_holds` is `spec_held_there` once
+  `spec_place` is tied to the rows. After a start over with `lands`
+  false, either the room looks or there is a line, which is the first
+  half of `lemma_rr4_the_same_receipt_starts_over_once`; the second is
+  that `Mark::Before` is never loaded.
+
+- **Second audit** (verus-auditor, 2026-12-23, of the third freeze): no
+  clause found wrong, and four remarks. Two are settled before the
+  proof. Nothing told the shell which event the receipt held stands on,
+  so the button had nowhere to lead once the receipt had moved: `held`
+  says it, and section 119 has the shell look for that event. A room
+  without a receipt opened before its rows had nothing new ever after:
+  the shell opens with rows only. Two stay as they are: the same receipt
+  with a row that a gap took away begins no search, and a line drawn for
+  the same receipt forgets which rows were seen.
+
+### 2026-12-23, Reading a room, verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13, in `kyubi-core::reading`, against the spec frozen in
+  `995b7010`. Proved: the whole contracts of the eighteen exec functions
+  and the fourteen property lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the three entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `git diff --numstat` gives 1,704 lines added to `reading.rs`
+  and 40 removed, all of these the stubs' bodies and two `use` lines.
+  Without blank and comment lines the bodies of the exec functions, 26
+  private helpers among them, are about 530 lines; the hints and
+  invariants in them and all proof functions, the frozen lemmas'
+  statements included, about 1,310: a ratio of 2.5. Contracts (about
+  430) and specification functions (about 620, nearly all frozen) are
+  not counted. Counted by a script over the formatted source.
+
+- **Effort**: one session of about half an hour, in a disposable cloud
+  container, where Verus ran locally. The module was verified outside
+  the crate, with the `verus` binary on a root file that holds copies of
+  the items it imports, in about 10 s a run, against 1 min 47 s for a
+  focused run in the crate. Bodies and lemmas were written at once, and
+  the module went through at the seventh run. The six that failed:
+  - one stopped before the solver: a field of a type with a type
+    invariant cannot be passed by `&mut` to a function that may unwind;
+  - one with 22 failing functions and loops: the bound of a slice's
+    length not in reach (`rows@.len() == rows.len()`), facts from before
+    a loop needed at a `return` inside it, and lemmas not called;
+  - three with eleven, nine and four: `spec_moved` (below), closures
+    over `was.mark` where the specification has `was@.mark`, triggers
+    not named, and the three lemmas in values, not yet written;
+  - one with two, the lemmas of RR-6 and RR-9 in values, not yet
+    written.
+
+  A scripted trim, seven rounds in two minutes with up to three variants
+  side by side, took out 32 of the hints, and two lemmas fell away with
+  them. The final module: 109 verified, 0 errors, 16.7 million rlimit
+  units, of which `lemma_example` takes 4.5 million and `drawn` 2.2
+  million; 6.3 s in the solver. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,688 verified, 0 errors, in 6 min 52 s. `scripts/verus-api-check.py`:
+  0 findings. The plain build, `cargo test -p kyubi-core --locked` (the
+  crate holds no test), rustdoc and clippy with all targets, warnings
+  denied, and `verusfmt --check` 0.7.4 are clean. Not run on CI for this
+  entry.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer.
+
+- **Second statements**: as section 119 lists them; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  three entries above stand as the specifier wrote them.
+
+- **Second check**: missing, as the entries above say.
+
+- **Human help**: none. The specifier's notes named the three lemmas on
+  `spec_first`, `spec_last` and `spec_count` and the two that tie places
+  and new rows to the literal clauses; the proof follows them.
+
+- **Unsupported features met**: the `&mut` borrow of a field above. The
+  field is swapped out with `core::mem::swap`, changed and assigned.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audits are in the entries above. The prover
+  changed no specification function, `requires`, `ensures`, lemma
+  statement or public signature, found no statement false or unprovable,
+  and noticed no slip or misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell reads
+  for the arguments and does with the answers, as section 119's
+  *Not proved* says.
+
+- **Notes**: the plan of the proof.
+  - The type invariant of `Reading`: the keys of the mentions seen stand
+    in ascending order, each once, and there are 32 places to go back to
+    at most. `find` looks a key up by halves and `add` keeps the order,
+    also in `carried`.
+  - Each exec function proves only the equality with its specification
+    function. One lemma for each specification function gives the
+    literal clauses (`lemma_sought`, `lemma_drawn`, `lemma_new_below`,
+    `lemma_mentions`, `lemma_back`, `lemma_origin`, `lemma_moved`).
+  - `after_mark` turns a mark into the first place a row may be new at,
+    so that a loop asks no more than `i >= from`.
+  - A lemma that reads a closure of a closed specification function
+    writes the same closure again, and Verus took the two for one term,
+    but for `spec_moved`, whose closure compares a field of a tuple.
+    There the closure comes from a private specification function with
+    the same arguments (`spec_names`).
+  - The values rest on one lemma, `lemma_example`, about any stretch of
+    `spec_example` and any mark. It is the module's heaviest.
+
+### 2026-12-23, Reading a room (frozen a fourth time, after its property test), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-3, RR-5
+  and RR-7 of RR-1 to RR-13, in `kyubi-core::reading`. The fourth freeze
+  of the spec, after the proof of the third (the entry before this one),
+  for bug B527, which the independent property test found: the spec
+  contradicted D520. No signature and no exec body changed. The proof is
+  open.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: 121 lines added to `reading.rs` and 31 removed: two
+  specification functions changed (`spec_mark`, `spec_first_shown`), one
+  literal predicate (`spec_fresh`), two clauses of `buttons`, three
+  lemma statements, and one new lemma with an empty body.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. On the module: 100 verified and 10 functions failing, all
+  postconditions: `mark_of`, `read_again`, `buttons`, `lemma_sought`,
+  `lemma_rr4_what_comes_after_a_moved_receipt`,
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`,
+  `lemma_rr5_found_is_opened`,
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`,
+  `lemma_rr2_in_values` and `lemma_rr6_in_values`. The whole crate was
+  not run, and neither were clippy and rustdoc. verusfmt passed.
+
+- **Exec bugs a failed proof exposed**: none. The bug was in the spec,
+  which the proved code followed.
+
+- **Second statements**: as section 119 lists them. New are
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`, which goes
+  through B527 step by step and names the line by the first unread row
+  and not by `spec_line`; the clause of `buttons` that `first` has a
+  line or a held event; and values in `lemma_rr2_in_values` and
+  `lemma_rr6_in_values`. `lemma_rr5_found_is_opened` now also speaks of
+  a receipt that was named before its row came, and
+  `lemma_rr4_the_same_receipt_starts_over_once` leaves that case out no
+  longer: its old exception was the bug seen from the other side.
+
+- **Mutants**: planned beside those of the second and third entries, for
+  the independent mutation pass (D84). Misreadings: (53) RR-3, a receipt
+  named at a row that has not come sets the mark on that row, as the
+  third freeze had it: `spec_fresh`, both lemmas of RR-5,
+  `lemma_rr4_the_same_receipt_starts_over_once`, and a value; (54) RR-7,
+  `first` shows wherever the mark's row is not loaded, as the third
+  freeze had it: the two clauses of `buttons`, and a value; (55) RR-7,
+  `first` needs a held event and a line: the clause of `buttons`, and
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`. Slip, the body
+  alone: (56) the mark's row looked up among the rows from `from` on, or
+  not at all, in `mark_of`. (53) and (54) were applied together to the
+  specification functions and the bodies of the scratch proof named
+  under *Spec review*: seven functions failed, `lemma_sought`, `buttons`
+  and five of the lemmas in this entry.
+
+- **Second check**: exists: `kyubi-ui`'s `reading_tests`, which found
+  the bug. Its model shows `first` also where the row that stood for a
+  missing receipt has gone, which RR-7 no longer has; its author is to
+  settle that from D521.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520 and D521. The
+  tester's trial fix was taken: the state for "not loaded" exists
+  (`Mark::Before`), and `awaits_mark`, RR-4 and RR-5 are right for it as
+  they stand. Drawing the line in `look` wherever there is none was
+  rejected: it would give a line to what arrives while the reader
+  watches, and `awaits_mark` would still have told the shell not to call
+  `look`. RR-1 and RR-2 say the same as before for every state in which
+  the row is not loaded. In case (b) of RR-4 a row that came unnoticed
+  no longer starts the reader over, which took back what was seen; it
+  brings the line by RR-5 (reading 18). A mark whose row a gap took away
+  keeps its key, as before (reading 19). That the contracts can be met
+  and every lemma is true was checked with a scratch proof outside the
+  tree, not committed, with changed bodies of `mark_of` and `buttons`:
+  110 verified, 0 errors. Not on the high-stakes list. This freeze is
+  not audited (D89), and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the ten functions above, the verus-prover's; what
+  section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `mark_of` has to look the key up, and
+  `start` and the callers of `first_new` each call it, so the table
+  under *Cost* holds only if its answer is passed on. In `read_again`
+  and the lemma on a receipt ahead, the literal clauses speak of
+  `Mark::Row(key)` where the specification function has `Mark::Before`:
+  without the row, both make the same rows unread, which has to be
+  asserted for each row. The other lemmas need `lemma_place` for the key
+  that was named, and the values the stretches 0 to 5, 0 to 4 and 5 to 9
+  of `lemma_example`.
+
 ### 2026-12-23, Notification levels, not verified
 
 - **Component and properties**:
@@ -62211,6 +62839,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   counts how many bytes agree, so one count answers for the mark and for
   the letters.
 
+### 2026-12-23, Reading a room (the fourth freeze), verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13, in `kyubi-core::reading`, against the spec frozen a fourth time
+  in `848ed6ce` for bug B527 (the entry "Reading a room (frozen a fourth
+  time, after its property test), not verified" of this date). Proved:
+  all of it, the ten functions that entry left open among them. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry named above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. It started from the
+    specifier's scratch proof (`claude-opus-5-6`). No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `git diff --numstat` gives 89 lines added to `reading.rs`
+  and 5 removed: about 12 in the bodies of `mark_of`, `start` and
+  `buttons`, the rest proof, 31 of them a new private lemma. The whole
+  module was not counted again (2.5 proof lines to one of code in the
+  entry "Reading a room, verified").
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The scratch proof verified as it was (110 verified). Two
+  focused runs then failed, with two and three functions, each because a
+  hint had been taken out that the proof needs: in `read_again`, that
+  `Mark::Row(key)` and `Mark::Before` make the same rows unread where
+  the row is not loaded, with both terms as triggers; in
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`, the place of
+  the key among the early rows and which rows are on screen; in
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`, the first new
+  row after `Mark::Before`. Seven other hints went. The module: 111
+  verified, 0 errors, about 2 minutes a run. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,223 verified, 0 errors. `scripts/verus-api-check.py`: 0 findings.
+  `verusfmt` 0.7.4 changes nothing. The plain build, clippy, rustdoc and
+  the shell's tests were not run for this entry.
+
+- **Exec bugs a failed proof exposed**: none. The bodies of `mark_of`
+  and `buttons` followed the third freeze, and had to change with the
+  spec; the bug (B527) was found by a test.
+
+- **Second statements**: as section 119 lists them; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  entries above stand as the specifier wrote them.
+
+- **Second check**: exists: `kyubi-ui`'s `reading_tests`, as the entry
+  named above says. Not run against this body here.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited after the fourth freeze (D89) with nothing to
+  change, as the session that gave this task reports. The prover changed
+  no specification function, `requires`, `ensures`, lemma statement or
+  signature, found none false or unprovable, and noticed no slip or
+  misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 119 lists under *Not proved*.
+
+- **Notes**:
+  - `start` reads from what `first_new` found whether the receipt's row
+    is loaded, and does not look it up again. So `opened` and `look`
+    make two passes and `read_again` three, within the table under
+    *Cost*.
+  - The auditor noted that a line is only ever held together with an
+    event. `lemma_a_line_has_an_event` proves it, over the specification
+    functions: it holds of every reader who opens, and `look`,
+    `read_again`, `drawn`, `jumped` and `carried` keep it. `acted`,
+    `went_to_first` and `back` change neither field, by their contracts.
+    No contract states it, and the type invariant does not: `place_mark`
+    would need a `requires` for that.
+
 ### 2026-12-23, Room order (a latest message's sender named in every room), not verified
 
 - **Component and properties**:
@@ -63885,3 +64599,218 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: as in the entry of the spec.
 
 - **Notes**: none.
+
+### 2026-12-23, The taskbar's icon, not verified
+
+- **Component and properties**:
+  [152. The taskbar's icon](verification.md#152-the-taskbars-icon), a
+  new component, TB-1 to TB-7, in a new module, `kyubi-core::taskbar`
+  (`profile_total`, `taskbar_total`, `badge`, `overlay`,
+  `Attention::unasked`, `attention_step`), for
+  [D830 and D831](architecture.md#decision-records). Specified and
+  frozen with stub bodies; not proved. `levels` gains one lemma,
+  `lemma_nl6_what_notifies`, which says NL-6 in literal terms, since
+  `spec_notifying` is closed to other modules and the contract of
+  `notifying` gives the count at `all` only where the messages are not
+  fewer than the mentions.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the badge
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: fourteen specification functions, eight lemmas, one more in
+  `levels`, and six exec functions, five of them stubs (`unasked` has
+  its body, which is the start state).
+
+- **Effort**: one session, with Verus in its own container. The modules
+  `taskbar` and `levels` together: 41 verified, 12 errors, all
+  postconditions, of the five stubs and of seven lemmas whose bodies are
+  empty. Each stub fails the clause on its specification function and a
+  literal one, so a function that answers 0 or nothing always does not
+  pass. `lemma_tb4_the_badge_in_values` and `lemma_nl6_what_notifies`
+  verify with empty bodies. Before the freeze the statements were tried
+  against a throwaway implementation and proof outside the repository,
+  with the standalone `verus`: all of it verified, so every clause and
+  lemma is provable. That run changed one statement: TB-7 as first
+  written ran out of resources, for quantifiers that set each other off,
+  and now goes through `spec_pending`, with another trigger. The
+  throwaway text is not in the repository.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: TB-1: the last three clauses of
+  `profile_total`, `lemma_tb1_a_profile_in_values`,
+  `lemma_tb1_two_entries`, `lemma_tb1_one_room_counts_once` and
+  `lemma_tb1_what_counts_nothing_adds_nothing`. TB-2: the last two
+  clauses of `taskbar_total` and `lemma_tb2_two_profiles_in_values`.
+  TB-3: the clauses of `badge` and `lemma_tb4_the_badge_in_values`.
+  TB-4: the clauses of `overlay` and the same lemma. TB-5: the clauses
+  of `attention_step` for `Brief` and `UntilOpened`, and
+  `lemma_tb6_flashes_in_values`. TB-6: its clauses for `Stop` and for
+  the state, and the same lemma. TB-7: the clauses of `attention_step`.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - TB-1. Misreadings: every entry added, a room of two accounts twice;
+    the first account's count in place of the largest; a mute by one
+    account that silences the room for all; mentions alone, as the
+    room's number (D501). Slip: a sum that wraps.
+  - TB-2. Misreadings: `Shown` and `Active` exchanged; the largest
+    profile in place of the sum. Slip: the first profile left out.
+  - TB-3. Misreading: `off` shows a dot. Slip: a dot at 0.
+  - TB-4. Misreading: 9 as "9+". Slip: the digit one too low.
+  - TB-5. Misreadings: a joined notification flashes; one shown in an
+    active window flashes; none while attention is asked for already.
+    Slip: the two styles exchanged.
+  - TB-6. Misreadings: any total of 0 stops, also one that was 0; a
+    total that falls at all stops. Slip: the total not remembered.
+  - TB-7. Misreading: a stop by the total leaves attention asked for.
+    Slip: a window that becomes active answers `Stop` always.
+
+  Ten misreadings were tried on the throwaway text, to see whether the
+  statements suffice: those of TB-3 to TB-5 and TB-7, the first of TB-6,
+  a mute that is left out altogether, mentions alone, and `Shown` and
+  `Active` exchanged. Verus rejected each by a literal clause. Of every
+  entry added it was proved that two accounts with three messages then
+  make six, where `lemma_tb1_a_profile_in_values` says three. The others
+  were not run. The independent pass (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the taskbar's icon").
+
+- **Human help**: the owner's words behind D830 and D831; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D830 to D832 by its author, with the planned
+  callers in `kyubi-ui`'s notifier and inbox read, and GPUI 0.3.0's
+  source for the activation of a window. Audited (D89) on 2026-12-23 by
+  `claude-fable-5-2` at high effort, as the verus-auditor, which found
+  no wrong contract, four doubts and two weak places. (1) At `all` the
+  count holds messages that do not notify, such as notices: kept, as it
+  is the inbox's count (NL-6), and D830 says so now. (2) Before an
+  account has told its levels, section 152 and D504 disagreed: the
+  caller gives `mentions` now. (3) With `badge_profiles` at `shown` a
+  flash would have ended by a count without the profile that flashed:
+  `Total` is always the one over the active profiles. (4) An automation
+  session is not an input: left to the shell, as in NT-19, with a test.
+  (5) What a Linux desktop is told while the badge is off: 0, said in
+  section 152, with a test. (6) A brief flash while one goes on until
+  opened: cannot arise, since the setting is one for all profiles. No
+  contract changed. The readings are in section 152. The component is
+  not on the high-stakes list: the number that leaves for the desktop
+  names no account or room.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 152's *Not proved*
+  lists.
+
+- **Notes**: for the prover: it helps to look at `spec_profile_total` of
+  a list with one entry pushed. It grows by what that entry has more
+  than the most its room had before, and by nothing else; that is an
+  induction over the places, and the loop and three of the lemmas of
+  TB-1 follow from it. Look for a room's earlier entries only where an
+  entry counts something, as the function's comment asks.
+
+### 2026-12-23, The taskbar's icon, verified
+
+- **Component and properties**:
+  [152. The taskbar's icon](verification.md#152-the-taskbars-icon), TB-1
+  to TB-7, in `kyubi-core::taskbar`, against the spec frozen in
+  `08750e27`. Proved: all seven, that is the whole contracts of
+  `profile_total`, `taskbar_total`, `badge`, `overlay` and
+  `attention_step`, whose bodies were stubs, and the seven lemmas that
+  failed with their empty bodies. `Attention::unasked`,
+  `lemma_tb4_the_badge_in_values` and, in `levels`,
+  `lemma_nl6_what_notifies` verified before and are unchanged. Not
+  proved: none. The entry of the specification is
+  ["The taskbar's icon, not verified"](#2026-12-23-the-taskbars-icon-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the badge (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `taskbar.rs` has 811 lines without blank and comment lines,
+  402 more than the frozen spec: the five bodies, two private exec
+  functions (`counted`, `most_before`), two private specification
+  functions (`spec_gain`, `as_told`), twelve private lemmas and the
+  bodies of the seven.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  proof was found with the release's `verus` binary on a crate root of
+  `taskbar.rs` and what it takes from `levels`, 2 to 3 s a run, against
+  2 min for the module in the crate.
+  - The module there, after the trim: 45 verified, 0 errors, no resource
+    limit of its own. Before the trim it took 0.8 s in the solver, with
+    2.6 million rlimit units.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,177 verified, 0 errors, in 8 min 54 s.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`,
+    `cargo build -p kyubi-core` and its `cargo doc` passed.
+    `scripts/verus-api-check.py`: 0 findings in 730 files.
+  - Not run: `just`, and verusfmt, which are not installed there, so the
+    layout is by hand and may change once.
+
+  Two runs failed, by cause; the five exec bodies verified in the first.
+  - Missing hints: that an entry pushed behind the others changes no
+    answer of `spec_first_of_room` (now `lemma_first_of_room_pushed`),
+    on which the step of the induction and `lemma_push` failed.
+  - `seq![a, b]` is the view of an array in this `vstd`, and only a list
+    of one entry is a `push`: two lemmas in values needed the two set
+    equal by `=~=`. It took the second run to see it.
+
+  A scripted trim then took out 14 of the hints, one at a time, without
+  which the module still verified.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The property test of the taskbar's icon" stays open.
+
+- **Human help**: none. The skeleton of the induction is the specifier's
+  note in the entry above.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable, and no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 152 lists under *Not proved*, and
+  the cost of `profile_total`, which its contract cannot state.
+
+- **Notes**: `lemma_push` is the one fact about `profile_total`: a list
+  with one entry more counts what that entry has beyond its room's most
+  before it. It rests on `lemma_rooms_pushed`, an induction over the
+  places, in which the gain comes in at the first place of the entry's
+  room. The loop, `lemma_one_room` (TB-1, one room counts once) and
+  `lemma_without` (what counts nothing adds nothing) use it an entry at
+  a time.

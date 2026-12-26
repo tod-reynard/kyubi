@@ -2114,8 +2114,9 @@ mod broadcast;
 
 /// Emoji typed in the fields.
 mod typed_emoji;
-/// The jump to the first unread message (`unread.rs`).
-mod unread;
+
+/// Opening at the first unread message, and the ways through a room (`reading.rs`).
+mod reading;
 
 /// Vim's modes in the composers (`view_tests/vim.rs`).
 mod vim;

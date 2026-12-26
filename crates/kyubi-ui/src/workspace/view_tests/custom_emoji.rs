@@ -21,6 +21,7 @@ use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
 use kyubi_matrix::account::rows::{Reaction, RoomKey, RowEmoji, RowKey, TimelineRow};
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::threads::ThreadKey;
+use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
@@ -91,6 +92,13 @@ impl AccountHandle for Account {
                 let _answered = done.send(Ok(()));
             }
             Command::React { row, key, .. } => asked.reactions.push((row, key)),
+            // The room has no receipt.
+            Command::Unread(UnreadCommand::Receipt { done, .. }) => {
+                let _answered = done.send(ReceiptAnswer {
+                    at: ReceiptAt::Never,
+                    newest: None,
+                });
+            }
             Command::SendSticker(StickerSend {
                 send_as,
                 target,
@@ -642,6 +650,24 @@ fn a_sticker_is_sent_as_it_is_taken(cx: &mut TestAppContext) {
     w.click("emoji-1-0");
     assert_eq!(w.asked().stickers, [sent("fox")]);
     assert_eq!(w.text(), "later");
+}
+
+/// A sticker sent from further up goes to the end, as a message does (D521).
+#[gpui::test]
+fn a_sticker_brings_the_view_to_the_end(cx: &mut TestAppContext) {
+    let mut w = Window::with_packs(cx);
+    w.rows((1..=80).map(|k| message_row(k, false)).collect());
+    w.keys("escape g g");
+    let panel = w.focused().raw();
+    let at_tail = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| workspace.read(cx).lists.at_tail(panel))
+    };
+    assert!(!at_tail(&mut w));
+    w.write();
+    w.keys("secondary-e secondary-e enter");
+    assert_eq!(w.asked().stickers.len(), 1);
+    assert!(at_tail(&mut w));
 }
 
 /// `composer.confirm_send` asks about a sticker as about a message, in a

@@ -6214,6 +6214,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: one assertion in the proof.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `reading_tests`, bug
+
+- **Check**: the independent property test of component 119 (D77), in
+  its first run against the proved code.
+- **Change under test**: rooms that open at the first unread message
+  (D520), before the landing.
+- **What failed**: one of its fourteen tests: no line and no button once
+  the row of the receipt came after the reader had scrolled.
+- **Cause**: the frozen specification held a row that was named and not
+  loaded as if it were loaded, against D520's text.
+- **Bug**: B527.
+- **Follow-up**: the specification says so now, and the proof followed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, hostile Markdown files, bug
 
 - **Check**: `kyubi-matrix`'s unit test of hostile files for
@@ -6748,6 +6762,36 @@ Backfilled on 2026-12-19 (issue 2).
   with twelve at a time, where 3 of 150 did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `the_workspace_holds_under_a_random_walk`, bug
+
+- **Check**: the workspace walk, run on the merge of D520's landing with
+  the reasons for leaving and joining.
+- **Change under test**: D520 and D521, whose new actions changed which
+  ones the walk's seed picks.
+- **What failed**: "focus rests on panel 1's own handle, and the panel's
+  rule gives its keys to another element", after a new tab and
+  `reason::Leave`.
+- **Cause**: the action moved the keys although no question was open.
+- **Bug**: B528.
+- **Follow-up**: a walk of its own for these two steps.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, seven tests of a file's details after a merge, slip
+
+- **Check**: `kyubi-ui`'s view tests on the merge of the rooms that open
+  at the unread mark (D521) with the details of files (D580), before a
+  landing.
+- **Change under test**: the merge; both had bound `g m`.
+- **What failed**: "metadata-2-3 is not drawn" and six more, since the
+  key led to the next mention.
+- **Cause**: two features took the same free key on the same day. The
+  startup check of the bindings missed it: it compares contexts as they
+  are written, and one said `Timeline && !Input` and the other more.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the next mention is on `g @`, and
+  `no_keys_mean_two_things_on_a_message` compares what holds there.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
 
 - **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared
@@ -6961,3 +7005,40 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_room_from_the_last_run_is_answered_for_as_it_is_now` after a merge, wrong check
+
+- **Check**: `kyubi-matrix`'s tests on the merge of the rooms that open
+  at the unread mark (D520) with those that open without asking the
+  homeserver (B472), before a landing.
+- **Change under test**: the merge, whose text had no conflict there.
+- **What failed**: "the answers are about the night too: Elapsed", each
+  time.
+- **Cause**: the test's room came without its state, so the SDK does not
+  know whether it is encrypted. Since B472 such a room waits for the
+  fetch command, which this test did not send.
+- **Bug**: none. A panel asks where its receipt stands once it has rows,
+  so it asks nothing of a room that waits.
+- **Follow-up**: the room of the last run has its encryption known, as
+  one that came through the room list has.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `check.yml` on the taskbar's badge, slip
+
+- **Check**: the `lint` and `clippy` jobs of `check.yml` (runs
+  51395424304 and 51398832831), and `kyubi-settings`'s tests in a cloud
+  container.
+- **Change under test**: the taskbar icon's badge and flash (D830 to
+  D832) and the proof of component 152.
+- **What failed**: `verusfmt`'s layout of `taskbar.rs`; a paragraph of
+  `verification.md` that was not wrapped again; three links in
+  `taskbar.rs`'s documentation to private items (`cargo doc`, in the
+  container); a view test that still read `Workspace::title`, which the
+  stage has now; two closures that clippy calls redundant; and
+  `registry::documented_scopes_and_merge_kinds`, whose list of the
+  settings of application scope lacked the three new ones.
+- **Cause**: `verusfmt` is not in the container, and the branch was
+  pushed before the local test build had ended.
+- **Bug**: none.
+- **Follow-up**: fixed in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
