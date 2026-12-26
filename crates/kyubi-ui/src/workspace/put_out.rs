@@ -25,13 +25,16 @@ use gpui::{
 use kyubi_core::inbox::removal::{How, notice, rejoins};
 use kyubi_core::room_list::Membership as CoreMembership;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::knocking::Place as KnockPlace;
 use kyubi_matrix::account::membership::{MembershipChange, MembershipError, membership_reply};
 use kyubi_matrix::account::notify::NotifyFacts;
 use kyubi_matrix::account::put_out::OutOf;
 use kyubi_matrix::account::rows::{Membership, RoomKey};
 
+use super::knocking::{From, Wish};
 use super::membership::actions::JoinAgain;
 use super::people::{self, Naming};
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -313,7 +316,8 @@ impl Workspace {
     }
 
     /// `room::JoinAgain`: joins the room the account was put out of, through
-    /// that account.
+    /// that account. Where the homeserver does not let it in, it may be a
+    /// room that takes requests to join (D740).
     pub(super) fn join_again(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.notify();
         let Some(at) = self.rejoin_target() else {
@@ -343,15 +347,28 @@ impl Workspace {
         self.notice = None;
         self.put_out.rejoining.insert(at);
         self.data_revision += 1;
+        let panel = self.layout.focused_panel();
+        let stand = self.stand(panel, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
-            let _updated = this.update(cx, |this, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 this.put_out.rejoining.remove(&at);
                 match outcome {
                     Ok(Ok(MembershipChange::Joined { space: true })) => {
                         this.notice = Some("Joined the space".into());
                     }
                     Ok(Ok(_)) => this.notice = Some("Joined the room".into()),
+                    Ok(Err(MembershipError::NotAllowed)) => {
+                        let wish = Wish {
+                            panel: panel.raw(),
+                            account,
+                            place: KnockPlace::Room(room),
+                            join_refused: true,
+                            reason: String::new(),
+                            from: From::Panel(Box::new(stand)),
+                        };
+                        this.ask_to_knock(wish, window, cx);
+                    }
                     Ok(Err(error)) => {
                         this.status = Some(StatusLine::failed(not_joined(error)));
                     }
@@ -489,10 +506,6 @@ impl Workspace {
 /// Why the account did not get back in.
 fn not_joined(error: MembershipError) -> String {
     match error {
-        MembershipError::NotAllowed => {
-            "The room was not joined: it takes a new invitation, or you are banned from it"
-                .to_owned()
-        }
         MembershipError::Unclear => format!("No answer came back: {error}"),
         _ => format!("The room was not joined: {error}"),
     }

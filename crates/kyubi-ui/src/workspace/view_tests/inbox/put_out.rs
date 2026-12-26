@@ -7,6 +7,8 @@
 //! was seen is told to the account alone, never to the homeserver.
 
 use kyubi_core::inbox::removal::{How, Removal};
+use kyubi_core::knocking::WayIn;
+use kyubi_matrix::account::knocking::{KnockCommand, LookOutcome, Looked, Place};
 use kyubi_matrix::account::membership::{MembershipChange, MembershipError, MembershipOutcome};
 use kyubi_matrix::account::person::CutText;
 use kyubi_matrix::account::put_out::OutOf;
@@ -17,6 +19,7 @@ use super::super::click;
 use super::*;
 use crate::notify::actions::{MarkRead as MarkRoomRead, WriteSelected};
 use crate::workspace::PutOutSnap;
+use crate::workspace::knocking_actions::question::Cancel as CancelKnock;
 use crate::workspace::membership_actions::JoinAgain;
 use crate::workspace::people::UNNAMED_PERSON;
 use crate::workspace::people::tests::person;
@@ -29,6 +32,8 @@ mod other_bans;
 struct Asked {
     seen: Vec<RoomKey>,
     rejoins: Vec<(RoomKey, oneshot::Sender<MembershipOutcome>)>,
+    /// The rooms it was asked about, whether they can be asked to join.
+    looks: Vec<(Place, bool, oneshot::Sender<LookOutcome>)>,
     receipts: usize,
     timelines: Vec<RoomKey>,
     /// Whether the account is paused, so that nobody hears.
@@ -54,6 +59,11 @@ impl AccountHandle for Door {
             Command::PutOutSeen(rooms) => asked.seen.extend(rooms),
             Command::Rejoin { room, done } => asked.rejoins.push((room, done)),
             Command::OpenTimeline { room, .. } => asked.timelines.push(room),
+            Command::Knock(KnockCommand::Look {
+                place,
+                join_refused,
+                done,
+            }) => asked.looks.push((place, join_refused, done)),
             Command::MarkRead(_) | Command::Receipts(ReceiptCommand::Permitted(_)) => {
                 asked.receipts += 1;
             }
@@ -192,9 +202,36 @@ fn it_is_listed_as_a_mention_with_who_and_why(cx: &mut TestAppContext) {
     assert!(!format!("{snap:?}").contains("@nameless"));
 }
 
+/// The homeserver refuses the one way back that was asked for, and says
+/// `way` of the room.
+fn not_let_in(asked: &Mutex<Asked>, cx: &mut VisualTestContext, way: WayIn) {
+    let ways = {
+        let mut asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut asked.rejoins)
+    };
+    let [(at, done)] = <[_; 1]>::try_from(ways).expect("one request");
+    assert_eq!(at, RoomKey(2));
+    done.send(Err(MembershipError::NotAllowed)).expect("waits");
+    cx.run_until_parked();
+    let looks = {
+        let mut asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut asked.looks)
+    };
+    let [(place, refused, done)] = <[_; 1]>::try_from(looks).expect("one look");
+    assert_eq!((place, refused), (Place::Room(RoomKey(2)), true));
+    let looked = Looked {
+        room: Some(RoomKey(2)),
+        name: None,
+        way,
+    };
+    done.send(Ok(looked)).expect("waits");
+    cx.run_until_parked();
+}
+
 /// Opening the entry opens the room with the bar, which is then seen. The
 /// panel takes the keys, writing is refused, and "Join again" asks the
-/// room's own account once; a refusal says what it takes.
+/// room's own account once. Where the homeserver does not let it in, the
+/// room may take requests to join: then the question for one opens.
 #[gpui::test]
 fn the_room_says_it_and_can_be_joined_again(cx: &mut TestAppContext) {
     let (workspace, asked, cx) = window(cx);
@@ -221,16 +258,15 @@ fn the_room_says_it_and_can_be_joined_again(cx: &mut TestAppContext) {
     click(cx, "put_out.join_again");
     assert!(bar(&workspace, cx).is_some_and(|bar| bar.rejoining));
     act(cx, JoinAgain);
-    let ways = {
-        let mut asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut asked.rejoins)
-    };
-    let [(at, done)] = <[_; 1]>::try_from(ways).expect("one request");
-    assert_eq!(at, RoomKey(2));
-    done.send(Err(MembershipError::NotAllowed)).expect("waits");
-    cx.run_until_parked();
+    not_let_in(&asked, cx, WayIn::Closed);
     let said = status(&workspace, cx).unwrap_or_default();
-    assert!(said.contains("takes a new invitation"), "{said}");
+    assert!(said.contains("may need an invitation"), "{said}");
+    act(cx, JoinAgain);
+    not_let_in(&asked, cx, WayIn::Ask);
+    let question = cx.update(|_, cx| workspace.read(cx).knock_snap(cx));
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    assert_eq!(question.map(|question| question.panel), Some(panel));
+    act(cx, CancelKnock);
 
     act(cx, JoinAgain);
     let way = {
