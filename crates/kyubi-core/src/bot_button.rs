@@ -4,7 +4,7 @@
 //! which rows, what a press does or why it does nothing, and what a form sends.
 //!
 //! Component 170 of [verification.md](../../../docs/verification.md),
-//! properties BB-1 to BB-11. The shell asks:
+//! properties BB-1 to BB-12. The shell asks:
 //!
 //! - [`placed`] once for each content of a message, for the buttons it draws;
 //! - [`address_opens`] for a button that opens a link;
@@ -12,8 +12,9 @@
 //!   changes, and once more in the account's actor just before a command is
 //!   sent;
 //! - [`has_form`] for whether the button's label ends in "…";
-//! - [`filled`] while the form of a command is open, and in the actor for the
-//!   values that came with a press.
+//! - [`filled`] for which fields of an open form are sent or which one is in the
+//!   way, and in the actor for the values that came with a press;
+//! - [`reported`] for what the send queue says of a command that was sent.
 //!
 //! What a bot wrote is a stranger's text and stays in the shell, but for the
 //! scheme of an address. The shell gives each ID in a message a number of its
@@ -21,13 +22,17 @@
 //! could have one number.
 use vstd::prelude::*;
 
+use crate::bot_command::ParameterFacts;
 #[cfg(verus_only)]
-use crate::bot_command::{ParameterFacts, spec_either, spec_kept, spec_rising};
+use crate::bot_command::{spec_either, spec_kept, spec_rising};
 use crate::egress::LinkFacts;
 #[cfg(verus_only)]
 use crate::egress::{LinkAction, LinkModel, NetworkPolicy, spec_link_action};
 #[cfg(verus_only)]
 use crate::network::{http, https, same_folded};
+use crate::send::PrivacyRead;
+#[cfg(verus_only)]
+use crate::wrong_account::{Act, spec_act_answer};
 
 verus! {
 
@@ -139,39 +144,69 @@ pub closed spec fn spec_address_opens(link: LinkModel) -> bool {
     ))
 }
 
+/// BB-4 and BB-6. The parameters of a command that are kept, by their places,
+/// and none where they cannot be read.
+pub closed spec fn spec_fields(parameters: Option<Seq<ParameterFacts>>) -> Option<Seq<usize>> {
+    match parameters {
+        None => None,
+        Some(parameters) => spec_kept(parameters),
+    }
+}
+
+/// BB-4. Whether a press was made on something else than what stands there now:
+/// on another button, from no form on another revision of the message, or from a
+/// form with another number of fields.
+pub closed spec fn spec_changed(deed: DeedModel, facts: PressFacts) -> bool {
+    !facts.same_button || match deed {
+        DeedModel::Command { parameters, given, .. } => if given.len() == 0 {
+            !facts.same_revision
+        } else {
+            match spec_fields(parameters) {
+                None => false,
+                Some(fields) => fields.len() != given.len(),
+            }
+        },
+        _ => !facts.same_revision,
+    }
+}
+
 /// BB-4 to BB-6. What a press does, by the first question whose answer stands
 /// in its way.
-pub closed spec fn spec_press(deed: Deed, facts: PressFacts) -> Press {
+pub closed spec fn spec_press(deed: DeedModel, facts: PressFacts) -> Press {
     if deed is Nothing {
         Press::Off(Why::NoAction)
     } else if deed is Unknown {
         Press::Off(Why::UnknownAction)
     } else if facts.audience == (Audience::Named { me: false }) {
         Press::Off(Why::ForOthers)
+    } else if facts.pooled {
+        Press::Off(Why::Shared)
     } else if !facts.latest || facts.deleted {
         Press::Off(Why::Outdated)
-    } else if !facts.unchanged {
+    } else if spec_changed(deed, facts) {
         Press::Off(Why::Changed)
     } else {
         match deed {
-            Deed::Link { opens } => if opens {
+            DeedModel::Link { opens } => if opens {
                 Press::Open
             } else {
                 Press::Off(Why::Address)
             },
-            Deed::Command { fields, filled, hidden } => match fields {
-                None => Press::Off(Why::Unreadable),
-                Some(fields) => if !facts.on_server {
-                    Press::Off(Why::NotOnServer)
-                } else if !facts.joined || !facts.may_send || facts.read_only {
-                    Press::Off(Why::CannotWrite)
-                } else if facts.under_way {
-                    Press::Off(Why::UnderWay)
-                } else if fields > 0 && !filled {
-                    Press::Form
-                } else {
-                    Press::Send { hidden }
-                },
+            DeedModel::Command { parameters, given, hidden } => if spec_fields(parameters) is None {
+                Press::Off(Why::Unreadable)
+            } else if !facts.on_server {
+                Press::Off(Why::NotOnServer)
+            } else if !facts.joined || !facts.may_send || spec_act_answer(
+                Act::Message,
+                facts.read_only,
+            ) is Refused {
+                Press::Off(Why::CannotWrite)
+            } else if facts.under_way {
+                Press::Off(Why::UnderWay)
+            } else if spec_filled(parameters->Some_0, given) is Ok {
+                Press::Send { hidden }
+            } else {
+                Press::Form
             },
             _ => Press::Copy,
         }
@@ -179,9 +214,12 @@ pub closed spec fn spec_press(deed: Deed, facts: PressFacts) -> Press {
 }
 
 /// BB-7. Whether a form comes before a button's command is sent.
-pub closed spec fn spec_has_form(deed: Deed) -> bool {
+pub closed spec fn spec_has_form(deed: DeedModel) -> bool {
     match deed {
-        Deed::Command { fields: Some(fields), .. } => fields != 0,
+        DeedModel::Command { parameters, .. } => match spec_fields(parameters) {
+            Some(fields) => fields.len() != 0,
+            None => false,
+        },
         _ => false,
     }
 }
@@ -190,13 +228,15 @@ pub closed spec fn spec_has_form(deed: Deed) -> bool {
 pub open spec fn spec_all_well() -> PressFacts {
     PressFacts {
         audience: Audience::Everybody,
+        pooled: false,
         latest: true,
         deleted: false,
-        unchanged: true,
+        same_button: true,
+        same_revision: true,
         on_server: true,
         joined: true,
         may_send: true,
-        read_only: false,
+        read_only: PrivacyRead::Value(false),
         under_way: false,
     }
 }
@@ -205,38 +245,91 @@ pub open spec fn spec_all_well() -> PressFacts {
 pub open spec fn spec_all_wrong() -> PressFacts {
     PressFacts {
         audience: Audience::Named { me: false },
+        pooled: true,
         latest: false,
         deleted: true,
-        unchanged: false,
+        same_button: false,
+        same_revision: false,
         on_server: false,
         joined: false,
         may_send: false,
-        read_only: true,
+        read_only: PrivacyRead::Value(true),
         under_way: true,
     }
 }
 
+/// BB-6 and BB-9, for the values below: a parameter that Kyubi can fill.
+pub open spec fn spec_a_parameter(key: u64, optional: bool) -> ParameterFacts {
+    ParameterFacts { key, optional, readable: true, default_fits: true, typable: true }
+}
+
 /// BB-9 and BB-10. The fields that are sent, or the first that is in the way,
-/// by a walk over them.
-pub closed spec fn spec_filled(fields: Seq<Field>) -> Result<Seq<usize>, Gap>
-    decreases fields.len(),
+/// by a walk over what stands in them. `fields` are the places of the
+/// parameters that they are for.
+pub closed spec fn spec_sent(
+    parameters: Seq<ParameterFacts>,
+    fields: Seq<usize>,
+    given: Seq<Given>,
+) -> Result<Seq<usize>, Gap>
+    decreases given.len(),
 {
-    if fields.len() == 0 {
+    if given.len() == 0 {
         Ok(Seq::empty())
     } else {
-        let at = (fields.len() - 1) as usize;
-        match spec_filled(fields.drop_last()) {
+        let at = (given.len() - 1) as usize;
+        match spec_sent(parameters, fields, given.drop_last()) {
             Err(gap) => Err(gap),
-            Ok(before) => match fields.last().given {
+            Ok(before) => match given.last() {
                 Given::Fits => Ok(before.push(at)),
                 Given::Misfit => Err(Gap::Misfit { field: at }),
-                Given::Nothing => if fields.last().optional {
+                Given::Nothing => if parameters[fields[at as int] as int].optional {
                     Ok(before)
                 } else {
                     Err(Gap::Missing { field: at })
                 },
             },
         }
+    }
+}
+
+/// BB-9 and BB-10. The fields that are sent, or why the form is not.
+pub closed spec fn spec_filled(parameters: Seq<ParameterFacts>, given: Seq<Given>) -> Result<
+    Seq<usize>,
+    Gap,
+> {
+    match spec_kept(parameters) {
+        None => Err(Gap::NoSuchForm),
+        Some(fields) => if fields.len() != given.len() {
+            Err(Gap::NoSuchForm)
+        } else {
+            spec_sent(parameters, fields, given)
+        },
+    }
+}
+
+/// BB-9, in literal terms: there is one entry for each parameter that is kept,
+/// and each is a value that fits, or nothing where the parameter is optional.
+pub open spec fn spec_is_filled(parameters: Seq<ParameterFacts>, given: Seq<Given>) -> bool {
+    spec_kept(parameters) matches Some(fields) && fields.len() == given.len() && forall|k: int|
+        0 <= k < given.len() ==> spec_no_gap(parameters, fields, given, k)
+}
+
+/// BB-9 and BB-10, in literal terms: the field `k` is not in the way.
+pub open spec fn spec_no_gap(
+    parameters: Seq<ParameterFacts>,
+    fields: Seq<usize>,
+    given: Seq<Given>,
+    k: int,
+) -> bool {
+    given[k] is Fits || given[k] is Nothing && parameters[fields[k] as int].optional
+}
+
+/// BB-12. What becomes of a command that was sent, by what the queue says.
+pub closed spec fn spec_reported(report: Report) -> Stand {
+    match report {
+        Report::Sent | Report::Gone => Stand::Over,
+        Report::Failed { recoverable: false } => Stand::TakeOut,
+        _ => Stand::OnItsWay,
     }
 }
 
@@ -278,8 +371,8 @@ pub struct Placed {
 }
 
 /// What a button is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Deed {
+#[derive(Clone, Copy)]
+pub enum Deed<'a> {
     /// The bot gave it no action.
     Nothing,
     /// An action of a kind Kyubi does not know, or one that lacks what its kind
@@ -294,16 +387,61 @@ pub enum Deed {
     Copy,
     /// To send a command.
     Command {
-        /// How many of its parameters are kept
-        /// ([`kept`](crate::bot_command::kept)), or none where that has no
-        /// answer or a parameter cannot be read at all.
-        fields: Option<usize>,
-        /// Whether its form was filled in: whether [`filled`] had an answer for
-        /// the values that go with this press.
-        filled: bool,
+        /// The parameters in the button's own command, all of them, or none
+        /// where one cannot be read at all.
+        parameters: Option<&'a [ParameterFacts]>,
+        /// What stands in the fields of its form, one for each parameter that
+        /// [`kept`](crate::bot_command::kept) keeps, if this press comes from
+        /// an open form. Empty if it does not.
+        given: &'a [Given],
         /// Whether it goes out without a message in the room.
         hidden: bool,
     },
+}
+
+/// What a button is for, for specifications.
+pub ghost enum DeedModel {
+    /// [`Deed::Nothing`].
+    Nothing,
+    /// [`Deed::Unknown`].
+    Unknown,
+    /// [`Deed::Link`].
+    Link {
+        /// Whether the address opens.
+        opens: bool,
+    },
+    /// [`Deed::Copy`].
+    Copy,
+    /// [`Deed::Command`].
+    Command {
+        /// Its parameters.
+        parameters: Option<Seq<ParameterFacts>>,
+        /// What stands in the fields.
+        given: Seq<Given>,
+        /// Whether without a message.
+        hidden: bool,
+    },
+}
+
+impl View for Deed<'_> {
+    type V = DeedModel;
+
+    open spec fn view(&self) -> DeedModel {
+        match *self {
+            Deed::Nothing => DeedModel::Nothing,
+            Deed::Unknown => DeedModel::Unknown,
+            Deed::Link { opens } => DeedModel::Link { opens },
+            Deed::Copy => DeedModel::Copy,
+            Deed::Command { parameters, given, hidden } => DeedModel::Command {
+                parameters: match parameters {
+                    Some(parameters) => Some(parameters@),
+                    None => None,
+                },
+                given: given@,
+                hidden,
+            },
+        }
+    }
 }
 
 /// Whom a button is for.
@@ -323,23 +461,32 @@ pub enum Audience {
 pub struct PressFacts {
     /// Whom it is for.
     pub audience: Audience,
+    /// Whether the key pool decrypted its message: another account's client
+    /// could read it, and this one's cannot (D46).
+    pub pooled: bool,
     /// Whether it is of the latest revision of its message. Never where older
     /// revisions are shown.
     pub latest: bool,
     /// Whether its message was deleted.
     pub deleted: bool,
-    /// Whether it is still what the user saw. Only the actor can say no.
-    pub unchanged: bool,
+    /// Whether the button is still the one that was pressed, or that the open
+    /// form was opened on: its label, its picture and its action.
+    pub same_button: bool,
+    /// Whether its message is still of the revision that was drawn when it was
+    /// pressed. Not asked of a press from an open form.
+    pub same_revision: bool,
     /// Whether its message has an ID that the homeserver gave it.
     pub on_server: bool,
     /// Whether the account is in the room.
     pub joined: bool,
-    /// Whether the room lets the account send an event of the type that the
-    /// press would send.
+    /// Whether the room lets the account send an event of the type that goes
+    /// out: in an encrypted room that is `m.room.encrypted`.
     pub may_send: bool,
-    /// Whether the user set the room to be read only (D350).
-    pub read_only: bool,
-    /// Whether what the last press of this button sent is still on its way.
+    /// What reading `composer.read_only` gave for the place that the event goes
+    /// to, the thread included (D350).
+    pub read_only: PrivacyRead,
+    /// Whether what the last press of this button sent is still on its way, by
+    /// [`reported`].
     pub under_way: bool,
 }
 
@@ -352,9 +499,11 @@ pub enum Why {
     UnknownAction,
     /// The button is for other people.
     ForOthers,
+    /// Another account's keys opened its message.
+    Shared,
     /// It is not of the latest revision of its message, or that was deleted.
     Outdated,
-    /// It is no longer what the user saw.
+    /// It is no longer what the user saw or filled a form in for.
     Changed,
     /// The address is of a kind that is not opened.
     Address,
@@ -362,7 +511,7 @@ pub enum Why {
     Unreadable,
     /// The message has not reached the homeserver yet.
     NotOnServer,
-    /// The user cannot write in this room.
+    /// The user cannot write here.
     CannotWrite,
     /// What the last press sent is still on its way.
     UnderWay,
@@ -397,18 +546,12 @@ pub enum Given {
     Misfit,
 }
 
-/// A field of a form, for one parameter that is kept.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Field {
-    /// Whether the command does without it.
-    pub optional: bool,
-    /// What stands in it.
-    pub given: Given,
-}
-
 /// Why a form is not sent.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Gap {
+    /// The values are of no form of this command: its parameters cannot be read,
+    /// or it keeps more or fewer of them.
+    NoSuchForm,
     /// Nothing stands in this field, and the command does not go without it.
     Missing {
         /// Its place among the fields.
@@ -419,6 +562,37 @@ pub enum Gap {
         /// Its place among the fields.
         field: usize,
     },
+}
+
+/// What the send queue says of a command that was sent: matrix-sdk 0.20.1's
+/// `RoomSendQueueUpdate` for its transaction.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    /// It is in the queue: `NewLocalEvent`, `ReplacedLocalEvent` or
+    /// `RetryEvent`, or it is found there after updates were missed.
+    Waits,
+    /// `SendError`. The queue has it still, whatever the error was.
+    Failed {
+        /// The update's `is_recoverable`.
+        recoverable: bool,
+    },
+    /// `SentEvent`: the homeserver took it.
+    Sent,
+    /// `CancelledLocalEvent`, or it is not found in the queue after updates were
+    /// missed.
+    Gone,
+}
+
+/// How a command that was sent stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Stand {
+    /// It may go out yet: its button waits.
+    OnItsWay,
+    /// It is refused for good. The shell takes it out of the queue and tells the
+    /// user. Its button waits until it is out.
+    TakeOut,
+    /// It is out of the queue: its button can be pressed again.
+    Over,
 }
 
 /// Says which buttons of a message are drawn, and in which rows. `buttons` is
@@ -485,39 +659,55 @@ pub fn address_opens(link: &LinkFacts) -> (r: bool)
 /// Says what a press of a button does, or why it does nothing.
 ///
 /// - BB-4: it does nothing for the first of these reasons that holds, in the
-///   order of [`Why`]: no action; an action that is not known; for others; not
-///   of the latest revision, or deleted; changed; an address that is not
-///   opened; parameters that cannot be read; not on the homeserver; no writing
-///   here; still on its way.
+///   order of [`Why`]: no action; an action that is not known; for others;
+///   opened by another account's keys; not of the latest revision, or deleted;
+///   changed; an address that is not opened; parameters that cannot be read;
+///   not on the homeserver; no writing here; still on its way.
 /// - BB-5: the last three are asked of a command alone.
-/// - BB-6: else it opens, asks before copying, shows the form where the command
-///   keeps parameters and it was not filled in, or sends.
+/// - BB-6: else it opens, asks before copying, sends where [`filled`] takes
+///   what is given, or shows the form.
 /// - BB-11: no precondition and no panic.
-pub fn press(deed: Deed, facts: PressFacts) -> (r: Press)
+pub fn press(deed: Deed<'_>, facts: PressFacts) -> (r: Press)
     ensures
-        r == spec_press(deed, facts),
+        r == spec_press(deed@, facts),
         ({
             let known = deed is Link || deed is Copy || deed is Command;
-            let mine = facts.audience is Everybody || facts.audience == (Audience::Named {
+            let mine = known && (facts.audience is Everybody || facts.audience == (Audience::Named {
                 me: true,
-            });
-            let as_seen = known && mine && facts.latest && !facts.deleted && facts.unchanged;
-            let readable = as_seen && deed matches Deed::Command { fields: Some(_), .. };
-            let writable = facts.joined && facts.may_send && !facts.read_only;
-            let free = facts.on_server && writable && !facts.under_way;
+            }));
+            let own = mine && !facts.pooled;
+            let current = own && facts.latest && !facts.deleted;
+            // From an open form the text of the message is not asked about, and
+            // the form must have the fields that the command has now.
+            let from_a_form = deed matches Deed::Command { given, .. } && given@.len() > 0;
+            let of_another_form = deed matches Deed::Command {
+                parameters: Some(parameters),
+                given,
+                ..
+            } && given@.len() > 0 && (spec_kept(parameters@) matches Some(fields) && fields.len()
+                != given@.len());
+            let same = facts.same_button && (facts.same_revision || from_a_form)
+                && !of_another_form;
+            let as_seen = current && same;
+            let readable = as_seen && (deed matches Deed::Command {
+                parameters: Some(parameters),
+                ..
+            } && spec_kept(parameters@) is Some);
+            let writable = facts.joined && facts.may_send && (facts.read_only == PrivacyRead::Value(
+                false,
+            ) || facts.read_only is Absent);
+            let free = readable && facts.on_server && writable && !facts.under_way;
+            let ready = deed matches Deed::Command { parameters: Some(parameters), given, .. }
+                && spec_is_filled(parameters@, given@);
             // BB-4. In plain terms: exactly when each reason is said.
             &&& r == Press::Off(Why::NoAction) <==> deed is Nothing
             &&& r == Press::Off(Why::UnknownAction) <==> deed is Unknown
             &&& r == Press::Off(Why::ForOthers) <==> known && !mine
-            &&& r == Press::Off(Why::Outdated) <==> known && mine && !(facts.latest
-                && !facts.deleted)
-            &&& r == Press::Off(Why::Changed) <==> known && mine && facts.latest && !facts.deleted
-                && !facts.unchanged
+            &&& r == Press::Off(Why::Shared) <==> mine && facts.pooled
+            &&& r == Press::Off(Why::Outdated) <==> own && !current
+            &&& r == Press::Off(Why::Changed) <==> current && !same
             &&& r == Press::Off(Why::Address) <==> as_seen && deed == (Deed::Link { opens: false })
-            &&& r == Press::Off(Why::Unreadable) <==> as_seen && (deed matches Deed::Command {
-                fields: None,
-                ..
-            })
+            &&& r == Press::Off(Why::Unreadable) <==> as_seen && deed is Command && !readable
             &&& r == Press::Off(Why::NotOnServer) <==> readable && !facts.on_server
             &&& r == Press::Off(Why::CannotWrite) <==> readable && facts.on_server && !writable
             &&& r == Press::Off(Why::UnderWay) <==> readable && facts.on_server && writable
@@ -525,16 +715,8 @@ pub fn press(deed: Deed, facts: PressFacts) -> (r: Press)
             // BB-5 and BB-6. In plain terms: exactly when each thing is done.
             &&& r is Open <==> as_seen && deed == (Deed::Link { opens: true })
             &&& r is Copy <==> as_seen && deed is Copy
-            &&& r is Form <==> readable && free && (deed matches Deed::Command {
-                fields: Some(fields),
-                filled: false,
-                ..
-            } && fields > 0)
-            &&& r is Send <==> readable && free && (deed matches Deed::Command {
-                fields: Some(fields),
-                filled,
-                ..
-            } && (filled || fields == 0))
+            &&& r is Form <==> free && !ready
+            &&& r is Send <==> free && ready
             &&& r matches Press::Send { hidden } ==> (deed matches Deed::Command {
                 hidden: asked,
                 ..
@@ -549,49 +731,75 @@ pub fn press(deed: Deed, facts: PressFacts) -> (r: Press)
 ///
 /// BB-7: exactly where the command keeps a parameter. BB-11: no precondition and
 /// no panic.
-pub fn has_form(deed: Deed) -> (r: bool)
+pub fn has_form(deed: Deed<'_>) -> (r: bool)
     ensures
-        r == spec_has_form(deed),
+        r == spec_has_form(deed@),
         // BB-7. In plain terms.
-        r <==> (deed matches Deed::Command { fields: Some(fields), .. } && fields > 0),
+        r <==> (deed matches Deed::Command { parameters: Some(parameters), .. } && (spec_kept(
+            parameters@,
+        ) matches Some(fields) && fields.len() > 0)),
 {
     false
 }
 
-/// Says which fields of a form are sent, by their places, or why it is not
-/// sent.
+/// Says which fields of a command's form are sent, by their places among the
+/// fields, or why it is not sent. `parameters` are the command's, all of them,
+/// and `given` has one entry for each that
+/// [`kept`](crate::bot_command::kept) keeps, in its order.
 ///
-/// - BB-9: it is sent if every field has a value that fits, or is optional and
-///   has none. Those with a value are sent, in their order.
-/// - BB-10: else the first field in the way is named, with what is wrong.
+/// - BB-9: it is sent if every field has a value that fits, or has none and its
+///   parameter is optional. Those with a value are sent, in their order.
+/// - BB-10: else it is said that there is no such form, or the first field in
+///   the way is named, with what is wrong.
 /// - BB-11: no precondition and no panic.
 ///
 /// # Errors
 ///
-/// The first field in the way.
-pub fn filled(fields: &[Field]) -> (r: Result<Vec<usize>, Gap>)
+/// [`Gap::NoSuchForm`], or the first field in the way.
+pub fn filled(parameters: &[ParameterFacts], given: &[Given]) -> (r: Result<Vec<usize>, Gap>)
     ensures
-        r matches Ok(list) ==> spec_filled(fields@) == Ok::<Seq<usize>, Gap>(list@),
-        r matches Err(gap) ==> spec_filled(fields@) == Err::<Seq<usize>, Gap>(gap),
+        r matches Ok(list) ==> spec_filled(parameters@, given@) == Ok::<Seq<usize>, Gap>(list@),
+        r matches Err(gap) ==> spec_filled(parameters@, given@) == Err::<Seq<usize>, Gap>(gap),
         // BB-9. In plain terms.
-        r is Ok <==> forall|i: int|
-            0 <= i < fields@.len() ==> (#[trigger] fields@[i]).given is Fits
-                || fields@[i].given is Nothing && fields@[i].optional,
+        r is Ok <==> spec_is_filled(parameters@, given@),
         r matches Ok(list) ==> spec_rising(list@) && forall|i: usize| #[trigger]
-            list@.contains(i) <==> i < fields@.len() && fields@[i as int].given is Fits,
+            list@.contains(i) <==> i < given@.len() && given@[i as int] is Fits,
         // BB-10. In plain terms.
-        r matches Err(Gap::Missing { field }) ==> field < fields@.len()
-            && fields@[field as int].given is Nothing && !fields@[field as int].optional,
-        r matches Err(Gap::Misfit { field }) ==> field < fields@.len()
-            && fields@[field as int].given is Misfit,
-        r matches Err(gap) ==> forall|i: int|
-            0 <= i < (match gap {
-                Gap::Missing { field } => field,
-                Gap::Misfit { field } => field,
-            }) ==> (#[trigger] fields@[i]).given is Fits || fields@[i].given is Nothing
-                && fields@[i].optional,
+        r == Err::<Vec<usize>, Gap>(Gap::NoSuchForm) <==> !(spec_kept(parameters@) matches Some(
+            fields,
+        ) && fields.len() == given@.len()),
+        r matches Err(Gap::Missing { field }) ==> field < given@.len()
+            && given@[field as int] is Nothing && !parameters@[spec_kept(
+            parameters@,
+        )->Some_0[field as int] as int].optional,
+        r matches Err(Gap::Misfit { field }) ==> field < given@.len()
+            && given@[field as int] is Misfit,
+        r matches Err(gap) ==> forall|k: int|
+            0 <= k < (match gap {
+                Gap::NoSuchForm => 0,
+                Gap::Missing { field } => field as int,
+                Gap::Misfit { field } => field as int,
+            }) ==> spec_no_gap(parameters@, spec_kept(parameters@)->Some_0, given@, k),
 {
-    Err(Gap::Missing { field: 0 })
+    Err(Gap::NoSuchForm)
+}
+
+/// Says how a command that a button sent stands, by what the send queue reports
+/// of it.
+///
+/// BB-12: it is over once it was sent or is gone from the queue. A failure ends
+/// nothing, as the queue has it still: one that may pass leaves it on its way,
+/// and one that does not says to take it out. BB-11: no precondition and no
+/// panic.
+pub fn reported(report: Report) -> (r: Stand)
+    ensures
+        r == spec_reported(report),
+        // BB-12. In plain terms: exactly when each is said.
+        r is OnItsWay <==> report is Waits || report == (Report::Failed { recoverable: true }),
+        r is TakeOut <==> report == (Report::Failed { recoverable: false }),
+        r is Over <==> report is Sent || report is Gone,
+{
+    Stand::TakeOut
 }
 
 /// BB-1, in values: what is needed to be drawn, and two buttons with one ID.
@@ -866,108 +1074,136 @@ pub proof fn lemma_bb4_the_order_of_the_reasons_in_values()
         ({
             let f0 = spec_all_wrong();
             let f1 = PressFacts { audience: Audience::Named { me: true }, ..f0 };
-            let f2 = PressFacts { latest: true, ..f1 };
-            let f3 = PressFacts { deleted: false, ..f2 };
-            let f4 = PressFacts { unchanged: true, ..f3 };
-            let f5 = PressFacts { on_server: true, ..f4 };
-            let f6 = PressFacts { joined: true, ..f5 };
-            let f7 = PressFacts { may_send: true, ..f6 };
-            let f8 = PressFacts { read_only: false, ..f7 };
-            let f9 = PressFacts { under_way: false, ..f8 };
-            let unread = Deed::Command { fields: None, filled: false, hidden: true };
-            let ask = Deed::Command { fields: Some(2), filled: false, hidden: true };
-            let done = Deed::Command { fields: Some(2), filled: true, hidden: true };
-            let bad = Deed::Link { opens: false };
-            let good = Deed::Link { opens: true };
+            let f2 = PressFacts { pooled: false, ..f1 };
+            let f3 = PressFacts { latest: true, ..f2 };
+            let f4 = PressFacts { deleted: false, ..f3 };
+            let f5 = PressFacts { same_button: true, ..f4 };
+            let f6 = PressFacts { same_revision: true, ..f5 };
+            let f7 = PressFacts { on_server: true, ..f6 };
+            let f8 = PressFacts { joined: true, ..f7 };
+            let f9 = PressFacts { may_send: true, ..f8 };
+            let f10 = PressFacts { read_only: PrivacyRead::Value(false), ..f9 };
+            let f11 = PressFacts { under_way: false, ..f10 };
+            let two = Some(seq![spec_a_parameter(1, false), spec_a_parameter(2, true)]);
+            let none = Seq::<Given>::empty();
+            let both = seq![Given::Fits, Given::Fits];
+            let unread = DeedModel::Command { parameters: None, given: none, hidden: true };
+            let ask = DeedModel::Command { parameters: two, given: none, hidden: true };
+            let done = DeedModel::Command { parameters: two, given: both, hidden: true };
+            let bad = DeedModel::Link { opens: false };
+            let good = DeedModel::Link { opens: true };
             // Whatever stands around it.
-            &&& spec_press(Deed::Nothing, f0) == Press::Off(Why::NoAction)
-            &&& spec_press(Deed::Nothing, f9) == Press::Off(Why::NoAction)
-            &&& spec_press(Deed::Unknown, f0) == Press::Off(Why::UnknownAction)
-            &&& spec_press(Deed::Unknown, f9) == Press::Off(
+            &&& spec_press(DeedModel::Nothing, f0) == Press::Off(Why::NoAction)
+            &&& spec_press(DeedModel::Nothing, f11) == Press::Off(Why::NoAction)
+            &&& spec_press(DeedModel::Unknown, f0) == Press::Off(Why::UnknownAction)
+            &&& spec_press(DeedModel::Unknown, f11) == Press::Off(
                 Why::UnknownAction,
             )
             // A command.
             &&& spec_press(unread, f0) == Press::Off(Why::ForOthers)
-            &&& spec_press(unread, f1) == Press::Off(Why::Outdated)
+            &&& spec_press(unread, f1) == Press::Off(Why::Shared)
             &&& spec_press(unread, f2) == Press::Off(Why::Outdated)
-            &&& spec_press(unread, f3) == Press::Off(Why::Changed)
-            &&& spec_press(unread, f4) == Press::Off(Why::Unreadable)
-            &&& spec_press(unread, f9) == Press::Off(Why::Unreadable)
-            &&& spec_press(ask, f4) == Press::Off(Why::NotOnServer)
-            &&& spec_press(ask, f5) == Press::Off(Why::CannotWrite)
-            &&& spec_press(ask, f6) == Press::Off(Why::CannotWrite)
+            &&& spec_press(unread, f3) == Press::Off(Why::Outdated)
+            &&& spec_press(unread, f4) == Press::Off(Why::Changed)
+            &&& spec_press(unread, f5) == Press::Off(Why::Changed)
+            &&& spec_press(unread, f6) == Press::Off(Why::Unreadable)
+            &&& spec_press(unread, f11) == Press::Off(Why::Unreadable)
+            &&& spec_press(ask, f5) == Press::Off(Why::Changed)
+            &&& spec_press(ask, f6) == Press::Off(Why::NotOnServer)
             &&& spec_press(ask, f7) == Press::Off(Why::CannotWrite)
-            &&& spec_press(ask, f8) == Press::Off(Why::UnderWay)
-            &&& spec_press(ask, f9) == Press::Form
-            &&& spec_press(done, f4) == Press::Off(Why::NotOnServer)
-            &&& spec_press(done, f7) == Press::Off(Why::CannotWrite)
-            &&& spec_press(done, f8) == Press::Off(Why::UnderWay)
-            &&& spec_press(done, f9) == Press::Send {
+            &&& spec_press(ask, f8) == Press::Off(Why::CannotWrite)
+            &&& spec_press(ask, f9) == Press::Off(Why::CannotWrite)
+            &&& spec_press(ask, f10) == Press::Off(Why::UnderWay)
+            &&& spec_press(ask, f11)
+                == Press::Form
+            // From a form, which does not ask about the text of the message.
+            &&& spec_press(done, f1) == Press::Off(Why::Shared)
+            &&& spec_press(done, f3) == Press::Off(Why::Outdated)
+            &&& spec_press(done, f4) == Press::Off(Why::Changed)
+            &&& spec_press(done, f5) == Press::Off(Why::NotOnServer)
+            &&& spec_press(done, f9) == Press::Off(Why::CannotWrite)
+            &&& spec_press(done, f10) == Press::Off(Why::UnderWay)
+            &&& spec_press(done, f11) == Press::Send {
                 hidden: true,
             }
             // A link and a copy, of which the room is not asked.
             &&& spec_press(bad, f0) == Press::Off(Why::ForOthers)
-            &&& spec_press(bad, f1) == Press::Off(Why::Outdated)
+            &&& spec_press(bad, f1) == Press::Off(Why::Shared)
             &&& spec_press(bad, f2) == Press::Off(Why::Outdated)
-            &&& spec_press(bad, f3) == Press::Off(Why::Changed)
-            &&& spec_press(bad, f4) == Press::Off(Why::Address)
-            &&& spec_press(good, f3) == Press::Off(Why::Changed)
-            &&& spec_press(good, f4) == Press::Open
-            &&& spec_press(Deed::Copy, f0) == Press::Off(Why::ForOthers)
-            &&& spec_press(Deed::Copy, f1) == Press::Off(Why::Outdated)
-            &&& spec_press(Deed::Copy, f2) == Press::Off(Why::Outdated)
-            &&& spec_press(Deed::Copy, f3) == Press::Off(Why::Changed)
-            &&& spec_press(Deed::Copy, f4) == Press::Copy
+            &&& spec_press(bad, f3) == Press::Off(Why::Outdated)
+            &&& spec_press(bad, f4) == Press::Off(Why::Changed)
+            &&& spec_press(bad, f5) == Press::Off(Why::Changed)
+            &&& spec_press(bad, f6) == Press::Off(Why::Address)
+            &&& spec_press(good, f5) == Press::Off(Why::Changed)
+            &&& spec_press(good, f6) == Press::Open
+            &&& spec_press(DeedModel::Copy, f0) == Press::Off(Why::ForOthers)
+            &&& spec_press(DeedModel::Copy, f1) == Press::Off(Why::Shared)
+            &&& spec_press(DeedModel::Copy, f3) == Press::Off(Why::Outdated)
+            &&& spec_press(DeedModel::Copy, f5) == Press::Off(Why::Changed)
+            &&& spec_press(DeedModel::Copy, f6) == Press::Copy
         }),
 {
     assert(({
         let f0 = spec_all_wrong();
         let f1 = PressFacts { audience: Audience::Named { me: true }, ..f0 };
-        let f2 = PressFacts { latest: true, ..f1 };
-        let f3 = PressFacts { deleted: false, ..f2 };
-        let f4 = PressFacts { unchanged: true, ..f3 };
-        let f5 = PressFacts { on_server: true, ..f4 };
-        let f6 = PressFacts { joined: true, ..f5 };
-        let f7 = PressFacts { may_send: true, ..f6 };
-        let f8 = PressFacts { read_only: false, ..f7 };
-        let f9 = PressFacts { under_way: false, ..f8 };
-        let unread = Deed::Command { fields: None, filled: false, hidden: true };
-        let ask = Deed::Command { fields: Some(2), filled: false, hidden: true };
-        let done = Deed::Command { fields: Some(2), filled: true, hidden: true };
-        let bad = Deed::Link { opens: false };
-        let good = Deed::Link { opens: true };
-        &&& spec_press(Deed::Nothing, f0) == Press::Off(Why::NoAction)
-        &&& spec_press(Deed::Nothing, f9) == Press::Off(Why::NoAction)
-        &&& spec_press(Deed::Unknown, f0) == Press::Off(Why::UnknownAction)
-        &&& spec_press(Deed::Unknown, f9) == Press::Off(Why::UnknownAction)
+        let f2 = PressFacts { pooled: false, ..f1 };
+        let f3 = PressFacts { latest: true, ..f2 };
+        let f4 = PressFacts { deleted: false, ..f3 };
+        let f5 = PressFacts { same_button: true, ..f4 };
+        let f6 = PressFacts { same_revision: true, ..f5 };
+        let f7 = PressFacts { on_server: true, ..f6 };
+        let f8 = PressFacts { joined: true, ..f7 };
+        let f9 = PressFacts { may_send: true, ..f8 };
+        let f10 = PressFacts { read_only: PrivacyRead::Value(false), ..f9 };
+        let f11 = PressFacts { under_way: false, ..f10 };
+        let two = Some(seq![spec_a_parameter(1, false), spec_a_parameter(2, true)]);
+        let none = Seq::<Given>::empty();
+        let both = seq![Given::Fits, Given::Fits];
+        let unread = DeedModel::Command { parameters: None, given: none, hidden: true };
+        let ask = DeedModel::Command { parameters: two, given: none, hidden: true };
+        let done = DeedModel::Command { parameters: two, given: both, hidden: true };
+        let bad = DeedModel::Link { opens: false };
+        let good = DeedModel::Link { opens: true };
+        &&& spec_press(DeedModel::Nothing, f0) == Press::Off(Why::NoAction)
+        &&& spec_press(DeedModel::Nothing, f11) == Press::Off(Why::NoAction)
+        &&& spec_press(DeedModel::Unknown, f0) == Press::Off(Why::UnknownAction)
+        &&& spec_press(DeedModel::Unknown, f11) == Press::Off(Why::UnknownAction)
         &&& spec_press(unread, f0) == Press::Off(Why::ForOthers)
-        &&& spec_press(unread, f1) == Press::Off(Why::Outdated)
+        &&& spec_press(unread, f1) == Press::Off(Why::Shared)
         &&& spec_press(unread, f2) == Press::Off(Why::Outdated)
-        &&& spec_press(unread, f3) == Press::Off(Why::Changed)
-        &&& spec_press(unread, f4) == Press::Off(Why::Unreadable)
-        &&& spec_press(unread, f9) == Press::Off(Why::Unreadable)
-        &&& spec_press(ask, f4) == Press::Off(Why::NotOnServer)
-        &&& spec_press(ask, f5) == Press::Off(Why::CannotWrite)
-        &&& spec_press(ask, f6) == Press::Off(Why::CannotWrite)
+        &&& spec_press(unread, f3) == Press::Off(Why::Outdated)
+        &&& spec_press(unread, f4) == Press::Off(Why::Changed)
+        &&& spec_press(unread, f5) == Press::Off(Why::Changed)
+        &&& spec_press(unread, f6) == Press::Off(Why::Unreadable)
+        &&& spec_press(unread, f11) == Press::Off(Why::Unreadable)
+        &&& spec_press(ask, f5) == Press::Off(Why::Changed)
+        &&& spec_press(ask, f6) == Press::Off(Why::NotOnServer)
         &&& spec_press(ask, f7) == Press::Off(Why::CannotWrite)
-        &&& spec_press(ask, f8) == Press::Off(Why::UnderWay)
-        &&& spec_press(ask, f9) == Press::Form
-        &&& spec_press(done, f4) == Press::Off(Why::NotOnServer)
-        &&& spec_press(done, f7) == Press::Off(Why::CannotWrite)
-        &&& spec_press(done, f8) == Press::Off(Why::UnderWay)
-        &&& spec_press(done, f9) == Press::Send { hidden: true }
+        &&& spec_press(ask, f8) == Press::Off(Why::CannotWrite)
+        &&& spec_press(ask, f9) == Press::Off(Why::CannotWrite)
+        &&& spec_press(ask, f10) == Press::Off(Why::UnderWay)
+        &&& spec_press(ask, f11) == Press::Form
+        &&& spec_press(done, f1) == Press::Off(Why::Shared)
+        &&& spec_press(done, f3) == Press::Off(Why::Outdated)
+        &&& spec_press(done, f4) == Press::Off(Why::Changed)
+        &&& spec_press(done, f5) == Press::Off(Why::NotOnServer)
+        &&& spec_press(done, f9) == Press::Off(Why::CannotWrite)
+        &&& spec_press(done, f10) == Press::Off(Why::UnderWay)
+        &&& spec_press(done, f11) == Press::Send { hidden: true }
         &&& spec_press(bad, f0) == Press::Off(Why::ForOthers)
-        &&& spec_press(bad, f1) == Press::Off(Why::Outdated)
+        &&& spec_press(bad, f1) == Press::Off(Why::Shared)
         &&& spec_press(bad, f2) == Press::Off(Why::Outdated)
-        &&& spec_press(bad, f3) == Press::Off(Why::Changed)
-        &&& spec_press(bad, f4) == Press::Off(Why::Address)
-        &&& spec_press(good, f3) == Press::Off(Why::Changed)
-        &&& spec_press(good, f4) == Press::Open
-        &&& spec_press(Deed::Copy, f0) == Press::Off(Why::ForOthers)
-        &&& spec_press(Deed::Copy, f1) == Press::Off(Why::Outdated)
-        &&& spec_press(Deed::Copy, f2) == Press::Off(Why::Outdated)
-        &&& spec_press(Deed::Copy, f3) == Press::Off(Why::Changed)
-        &&& spec_press(Deed::Copy, f4) == Press::Copy
+        &&& spec_press(bad, f3) == Press::Off(Why::Outdated)
+        &&& spec_press(bad, f4) == Press::Off(Why::Changed)
+        &&& spec_press(bad, f5) == Press::Off(Why::Changed)
+        &&& spec_press(bad, f6) == Press::Off(Why::Address)
+        &&& spec_press(good, f5) == Press::Off(Why::Changed)
+        &&& spec_press(good, f6) == Press::Open
+        &&& spec_press(DeedModel::Copy, f0) == Press::Off(Why::ForOthers)
+        &&& spec_press(DeedModel::Copy, f1) == Press::Off(Why::Shared)
+        &&& spec_press(DeedModel::Copy, f3) == Press::Off(Why::Outdated)
+        &&& spec_press(DeedModel::Copy, f5) == Press::Off(Why::Changed)
+        &&& spec_press(DeedModel::Copy, f6) == Press::Copy
     })) by (compute_only);
 }
 
@@ -976,14 +1212,28 @@ pub proof fn lemma_bb4_each_reason_alone_in_values()
     ensures
         ({
             let well = spec_all_well();
-            let send = Deed::Command { fields: Some(0), filled: false, hidden: false };
-            let link = Deed::Link { opens: true };
-            // A command.
+            let one = Some(seq![spec_a_parameter(1, false)]);
+            let send = DeedModel::Command {
+                parameters: Some(Seq::<ParameterFacts>::empty()),
+                given: Seq::<Given>::empty(),
+                hidden: false,
+            };
+            let form = DeedModel::Command {
+                parameters: one,
+                given: seq![Given::Fits],
+                hidden: false,
+            };
+            let link = DeedModel::Link { opens: true };
+            // A command without parameters.
             &&& spec_press(send, PressFacts { audience: Audience::Named { me: false }, ..well })
                 == Press::Off(Why::ForOthers)
+            &&& spec_press(send, PressFacts { pooled: true, ..well }) == Press::Off(Why::Shared)
             &&& spec_press(send, PressFacts { latest: false, ..well }) == Press::Off(Why::Outdated)
             &&& spec_press(send, PressFacts { deleted: true, ..well }) == Press::Off(Why::Outdated)
-            &&& spec_press(send, PressFacts { unchanged: false, ..well }) == Press::Off(
+            &&& spec_press(send, PressFacts { same_button: false, ..well }) == Press::Off(
+                Why::Changed,
+            )
+            &&& spec_press(send, PressFacts { same_revision: false, ..well }) == Press::Off(
                 Why::Changed,
             )
             &&& spec_press(send, PressFacts { on_server: false, ..well }) == Press::Off(
@@ -995,161 +1245,314 @@ pub proof fn lemma_bb4_each_reason_alone_in_values()
             &&& spec_press(send, PressFacts { may_send: false, ..well }) == Press::Off(
                 Why::CannotWrite,
             )
-            &&& spec_press(send, PressFacts { read_only: true, ..well }) == Press::Off(
+            &&& spec_press(send, PressFacts { read_only: PrivacyRead::Value(true), ..well })
+                == Press::Off(Why::CannotWrite)
+            &&& spec_press(send, PressFacts { read_only: PrivacyRead::Failed, ..well })
+                == Press::Off(Why::CannotWrite)
+            &&& spec_press(send, PressFacts { read_only: PrivacyRead::Absent, ..well })
+                == Press::Send { hidden: false }
+            &&& spec_press(send, PressFacts { under_way: true, ..well }) == Press::Off(
+                Why::UnderWay,
+            )
+            // One whose form was filled in.
+            &&& spec_press(form, PressFacts { audience: Audience::Named { me: false }, ..well })
+                == Press::Off(Why::ForOthers)
+            &&& spec_press(form, PressFacts { pooled: true, ..well }) == Press::Off(Why::Shared)
+            &&& spec_press(form, PressFacts { latest: false, ..well }) == Press::Off(Why::Outdated)
+            &&& spec_press(form, PressFacts { deleted: true, ..well }) == Press::Off(Why::Outdated)
+            &&& spec_press(form, PressFacts { same_button: false, ..well }) == Press::Off(
+                Why::Changed,
+            )
+            &&& spec_press(form, PressFacts { same_revision: false, ..well }) == Press::Send {
+                hidden: false,
+            }
+            &&& spec_press(form, PressFacts { on_server: false, ..well }) == Press::Off(
+                Why::NotOnServer,
+            )
+            &&& spec_press(form, PressFacts { joined: false, ..well }) == Press::Off(
                 Why::CannotWrite,
             )
-            &&& spec_press(send, PressFacts { under_way: true, ..well }) == Press::Off(
+            &&& spec_press(form, PressFacts { may_send: false, ..well }) == Press::Off(
+                Why::CannotWrite,
+            )
+            &&& spec_press(form, PressFacts { read_only: PrivacyRead::Value(true), ..well })
+                == Press::Off(Why::CannotWrite)
+            &&& spec_press(form, PressFacts { read_only: PrivacyRead::Failed, ..well })
+                == Press::Off(Why::CannotWrite)
+            &&& spec_press(form, PressFacts { read_only: PrivacyRead::Absent, ..well })
+                == Press::Send { hidden: false }
+            &&& spec_press(form, PressFacts { under_way: true, ..well }) == Press::Off(
                 Why::UnderWay,
             )
             // A link.
             &&& spec_press(link, PressFacts { audience: Audience::Named { me: false }, ..well })
                 == Press::Off(Why::ForOthers)
+            &&& spec_press(link, PressFacts { pooled: true, ..well }) == Press::Off(Why::Shared)
             &&& spec_press(link, PressFacts { latest: false, ..well }) == Press::Off(Why::Outdated)
             &&& spec_press(link, PressFacts { deleted: true, ..well }) == Press::Off(Why::Outdated)
-            &&& spec_press(link, PressFacts { unchanged: false, ..well }) == Press::Off(
+            &&& spec_press(link, PressFacts { same_button: false, ..well }) == Press::Off(
+                Why::Changed,
+            )
+            &&& spec_press(link, PressFacts { same_revision: false, ..well }) == Press::Off(
                 Why::Changed,
             )
             &&& spec_press(link, PressFacts { on_server: false, ..well }) == Press::Open
             &&& spec_press(link, PressFacts { joined: false, ..well }) == Press::Open
             &&& spec_press(link, PressFacts { may_send: false, ..well }) == Press::Open
-            &&& spec_press(link, PressFacts { read_only: true, ..well }) == Press::Open
+            &&& spec_press(link, PressFacts { read_only: PrivacyRead::Value(true), ..well })
+                == Press::Open
+            &&& spec_press(link, PressFacts { read_only: PrivacyRead::Failed, ..well })
+                == Press::Open
+            &&& spec_press(link, PressFacts { read_only: PrivacyRead::Absent, ..well })
+                == Press::Open
             &&& spec_press(link, PressFacts { under_way: true, ..well })
                 == Press::Open
             // A copy.
             &&& spec_press(
-                Deed::Copy,
+                DeedModel::Copy,
                 PressFacts { audience: Audience::Named { me: false }, ..well },
             ) == Press::Off(Why::ForOthers)
-            &&& spec_press(Deed::Copy, PressFacts { latest: false, ..well }) == Press::Off(
+            &&& spec_press(DeedModel::Copy, PressFacts { pooled: true, ..well }) == Press::Off(
+                Why::Shared,
+            )
+            &&& spec_press(DeedModel::Copy, PressFacts { latest: false, ..well }) == Press::Off(
                 Why::Outdated,
             )
-            &&& spec_press(Deed::Copy, PressFacts { deleted: true, ..well }) == Press::Off(
+            &&& spec_press(DeedModel::Copy, PressFacts { deleted: true, ..well }) == Press::Off(
                 Why::Outdated,
             )
-            &&& spec_press(Deed::Copy, PressFacts { unchanged: false, ..well }) == Press::Off(
-                Why::Changed,
-            )
-            &&& spec_press(Deed::Copy, PressFacts { on_server: false, ..well }) == Press::Copy
-            &&& spec_press(Deed::Copy, PressFacts { joined: false, ..well }) == Press::Copy
-            &&& spec_press(Deed::Copy, PressFacts { may_send: false, ..well }) == Press::Copy
-            &&& spec_press(Deed::Copy, PressFacts { read_only: true, ..well }) == Press::Copy
-            &&& spec_press(Deed::Copy, PressFacts { under_way: true, ..well }) == Press::Copy
+            &&& spec_press(DeedModel::Copy, PressFacts { same_button: false, ..well })
+                == Press::Off(Why::Changed)
+            &&& spec_press(DeedModel::Copy, PressFacts { same_revision: false, ..well })
+                == Press::Off(Why::Changed)
+            &&& spec_press(DeedModel::Copy, PressFacts { on_server: false, ..well }) == Press::Copy
+            &&& spec_press(DeedModel::Copy, PressFacts { joined: false, ..well }) == Press::Copy
+            &&& spec_press(DeedModel::Copy, PressFacts { may_send: false, ..well }) == Press::Copy
+            &&& spec_press(
+                DeedModel::Copy,
+                PressFacts { read_only: PrivacyRead::Value(true), ..well },
+            ) == Press::Copy
+            &&& spec_press(DeedModel::Copy, PressFacts { read_only: PrivacyRead::Failed, ..well })
+                == Press::Copy
+            &&& spec_press(DeedModel::Copy, PressFacts { read_only: PrivacyRead::Absent, ..well })
+                == Press::Copy
+            &&& spec_press(DeedModel::Copy, PressFacts { under_way: true, ..well }) == Press::Copy
         }),
 {
     assert(({
         let well = spec_all_well();
-        let send = Deed::Command { fields: Some(0), filled: false, hidden: false };
-        let link = Deed::Link { opens: true };
+        let one = Some(seq![spec_a_parameter(1, false)]);
+        let send = DeedModel::Command {
+            parameters: Some(Seq::<ParameterFacts>::empty()),
+            given: Seq::<Given>::empty(),
+            hidden: false,
+        };
+        let form = DeedModel::Command { parameters: one, given: seq![Given::Fits], hidden: false };
+        let link = DeedModel::Link { opens: true };
         &&& spec_press(send, PressFacts { audience: Audience::Named { me: false }, ..well })
             == Press::Off(Why::ForOthers)
+        &&& spec_press(send, PressFacts { pooled: true, ..well }) == Press::Off(Why::Shared)
         &&& spec_press(send, PressFacts { latest: false, ..well }) == Press::Off(Why::Outdated)
         &&& spec_press(send, PressFacts { deleted: true, ..well }) == Press::Off(Why::Outdated)
-        &&& spec_press(send, PressFacts { unchanged: false, ..well }) == Press::Off(Why::Changed)
+        &&& spec_press(send, PressFacts { same_button: false, ..well }) == Press::Off(Why::Changed)
+        &&& spec_press(send, PressFacts { same_revision: false, ..well }) == Press::Off(
+            Why::Changed,
+        )
         &&& spec_press(send, PressFacts { on_server: false, ..well }) == Press::Off(
             Why::NotOnServer,
         )
         &&& spec_press(send, PressFacts { joined: false, ..well }) == Press::Off(Why::CannotWrite)
         &&& spec_press(send, PressFacts { may_send: false, ..well }) == Press::Off(Why::CannotWrite)
-        &&& spec_press(send, PressFacts { read_only: true, ..well }) == Press::Off(Why::CannotWrite)
+        &&& spec_press(send, PressFacts { read_only: PrivacyRead::Value(true), ..well })
+            == Press::Off(Why::CannotWrite)
+        &&& spec_press(send, PressFacts { read_only: PrivacyRead::Failed, ..well }) == Press::Off(
+            Why::CannotWrite,
+        )
+        &&& spec_press(send, PressFacts { read_only: PrivacyRead::Absent, ..well }) == Press::Send {
+            hidden: false,
+        }
         &&& spec_press(send, PressFacts { under_way: true, ..well }) == Press::Off(Why::UnderWay)
+        &&& spec_press(form, PressFacts { audience: Audience::Named { me: false }, ..well })
+            == Press::Off(Why::ForOthers)
+        &&& spec_press(form, PressFacts { pooled: true, ..well }) == Press::Off(Why::Shared)
+        &&& spec_press(form, PressFacts { latest: false, ..well }) == Press::Off(Why::Outdated)
+        &&& spec_press(form, PressFacts { deleted: true, ..well }) == Press::Off(Why::Outdated)
+        &&& spec_press(form, PressFacts { same_button: false, ..well }) == Press::Off(Why::Changed)
+        &&& spec_press(form, PressFacts { same_revision: false, ..well }) == Press::Send {
+            hidden: false,
+        }
+        &&& spec_press(form, PressFacts { on_server: false, ..well }) == Press::Off(
+            Why::NotOnServer,
+        )
+        &&& spec_press(form, PressFacts { joined: false, ..well }) == Press::Off(Why::CannotWrite)
+        &&& spec_press(form, PressFacts { may_send: false, ..well }) == Press::Off(Why::CannotWrite)
+        &&& spec_press(form, PressFacts { read_only: PrivacyRead::Value(true), ..well })
+            == Press::Off(Why::CannotWrite)
+        &&& spec_press(form, PressFacts { read_only: PrivacyRead::Failed, ..well }) == Press::Off(
+            Why::CannotWrite,
+        )
+        &&& spec_press(form, PressFacts { read_only: PrivacyRead::Absent, ..well }) == Press::Send {
+            hidden: false,
+        }
+        &&& spec_press(form, PressFacts { under_way: true, ..well }) == Press::Off(Why::UnderWay)
         &&& spec_press(link, PressFacts { audience: Audience::Named { me: false }, ..well })
             == Press::Off(Why::ForOthers)
+        &&& spec_press(link, PressFacts { pooled: true, ..well }) == Press::Off(Why::Shared)
         &&& spec_press(link, PressFacts { latest: false, ..well }) == Press::Off(Why::Outdated)
         &&& spec_press(link, PressFacts { deleted: true, ..well }) == Press::Off(Why::Outdated)
-        &&& spec_press(link, PressFacts { unchanged: false, ..well }) == Press::Off(Why::Changed)
+        &&& spec_press(link, PressFacts { same_button: false, ..well }) == Press::Off(Why::Changed)
+        &&& spec_press(link, PressFacts { same_revision: false, ..well }) == Press::Off(
+            Why::Changed,
+        )
         &&& spec_press(link, PressFacts { on_server: false, ..well }) == Press::Open
         &&& spec_press(link, PressFacts { joined: false, ..well }) == Press::Open
         &&& spec_press(link, PressFacts { may_send: false, ..well }) == Press::Open
-        &&& spec_press(link, PressFacts { read_only: true, ..well }) == Press::Open
+        &&& spec_press(link, PressFacts { read_only: PrivacyRead::Value(true), ..well })
+            == Press::Open
+        &&& spec_press(link, PressFacts { read_only: PrivacyRead::Failed, ..well }) == Press::Open
+        &&& spec_press(link, PressFacts { read_only: PrivacyRead::Absent, ..well }) == Press::Open
         &&& spec_press(link, PressFacts { under_way: true, ..well }) == Press::Open
-        &&& spec_press(Deed::Copy, PressFacts { audience: Audience::Named { me: false }, ..well })
-            == Press::Off(Why::ForOthers)
-        &&& spec_press(Deed::Copy, PressFacts { latest: false, ..well }) == Press::Off(
+        &&& spec_press(
+            DeedModel::Copy,
+            PressFacts { audience: Audience::Named { me: false }, ..well },
+        ) == Press::Off(Why::ForOthers)
+        &&& spec_press(DeedModel::Copy, PressFacts { pooled: true, ..well }) == Press::Off(
+            Why::Shared,
+        )
+        &&& spec_press(DeedModel::Copy, PressFacts { latest: false, ..well }) == Press::Off(
             Why::Outdated,
         )
-        &&& spec_press(Deed::Copy, PressFacts { deleted: true, ..well }) == Press::Off(
+        &&& spec_press(DeedModel::Copy, PressFacts { deleted: true, ..well }) == Press::Off(
             Why::Outdated,
         )
-        &&& spec_press(Deed::Copy, PressFacts { unchanged: false, ..well }) == Press::Off(
+        &&& spec_press(DeedModel::Copy, PressFacts { same_button: false, ..well }) == Press::Off(
             Why::Changed,
         )
-        &&& spec_press(Deed::Copy, PressFacts { on_server: false, ..well }) == Press::Copy
-        &&& spec_press(Deed::Copy, PressFacts { joined: false, ..well }) == Press::Copy
-        &&& spec_press(Deed::Copy, PressFacts { may_send: false, ..well }) == Press::Copy
-        &&& spec_press(Deed::Copy, PressFacts { read_only: true, ..well }) == Press::Copy
-        &&& spec_press(Deed::Copy, PressFacts { under_way: true, ..well }) == Press::Copy
+        &&& spec_press(DeedModel::Copy, PressFacts { same_revision: false, ..well }) == Press::Off(
+            Why::Changed,
+        )
+        &&& spec_press(DeedModel::Copy, PressFacts { on_server: false, ..well }) == Press::Copy
+        &&& spec_press(DeedModel::Copy, PressFacts { joined: false, ..well }) == Press::Copy
+        &&& spec_press(DeedModel::Copy, PressFacts { may_send: false, ..well }) == Press::Copy
+        &&& spec_press(DeedModel::Copy, PressFacts { read_only: PrivacyRead::Value(true), ..well })
+            == Press::Copy
+        &&& spec_press(DeedModel::Copy, PressFacts { read_only: PrivacyRead::Failed, ..well })
+            == Press::Copy
+        &&& spec_press(DeedModel::Copy, PressFacts { read_only: PrivacyRead::Absent, ..well })
+            == Press::Copy
+        &&& spec_press(DeedModel::Copy, PressFacts { under_way: true, ..well }) == Press::Copy
     })) by (compute_only);
 }
 
-/// BB-6 and BB-7, in values: what a command does with and without parameters,
-/// and what its label says.
+/// BB-4, BB-6 and BB-7, in values: what a command does by its parameters and by
+/// what was given, and what its label says.
 pub proof fn lemma_bb6_commands_in_values()
     ensures
         ({
             let well = spec_all_well();
+            let needed = spec_a_parameter(1, false);
+            let spare = spec_a_parameter(2, true);
+            let odd = ParameterFacts { readable: false, ..spec_a_parameter(3, true) };
+            let none = Seq::<Given>::empty();
+            let fits = seq![Given::Fits];
+            let seen = |parameters: Seq<ParameterFacts>, given: Seq<Given>|
+                DeedModel::Command { parameters: Some(parameters), given, hidden: false };
+            let hidden = |parameters: Seq<ParameterFacts>, given: Seq<Given>|
+                DeedModel::Command { parameters: Some(parameters), given, hidden: true };
+            let unread = DeedModel::Command { parameters: None, given: fits, hidden: false };
             // Without a parameter it is sent, and with one it is asked for.
-            &&& spec_press(Deed::Command { fields: Some(0), filled: false, hidden: false }, well)
-                == Press::Send { hidden: false }
-            &&& spec_press(Deed::Command { fields: Some(0), filled: false, hidden: true }, well)
-                == Press::Send { hidden: true }
-            &&& spec_press(Deed::Command { fields: Some(1), filled: false, hidden: false }, well)
+            &&& spec_press(seen(Seq::empty(), none), well) == Press::Send { hidden: false }
+            &&& spec_press(hidden(Seq::empty(), none), well) == Press::Send { hidden: true }
+            &&& spec_press(seen(seq![needed], none), well) == Press::Form
+            &&& spec_press(hidden(seq![needed], none), well) == Press::Form
+            &&& spec_press(seen(seq![spare], none), well)
                 == Press::Form
-            &&& spec_press(Deed::Command { fields: Some(1), filled: false, hidden: true }, well)
-                == Press::Form
-            // Once the form is filled in it is sent.
-            &&& spec_press(Deed::Command { fields: Some(1), filled: true, hidden: false }, well)
-                == Press::Send { hidden: false }
-            &&& spec_press(Deed::Command { fields: Some(3), filled: true, hidden: true }, well)
-                == Press::Send {
-                hidden: true,
+            // One that Kyubi leaves out is not asked for.
+            &&& spec_press(seen(seq![odd], none), well) == Press::Send {
+                hidden: false,
             }
+            // Once the form is filled in it is sent.
+            &&& spec_press(seen(seq![needed], fits), well) == Press::Send { hidden: false }
+            &&& spec_press(hidden(seq![needed, spare], seq![Given::Fits, Given::Nothing]), well)
+                == Press::Send { hidden: true }
+            // And not before.
+            &&& spec_press(seen(seq![needed], seq![Given::Nothing]), well) == Press::Form
+            &&& spec_press(seen(seq![needed], seq![Given::Misfit]), well) == Press::Form
+            &&& spec_press(seen(seq![needed, spare], seq![Given::Fits, Given::Misfit]), well)
+                == Press::Form
+            // A form of another command is not this one's.
+            &&& spec_press(seen(seq![needed, spare], fits), well) == Press::Off(Why::Changed)
+            &&& spec_press(seen(Seq::empty(), fits), well) == Press::Off(
+                Why::Changed,
+            )
             // A form that is filled in mends no parameters.
-            &&& spec_press(Deed::Command { fields: None, filled: true, hidden: false }, well)
-                == Press::Off(
+            &&& spec_press(unread, well) == Press::Off(Why::Unreadable)
+            &&& spec_press(seen(seq![needed, needed], fits), well) == Press::Off(
                 Why::Unreadable,
             )
             // For the user by name, as for everybody.
             &&& spec_press(
-                Deed::Copy,
+                DeedModel::Copy,
                 PressFacts { audience: Audience::Named { me: true }, ..well },
             ) == Press::Copy
             // The label.
-            &&& spec_has_form(Deed::Command { fields: Some(1), filled: false, hidden: false })
-            &&& spec_has_form(Deed::Command { fields: Some(7), filled: true, hidden: true })
-            &&& !spec_has_form(Deed::Command { fields: Some(0), filled: false, hidden: true })
-            &&& !spec_has_form(Deed::Command { fields: None, filled: false, hidden: false })
-            &&& !spec_has_form(Deed::Link { opens: true })
-            &&& !spec_has_form(Deed::Copy)
-            &&& !spec_has_form(Deed::Nothing)
-            &&& !spec_has_form(Deed::Unknown)
+            &&& spec_has_form(seen(seq![needed], none))
+            &&& spec_has_form(hidden(seq![needed, spare], fits))
+            &&& spec_has_form(seen(seq![spare], none))
+            &&& !spec_has_form(seen(seq![odd], none))
+            &&& !spec_has_form(hidden(Seq::empty(), none))
+            &&& !spec_has_form(seen(seq![needed, needed], none))
+            &&& !spec_has_form(unread)
+            &&& !spec_has_form(DeedModel::Link { opens: true })
+            &&& !spec_has_form(DeedModel::Copy)
+            &&& !spec_has_form(DeedModel::Nothing)
+            &&& !spec_has_form(DeedModel::Unknown)
         }),
 {
     assert(({
         let well = spec_all_well();
-        &&& spec_press(Deed::Command { fields: Some(0), filled: false, hidden: false }, well)
-            == Press::Send { hidden: false }
-        &&& spec_press(Deed::Command { fields: Some(0), filled: false, hidden: true }, well)
+        let needed = spec_a_parameter(1, false);
+        let spare = spec_a_parameter(2, true);
+        let odd = ParameterFacts { readable: false, ..spec_a_parameter(3, true) };
+        let none = Seq::<Given>::empty();
+        let fits = seq![Given::Fits];
+        let seen = |parameters: Seq<ParameterFacts>, given: Seq<Given>|
+            DeedModel::Command { parameters: Some(parameters), given, hidden: false };
+        let hidden = |parameters: Seq<ParameterFacts>, given: Seq<Given>|
+            DeedModel::Command { parameters: Some(parameters), given, hidden: true };
+        let unread = DeedModel::Command { parameters: None, given: fits, hidden: false };
+        &&& spec_press(seen(Seq::empty(), none), well) == Press::Send { hidden: false }
+        &&& spec_press(hidden(Seq::empty(), none), well) == Press::Send { hidden: true }
+        &&& spec_press(seen(seq![needed], none), well) == Press::Form
+        &&& spec_press(hidden(seq![needed], none), well) == Press::Form
+        &&& spec_press(seen(seq![spare], none), well) == Press::Form
+        &&& spec_press(seen(seq![odd], none), well) == Press::Send { hidden: false }
+        &&& spec_press(seen(seq![needed], fits), well) == Press::Send { hidden: false }
+        &&& spec_press(hidden(seq![needed, spare], seq![Given::Fits, Given::Nothing]), well)
             == Press::Send { hidden: true }
-        &&& spec_press(Deed::Command { fields: Some(1), filled: false, hidden: false }, well)
+        &&& spec_press(seen(seq![needed], seq![Given::Nothing]), well) == Press::Form
+        &&& spec_press(seen(seq![needed], seq![Given::Misfit]), well) == Press::Form
+        &&& spec_press(seen(seq![needed, spare], seq![Given::Fits, Given::Misfit]), well)
             == Press::Form
-        &&& spec_press(Deed::Command { fields: Some(1), filled: false, hidden: true }, well)
-            == Press::Form
-        &&& spec_press(Deed::Command { fields: Some(1), filled: true, hidden: false }, well)
-            == Press::Send { hidden: false }
-        &&& spec_press(Deed::Command { fields: Some(3), filled: true, hidden: true }, well)
-            == Press::Send { hidden: true }
-        &&& spec_press(Deed::Command { fields: None, filled: true, hidden: false }, well)
-            == Press::Off(Why::Unreadable)
-        &&& spec_press(Deed::Copy, PressFacts { audience: Audience::Named { me: true }, ..well })
-            == Press::Copy
-        &&& spec_has_form(Deed::Command { fields: Some(1), filled: false, hidden: false })
-        &&& spec_has_form(Deed::Command { fields: Some(7), filled: true, hidden: true })
-        &&& !spec_has_form(Deed::Command { fields: Some(0), filled: false, hidden: true })
-        &&& !spec_has_form(Deed::Command { fields: None, filled: false, hidden: false })
-        &&& !spec_has_form(Deed::Link { opens: true })
-        &&& !spec_has_form(Deed::Copy)
-        &&& !spec_has_form(Deed::Nothing)
-        &&& !spec_has_form(Deed::Unknown)
+        &&& spec_press(seen(seq![needed, spare], fits), well) == Press::Off(Why::Changed)
+        &&& spec_press(seen(Seq::empty(), fits), well) == Press::Off(Why::Changed)
+        &&& spec_press(unread, well) == Press::Off(Why::Unreadable)
+        &&& spec_press(seen(seq![needed, needed], fits), well) == Press::Off(Why::Unreadable)
+        &&& spec_press(
+            DeedModel::Copy,
+            PressFacts { audience: Audience::Named { me: true }, ..well },
+        ) == Press::Copy
+        &&& spec_has_form(seen(seq![needed], none))
+        &&& spec_has_form(hidden(seq![needed, spare], fits))
+        &&& spec_has_form(seen(seq![spare], none))
+        &&& !spec_has_form(seen(seq![odd], none))
+        &&& !spec_has_form(hidden(Seq::empty(), none))
+        &&& !spec_has_form(seen(seq![needed, needed], none))
+        &&& !spec_has_form(unread)
+        &&& !spec_has_form(DeedModel::Link { opens: true })
+        &&& !spec_has_form(DeedModel::Copy)
+        &&& !spec_has_form(DeedModel::Nothing)
+        &&& !spec_has_form(DeedModel::Unknown)
     })) by (compute_only);
 }
 
@@ -1157,74 +1560,98 @@ pub proof fn lemma_bb6_commands_in_values()
 /// message's way to the homeserver, of the right to write, or of the last
 /// press: with other answers to those a press does the same.
 pub proof fn lemma_bb5_a_link_and_a_copy_ask_nothing_of_the_room(
-    deed: Deed,
+    deed: DeedModel,
     facts: PressFacts,
     others: PressFacts,
 )
     requires
         !(deed is Command),
         facts.audience == others.audience,
+        facts.pooled == others.pooled,
         facts.latest == others.latest,
         facts.deleted == others.deleted,
-        facts.unchanged == others.unchanged,
+        facts.same_button == others.same_button,
+        facts.same_revision == others.same_revision,
     ensures
         spec_press(deed, facts) == spec_press(deed, others),
 {
 }
 
-/// BB-6. No command that needs a value is sent without its form: with one
-/// required parameter in its description, by what
-/// [`kept`](crate::bot_command::kept) makes of that, a press that comes from no
-/// filled form never sends.
-pub proof fn lemma_bb6_what_is_required_is_asked_for(
+/// BB-6. No command is sent without a value that it needs: whatever the shell
+/// says, a press that sends has a value that fits for each required parameter of
+/// the command's description.
+pub proof fn lemma_bb6_what_is_required_is_given(
     parameters: Seq<ParameterFacts>,
-    required: int,
+    given: Seq<Given>,
     hidden: bool,
     facts: PressFacts,
+    required: int,
 )
     requires
         parameters.len() <= usize::MAX,
         0 <= required < parameters.len(),
         !parameters[required].optional,
+        spec_press(
+            DeedModel::Command { parameters: Some(parameters), given, hidden },
+            facts,
+        ) is Send,
     ensures
-        ({
-            let fields = match spec_kept(parameters) {
-                Some(list) => Some(list.len() as usize),
-                None => None,
-            };
-            !(spec_press(Deed::Command { fields, filled: false, hidden }, facts) is Send)
-        }),
+        exists|k: int|
+            0 <= k < given.len() && spec_kept(parameters)->Some_0[k] == required
+                && #[trigger] given[k] is Fits,
 {
 }
 
 /// BB-6. A form that is filled in changes one thing: where the form was shown,
 /// the command is sent. Whatever else was in the way still is.
 pub proof fn lemma_bb6_a_form_only_turns_into_sending(
-    fields: usize,
+    parameters: Seq<ParameterFacts>,
+    given: Seq<Given>,
     hidden: bool,
     facts: PressFacts,
 )
+    requires
+        given.len() > 0,
+        spec_is_filled(parameters, given),
+        facts.same_revision,
     ensures
-        spec_press(Deed::Command { fields: Some(fields), filled: true, hidden }, facts)
-            == match spec_press(
-            Deed::Command { fields: Some(fields), filled: false, hidden },
-            facts,
-        ) {
-            Press::Form => Press::Send { hidden },
-            other => other,
-        },
+        ({
+            let with = |given: Seq<Given>|
+                spec_press(
+                    DeedModel::Command { parameters: Some(parameters), given, hidden },
+                    facts,
+                );
+            with(given) == match with(Seq::empty()) {
+                Press::Form => Press::Send { hidden },
+                other => other,
+            }
+        }),
 {
 }
 
-/// BB-7. The label says what follows: of a button that is on, and whose form
-/// was not filled in, a press shows the form exactly if the label ends in "…".
-pub proof fn lemma_bb7_the_label_says_what_follows(deed: Deed, facts: PressFacts)
+/// BB-7. The label says what follows: a press shows a form only if the label
+/// ends in "…", and with that label a press from no form shows it or does
+/// nothing.
+pub proof fn lemma_bb7_the_label_says_what_follows(deed: DeedModel, facts: PressFacts)
     ensures
         spec_press(deed, facts) is Form ==> spec_has_form(deed),
-        spec_has_form(deed) && !(deed matches Deed::Command { filled: true, .. }) ==> spec_press(
-            deed,
-            facts,
-        ) is Form || spec_press(deed, facts) is Off,
+        spec_has_form(deed) && (deed matches DeedModel::Command { given, .. } && given.len() == 0)
+            ==> spec_press(deed, facts) is Form || spec_press(deed, facts) is Off,
+{
+}
+
+/// BB-12. No command goes out twice for one press after another: while the
+/// queue has what the last one sent, failed or not, none is sent.
+pub proof fn lemma_bb12_none_is_sent_while_one_is_queued(
+    deed: DeedModel,
+    facts: PressFacts,
+    report: Report,
+)
+    requires
+        report is Waits || report is Failed,
+        facts.under_way == !(spec_reported(report) is Over),
+    ensures
+        !(spec_press(deed, facts) is Send),
 {
 }
 
@@ -1278,64 +1705,104 @@ pub proof fn lemma_bb8_addresses_in_values()
 {
 }
 
-/// BB-9 and BB-10, in values. `r` is a required field and `o` an optional one.
+/// BB-9 and BB-10, in values. `r` and `s` are required parameters, `o` and `p`
+/// optional ones, and `odd` is an optional one that is left out.
 pub proof fn lemma_bb9_forms_in_values()
     ensures
         ({
-            let r = Field { optional: false, given: Given::Fits };
-            let r_none = Field { optional: false, given: Given::Nothing };
-            let r_bad = Field { optional: false, given: Given::Misfit };
-            let o = Field { optional: true, given: Given::Fits };
-            let o_none = Field { optional: true, given: Given::Nothing };
-            let o_bad = Field { optional: true, given: Given::Misfit };
-            &&& spec_filled(Seq::empty()) == Ok::<Seq<usize>, Gap>(Seq::empty())
-            &&& spec_filled(seq![r, o]) == Ok::<Seq<usize>, Gap>(
+            let r = spec_a_parameter(1, false);
+            let s = spec_a_parameter(2, false);
+            let o = spec_a_parameter(3, true);
+            let p = spec_a_parameter(4, true);
+            let odd = ParameterFacts { readable: false, ..spec_a_parameter(5, true) };
+            let fits = Given::Fits;
+            let none = Given::Nothing;
+            let bad = Given::Misfit;
+            &&& spec_filled(Seq::empty(), Seq::empty()) == Ok::<Seq<usize>, Gap>(Seq::empty())
+            &&& spec_filled(seq![r, o], seq![fits, fits]) == Ok::<Seq<usize>, Gap>(
                 seq![0usize, 1usize],
             )
             // An optional field with nothing in it is left out.
-            &&& spec_filled(seq![o_none, r, o_none, o]) == Ok::<Seq<usize>, Gap>(
-                seq![1usize, 3usize],
+            &&& spec_filled(seq![o, r, p], seq![none, fits, fits]) == Ok::<Seq<usize>, Gap>(
+                seq![1usize, 2usize],
             )
-            &&& spec_filled(seq![o_none]) == Ok::<Seq<usize>, Gap>(
+            &&& spec_filled(seq![o], seq![none]) == Ok::<Seq<usize>, Gap>(
                 Seq::empty(),
             )
             // A required one is in the way, and so is what does not fit.
-            &&& spec_filled(seq![r_none]) == Err::<Seq<usize>, Gap>(Gap::Missing { field: 0 })
-            &&& spec_filled(seq![r, o_none, r_none]) == Err::<Seq<usize>, Gap>(
+            &&& spec_filled(seq![r], seq![none]) == Err::<Seq<usize>, Gap>(
+                Gap::Missing { field: 0 },
+            )
+            &&& spec_filled(seq![r, o, s], seq![fits, none, none]) == Err::<Seq<usize>, Gap>(
                 Gap::Missing { field: 2 },
             )
-            &&& spec_filled(seq![r_bad]) == Err::<Seq<usize>, Gap>(Gap::Misfit { field: 0 })
-            &&& spec_filled(seq![r, o_bad]) == Err::<Seq<usize>, Gap>(
+            &&& spec_filled(seq![r], seq![bad]) == Err::<Seq<usize>, Gap>(Gap::Misfit { field: 0 })
+            &&& spec_filled(seq![r, o], seq![fits, bad]) == Err::<Seq<usize>, Gap>(
                 Gap::Misfit { field: 1 },
             )
             // The first of several is named.
-            &&& spec_filled(seq![o, r_none, o_bad, r_none]) == Err::<Seq<usize>, Gap>(
-                Gap::Missing { field: 1 },
+            &&& spec_filled(seq![o, r, p, s], seq![fits, none, bad, none]) == Err::<
+                Seq<usize>,
+                Gap,
+            >(Gap::Missing { field: 1 })
+            &&& spec_filled(seq![o, r], seq![bad, none]) == Err::<Seq<usize>, Gap>(
+                Gap::Misfit { field: 0 },
             )
-            &&& spec_filled(seq![o_bad, r_none]) == Err::<Seq<usize>, Gap>(Gap::Misfit { field: 0 })
+            // A parameter that is left out has no field.
+            &&& spec_filled(seq![odd, r], seq![fits]) == Ok::<Seq<usize>, Gap>(seq![0usize])
+            &&& spec_filled(seq![odd, r, o], seq![none, fits]) == Err::<Seq<usize>, Gap>(
+                Gap::Missing { field: 0 },
+            )
+            &&& spec_filled(seq![r, odd, o], seq![fits, none]) == Ok::<Seq<usize>, Gap>(
+                seq![0usize],
+            )
+            // One field more or fewer, and parameters that cannot be read.
+            &&& spec_filled(seq![r, o], seq![fits]) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
+            &&& spec_filled(seq![r], seq![fits, fits]) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
+            &&& spec_filled(seq![r], Seq::empty()) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
+            &&& spec_filled(Seq::empty(), seq![none]) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
+            &&& spec_filled(seq![r, r], seq![fits, fits]) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
         }),
 {
     assert(({
-        let r = Field { optional: false, given: Given::Fits };
-        let r_none = Field { optional: false, given: Given::Nothing };
-        let r_bad = Field { optional: false, given: Given::Misfit };
-        let o = Field { optional: true, given: Given::Fits };
-        let o_none = Field { optional: true, given: Given::Nothing };
-        let o_bad = Field { optional: true, given: Given::Misfit };
-        &&& spec_filled(Seq::empty()) == Ok::<Seq<usize>, Gap>(Seq::empty())
-        &&& spec_filled(seq![r, o]) == Ok::<Seq<usize>, Gap>(seq![0usize, 1usize])
-        &&& spec_filled(seq![o_none, r, o_none, o]) == Ok::<Seq<usize>, Gap>(seq![1usize, 3usize])
-        &&& spec_filled(seq![o_none]) == Ok::<Seq<usize>, Gap>(Seq::empty())
-        &&& spec_filled(seq![r_none]) == Err::<Seq<usize>, Gap>(Gap::Missing { field: 0 })
-        &&& spec_filled(seq![r, o_none, r_none]) == Err::<Seq<usize>, Gap>(
+        let r = spec_a_parameter(1, false);
+        let s = spec_a_parameter(2, false);
+        let o = spec_a_parameter(3, true);
+        let p = spec_a_parameter(4, true);
+        let odd = ParameterFacts { readable: false, ..spec_a_parameter(5, true) };
+        let fits = Given::Fits;
+        let none = Given::Nothing;
+        let bad = Given::Misfit;
+        &&& spec_filled(Seq::empty(), Seq::empty()) == Ok::<Seq<usize>, Gap>(Seq::empty())
+        &&& spec_filled(seq![r, o], seq![fits, fits]) == Ok::<Seq<usize>, Gap>(seq![0usize, 1usize])
+        &&& spec_filled(seq![o, r, p], seq![none, fits, fits]) == Ok::<Seq<usize>, Gap>(
+            seq![1usize, 2usize],
+        )
+        &&& spec_filled(seq![o], seq![none]) == Ok::<Seq<usize>, Gap>(Seq::empty())
+        &&& spec_filled(seq![r], seq![none]) == Err::<Seq<usize>, Gap>(Gap::Missing { field: 0 })
+        &&& spec_filled(seq![r, o, s], seq![fits, none, none]) == Err::<Seq<usize>, Gap>(
             Gap::Missing { field: 2 },
         )
-        &&& spec_filled(seq![r_bad]) == Err::<Seq<usize>, Gap>(Gap::Misfit { field: 0 })
-        &&& spec_filled(seq![r, o_bad]) == Err::<Seq<usize>, Gap>(Gap::Misfit { field: 1 })
-        &&& spec_filled(seq![o, r_none, o_bad, r_none]) == Err::<Seq<usize>, Gap>(
+        &&& spec_filled(seq![r], seq![bad]) == Err::<Seq<usize>, Gap>(Gap::Misfit { field: 0 })
+        &&& spec_filled(seq![r, o], seq![fits, bad]) == Err::<Seq<usize>, Gap>(
+            Gap::Misfit { field: 1 },
+        )
+        &&& spec_filled(seq![o, r, p, s], seq![fits, none, bad, none]) == Err::<Seq<usize>, Gap>(
             Gap::Missing { field: 1 },
         )
-        &&& spec_filled(seq![o_bad, r_none]) == Err::<Seq<usize>, Gap>(Gap::Misfit { field: 0 })
+        &&& spec_filled(seq![o, r], seq![bad, none]) == Err::<Seq<usize>, Gap>(
+            Gap::Misfit { field: 0 },
+        )
+        &&& spec_filled(seq![odd, r], seq![fits]) == Ok::<Seq<usize>, Gap>(seq![0usize])
+        &&& spec_filled(seq![odd, r, o], seq![none, fits]) == Err::<Seq<usize>, Gap>(
+            Gap::Missing { field: 0 },
+        )
+        &&& spec_filled(seq![r, odd, o], seq![fits, none]) == Ok::<Seq<usize>, Gap>(seq![0usize])
+        &&& spec_filled(seq![r, o], seq![fits]) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
+        &&& spec_filled(seq![r], seq![fits, fits]) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
+        &&& spec_filled(seq![r], Seq::empty()) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
+        &&& spec_filled(Seq::empty(), seq![none]) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
+        &&& spec_filled(seq![r, r], seq![fits, fits]) == Err::<Seq<usize>, Gap>(Gap::NoSuchForm)
     })) by (compute_only);
 }
 

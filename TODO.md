@@ -2982,11 +2982,11 @@ What M6 built is under Done. What is left of the rules in
       ([verification.md](docs/verification.md#170-bot-buttons)), by
       neither Verus role and by an agent that has not read
       `bot_button`'s specification functions (D77). `placed`,
-      `address_opens`, `press`, `has_form` and `filled` are specified
-      and have no check that does not come from the specification. What
-      it covers is in verification.md, *Property tests in the shell*,
-      "Bot buttons". Done when it stands in `kyubi-matrix` and
-      `kyubi-ui` and passes on the proved bodies.
+      `address_opens`, `press`, `has_form`, `filled` and `reported` are
+      specified and have no check that does not come from the
+      specification. What it covers is in verification.md,
+      *Property tests in the shell*, "Bot buttons". Done when it stands
+      in `kyubi-matrix` and `kyubi-ui` and passes on the proved bodies.
 
 - [ ] The mutation pass of bot buttons, component 170
       ([verification.md](docs/verification.md#170-bot-buttons), D84), by

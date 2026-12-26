@@ -888,7 +888,10 @@ to KT-18; each is in its ledger entry.
   that module: `theme` reads `rich_text`'s luminance through two lemmas
   added there, and the lemma of PL-21 needs `timing`'s lemmas of TM-1
   and TM-9, though the exec function gets the same facts from
-  `delay_in`'s `ensures`.
+  `delay_in`'s `ensures`. Values are the other case: for a
+  `compute_only` lemma here over a function of that module, the function
+  is made `pub open(crate)`, as `bot_command`'s `spec_kept` is for
+  `bot_button`.
 - **A ghost enum with `nat` fields** serves as the event of a run for a
   lemma over every run of a state machine's steps
   (`poll::BackfillEvent`, `spec_backfill_run`); it exists in the plain
@@ -1802,7 +1805,8 @@ writes, and BO-13, which names can be typed at all.
 
 Component 170 (bot buttons) is on it too: BB-4 to BB-6, when a press
 sends something, BB-8, which addresses a button opens, and BB-9 and
-BB-10, what a form sends.
+BB-10, what a form sends; and BB-12, when what it sent stands in the way
+of the next no more.
 
 ### Checking a spec by mutating it
 

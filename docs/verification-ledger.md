@@ -64213,11 +64213,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [170. Bot buttons](verification.md#170-bot-buttons), a new component,
-  BB-1 to BB-11, in a new module, `kyubi-core::bot_button` (`placed`,
-  `address_opens`, `press`, `has_form`, `filled`), for
+  BB-1 to BB-12, in a new module, `kyubi-core::bot_button` (`placed`,
+  `address_opens`, `press`, `has_form`, `filled`, `reported`), for
   [D921](architecture.md#decision-records). Specified and frozen with
   stub bodies in the commit "Freeze the spec of bot buttons (component
-  170, BB-1 to BB-11, D921)"; not audited and not proved.
+  170, BB-1 to BB-11, D921)", audited, and frozen again in "Freeze the
+  spec of bot buttons again, after its audit (component 170, D921)"; not
+  proved. One lemma more for component 160,
+  `lemma_bo7_a_fixed_value_in_values`, proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -64227,21 +64230,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that writes the shell's
   side (Claude Code harness, cloud container), at a reasoning-effort
-  setting of 8. No proof yet.
+  setting of 8; the second freeze is by another subagent with the same
+  model, role and setting. The audit, `claude-fable-5-2`, as the
+  verus-auditor. No proof yet.
 
-- **Size**: `bot_button.rs` 1342 lines, 1072 without blank and comment
-  lines: 13 specification functions, 14 lemmas, five public functions,
-  all stubs.
+- **Size**: `bot_button.rs` 1809 lines, 1459 without blank and comment
+  lines: 20 specification functions and a `view`, 15 lemmas, six public
+  functions, all stubs. The first freeze had 1342 lines, 13
+  specification functions, 14 lemmas and five public functions.
 
-- **Effort**: one session, the wall-clock time not measured. The module
-  type-checked at its first run, of 1 min 36 s, and a second one after a
-  comment changed gave the same: 26 verified and 10 errors, the five
-  stubs and five lemmas whose bodies are empty
-  (`lemma_bb2_fifty_are_drawn`, `lemma_bb3_the_rows_are_the_bots`,
-  `lemma_bb6_what_is_required_is_asked_for`,
+- **Effort**: two sessions, the wall-clock time not measured. The module
+  type-checked at its first run each time, the last one of 1 min 58 s:
+  27 verified and 12 errors, the six stubs and six lemmas whose bodies
+  are empty (`lemma_bb2_fifty_are_drawn`,
+  `lemma_bb3_the_rows_are_the_bots`,
+  `lemma_bb6_what_is_required_is_given`,
+  `lemma_bb6_a_form_only_turns_into_sending`,
   `lemma_bb8_what_opens_is_not_refused` and
   `lemma_bb8_addresses_in_values`). The other nine lemmas are proved,
-  six of them in values.
+  six of them in values. `bot_command` and `wrong_account` were run
+  again together: 142 verified, 0 errors.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -64254,17 +64262,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_bb4_each_reason_alone_in_values`; BB-5 the clauses on `Open`
   and `Copy`, `lemma_bb5_a_link_and_a_copy_ask_nothing_of_the_room` and
   `lemma_bb4_each_reason_alone_in_values`; BB-6 the clauses on `Form`
-  and `Send`, `lemma_bb6_what_is_required_is_asked_for`,
+  and `Send`, `lemma_bb6_what_is_required_is_given`,
   `lemma_bb6_a_form_only_turns_into_sending` and
   `lemma_bb6_commands_in_values`; BB-7 the literal clause of `has_form`,
   `lemma_bb7_the_label_says_what_follows` and
   `lemma_bb6_commands_in_values`; BB-8 the clause of `address_opens`,
   `lemma_bb8_what_opens_is_not_refused` and
   `lemma_bb8_addresses_in_values`; BB-9 and BB-10 the clauses of
-  `filled` and `lemma_bb9_forms_in_values`; BB-11 the signatures. No
-  clause in plain terms uses a function of the walk it stands beside,
-  which is what the mutation pass over component 160 found wanting in
-  `fit`.
+  `filled` and `lemma_bb9_forms_in_values`; BB-11 the signatures; BB-12
+  the clauses of `reported` and
+  `lemma_bb12_none_is_sent_while_one_is_queued`; BO-7 of component 160
+  `lemma_bo7_a_fixed_value_in_values` too. No clause in plain terms uses
+  a function of the walk it stands beside, which is what the mutation
+  pass over component 160 found wanting in `fit`; those on parameters
+  use component 160's `spec_kept`, whose own contract says it in plain
+  terms.
 
 - **Mutants**: planned for the independent mutation pass (D84); none run
   but the stubs, each of which breaks a literal clause of its function.
@@ -64288,37 +64300,54 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   BB-4, any two neighbours of the order of reasons changed: the clauses,
   and the order in values; (14) BB-4, `Named { me: false }` counts only
   for commands: the clause on `ForOthers`; (15) BB-4, an edit in the
-  meantime (`unchanged`) is asked of a command alone, or not at all: the
-  clause on `Changed`; (16) BB-4, a deleted message stops only commands:
-  the clause on `Outdated`; (17) BB-4, a read-only room stops only a
-  command with a message, `hidden` ones pass: the clause on
-  `CannotWrite`; (18) BB-5, a link or a copy needs the message on the
-  homeserver, or a right to write: the clauses on `Open` and `Copy`, the
-  relation; (19) BB-6, a hidden command, or one with a single parameter,
-  is sent without a form: the clause on `Form`,
-  `lemma_bb6_what_is_required_is_asked_for`; (20) BB-6, a filled form is
-  sent whatever else is in the way: the relation; (21) BB-6, `None`
-  parameters are none to ask for, and the command is sent: the clause on
-  `Unreadable`; (22) BB-7, the label ends in "…" only until the form was
-  filled in, or also where the parameters cannot be read: the literal
-  clause, the values; (23) BB-8, every address that LA-5 confirms is
-  opened, `ftp` and `mailto` with them: the letters, the values; (24)
-  BB-8, the scheme is compared by its bytes: the letters, `HTTPS`; (25)
-  BB-8, any `matrix:` address is opened, read or not: the values; (26)
-  BB-9, an empty optional field is sent too: the clause on what is in
-  the list; (27) BB-9, an optional field that does not fit is left out:
-  the clause on `Ok`; (28) BB-10, missing fields are named before those
-  that do not fit, wherever they stand: the clause that nothing before
-  the named field is in the way, the last value; (29) BB-10, the last
-  field in the way is named: the same. Slips, the body alone: (30) the
-  last entry of the list is not looked at; (31) `at` is the place among
-  those drawn; (32) the row compared with that of the entry before in
-  the list and not of the button drawn before; (33) `more` counted from
-  51 on; (34) a row of 2^64 - 1 followed by any other overflows; (35)
-  `may_send` not looked at; (36) `hidden` lost in `Send`; (37)
-  `fields > 1` for `fields > 0`; (38) `unc_path` not looked at; (39) the
-  last field not looked at; (40) `Missing` said of a field that does not
-  fit.
+  meantime (`same_button`, `same_revision`) is asked of a command alone,
+  or not at all: the clause on `Changed`; (16) BB-4, a deleted message
+  stops only commands: the clause on `Outdated`; (17) BB-4, a read-only
+  room stops only a command with a message, `hidden` ones pass: the
+  clause on `CannotWrite`; (18) BB-5, a link or a copy needs the message
+  on the homeserver, or a right to write: the clauses on `Open` and
+  `Copy`, the relation; (19) BB-6, a hidden command, or one with a
+  single parameter, is sent without a form: the clause on `Form`,
+  `lemma_bb6_what_is_required_is_given`; (20) BB-6, a filled form is
+  sent whatever else is in the way: the relation; (21) BB-6, parameters
+  that cannot be read are none to ask for, and the command is sent: the
+  clause on `Unreadable`; (22) BB-7, the label ends in "…" only until
+  the form was filled in, or also where the parameters cannot be read:
+  the literal clause, the values; (23) BB-8, every address that LA-5
+  confirms is opened, `ftp` and `mailto` with them: the letters, the
+  values; (24) BB-8, the scheme is compared by its bytes: the letters,
+  `HTTPS`; (25) BB-8, any `matrix:` address is opened, read or not: the
+  values; (26) BB-9, an empty optional field is sent too: the clause on
+  what is in the list; (27) BB-9, an optional field that does not fit is
+  left out: the clause on `Ok`; (28) BB-10, missing fields are named
+  before those that do not fit, wherever they stand: the clause that
+  nothing before the named field is in the way, the last value; (29)
+  BB-10, the last field in the way is named: the same. Since the audit:
+  (41) BB-4, a message that another account's keys opened stops commands
+  alone, or is told as `Outdated`: the clause on `Shared`, the values;
+  (42) BB-4, an open form asks for the message's revision too, or no
+  press does: the clause on `Changed`, the order in values, each reason
+  alone; (43) BB-4, an open form does not ask for its button: the clause
+  on `Changed`, the order in values; (44) BB-4, a form of another length
+  is shown again, or sent as far as it goes: the clause on `Changed`,
+  the commands in values; (45) BB-4, a read-only setting that could not
+  be read, or that there is none to read, is taken for the other: the
+  clause on `CannotWrite`, each reason alone; (46) BB-9, `optional` is
+  taken from the parameter at the field's place in the bot's list and
+  not in what `kept` keeps: the clause on `Ok`, the values with `odd`;
+  (47) BB-10, a list that is too short is filled up with nothing: the
+  clause on `NoSuchForm`, the values; (48) BB-12, a failure ends the
+  way, whether it may pass or not: the clause on `Over`, the relation
+  with `press`; (49) BB-12, `TakeOut` is said of an error that may pass:
+  the clause. Slips, the body alone: (30) the last entry of the list is
+  not looked at; (31) `at` is the place among those drawn; (32) the row
+  compared with that of the entry before in the list and not of the
+  button drawn before; (33) `more` counted from 51 on; (34) a row of
+  2^64 - 1 followed by any other overflows; (35) `may_send` not looked
+  at; (36) `hidden` lost in `Send`; (37) `has_form` with `fields > 1`
+  for `fields > 0`; (38) `unc_path` not looked at; (39) the last field
+  not looked at; (40) `Missing` said of a field that does not fit; (50)
+  `pooled` not looked at; (51) `Gone` told as on its way.
 
 - **Second check**: missing. The test owed is described in the
   component's row in verification.md's *Property tests in the shell*,
@@ -64354,17 +64383,58 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   to five fields. None failed. It is the specifier's own and no second
   check.
 
-  Not audited by the verus-auditor yet (D89). On the high-stakes list;
-  the owner has not read the clauses.
+  Audited on 2026-12-26 by the verus-auditor (`claude-fable-5-2`), with
+  nine findings (D89). The session that writes the shell's side answered
+  them, and all are accepted, the third in part. (1) A row that the key
+  pool decrypted was no fact of a press: `pooled` is one, with a reason
+  of its own, `Shared`, for every kind of button. (2) An open form
+  outlived an edit of its button, since the view said that nothing had
+  changed: the form keeps its button, and a form of another length is
+  `Changed` whatever the shell says. (3) `under_way` was to end when the
+  queue "has failed", though matrix-sdk 0.20.1 keeps a failed event and
+  may send it: BB-12 and `reported` are new, and it ends only when the
+  event was sent or is out of the queue. Not taken: anything that
+  remembers it over a restart, now a reading. (4) `read_only: bool` lost
+  a failed read and a thread's own setting: it is the `PrivacyRead` that
+  `act_check` takes, and the specification asks that function's; the
+  other steps of a command after `Send`, the check of the sending
+  account among them, are named. (5) `filled: bool` and `Field.optional`
+  were the shell's word: `filled` takes the parameters as the bot
+  described them and refuses a list of another length, and `press` takes
+  both lists and asks `filled` itself, so that
+  `lemma_bb6_what_is_required_is_given` holds of every `Send`. (6) What
+  makes a label, and how the keys of a button's parameters are numbered,
+  were not said: they are. (7) The text of a message may change while a
+  press is on its way: `same_button` and `same_revision` are two facts,
+  and only an open form does without the second; the tooltip names the
+  command and who gets it; a bot that has left is a reading. (8)
+  `may_send` is of the type on the wire. (9) A message that the account
+  cannot read any more has changed.
+
+  With the answers came four points on which the first freeze was
+  silent, now in section 170: where buttons are drawn, that
+  `features.bots` draws them, that anybody's message may have them, and
+  what the question before a copy shows. To specify in terms of the
+  functions of components 160 and 102, and evaluate those in values,
+  `spec_kept`, `spec_has_key`, `spec_act_answer`, `spec_held_for` and
+  `spec_speaks` are open to the crate; nothing else of theirs changed.
+  The script was written anew for the changed functions and found no
+  contradiction: `press` over 1,996,800 inputs, exactly one clause each
+  time, and `filled` over 21,160.
+
+  The second freeze has not been audited. On the high-stakes list; the
+  owner has not read the clauses.
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: the bodies and five lemmas, the verus-prover's;
+- **Left unverified**: the bodies and six lemmas, the verus-prover's;
   what section 170 lists under *Not proved*.
 
-- **Notes**: for the prover. `lemma_bb6_what_is_required_is_asked_for`
-  needs `bot_command`'s private `lemma_kept` as `pub(crate)`; its
-  contract needs no change. BB-8's lemmas have what they need in
+- **Notes**: for the prover. `spec_kept` is open to the crate, but
+  `lemma_bb6_what_is_required_is_given` may still want `bot_command`'s
+  private `lemma_kept`, as `pub(crate)`; its contract needs no change.
+  `press` can ask `filled`, and `act_check` for the read-only setting.
+  BB-8's lemmas have what they need in
   `lemma_np1_words_are_their_ascii_bytes`,
   `lemma_np1_comparison_is_ascii_case_insensitive` and the public lemmas
   LA-1, LA-2 and LA-5, of which `egress` exports none but

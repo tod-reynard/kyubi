@@ -9869,7 +9869,7 @@ impl fmt::Debug for crate::bot_command::Resolved {
     }
 }
 
-// The buttons of bots (BB-1 to BB-11): places, numbers that the shell gave out,
+// The buttons of bots (BB-1 to BB-12): places, numbers that the shell gave out,
 // and flags, which name nothing.
 debug_variants!(crate::bot_button::Given {
     Nothing,
@@ -9880,6 +9880,7 @@ debug_variants!(crate::bot_button::Why {
     NoAction,
     UnknownAction,
     ForOthers,
+    Shared,
     Outdated,
     Changed,
     Address,
@@ -9887,6 +9888,11 @@ debug_variants!(crate::bot_button::Why {
     NotOnServer,
     CannotWrite,
     UnderWay
+});
+debug_variants!(crate::bot_button::Stand {
+    OnItsWay,
+    TakeOut,
+    Over
 });
 
 impl fmt::Debug for crate::bot_button::ButtonFacts {
@@ -9918,7 +9924,7 @@ impl fmt::Debug for crate::bot_button::Placed {
     }
 }
 
-impl fmt::Debug for crate::bot_button::Deed {
+impl fmt::Debug for crate::bot_button::Deed<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Nothing => f.write_str("Nothing"),
@@ -9926,13 +9932,13 @@ impl fmt::Debug for crate::bot_button::Deed {
             Self::Link { opens } => f.debug_struct("Link").field("opens", opens).finish(),
             Self::Copy => f.write_str("Copy"),
             Self::Command {
-                fields,
-                filled,
+                parameters,
+                given,
                 hidden,
             } => f
                 .debug_struct("Command")
-                .field("fields", fields)
-                .field("filled", filled)
+                .field("parameters", parameters)
+                .field("given", given)
                 .field("hidden", hidden)
                 .finish(),
         }
@@ -9952,9 +9958,11 @@ impl fmt::Debug for crate::bot_button::PressFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PressFacts")
             .field("audience", &self.audience)
+            .field("pooled", &self.pooled)
             .field("latest", &self.latest)
             .field("deleted", &self.deleted)
-            .field("unchanged", &self.unchanged)
+            .field("same_button", &self.same_button)
+            .field("same_revision", &self.same_revision)
             .field("on_server", &self.on_server)
             .field("joined", &self.joined)
             .field("may_send", &self.may_send)
@@ -9976,20 +9984,26 @@ impl fmt::Debug for crate::bot_button::Press {
     }
 }
 
-impl fmt::Debug for crate::bot_button::Field {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Field")
-            .field("optional", &self.optional)
-            .field("given", &self.given)
-            .finish()
-    }
-}
-
 impl fmt::Debug for crate::bot_button::Gap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoSuchForm => f.write_str("NoSuchForm"),
             Self::Missing { field } => f.debug_struct("Missing").field("field", field).finish(),
             Self::Misfit { field } => f.debug_struct("Misfit").field("field", field).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_button::Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Waits => f.write_str("Waits"),
+            Self::Failed { recoverable } => f
+                .debug_struct("Failed")
+                .field("recoverable", recoverable)
+                .finish(),
+            Self::Sent => f.write_str("Sent"),
+            Self::Gone => f.write_str("Gone"),
         }
     }
 }
