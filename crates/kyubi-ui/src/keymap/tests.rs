@@ -352,7 +352,7 @@ fn vims_keys_come_before_the_presets() {
                 .map(|d| d.keystrokes)
                 .collect()
         };
-        for name in ["timeline::React", "timeline::ToggleNthReaction"] {
+        for name in ["timeline::QuickReact", "timeline::ToggleNthReaction"] {
             assert_eq!(of(vim, name), Vec::<&str>::new(), "{os:?}: {name}");
             assert!(!of(modes, name).is_empty(), "{os:?}: {name}");
         }
@@ -684,7 +684,7 @@ fn the_message_keys_rest_while_something_waits() {
         .into_iter()
         .filter(|d| {
             let name = d.action.name();
-            name == accounts::React::name_for_type()
+            name == accounts::QuickReact::name_for_type()
                 || name == accounts::ToggleNthReaction::name_for_type()
                 || name == accounts::PickReaction::name_for_type()
                 || (name == accounts::Reply::name_for_type() && d.keystrokes == "enter")

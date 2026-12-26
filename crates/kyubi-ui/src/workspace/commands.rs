@@ -148,6 +148,10 @@ impl Workspace {
                 let names = shown.map(|r| self.reaction_of(panel.raw(), r).name);
                 names.map(String::from).collect()
             }),
+            quick_reactions: match self.messages_at(panel) {
+                Some(at) if row.is_some() => self.quick_offers(at, cx),
+                _ => Vec::new(),
+            },
             failed_invite: self.focused_timeline().is_some_and(|(_, account, room)| {
                 !self.failed_invites_snap(account, room).is_empty()
             }),

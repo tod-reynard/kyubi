@@ -340,6 +340,7 @@ impl Workspace {
                 .children(self.render_knock(p, "timeline"))
                 .into_any_element();
         }
+        self.ready_quick_reactions((account, room), None, cx);
         // What draws the rows the core timeline does not: a module's
         // renderer or the generic fallback, as the core chooses for the
         // room's resolutions (features-and-mscs.md, Renderer registry).

@@ -167,6 +167,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         space_children: Vec::new(),
         told: crate::accounts::Told::default(),
         own_profile: None,
+        most_used: Vec::new(),
         gone: Vec::new(),
         user_id: None,
     };

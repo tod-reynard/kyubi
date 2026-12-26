@@ -11236,8 +11236,7 @@ they use most, or both.
   The menu opens on its first entry as before, so that `enter` never
   sends a reaction nobody pointed at; `up` from there goes to the emoji.
   They stand in one line, and the menu is as wide as that line needs.
-  The buttons over a message stay as they are: *React* opens the picker
-  there.
+  The buttons over a message are no part of this.
 - **In the picker** the account's most used emoji stand behind what was
   picked in this window, before the common ones.
 - **What is used most** is counted as D516 says.
@@ -11264,12 +11263,20 @@ would need a reason. Offering the most used ones is that reason.
 - **Where.** One value in the account's own store, sealed under its
   store key for this purpose alone, as its drafts are (D412). It holds
   no room, message, person or time. It goes with the account's data.
+- **A settings file that cannot be read** has said nothing: the next
+  broader value holds until it can, as for any setting without a safest
+  value (D147). Counts made meanwhile go once the 0 is read again.
 - **Off means gone.** Where `timeline.most_used_reactions` is 0 for a
   room, what is sent there is not counted. Where it is 0 for the account
   as a whole, the stored counts are deleted and nothing is counted in
   any of its rooms, also in one with a value of its own.
 - **Nothing is sent.** Neither the settings nor the counts leave the
-  computer.
+  computer. A name in the list that needs a room's packs asks the
+  homeserver for them once the room is opened, as a message with a
+  custom emoji does (D511): the user set it. A most used custom emoji is
+  only looked up in what the account holds, since nobody chose to ask.
+  The picture of either is fetched when a message's menu or the media
+  viewer first draws it.
 
 Reason: which emoji a person sends says something about them, so it is
 kept as their drafts are, only as much as the ranking needs, and not at

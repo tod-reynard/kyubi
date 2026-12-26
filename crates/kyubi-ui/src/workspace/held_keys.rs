@@ -164,6 +164,7 @@ fn once_a_press(action: &dyn Action) -> bool {
         || name == BROADCAST
         || [
             accounts::React::name_for_type(),
+            accounts::QuickReact::name_for_type(),
             accounts::ToggleNthReaction::name_for_type(),
             accounts::PickReaction::name_for_type(),
             accounts::Reply::name_for_type(),

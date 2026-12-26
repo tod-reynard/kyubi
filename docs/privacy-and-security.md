@@ -2884,6 +2884,12 @@ pack's `info` stays behind, since the pack's author wrote it for the
 pack. A message sent to several rooms, and a forwarded one, take
 `:name:` alone.
 
+**A custom emoji among the quick reactions** (2026-12-25,
+[D515](architecture.md#decision-records)) has its picture fetched as row
+3 says, when a message's menu or the media viewer first draws it. Where
+the user's list names one, the room's packs are asked for when the room
+is opened, by the request below.
+
 The request for packs under their older names (D511) goes to the
 account's homeserver, on the account's own client, and names the room,
 its spaces and the rooms the account enabled a pack of. The homeserver
@@ -3608,6 +3614,15 @@ is proposed:*
   values unencrypted (matrix-sdk-sqlite 0.20.0 `set_custom_value`). A
   value that does not open is read as an empty memory, and the next
   write replaces it.
+- **How often each reaction was sent** (2026-12-25,
+  [D516](architecture.md#decision-records),
+  `kyubi_matrix::account::reaction_uses`): at most 64 emoji or addresses
+  of custom ones, each with a count up to 63, is one sealed value of the
+  same kind, with the purpose label `kyubi reaction uses v1`. It has no
+  time, room or person, and is written after a reaction was sent from
+  this computer. It is deleted when `timeline.most_used_reactions` is 0
+  for the account, and goes with the store. A value that does not open
+  is read as no counts.
 - **The drafts** (2026-12-22, [D412](architecture.md#decision-records),
   `kyubi_matrix::account::drafts`): the unsent text of each room's and
   thread's composer, with the user and room IDs it mentions and the
