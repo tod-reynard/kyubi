@@ -288,7 +288,7 @@ fn a_theme_is_chosen_from_a_list(cx: &mut TestAppContext) {
                 .collect()
         });
         assert!(
-            names.iter().any(|id| id.ends_with("nord")),
+            names.iter().any(|id| id.ends_with("aizome")),
             "{key}: {names:?}"
         );
         press(cx, "escape");

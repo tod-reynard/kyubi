@@ -5378,7 +5378,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       finds every colour (links in messages, names of buttons, the focus
       ring). *Built 2026-12-26:* see-through bars and navigator, the
       system's accent colour and grain (D1000 to D1002). Left of the
-      fourth step: background images.
+      fourth step: background images. *Built 2026-12-26:* the other
+      thirteen themes, and high-contrast schemes made from ordinary ones
+      (D1003).
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),

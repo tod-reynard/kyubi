@@ -63,8 +63,8 @@ grain = 0.09
 - **Schemes.** `[light]`, `[dark]`, `[light_high_contrast]` and
   `[dark_high_contrast]` each hold the tokens of
   [ui-and-keyboard.md](../ui-and-keyboard.md#theme-files-and-tokens). A
-  theme need not set all four. Until step 5, a high-contrast scheme that
-  it leaves out comes from what it extends.
+  theme need not set all four: a high-contrast scheme that it leaves out
+  is made from its ordinary one (D1003).
 - **Colours** are `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from
   the theme's own `[palette]`. All are opaque.
 - **Everything is optional** but `name`. What a theme leaves out comes
@@ -218,10 +218,10 @@ step, for which `write-fonts` 0.56.0 looks fit. Not run yet.
 | Easier to see | Clear Sight, and a low-glare theme |
 | Made from colour theory | Aizome, and one each with neighbouring hues, three even hues, and greys |
 
-The names are working names. Each has all four schemes and passes the
-contrast tests of the built-in theme. A port that has no light or no
-dark side gets one made for it. A port's licence is checked, and its
-notice kept, before it goes in.
+Each passes the contrast tests of the built-in theme in all four
+schemes; those from Dracula on leave the high-contrast ones to Kyubi
+(D1003). A port that has no light or no dark side gets one made for it.
+A port's licence is checked, and its notice kept, before it goes in.
 
 ## Steps
 
@@ -239,6 +239,7 @@ notice kept, before it goes in.
 4. **See-through windows, accent colour, grain and images.**
    *Built 2026-12-26* (D1000 to D1002) but for background images.
 5. **The other themes**, and high-contrast schemes made from the others.
+   *Built 2026-12-26* (D1003).
 
 Left for later: Liquid Glass, a place to share themes, a converter for
 [design tokens](https://www.designtokens.org/tr/2025.10/format/), and

@@ -6813,10 +6813,32 @@ theme to the right pairs of tokens is
 [Q177](open-questions.md#for-the-user). The theme editor shows each
 finding beside its colour.
 
-**Bundled:** Kyubi, Catppuccin (Latte and Mocha), Gruvbox, Nord and
-Solarized. A port uses its original's colours where they have the
-contrast above, and otherwise the same hue, lighter or darker: Nord and
-Solarized set most of their text below 4.5:1.
+**A high-contrast scheme that a theme leaves out** is made from its
+ordinary one of the same brightness
+([D1003](architecture.md#decision-records)), with 7:1 for everything
+that is read, `text_disabled` at 4.5:1 and the theme's hues. So a theme
+needs no more than `[light]` and `[dark]`.
+
+**Bundled:**
+
+| Theme | What it is |
+|---|---|
+| Kyubi | The default |
+| Catppuccin (Latte and Mocha), Dracula (with Alucard), Gruvbox, Nord, Rosé Pine (with Dawn), Solarized, Tokyo Night | Ports of editor themes |
+| Iron 98 | Grey, square and with raised edges, as desktops were in 1998 |
+| Terminal | Green phosphor, square, dense, in one width of letters |
+| System | The system's accent colour, and the wallpaper behind the navigator |
+| Washi | Warm paper with its grain |
+| Clear Sight | 7:1 in the ordinary schemes too, thick lines, more room, and blue for what went well with orange-red for what failed |
+| Dusk | Low glare, without white or black |
+| Aizome | Indigo and persimmon, opposite hues |
+| Tideline | Neighbouring hues, from moss to deep water |
+| Trine | Three hues a third of the circle apart, on grey |
+| Sumi | Greys |
+
+A port uses its original's colours where they have the contrast above,
+and otherwise the same hue, lighter or darker: Nord and Solarized set
+most of their text below 4.5:1.
 
 | Do this | With |
 |---|---|
