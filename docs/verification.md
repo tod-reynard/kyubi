@@ -265,7 +265,7 @@ attempt, successful or not, is recorded in
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-19 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the window bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23; PD-15 and PD-16, how the homeserver's list of an account's devices follows the account's own store, specified, audited and proved 2026-12-23; PD-17 to PD-19, that a homeserver saw an account from the home network and when the dismissal of that is over, specified 2026-12-25 and proved 2026-12-26 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
-| 123 | Vim keys | `kyubi-core::vim` | VI-1 to VI-22 | Each key of the design's table means what it says after every pending key, and outside Insert and Replace no key reaches the text field; two presses of `escape` lead to Normal from anywhere; each motion, object and operator changes, yanks and leaves the caret by its rule, with a caret, a selection and a mode that are valid for the text after it; a text that is read alone is never changed; what is yanked is what was removed or named, and what was removed goes to the clipboard only where a deletion or a change names `+` or `*`; a put adds at most 65,536 characters, and 100 steps can be taken back ([D560 to D563](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 123 | Vim keys | `kyubi-core::vim` | VI-1 to VI-23 | Each key of the design's table means what it says after every pending key, and outside Insert and Replace no key reaches the text field; two presses of `escape` lead to Normal from anywhere; each motion, object and operator changes, yanks and leaves the caret by its rule, with a caret, a selection and a mode that are valid for the text after it; a text that is read alone is never changed; what is yanked is what was removed or named, and what was removed goes to the clipboard only where a deletion or a change names `+` or `*`; a put adds at most 65,536 characters, and 100 steps can be taken back ([D560 to D563](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-11 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and never twice by one actor once a download was started; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -36090,8 +36090,8 @@ nothing, is not the core's to see.
 
 ### 123. Vim keys
 
-**Purpose.** With `keymap.modal = "vim"` the composer and a message's
-text take Vim's keys ([D560 to D563](architecture.md#decision-records)).
+**Purpose.** In the `vim` preset the composer and a message's text take
+Vim's keys ([D560 to D563, D566](architecture.md#decision-records)).
 What a key means after others, and what a command does to the text, the
 caret, the selection and the registers, are decisions over plain data,
 so under D15 the core makes them: `kyubi-core::vim`, specified on
@@ -36106,6 +36106,7 @@ pub fn press(p: Pending, mode: Mode, k: Key) -> (r: Press);
 pub fn apply(t: &[Cell], place: Place, c: Command, last: Option<Find>,
     reg: &[Cell], reg_lines: bool, read_only: bool) -> (r: Outcome);
 pub fn adopt(t: &[Cell], place: Place, from: usize, to: usize, back: bool) -> (r: Place);
+pub fn from_above(t: &[Cell], place: Place) -> (r: Place);
 pub fn selection(t: &[Cell], place: Place) -> (r: Span);
 pub fn stores(c: Command) -> (r: Stores);
 pub fn source(register: Option<char>, newer: bool) -> (r: Source);
@@ -36253,6 +36254,18 @@ and for where the caret stands once Insert is left.
 - VI-22. Totality. No function has a precondition, and none panics on
   any input: a place past the text is one at its end, and a count of 0
   is 1.
+- VI-23. Over the first line. `k` in Normal goes as many lines up as the
+  text has above the caret, and what is left of its count, at least 1
+  and at most 500, is told to the shell, which goes on with it in the
+  messages above. The caret is then in the first line, as Vim leaves it
+  there. In every other mode, and under an operator, a `k` stays in the
+  text. The way back, `from_above`, is to Normal in the first line,
+  where the caret was if it was in that line and else at its start.
+  Second statements: the literal clauses of `from_above`,
+  `lemma_vi23_over_the_first_line`, by whether a break stands before the
+  caret, the clause of `lemma_vi14_what_can_change` on what can lead
+  there, and rows of `lemma_vi6_motions_in_values`. Added on 2026-12-26
+  in place of a rule that only a `k` without a count led out.
 
 **Readings chosen**, where the design is silent:
 
@@ -36318,6 +36331,8 @@ and for where the caret stands once Insert is left.
   registers named and no other, and only what `yank` says, that `newer`
   is said truly, and that a copy is refused where copies are;
 - that it passes `read_only` for a message's text;
+- that it drops the way over the first line for a key held down, and for
+  a message's text, above which no messages stand;
 - that it draws, announces and undoes what it is told, and records what
   a register holds nowhere else.
 

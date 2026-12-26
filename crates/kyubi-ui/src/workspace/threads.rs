@@ -1334,7 +1334,7 @@ impl Workspace {
     /// The rows of a thread as the selection reads them: every row of its
     /// mirror, in its order, with its key and the kind the panel draws it
     /// by (KS-35; a module's row by the core's choice for the room, D55).
-    fn thread_list_rows(
+    pub(super) fn thread_list_rows(
         &self,
         account: usize,
         room: RoomKey,
@@ -1750,6 +1750,11 @@ impl Workspace {
                 | HostRequest::SelectThreadRoot,
                 PanelKind::Thread(account, room, thread),
             ) => {
+                if request == HostRequest::SelectNextThread
+                    && self.vim_steps_down(panel, window, cx)
+                {
+                    return Ok(());
+                }
                 let modules = super::row_actions::modules_or_none(cx);
                 let dispatched = self.thread_dispatched(&modules, account, room, cx);
                 let keys: Vec<RowKey> =

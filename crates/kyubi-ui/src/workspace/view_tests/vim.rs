@@ -14,17 +14,20 @@ use kyubi_core::layout::{NodeView, OpenKind};
 use kyubi_matrix::account::actor::AccountHandle;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::{Keymap, KeymapPreset, ModalScope};
+use kyubi_settings::groups::KeymapPreset;
 
 use super::super::status_bar::Lead;
 use super::super::{Workspace, vim_actions};
 use super::{Bodies, Queuing, feed, message_row, workspace_in};
 use crate::snapshot::{ModelSnap, VimSnap};
 
-const VIM: Keymap = Keymap::vim(KeymapPreset::Kyubi);
+const VIM: KeymapPreset = KeymapPreset::Vim;
 
 /// A room of a window with one account and `keys` bound.
-fn room(cx: &mut TestAppContext, keys: Keymap) -> (Entity<Workspace>, &mut VisualTestContext) {
+fn room(
+    cx: &mut TestAppContext,
+    keys: KeymapPreset,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
     let handles: Vec<Arc<dyn AccountHandle>> = vec![Arc::new(Queuing {
         acct: AcctId::new_random(),
         bodies: Bodies::default(),
@@ -41,6 +44,12 @@ fn room(cx: &mut TestAppContext, keys: Keymap) -> (Entity<Workspace>, &mut Visua
 fn press(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
+}
+
+/// Lets `key` go, which the presses above leave down.
+fn release(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("a key");
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
 }
 
 fn draft(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
@@ -163,7 +172,7 @@ fn insert_deletes_a_word_and_to_the_lines_start(cx: &mut TestAppContext) {
 /// A room as [`room`] opens it, and what its account was given to send.
 fn heard(
     cx: &mut TestAppContext,
-    keys: Keymap,
+    keys: KeymapPreset,
 ) -> (Entity<Workspace>, Bodies, &mut VisualTestContext) {
     let (workspace, cx) = room(cx, keys);
     let bodies = Bodies::default();
@@ -207,10 +216,6 @@ fn enter_sends_and_the_mode_stays(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_held_enter_sends_once(cx: &mut TestAppContext) {
     let (workspace, bodies, cx) = heard(cx, VIM);
-    let release = |cx: &mut VisualTestContext, key: &'static str| {
-        let keystroke = gpui::Keystroke::parse(key).expect("a key");
-        cx.simulate_event(gpui::KeyUpEvent { keystroke });
-    };
     cx.simulate_input("abcd");
     press(cx, "escape");
     release(cx, "escape");
@@ -330,10 +335,10 @@ fn a_draft_given_while_composing_is_new(cx: &mut TestAppContext) {
     assert_eq!(draft(&workspace, cx), "new");
 }
 
-/// `escape` in Normal and `k` on the first line lead to the messages; `i`
-/// there leads back to Insert.
+/// `k` on the first line leads to the messages, and `escape` in Normal does
+/// not; `i` there leads back to Insert.
 #[gpui::test]
-fn escape_and_k_lead_to_the_messages(cx: &mut TestAppContext) {
+fn k_leads_to_the_messages(cx: &mut TestAppContext) {
     let (workspace, cx) = room(cx, VIM);
     cx.simulate_input("a");
     press(cx, "shift-enter");
@@ -347,9 +352,76 @@ fn escape_and_k_lead_to_the_messages(cx: &mut TestAppContext) {
     press(cx, "i");
     assert!(writing(&workspace, cx));
     assert_eq!(mode(&workspace, cx), "insert");
-    press(cx, "escape escape");
-    assert!(!writing(&workspace, cx));
+    press(cx, "escape escape escape");
+    assert!(writing(&workspace, cx));
+    assert_eq!(mode(&workspace, cx), "normal");
     assert_eq!(draft(&workspace, cx), "a\nb");
+}
+
+/// D566. The composer's text stands below the newest message as a document's
+/// last lines do: `k` and `j` go over the edge with what is left of a count,
+/// and a key held down stops at it.
+#[gpui::test]
+fn the_composer_is_the_documents_last_lines(cx: &mut TestAppContext) {
+    let (workspace, cx) = room(cx, VIM);
+    fed(&workspace, cx, 9);
+    cx.simulate_input("one");
+    press(cx, "shift-enter");
+    cx.simulate_input("two");
+    press(cx, "shift-enter");
+    cx.simulate_input("three");
+    // From the last line of three: two lines up in the text, one row.
+    press(cx, "escape 3 k");
+    assert!(!writing(&workspace, cx));
+    assert_eq!(selected_row(&workspace, cx), Some(9));
+    press(cx, "j");
+    assert!(writing(&workspace, cx));
+    assert_eq!(mode(&workspace, cx), "normal");
+    assert_eq!(selected(&workspace, cx).start, 2, "the first line");
+    // Over the edge and back with a count.
+    press(cx, "j 4 k");
+    assert_eq!(selected_row(&workspace, cx), Some(7));
+    press(cx, "4 j");
+    assert!(writing(&workspace, cx));
+    assert_eq!(selected(&workspace, cx).start, 6, "the second line");
+    press(cx, "k $ k j");
+    assert_eq!(selected(&workspace, cx).start, 2, "the caret waited");
+    // Held down, neither leaves its part.
+    press(cx, "j");
+    release(cx, "j");
+    for _ in 0..5 {
+        press(cx, "k");
+    }
+    assert!(writing(&workspace, cx));
+    release(cx, "k");
+    press(cx, "k k");
+    release(cx, "k");
+    assert_eq!(selected_row(&workspace, cx), Some(8));
+    for _ in 0..5 {
+        press(cx, "down");
+    }
+    assert!(!writing(&workspace, cx));
+    assert_eq!(selected_row(&workspace, cx), Some(9));
+    release(cx, "down");
+    press(cx, "down");
+    assert!(writing(&workspace, cx));
+    assert_eq!(draft(&workspace, cx), "one\ntwo\nthree");
+}
+
+/// D566. An empty room's composer is all of the document, and only Vim's
+/// keys go over the edge so.
+#[gpui::test]
+fn the_edge_without_messages_and_in_other_presets(cx: &mut TestAppContext) {
+    let (workspace, cx) = room(cx, VIM);
+    press(cx, "escape k");
+    assert!(!writing(&workspace, cx));
+    press(cx, "j");
+    assert!(writing(&workspace, cx));
+    let (workspace, cx) = room(cx, KeymapPreset::Kyubi);
+    fed(&workspace, cx, 2);
+    press(cx, "escape j j j");
+    assert!(!writing(&workspace, cx));
+    assert_eq!(selected_row(&workspace, cx), Some(2));
 }
 
 /// `escape` leaves Insert at once with the completion menu open, and closes
@@ -442,26 +514,6 @@ fn press_does_what_the_keys_do(cx: &mut TestAppContext) {
     assert!(said.is_some_and(|line| line.text().contains("does not know")));
 }
 
-/// With `composer_only` the composer has its modes, and the messages keep
-/// the preset's keys.
-#[gpui::test]
-fn composer_only_has_the_modes(cx: &mut TestAppContext) {
-    let keys = Keymap {
-        modal_scope: ModalScope::ComposerOnly,
-        ..VIM
-    };
-    let (workspace, cx) = room(cx, keys);
-    cx.simulate_input("one two");
-    press(cx, "escape b x");
-    assert_eq!(draft(&workspace, cx), "one wo");
-    // In Insert its keys come before the preset's, of which one closes the
-    // tab (B562).
-    press(cx, "shift-a ctrl-w");
-    assert_eq!(draft(&workspace, cx), "one ");
-    press(cx, "ctrl-u");
-    assert_eq!(draft(&workspace, cx), "");
-}
-
 /// Rows 1 to `count` in the open room, the last of which is the newest.
 fn fed(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, count: u64) {
     let values = (1..=count).map(|key| message_row(key, false)).collect();
@@ -495,7 +547,7 @@ fn a_count_moves_that_many_rows(cx: &mut TestAppContext) {
     fed(&workspace, cx, 30);
     cx.simulate_input("12");
     assert_eq!(draft(&workspace, cx), "12");
-    press(cx, "escape escape shift-g");
+    press(cx, "escape k shift-g");
     assert_eq!(selected_row(&workspace, cx), Some(30));
     press(cx, "1 2");
     assert_eq!(shown(&workspace, cx), (None, "12".to_owned()));
@@ -509,19 +561,6 @@ fn a_count_moves_that_many_rows(cx: &mut TestAppContext) {
     assert_eq!(selected_row(&workspace, cx), Some(29));
     press(cx, "9 9 9 9 k");
     assert_eq!(selected_row(&workspace, cx), Some(1));
-}
-
-/// Without Vim's keys everywhere, the digits stay the preset's.
-#[gpui::test]
-fn digits_count_with_vims_keys_everywhere_alone(cx: &mut TestAppContext) {
-    let keys = Keymap {
-        modal_scope: ModalScope::ComposerOnly,
-        ..VIM
-    };
-    let (workspace, cx) = room(cx, keys);
-    fed(&workspace, cx, 9);
-    press(cx, "escape escape shift-g 3 k");
-    assert_eq!(selected_row(&workspace, cx), Some(8));
 }
 
 /// `3 g t` goes to the third tab, as in Vim.
@@ -569,7 +608,7 @@ fn a_messages_text_is_read_with_the_motions(cx: &mut TestAppContext) {
             ws.text_dialogs.is_open(ws.layout.focused_panel().raw())
         })
     };
-    press(cx, "escape escape shift-g v");
+    press(cx, "escape k shift-g v");
     assert!(open(cx));
     assert_eq!(shown(&workspace, cx).0, Some("Normal"));
     press(cx, "y w");
@@ -621,7 +660,7 @@ fn the_status_bar_names_the_mode(cx: &mut TestAppContext) {
     assert!(
         !waiting
             .iter()
-            .any(|(key, _)| key == "enter" || key == "escape"),
+            .any(|(_, lead)| matches!(lead, Lead::Send | Lead::Messages | Lead::Normal)),
         "either drops the command: {waiting:?}"
     );
     press(cx, "escape");
@@ -631,7 +670,7 @@ fn the_status_bar_names_the_mode(cx: &mut TestAppContext) {
         "{on_normal:?}"
     );
     assert!(
-        on_normal.contains(&("escape".into(), Lead::Messages)),
+        on_normal.contains(&("ctrl-up".into(), Lead::Messages)),
         "{on_normal:?}"
     );
     press(cx, "2 d");
@@ -691,7 +730,7 @@ fn the_palette_knows_vims_names(cx: &mut TestAppContext) {
 /// Without modal keys the composer is the ordinary field.
 #[gpui::test]
 fn without_modal_keys_there_are_no_modes(cx: &mut TestAppContext) {
-    let (workspace, cx) = room(cx, Keymap::plain(KeymapPreset::Kyubi));
+    let (workspace, cx) = room(cx, KeymapPreset::Kyubi);
     cx.simulate_input("one");
     assert_eq!(vim(&workspace, cx), None);
     press(cx, "escape");
@@ -713,4 +752,130 @@ fn windows_and_the_palette_from_normal(cx: &mut TestAppContext) {
     let before = groups(cx);
     press(cx, "ctrl-w v");
     assert!(groups(cx) > before);
+}
+
+/// D565. The preset takes effect in an open composer: with Vim left in Normal,
+/// letters type where the caret is and nothing is left of the modes or of
+/// what was yanked, and chosen again the composer starts in Insert.
+#[gpui::test]
+fn the_modes_come_and_go_with_the_preset(cx: &mut TestAppContext) {
+    use crate::keymap::live::tests::{choose, store};
+
+    let (workspace, cx) = room(cx, KeymapPreset::Kyubi);
+    let (settings, config) = store("vim-live");
+    cx.update(|_, cx| {
+        cx.set_global(crate::settings::SettingsGlobal(settings));
+        crate::features::install(kyubi_feature_api::registry::Modules::collect(), cx);
+        crate::keymap::follow(cx);
+    });
+    let change = |cx: &mut VisualTestContext, preset: &str| {
+        cx.update(|_, cx| choose(preset, cx));
+        cx.run_until_parked();
+    };
+    let bare =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).vim.draws_no_caret());
+    cx.simulate_input("one two");
+    assert_eq!(vim(&workspace, cx), None);
+
+    change(cx, "vim");
+    assert_eq!(mode(&workspace, cx), "insert");
+    assert!(writing(&workspace, cx) && !bare(cx));
+    press(cx, "escape y y 0 2 d");
+    assert_eq!(mode(&workspace, cx), "normal");
+    assert!(bare(cx));
+
+    change(cx, "standard");
+    assert_eq!(vim(&workspace, cx), None);
+    assert!(writing(&workspace, cx) && !bare(cx));
+    assert_eq!(draft(&workspace, cx), "one two");
+    cx.simulate_input("w");
+    assert_eq!(draft(&workspace, cx), "wone two");
+
+    change(cx, "vim");
+    assert_eq!(mode(&workspace, cx), "insert");
+    press(cx, "escape 0 x u u");
+    assert_eq!(draft(&workspace, cx), "wone two", "no step from before");
+
+    let _gone = std::fs::remove_dir_all(&config);
+}
+
+/// D569. In the `vim` preset `ctrl-c` is `escape` wherever the keyboard is:
+/// in the message field, on the messages, in the palette and in a filter.
+#[gpui::test]
+fn ctrl_c_is_escape(cx: &mut TestAppContext) {
+    let (workspace, cx) = room(cx, VIM);
+    cx.simulate_input("one");
+    press(cx, "ctrl-c");
+    assert_eq!(mode(&workspace, cx), "normal");
+    press(cx, "v l ctrl-c");
+    assert_eq!(mode(&workspace, cx), "normal");
+    assert!(
+        cx.read_from_clipboard().is_none(),
+        "a selection is not copied"
+    );
+    press(cx, "d ctrl-c l");
+    assert_eq!(draft(&workspace, cx), "one", "the command was dropped");
+    press(cx, "ctrl-shift-p");
+    cx.simulate_input("quit");
+    press(cx, "ctrl-c");
+    assert!(cx.update(|_, cx| workspace.read(cx).palette.is_none()));
+    // Behind the beginning of a sequence it ends that alone.
+    press(cx, "i ctrl-c ctrl-w ctrl-c");
+    assert!(writing(&workspace, cx));
+}
+
+/// D569. In the `kyubi` preset `ctrl-c` copies what is selected and is
+/// `escape` where nothing is; in `standard` it copies alone.
+#[gpui::test]
+fn ctrl_c_copies_or_is_escape(cx: &mut TestAppContext) {
+    for preset in [KeymapPreset::Kyubi, KeymapPreset::Standard] {
+        let (workspace, cx) = room(cx, preset);
+        cx.simulate_input("one");
+        press(cx, "shift-left ctrl-c");
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("e"), "{preset:?}");
+        assert!(writing(&workspace, cx), "{preset:?}");
+        press(cx, "right ctrl-c");
+        let left = preset == KeymapPreset::Kyubi;
+        assert_eq!(writing(&workspace, cx), !left, "{preset:?}");
+        press(cx, "ctrl-shift-p ctrl-c");
+        let open = cx.update(|_, cx| workspace.read(cx).palette.is_some());
+        assert_eq!(open, !left, "{preset:?}");
+        cx.update(|_, cx| cx.clear_key_bindings());
+    }
+}
+
+/// D567. In a field without modes one writes as in Insert, and `escape`
+/// leads to the list, where the keys for windows are.
+#[gpui::test]
+fn a_new_tabs_filter_is_left_for_its_list(cx: &mut TestAppContext) {
+    let (workspace, cx) = room(cx, VIM);
+    cx.dispatch_action(crate::actions::NewTab);
+    cx.run_until_parked();
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::NewTab {
+                    filter, selected, ..
+                }) => Some((filter, selected)),
+                _ => None,
+            }
+        })
+    };
+    cx.simulate_input("se ttings");
+    press(cx, "ctrl-w");
+    assert_eq!(shown(cx).map(|(f, _)| f).as_deref(), Some("se "));
+    press(cx, "ctrl-u");
+    assert_eq!(shown(cx).map(|(f, _)| f).as_deref(), Some(""));
+    press(cx, "escape j j k");
+    assert_eq!(shown(cx), Some((String::new(), Some(1))));
+    let panels =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).layout.panels().len());
+    let before = panels(cx);
+    press(cx, "ctrl-w v");
+    assert!(panels(cx) > before);
+    press(cx, "ctrl-c /");
+    cx.simulate_input("j");
+    assert_eq!(shown(cx).map(|(f, _)| f).as_deref(), Some("j"));
 }

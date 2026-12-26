@@ -1,30 +1,23 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The default keymap, in its two presets, `kyubi`, the default (D101, its
-//! chords D119's;
-//! [The kyubi preset](../../docs/ui-and-keyboard.md#the-kyubi-preset)), and
-//! the chord-only `standard`
+//! The default keymap, in its three presets, each complete by itself
+//! (D566): `kyubi`, the default (D101, its chords D119's;
+//! [The kyubi preset](../../docs/ui-and-keyboard.md#the-kyubi-preset));
+//! `standard`, the keys of an ordinary desktop application
 //! ([The standard preset](../../docs/ui-and-keyboard.md#the-standard-preset),
-//! D50), and the keys of Vim laid over either
-//! ([Vim keys](../../docs/ui-and-keyboard.md#vim-keys), D560 to D563).
-//! Bindings whose first keystroke is a bare printable key carry `!Input`,
-//! and every `ctrl-w` sequence is bound `TabGroup && !Input`, and with
-//! Vim's keys in a composer's Normal mode too. They are bound after
-//! `gpui_component::init`, so they win over the components' at equal depth.
+//! D50, D568); and `vim`
+//! ([Vim keys](../../docs/ui-and-keyboard.md#vim-keys), D560 to D567).
+//! Bindings whose first keystroke is a bare printable key carry `!Input`.
+//! They are bound after `gpui_component::init`, so they win over the
+//! components' at equal depth.
 //! The user keymap file and its loader come later.
 //!
-//! One table holds every row, each marked with what has it: [`bind_preset`]
-//! binds the rows of a choice, and [`texts`] gives the same rows as written
-//! here, for the startup check that finds a module binding one of them again
-//! (`kyubi_feature_api::registry::Modules::check`). Which rows a preset has
-//! is data, not a rule: the `standard` preset leaves out every row whose
-//! first keystroke is a bare printable key or `space`, and adds D50's
-//! chords; `kyubi` leaves out the `ctrl-w` and the `space` sequences, and
-//! adds D119's chords, which hold in text too. Vim's keys add the bare keys
-//! and both kinds of sequence to either, and the preset's rows in their way
-//! are left out (`Rows::Yields`). With `keymap.modal_scope` at
-//! `composer_only` they add the rows of the composer's modes alone.
+//! One table holds every row, each marked with the presets that have it:
+//! [`bind_preset`] binds the rows of a choice, and [`texts`] gives the same
+//! rows as written here, for the startup check that finds a module binding
+//! one of them again (`kyubi_feature_api::registry::Modules::check`). Which
+//! rows a preset has is data, not a rule ([`Rows`]).
 //!
 //! Some keys differ by operating system, so the table is written for one:
 //! `kyubi`'s panel modifier is `alt` on Windows and Linux and `ctrl-alt` on
@@ -74,40 +67,31 @@ impl std::fmt::Debug for DefaultBinding {
 enum Rows {
     /// Every preset.
     All,
-    /// The `kyubi` preset and Vim's keys: a bare printable key, or a
-    /// sequence that starts with one other than `space`.
+    /// The `kyubi` and the `vim` preset: a bare printable key, or a sequence
+    /// that starts with one other than `space`.
     Bare,
-    /// The `standard` preset and Vim's keys: the `ctrl-w` sequences, which
-    /// `kyubi` alone cannot have beside its `secondary-w` (D101).
-    Windows,
-    /// The `kyubi` preset: D101's keys and D119's chords.
+    /// The `kyubi` and the `vim` preset: D119's chords.
+    Chords,
+    /// The `kyubi` preset: a key that Vim gives another meaning, or that
+    /// would keep one of Vim's waiting.
     Kyubi,
-    /// The `kyubi` preset, unless Vim's keys are laid over it, one of which
-    /// the row would do something else with or keep waiting.
-    Yields,
-    /// The `standard` preset: D50's chords.
+    /// The `standard` preset: chords and named keys, never a bare key or a
+    /// sequence (D568).
     Standard,
-    /// Vim's keys outside text, the `space` sequences among them, which
-    /// `kyubi` has not since D119, and for windows from Normal mode.
+    /// The `vim` preset: the `space` sequences, which `kyubi` has not since
+    /// D119, the `ctrl-w` ones, where the others close the tab, the keys of the composer's modes, and what else is Vim's.
     Vim,
-    /// The modes of a composer.
-    Modes,
 }
 
 impl Rows {
     /// Whether `keys` has the row.
     fn has(self, keys: Keymap) -> bool {
-        let kyubi = keys.preset == KeymapPreset::Kyubi;
-        let vim = keys.vim_everywhere();
         match self {
             Self::All => true,
-            Self::Bare => kyubi || vim,
-            Self::Windows => !kyubi || vim,
-            Self::Kyubi => kyubi,
-            Self::Yields => kyubi && !vim,
-            Self::Standard => !kyubi,
-            Self::Vim => vim,
-            Self::Modes => keys.modes(),
+            Self::Bare | Self::Chords => keys.preset != KeymapPreset::Standard,
+            Self::Kyubi => keys.preset == KeymapPreset::Kyubi,
+            Self::Standard => keys.preset == KeymapPreset::Standard,
+            Self::Vim => keys.preset == KeymapPreset::Vim,
         }
     }
 }
@@ -139,14 +123,14 @@ fn bare(keystrokes: &'static str, action: impl Action, context: &'static str) ->
     row(Rows::Bare, keystrokes, action, context)
 }
 
-/// A row of the `kyubi` preset.
-fn kyubi(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
-    row(Rows::Kyubi, keystrokes, action, context)
+/// A row of D119's chords.
+fn chord(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
+    row(Rows::Chords, keystrokes, action, context)
 }
 
-/// A row of the `kyubi` preset that gives way to Vim's keys.
-fn yields(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
-    row(Rows::Yields, keystrokes, action, context)
+/// A row of the `kyubi` preset alone.
+fn kyubi(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
+    row(Rows::Kyubi, keystrokes, action, context)
 }
 
 /// A row of the `standard` preset.
@@ -154,14 +138,9 @@ fn standard(keystrokes: &'static str, action: impl Action, context: &'static str
     row(Rows::Standard, keystrokes, action, context)
 }
 
-/// A row of Vim's keys outside text and for windows.
+/// A row of the `vim` preset.
 fn vim(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
     row(Rows::Vim, keystrokes, action, context)
-}
-
-/// A row of the composer's modes.
-fn modes(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
-    row(Rows::Modes, keystrokes, action, context)
 }
 
 /// The operating system kyubi was built for, as GPUI names it: what GPUI's
@@ -215,8 +194,6 @@ impl Global for DefaultFailures {}
 pub fn bind_preset(cx: &mut App, keys: impl Into<Keymap>) {
     let keys = keys.into();
     cx.set_global(crate::features::InForce(keys));
-    cx.set_global(crate::workspace::VimModes(keys.modes()));
-    cx.set_global(crate::workspace::VimEverywhere(keys.vim_everywhere()));
     let mut bindings = Vec::new();
     let mut failures = Vec::new();
     for d in defaults_for(keys, cx.platform_info().os) {
@@ -267,67 +244,63 @@ const VIEWED_TEXT: &str = "MediaViewer && text_file && !Input && !link_asking";
 const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
 
 /// The `ctrl-w` sequences for windows, in `context`, rows of `of`.
-fn window_rows(context: &'static str, of: Rows) -> Vec<Row> {
+fn window_rows(context: &'static str) -> Vec<Row> {
     vec![
-        row(of, "ctrl-w h", actions::FocusLeft, context),
-        row(of, "ctrl-w j", actions::FocusDown, context),
-        row(of, "ctrl-w k", actions::FocusUp, context),
-        row(of, "ctrl-w l", actions::FocusRight, context),
-        row(of, "ctrl-w left", actions::FocusLeft, context),
-        row(of, "ctrl-w down", actions::FocusDown, context),
-        row(of, "ctrl-w up", actions::FocusUp, context),
-        row(of, "ctrl-w right", actions::FocusRight, context),
-        row(of, "ctrl-w w", actions::FocusNext, context),
-        row(of, "ctrl-w shift-w", actions::FocusPrev, context),
-        row(of, "ctrl-w d", actions::ToggleDockFocus, context),
-        row(of, "ctrl-w p", actions::FocusPreviousGroup, context),
-        row(of, "ctrl-w v", actions::SplitRight, context),
-        row(of, "ctrl-w s", actions::SplitDown, context),
-        row(of, "ctrl-w shift-v", actions::SplitOutRight, context),
-        row(of, "ctrl-w shift-s", actions::SplitOutDown, context),
-        row(of, "ctrl-w m", actions::Merge, context),
-        row(of, "ctrl-w x", actions::SwapNext, context),
-        row(of, "ctrl-w shift-x", actions::FlipAxis, context),
-        row(of, "ctrl-w r", actions::RotateForward, context),
-        row(of, "ctrl-w shift-r", actions::RotateBack, context),
-        row(of, "ctrl-w q", actions::Close, context),
-        row(of, "ctrl-w c", actions::Close, context),
-        row(of, "ctrl-w shift-q", actions::CloseGroup, context),
-        row(of, "ctrl-w shift-o", actions::CloseOthers, context),
-        row(of, "ctrl-w o", actions::ToggleZoom, context),
-        row(of, "ctrl-w z", actions::ToggleZoom, context),
-        row(of, "ctrl-w shift-c", actions::Collapse, context),
-        row(of, "ctrl-w =", actions::Equalize, context),
-        row(of, "ctrl-w <", actions::Narrower, context),
-        row(of, "ctrl-w >", actions::Wider, context),
-        row(of, "ctrl-w -", actions::Shorter, context),
-        row(of, "ctrl-w +", actions::Taller, context),
-        row(
-            of,
+        vim("ctrl-w h", actions::FocusLeft, context),
+        vim("ctrl-w j", actions::FocusDown, context),
+        vim("ctrl-w k", actions::FocusUp, context),
+        vim("ctrl-w l", actions::FocusRight, context),
+        vim("ctrl-w left", actions::FocusLeft, context),
+        vim("ctrl-w down", actions::FocusDown, context),
+        vim("ctrl-w up", actions::FocusUp, context),
+        vim("ctrl-w right", actions::FocusRight, context),
+        vim("ctrl-w w", actions::FocusNext, context),
+        vim("ctrl-w shift-w", actions::FocusPrev, context),
+        vim("ctrl-w d", actions::ToggleDockFocus, context),
+        vim("ctrl-w p", actions::FocusPreviousGroup, context),
+        vim("ctrl-w v", actions::SplitRight, context),
+        vim("ctrl-w s", actions::SplitDown, context),
+        vim("ctrl-w shift-v", actions::SplitOutRight, context),
+        vim("ctrl-w shift-s", actions::SplitOutDown, context),
+        vim("ctrl-w m", actions::Merge, context),
+        vim("ctrl-w x", actions::SwapNext, context),
+        vim("ctrl-w shift-x", actions::FlipAxis, context),
+        vim("ctrl-w r", actions::RotateForward, context),
+        vim("ctrl-w shift-r", actions::RotateBack, context),
+        vim("ctrl-w q", actions::Close, context),
+        vim("ctrl-w c", actions::Close, context),
+        vim("ctrl-w shift-q", actions::CloseGroup, context),
+        vim("ctrl-w shift-o", actions::CloseOthers, context),
+        vim("ctrl-w o", actions::ToggleZoom, context),
+        vim("ctrl-w z", actions::ToggleZoom, context),
+        vim("ctrl-w shift-c", actions::Collapse, context),
+        vim("ctrl-w =", actions::Equalize, context),
+        vim("ctrl-w <", actions::Narrower, context),
+        vim("ctrl-w >", actions::Wider, context),
+        vim("ctrl-w -", actions::Shorter, context),
+        vim("ctrl-w +", actions::Taller, context),
+        vim(
             "ctrl-w shift-h",
             actions::MovePanel {
                 direction: Towards::Left,
             },
             context,
         ),
-        row(
-            of,
+        vim(
             "ctrl-w shift-j",
             actions::MovePanel {
                 direction: Towards::Down,
             },
             context,
         ),
-        row(
-            of,
+        vim(
             "ctrl-w shift-k",
             actions::MovePanel {
                 direction: Towards::Up,
             },
             context,
         ),
-        row(
-            of,
+        vim(
             "ctrl-w shift-l",
             actions::MovePanel {
                 direction: Towards::Right,
@@ -336,6 +309,9 @@ fn window_rows(context: &'static str, of: Rows) -> Vec<Row> {
         ),
     ]
 }
+
+/// A field that has not Vim's modes.
+const OTHER_FIELD: &str = "Input && !(modal == vim)";
 
 /// A composer with Vim's modes (`message_edit.rs`, `composer_context`), or a
 /// message's text, open to be read with them.
@@ -353,11 +329,12 @@ const COMMANDS: &str = "((Composer || MessageText) && modal == vim && vim_mode !
 /// As [`COMMANDS`], in a composer: `enter` copies from a message's text.
 const WRITING: &str = "(Composer && modal == vim && vim_mode != insert) > Input";
 
-/// The keys of a composer's modes that the text field or the preset binds:
+/// Vim's keys in text. First those of every field, and then those of a
+/// composer's modes that the text field or the preset binds:
 /// each goes to the modes in its stead. The keys nobody binds reach them
 /// from the field's listener (`workspace/vim.rs`), so no row here starts
 /// with one: a sequence would keep it waiting and then type it.
-fn composer_mode_rows() -> Vec<Row> {
+fn text_rows() -> Vec<Row> {
     use gpui_base::input;
 
     use crate::workspace::vim_actions::Press;
@@ -365,20 +342,25 @@ fn composer_mode_rows() -> Vec<Row> {
         keys: keys.to_owned(),
     };
     let mut rows = vec![
+        // In every other field one writes as in Insert (D567).
+        vim("ctrl-w", input::DeleteToPreviousWordStart, OTHER_FIELD),
+        vim("ctrl-u", input::DeleteToBeginningOfLine, OTHER_FIELD),
+        vim("ctrl-c", actions::Escape, "Workspace > Input"),
+        vim("ctrl-[", actions::Escape, "Workspace > Input"),
         // The last of an action's keys is the one that is shown.
-        modes("ctrl-[", press("escape"), MODAL),
-        modes("escape", press("escape"), MODAL),
-        modes("ctrl-r", press("ctrl-r"), MODAL),
-        modes("ctrl-w", input::DeleteToPreviousWordStart, INSERT),
-        modes("ctrl-u", input::DeleteToBeginningOfLine, INSERT),
+        vim("ctrl-[", press("escape"), MODAL),
+        vim("escape", press("escape"), MODAL),
+        vim("ctrl-r", press("ctrl-r"), MODAL),
+        vim("ctrl-w", input::DeleteToPreviousWordStart, INSERT),
+        vim("ctrl-u", input::DeleteToBeginningOfLine, INSERT),
         // What the field takes back is a character at a time, or more, and
         // no command: these are the modes' own steps.
-        modes("secondary-z", press("u"), NORMAL),
-        modes("secondary-shift-z", press("ctrl-r"), NORMAL),
+        vim("secondary-z", press("u"), NORMAL),
+        vim("secondary-shift-z", press("ctrl-r"), NORMAL),
         vim("ctrl-o", actions::JumpBack, NORMAL),
         vim("ctrl-i", actions::JumpForward, NORMAL),
     ];
-    rows.push(modes("enter", press("enter"), WRITING));
+    rows.push(vim("enter", press("enter"), WRITING));
     for key in [
         "backspace",
         "delete",
@@ -391,7 +373,7 @@ fn composer_mode_rows() -> Vec<Row> {
         "tab",
         "shift-tab",
     ] {
-        rows.push(modes(key, press(key), COMMANDS));
+        rows.push(vim(key, press(key), COMMANDS));
     }
     rows
 }
@@ -401,10 +383,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     use crate::workspace::create_join_actions as create_join;
     use crate::workspace::forward_actions as forward;
     use crate::workspace::message_edit_actions as edits;
+    use crate::workspace::search_actions as search;
     use crate::workspace::unsent_actions as unsent;
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
+    const NEW_TAB: &str = "Palette && mode == new_tab && !Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
     // A question of the profile switcher, which has no field.
     const SWITCH_ASKS: &str = "ProfileSwitcher && asking && !Input";
@@ -446,6 +430,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-k", actions::switcher::Open, "Workspace"),
         vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        // `escape` is out of reach (D569). In a field the copy of what is
+        // selected there comes first, but in Vim, where `y` copies.
+        chord("ctrl-c", actions::Escape, "Workspace"),
+        vim("ctrl-[", actions::Escape, "Workspace"),
         // The profile switcher, in text too, on the chord other apps with
         // several workspaces use for it (D134). The brackets some of them
         // step with need AltGr on many layouts.
@@ -597,10 +585,19 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             "Workspace",
         ),
         standard("secondary-,", actions::OpenSettings, "Workspace"),
+        // As in a browser (D568), from a text field too.
+        standard("secondary-w", actions::Close, "TabGroup && !Input"),
+        standard("secondary-w", actions::Close, "TabGroup > Input"),
+        standard("secondary-t", actions::NewTab, "Workspace"),
+        standard("secondary-f", search::InRoom, "Workspace"),
+        standard("secondary-f", search::InRoom, "Composer > Input"),
+        standard("secondary-shift-f", search::InAccount, "Workspace"),
+        standard("f6", actions::FocusNext, "Workspace"),
+        standard("shift-f6", actions::FocusPrev, "Workspace"),
     ]);
     // In a composer's Normal mode too, where `ctrl-w` deletes no word.
-    rows.extend(window_rows(TG, Rows::Windows));
-    rows.extend(window_rows(NORMAL, Rows::Vim));
+    rows.extend(window_rows(TG));
+    rows.extend(window_rows(NORMAL));
     rows.extend([
         all("secondary-shift-t", actions::ReopenClosed, "Workspace"),
         vim("ctrl-o", actions::JumpBack, WS),
@@ -620,6 +617,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-n", actions::palette::SelectNext, PAL),
         all("enter", actions::palette::Confirm, PAL),
         all("escape", actions::palette::Close, PAL),
+        // The list of a new tab, which `escape` leaves its filter for (D567).
+        vim("j", actions::palette::SelectNext, NEW_TAB),
+        vim("down", actions::palette::SelectNext, NEW_TAB),
+        vim("k", actions::palette::SelectPrev, NEW_TAB),
+        vim("up", actions::palette::SelectPrev, NEW_TAB),
+        vim("enter", actions::palette::Confirm, NEW_TAB),
+        vim("o", actions::palette::Confirm, NEW_TAB),
+        vim("/", actions::palette::FocusFilter, NEW_TAB),
+        vim("i", actions::palette::FocusFilter, NEW_TAB),
+        vim("a", actions::palette::FocusFilter, NEW_TAB),
         all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
         all("f2", actions::profile::RenameSelected, SWITCH),
         all("ctrl-enter", actions::profile::ConnectSelectedNow, SWITCH),
@@ -1845,7 +1852,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     rows.extend(kyubi_rows(os));
     // The later binding wins: in Insert `ctrl-w` deletes a word, where the
     // `kyubi` preset has it close the tab.
-    rows.extend(composer_mode_rows());
+    rows.extend(text_rows());
     // `secondary-1` to `secondary-9` focus that tab group of the centre. The
     // `kyubi` preset reaches the groups from the palette (D119): its spaces
     // have `ctrl` with a digit, and its tabs on macOS `cmd` (D860).
@@ -1862,12 +1869,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         DIGITS
             .into_iter()
             .zip(1..)
-            .map(|(digit, account)| yields(digit, navigator::BrowseAccount { account }, NAV)),
+            .map(|(digit, account)| kyubi(digit, navigator::BrowseAccount { account }, NAV)),
     );
     // On a message the digits are counts with Vim's keys (D561).
     for row in &mut rows {
         if row.binding.action.name() == accounts::ToggleNthReaction::name_for_type() {
-            row.of = Rows::Yields;
+            row.of = Rows::Kyubi;
         }
     }
     rows
@@ -2025,9 +2032,9 @@ fn reading_rows(os: OperatingSystem) -> Vec<Row> {
 fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
     // It is `ctrl-w` but on macOS, which leads Vim's keys for windows.
     let close = if matches!(os, OperatingSystem::Mac) {
-        kyubi
+        chord
     } else {
-        yields
+        kyubi
     };
     let mut rows = vec![
         // In text too, over the input's own meaning of the chord, if it
@@ -2035,17 +2042,17 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         close("secondary-w", actions::Close, "TabGroup && !Input"),
         close("secondary-w", actions::Close, "TabGroup > Input"),
         // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
-        kyubi("secondary-t", actions::NewTab, "Workspace"),
-        kyubi("enter", accounts::Reply, ROW),
+        chord("secondary-t", actions::NewTab, "Workspace"),
+        chord("enter", accounts::Reply, ROW),
         // On the message of the image shown (D303).
-        kyubi("enter", accounts::Reply, VIEWER),
+        chord("enter", accounts::Reply, VIEWER),
     ];
     for row in [ROW, THREAD_ROW, VIEWER] {
         rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
             let action = accounts::React {
                 key: quick.reaction.to_owned(),
             };
-            yields(quick.keys, action, row)
+            kyubi(quick.keys, action, row)
         }));
     }
     rows.extend(panel_rows(os));
@@ -2079,7 +2086,7 @@ fn panel_rows(os: OperatingSystem) -> Vec<Row> {
                 Box::new(actions::FocusRight),
             ])
             .map(|(keys, action)| Row {
-                of: Rows::Kyubi,
+                of: Rows::Chords,
                 binding: DefaultBinding {
                     keystrokes: keys,
                     context: WS,
@@ -2088,20 +2095,20 @@ fn panel_rows(os: OperatingSystem) -> Vec<Row> {
             }),
     );
     for (keys, direction) in p.move_panel.into_iter().zip(towards) {
-        rows.push(kyubi(keys, actions::MovePanel { direction }, WS));
+        rows.push(chord(keys, actions::MovePanel { direction }, WS));
     }
     for context in [WS, IN_TEXT] {
         for (keys, direction) in p.move_group.into_iter().zip(towards) {
-            rows.push(kyubi(keys, actions::MoveGroup { direction }, context));
+            rows.push(chord(keys, actions::MoveGroup { direction }, context));
         }
     }
     rows.extend([
-        kyubi(p.split_right, actions::SplitRight, WS),
-        kyubi(p.split_down, actions::SplitDown, WS),
-        kyubi(p.navigator, actions::ToggleDock { side: Side::Left }, WS),
-        kyubi(p.right, actions::ToggleDock { side: Side::Right }, WS),
-        kyubi(p.bottom, actions::ToggleDock { side: Side::Bottom }, WS),
-        kyubi(
+        chord(p.split_right, actions::SplitRight, WS),
+        chord(p.split_down, actions::SplitDown, WS),
+        chord(p.navigator, actions::ToggleDock { side: Side::Left }, WS),
+        chord(p.right, actions::ToggleDock { side: Side::Right }, WS),
+        chord(p.bottom, actions::ToggleDock { side: Side::Bottom }, WS),
+        chord(
             p.members,
             crate::workspace::members_actions::ToggleMembers,
             WS,
@@ -2193,26 +2200,26 @@ pub const fn panel_modifier(os: OperatingSystem) -> &'static str {
 fn app_rows() -> Vec<Row> {
     const WS: &str = "Workspace";
     vec![
-        kyubi("secondary-p", actions::palette::Open, WS),
-        kyubi("secondary-f", crate::workspace::search_actions::InRoom, WS),
+        chord("secondary-p", actions::palette::Open, WS),
+        chord("secondary-f", crate::workspace::search_actions::InRoom, WS),
         // Over the input's own search, which a composer does not have.
-        kyubi(
+        chord(
             "secondary-f",
             crate::workspace::search_actions::InRoom,
             "Composer > Input",
         ),
-        kyubi(
+        chord(
             "secondary-shift-f",
             crate::workspace::search_actions::InAccount,
             WS,
         ),
-        kyubi("secondary-,", actions::OpenSettings, WS),
-        kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
-        kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
-        kyubi("secondary-shift-o", actions::OpenLayout::default(), WS),
-        kyubi("secondary-shift-h", navigator::ShowOutside, WS),
-        kyubi("secondary-shift-d", navigator::ShowDirect, WS),
-        kyubi(
+        chord("secondary-,", actions::OpenSettings, WS),
+        chord("secondary-shift-a", actions::OpenAccountManager, WS),
+        chord("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
+        chord("secondary-shift-o", actions::OpenLayout::default(), WS),
+        chord("secondary-shift-h", navigator::ShowOutside, WS),
+        chord("secondary-shift-d", navigator::ShowDirect, WS),
+        chord(
             "secondary-n",
             crate::workspace::create_join::actions::OpenCreateJoin,
             WS,
@@ -2257,9 +2264,9 @@ fn list_rows(os: OperatingSystem) -> Vec<Row> {
     let mut rows: Vec<Row> = spaces
         .into_iter()
         .zip(1..)
-        .map(|(keys, space)| kyubi(keys, navigator::ShowNthSpace { space }, WS))
+        .map(|(keys, space)| chord(keys, navigator::ShowNthSpace { space }, WS))
         .collect();
-    rows.push(kyubi(last, navigator::ShowLastSpace, WS));
+    rows.push(chord(last, navigator::ShowLastSpace, WS));
     let rooms = match os {
         OperatingSystem::Mac => vec![nine!("ctrl-alt-")],
         OperatingSystem::Windows => vec![nine!("alt-shift-")],
@@ -2272,7 +2279,7 @@ fn list_rows(os: OperatingSystem) -> Vec<Row> {
         rows.extend(
             keys.into_iter()
                 .zip(1..)
-                .map(|(keys, room)| kyubi(keys, navigator::OpenNthRoom { room }, WS)),
+                .map(|(keys, room)| chord(keys, navigator::OpenNthRoom { room }, WS)),
         );
     }
     let [next_space, prev_space, next_room, prev_room] = if matches!(os, OperatingSystem::Mac) {
@@ -2291,10 +2298,10 @@ fn list_rows(os: OperatingSystem) -> Vec<Row> {
         ]
     };
     rows.extend([
-        kyubi(next_space, navigator::NextTab, WS),
-        kyubi(prev_space, navigator::PrevTab, WS),
-        kyubi(next_room, navigator::OpenNextRoom, WS),
-        kyubi(prev_room, navigator::OpenPrevRoom, WS),
+        chord(next_space, navigator::NextTab, WS),
+        chord(prev_space, navigator::PrevTab, WS),
+        chord(next_room, navigator::OpenNextRoom, WS),
+        chord(prev_room, navigator::OpenPrevRoom, WS),
     ]);
     rows.extend(tab_rows(os));
     rows
@@ -2311,7 +2318,7 @@ fn list_rows(os: OperatingSystem) -> Vec<Row> {
 fn tab_rows(os: OperatingSystem) -> Vec<Row> {
     let chords = if matches!(os, OperatingSystem::Mac) {
         vec![
-            (Rows::Kyubi, nine!("cmd-")),
+            (Rows::Chords, nine!("cmd-")),
             (Rows::Standard, nine!("ctrl-alt-")),
         ]
     } else {
@@ -2333,6 +2340,11 @@ const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// `secondary` with each digit: the centre's groups in `standard`.
 const SECONDARY_DIGITS: [&str; 9] = nine!("secondary-");
+
+pub(crate) mod live;
+
+pub use live::{follow, resolved};
+pub(crate) use live::{keep_libraries, preset};
 
 #[cfg(test)]
 mod tests;

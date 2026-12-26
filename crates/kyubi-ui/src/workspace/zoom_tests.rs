@@ -15,7 +15,7 @@ use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, Visua
 use gpui_component::Root;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
@@ -26,11 +26,10 @@ use crate::accounts::navigator;
 use crate::actions;
 use crate::settings::SettingsGlobal;
 
-const PRESETS: [Keymap; 4] = [
-    Keymap::plain(KeymapPreset::Kyubi),
-    Keymap::vim(KeymapPreset::Kyubi),
-    Keymap::plain(KeymapPreset::Standard),
-    Keymap::vim(KeymapPreset::Standard),
+const PRESETS: [KeymapPreset; 3] = [
+    KeymapPreset::Kyubi,
+    KeymapPreset::Standard,
+    KeymapPreset::Vim,
 ];
 
 /// An empty configuration directory of this test's own, with `user` as the
@@ -63,7 +62,7 @@ fn load(dir: &Path) -> Settings {
 /// frame as in the app, with `settings`, `preset`'s keys and one account.
 fn workspace(
     cx: &mut TestAppContext,
-    preset: impl Into<Keymap>,
+    preset: KeymapPreset,
     settings: Settings,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {

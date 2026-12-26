@@ -1527,6 +1527,11 @@ proof fn lemma_stretch(t: Seq<Cell>, at: int, op: Operator, to: int, reach: Reac
     }
 }
 
+/// VI-23. Whether a command may lead over the first line by `rows`.
+spec fn spec_over(p: Place, c: Command, rows: u32) -> bool {
+    c.act == Act::Move(Motion::Up) && p.mode == Mode::Normal && 1 <= rows <= REPEATS_MAX
+}
+
 /// VI-13 to VI-15. Whether what a command does is valid, changes no more than
 /// the command says, and yanks what it removes.
 spec fn spec_carried(t: Seq<Cell>, p: Place, c: Command, reg: Seq<Cell>, done: Done) -> bool {
@@ -1549,6 +1554,7 @@ spec fn spec_carried(t: Seq<Cell>, p: Place, c: Command, reg: Seq<Cell>, done: D
         Then::Redo => c.act == Act::Redo,
         Then::Repeat => c.act == Act::Repeat,
         Then::Send => c.act == Act::Send,
+        Then::Above { rows } => spec_over(p, c, rows),
         _ => true,
     }
     &&& done.edit matches Some(edit) ==> edit.from < edit.to && match c.act {
@@ -1817,6 +1823,8 @@ pub proof fn lemma_vi14_what_can_change(
                 Then::Redo => !read_only && c.act == Act::Redo,
                 Then::Repeat => !read_only && c.act == Act::Repeat,
                 Then::Send => !read_only && c.act == Act::Send,
+                Then::Above { rows } => c.act == Act::Move(Motion::Up) && place.mode == Mode::Normal
+                    && 1 <= rows <= REPEATS_MAX,
                 _ => true,
             }
         }),
@@ -1931,6 +1939,56 @@ pub proof fn lemma_vi19_what_was_added_was_typed(before: Seq<Cell>, added: Seq<C
             at,
         ),
 {
+}
+
+/// No break stands before a place exactly where no line is above it.
+pub(super) proof fn lemma_breaks_above(t: Seq<Cell>, i: int)
+    requires
+        0 <= i <= t.len(),
+    ensures
+        spec_lines_above(t, i) >= 0,
+        spec_lines_above(t, i) == 0 <==> forall|k: int| 0 <= k < i ==> (#[trigger] t[k]).ch != '\n',
+    decreases i,
+{
+    if 0 < i {
+        lemma_breaks_above(t, i - 1);
+        assert(t[i - 1].ch == t[i - 1].ch);
+    }
+}
+
+/// VI-23. `k` in Normal in a text's first line leads over it by its whole
+/// count, and leaves the caret where it is. A `k` without a count from any
+/// other line stays in the text.
+pub proof fn lemma_vi23_over_the_first_line(
+    t: Seq<Cell>,
+    p: Place,
+    c: Command,
+    last: Option<Find>,
+    reg: Seq<Cell>,
+    j: int,
+)
+    requires
+        t.len() <= TEXT_MAX,
+        p.mode == Mode::Normal,
+        p.caret <= t.len() && p.anchor <= t.len(),
+        p.caret < t.len() && t[p.caret as int].ch != '\n' || p.caret == 0 || t[p.caret - 1].ch
+            == '\n',
+        c.act == Act::Move(Motion::Up),
+    ensures
+        ({
+            let done = spec_apply(t, p, c, last, reg, false, false);
+            let n = match c.count {
+                Some(n) => n,
+                None => 1,
+            };
+            &&& (forall|k: int| 0 <= k < p.caret ==> (#[trigger] t[k]).ch != '\n') && 1 <= n
+                <= REPEATS_MAX ==> done.then == Then::Above { rows: n } && done.place == p
+            &&& 0 <= j < p.caret && t[j].ch == '\n' && n == 1 ==> done.then == Then::Nothing
+        }),
+{
+    let caret = p.caret as int;
+    lemma_vi5_a_line(t, caret);
+    lemma_breaks_above(t, caret);
 }
 
 } // verus!

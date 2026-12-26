@@ -19,9 +19,11 @@ differences: `keymap.preset` keeps its name and loses `vim-like`,
 `enter` in Insert does what `composer.send_key` says, the engine is
 `kyubi_core::vim` with properties of its own in place of
 `kyubi-core::modal` and `MD-1` to `MD-5`, and registers belong to an
-account. The rest is **proposed** and no code depends on it: keymap
-files, `when` predicates, scoped bindings, rebinding from the palette,
-other programs' keymaps and the Helix mode. Tracked in
+account. Since 2026-12-26 Vim is a preset and the two modal settings are
+gone ([D566](../architecture.md#decision-records)), which decides
+against option B below. The rest is **proposed** and no code depends on
+it: keymap files, `when` predicates, scoped bindings, rebinding from the
+palette, other programs' keymaps and the Helix mode. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Current state vs intent (answering "what are presets?")

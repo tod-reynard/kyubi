@@ -129,7 +129,7 @@ fn the_module_claims_the_start_and_aggregates_the_rest() {
     assert_eq!(commands, ["poll"], "the module registers /poll");
     let bindings: Vec<_> = claims.bindings.iter().map(|(_, (_, keys))| *keys).collect();
     let mut expected = Vec::new();
-    for lead in ["v", "secondary-shift-v", "space v"] {
+    for lead in ["v", "space v"] {
         expected.extend((1..=9).map(|nth| format!("{lead} {nth}")));
         expected.push(format!("{lead} e"));
     }

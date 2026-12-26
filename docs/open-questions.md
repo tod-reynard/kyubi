@@ -1661,7 +1661,9 @@ document in brackets at the end of an entry is the one that raised it.
   ([D564](architecture.md#decision-records)), which replaces that: the
   modules' `space` sequences belong to the Vim keys alone, and the
   actions that need a key without them get one. The modules' other bare
-  keys stay in both presets.
+  keys stay in both presets. *Answered further, 2026-12-26*
+  ([D568](architecture.md#decision-records)): `standard` has no bare key
+  of a module either.
 
 - **Q203. Do the `ctrl-w` window commands stay in the `standard`
   preset?** D50 gives `standard` no `space`-led sequences, because a
@@ -1676,6 +1678,9 @@ document in brackets at the end of an entry is the one that raised it.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): they stay in both presets.
+  *Answered by the user, 2026-12-26*
+  ([D568](architecture.md#decision-records)): `ctrl-w` closes the tab in
+  `standard`, as in a browser, and leads nothing there.
 
 - **Q206. How does the members view show a room's other memberships?**
   The design names the view and its order (Q178), not how joined,

@@ -140,8 +140,6 @@ fn defaults_are_the_documented_ones() {
         ("appearance.identity_colours.status_bar_avatar", json!(true)),
         ("appearance.identity_colours.account_marker", json!(true)),
         ("keymap.preset", json!("kyubi")),
-        ("keymap.modal", json!("none")),
-        ("keymap.modal_scope", json!("everywhere")),
         ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
         ("accounts.marker_tag", json!("")),
         ("accounts.start_mode", json!("auto")),
@@ -239,8 +237,6 @@ fn documented_scopes_and_merge_kinds() {
     let mut expected = [
         "log.filter",
         "keymap.preset",
-        "keymap.modal",
-        "keymap.modal_scope",
         "application.start_profile",
         "network.tor.bridges",
         "network.tor.detect_environment",

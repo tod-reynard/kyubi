@@ -118,6 +118,7 @@ mod drag_tests;
 mod drift_tests;
 mod emoji_large;
 mod emoji_picker;
+mod escape;
 #[cfg(test)]
 mod extents_tests;
 mod file_facts;
@@ -380,7 +381,6 @@ pub use threads::actions as thread_select_actions;
 pub use unsent::actions as unsent_actions;
 pub use verification::actions as verification_actions;
 pub use vim::actions as vim_actions;
-pub(crate) use vim::{Everywhere as VimEverywhere, Modes as VimModes};
 pub use who_reacted::actions as reactions_actions;
 
 const RESIZE_STEP: u32 = 500;
@@ -1923,6 +1923,20 @@ impl Workspace {
     /// answers it from what is open there (SL-10): close the completion
     /// menu, cancel the edit, clear the reply target, or leave the composer.
     fn escape_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !self.cancel_from(panel, window, cx) {
+            self.sync_focus(window, cx);
+            self.select_from_composer(panel, RowMove::FromComposer, cx);
+        }
+    }
+
+    /// As [`Self::escape_from`], but the keys stay in the composer when
+    /// nothing is open there. Whether something was.
+    fn cancel_from(
+        &mut self,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         let replying = self
             .timeline_ui
             .get(&panel.raw())
@@ -1946,10 +1960,7 @@ impl Workspace {
                 self.data_revision += 1;
                 cx.notify();
             }
-            EscapeStep::Leave => {
-                self.sync_focus(window, cx);
-                self.select_from_composer(panel, RowMove::FromComposer, cx);
-            }
+            EscapeStep::Leave => return false,
             EscapeStep::CancelEdit => {
                 self.end_edit(panel.raw(), window, cx);
                 // The bar's button cancels too, and writing goes on.
@@ -1959,6 +1970,7 @@ impl Workspace {
             }
             EscapeStep::CloseMenu => self.close_completion(cx),
         }
+        true
     }
 
     /// `composer::LeaveDown` and `LeaveUp`: from the composer of `panel`,
@@ -2323,7 +2335,10 @@ impl Workspace {
         let Some(own) = self.focus_handles.get(&panel.raw()).cloned() else {
             return;
         };
-        if self.layout.focused_panel() != panel || !own.is_focused(window) {
+        // A new tab's list has an element of its own, which a press gives
+        // the keys like the panel's.
+        let pressed = own.is_focused(window) || self.new_tabs.list_has_keys(panel.raw(), window);
+        if self.layout.focused_panel() != panel || !pressed {
             return;
         }
         self.activate_sidebar(panel.raw(), false);
@@ -2347,7 +2362,7 @@ impl Workspace {
         let sidebar = self.active_sidebar(panel.raw()).cloned();
         let field = self
             .new_tabs
-            .filter_handle(panel.raw(), cx)
+            .keys_handle(panel.raw(), cx)
             .or_else(|| {
                 self.editors
                     .get(&panel.raw())
@@ -4632,6 +4647,7 @@ impl Render for Workspace {
                     cx.quit();
                 }
             }))
+            .on_action(cx.listener(|this, _: &actions::Escape, w, cx| this.press_escape(w, cx)))
             .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
                 this.zoom_by(ZoomStep::In, w, cx);
             }))
@@ -4771,8 +4787,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::FocusComposer, w, cx| {
                 this.focus_composer(w, cx);
             }))
-            .on_action(cx.listener(|this, _: &accounts::SelectNextRow, _, cx| {
-                this.move_row(Move::Next, cx);
+            .on_action(cx.listener(|this, _: &accounts::SelectNextRow, w, cx| {
+                let panel = this.layout.focused_panel();
+                if !this.vim_steps_down(panel, w, cx) {
+                    this.move_row(Move::Next, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &accounts::SelectPrevRow, _, cx| {
                 this.move_row(Move::Prev, cx);

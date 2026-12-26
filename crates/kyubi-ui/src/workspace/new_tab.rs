@@ -77,6 +77,11 @@ struct NewTabUi {
     /// chose one. Rooms that come after the views were drawn then take the
     /// selection: a window's first list has none.
     untouched: Cell<bool>,
+    /// The list, which has the keys once `escape` left the filter in the
+    /// `vim` preset (D567), so that its keys work here as in any list.
+    list: FocusHandle,
+    /// Whether the list has them, or gets them with the panel.
+    in_list: bool,
     _subscription: Subscription,
 }
 
@@ -107,12 +112,23 @@ impl NewTabs {
         self.keys.contains(&context)
     }
 
-    /// The focus handle of panel `panel`'s filter, if it is a new-tab panel
-    /// whose filter exists.
-    pub(super) fn filter_handle(&self, panel: u64, cx: &gpui::App) -> Option<FocusHandle> {
+    /// What has the keys in panel `panel`, if it is a new-tab panel whose
+    /// filter exists: the filter, or the list it was left for.
+    pub(super) fn keys_handle(&self, panel: u64, cx: &gpui::App) -> Option<FocusHandle> {
+        self.ui.get(&panel).map(|ui| {
+            if ui.in_list {
+                ui.list.clone()
+            } else {
+                ui.input.read(cx).focus_handle(cx)
+            }
+        })
+    }
+
+    /// Whether panel `panel`'s list has the keys.
+    pub(super) fn list_has_keys(&self, panel: u64, window: &Window) -> bool {
         self.ui
             .get(&panel)
-            .map(|ui| ui.input.read(cx).focus_handle(cx))
+            .is_some_and(|ui| ui.list.is_focused(window))
     }
 
     /// Drops every filter kept by panel number, for a newly loaded
@@ -187,11 +203,13 @@ impl Workspace {
                 &input,
                 window,
                 move |this: &mut Self, _, event: &InputEvent, _, cx| {
-                    if !matches!(event, InputEvent::Change) {
+                    let Some(ui) = this.new_tabs.ui.get_mut(&panel) else {
                         return;
-                    }
-                    if let Some(ui) = this.new_tabs.ui.get(&panel) {
-                        ui.selected.set(None);
+                    };
+                    match event {
+                        InputEvent::Change => ui.selected.set(None),
+                        InputEvent::Focus => ui.in_list = false,
+                        _ => return,
                     }
                     cx.notify();
                 },
@@ -202,6 +220,8 @@ impl Workspace {
                     input,
                     selected: Cell::new(None),
                     untouched: Cell::new(true),
+                    list: cx.focus_handle(),
+                    in_list: false,
                     _subscription: subscription,
                 },
             );
@@ -279,7 +299,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `palette::Close` in a new-tab panel's filter: clears the filter.
+    /// `palette::Close` in a new-tab panel's filter: clears the filter, and
+    /// in the `vim` preset leaves it for the list, as `escape` leaves every
+    /// field there.
     pub(super) fn new_tab_clear(
         &mut self,
         panel: u64,
@@ -289,6 +311,26 @@ impl Workspace {
         if let Some(ui) = self.new_tabs.ui.get(&panel) {
             ui.input
                 .update(cx, |state, cx| state.set_value("", window, cx));
+        }
+        if Self::has_modes(cx) {
+            self.new_tab_keys(panel, true, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Gives the keys to panel `panel`'s list, or to its filter.
+    pub(super) fn new_tab_keys(
+        &mut self,
+        panel: u64,
+        in_list: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(ui) = self.new_tabs.ui.get_mut(&panel) {
+            ui.in_list = in_list;
+        }
+        if let Some(handle) = self.new_tabs.keys_handle(panel, cx) {
+            window.focus(&handle, cx);
         }
         cx.notify();
     }
@@ -522,6 +564,12 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("new-tab-{p}")))
             .key_context("Palette mode=new_tab")
+            .track_focus(&ui.list)
+            .on_action(
+                cx.listener(move |this, _: &actions::palette::FocusFilter, w, cx| {
+                    this.new_tab_keys(p, false, w, cx);
+                }),
+            )
             .on_action(
                 cx.listener(move |this, _: &actions::palette::SelectNext, _, cx| {
                     this.new_tab_step(p, true, cx);

@@ -329,3 +329,88 @@ fn a_reset_of_an_unset_key_writes_nothing() {
         "{ \"log.filter\": \"info\" }"
     );
 }
+
+/// D566. Vim's keys turned on by the settings of before are the `vim` preset
+/// from the next start on, in every format, whatever else the file says; the
+/// old settings are gone from it, and what it chooses later stays.
+#[test]
+fn the_old_settings_of_vims_keys_become_the_preset() {
+    let vim = [
+        (
+            "settings.jsonc",
+            "{\n  // Mine.\n  \"keymap.preset\": \"standard\",\n  \"keymap.modal\": \"vim\",\n  \"log.filter\": \"warn\"\n}\n",
+        ),
+        (
+            "settings.jsonc",
+            "{ \"keymap\": { \"modal\": \"vim\", \"modal_scope\": \"composer_only\" }, \"log.filter\": \"warn\" } // Mine.\n",
+        ),
+        (
+            "settings.toml",
+            "# Mine.\n[log]\nfilter = \"warn\"\n\n[keymap]\nmodal = \"vim\"\nmodal_scope = \"everywhere\"\n",
+        ),
+        (
+            "settings.yaml",
+            "# Mine.\nlog:\n  filter: warn\nkeymap:\n  preset: kyubi\n  modal: vim\n",
+        ),
+    ];
+    let value = |settings: &Settings, key: &str| {
+        let context = Context::Window { profile: "default" };
+        let stack = settings.stack(&context).expect("a stack");
+        stack.get(key).expect("a value").value
+    };
+    for (at, (file, text)) in vim.into_iter().enumerate() {
+        let config = config(&format!("old-vim-{at}"));
+        write_file(&config, file, text);
+        let mut settings = load(&config, FileFormat::Jsonc);
+        assert!(settings.fold_old_keys().expect("folded"), "{file}");
+        let after = read_file(&config, file);
+        assert!(
+            after.contains("Mine.") && !after.contains("modal"),
+            "{after}"
+        );
+        assert_eq!(value(&settings, "keymap.preset"), json!("vim"));
+        assert_eq!(value(&settings, "log.filter"), json!("warn"));
+        // The next start finds nothing to do, and another choice holds.
+        let edit = set(Target::Application, "keymap.preset", json!("kyubi"));
+        settings.write(&edit).expect("chosen");
+        let mut again = load(&config, FileFormat::Jsonc);
+        assert!(!again.fold_old_keys().expect("nothing"), "{file}");
+        assert_eq!(value(&again, "keymap.preset"), json!("kyubi"));
+        let file = again.file(&FileId::Application).expect("the file");
+        assert!(file.diagnostics.is_empty(), "{:?}", file.diagnostics);
+    }
+}
+
+/// D566. Where Vim's keys were off, the old settings go and the preset stays
+/// what it was. A file that does not parse is not touched, nor is one made.
+#[test]
+fn the_old_settings_go_where_vims_keys_were_off() {
+    let config_of = config("old-none");
+    let text = "[keymap]\npreset = \"standard\"\nmodal = \"none\"\nmodal_scope = \"everywhere\"\n";
+    write_file(&config_of, "settings.toml", text);
+    let mut settings = load(&config_of, FileFormat::Jsonc);
+    assert!(!settings.fold_old_keys().expect("folded"));
+    assert_eq!(
+        read_file(&config_of, "settings.toml"),
+        "[keymap]\npreset = \"standard\"\n"
+    );
+
+    let broken = config("old-broken");
+    let text = "[keymap]\nmodal = \"vim\"\nmodal_scope = \n";
+    write_file(&broken, "settings.toml", text);
+    let mut settings = load(&broken, FileFormat::Jsonc);
+    let _why = settings
+        .fold_old_keys()
+        .expect_err("a file that is not read");
+    assert_eq!(read_file(&broken, "settings.toml"), text);
+
+    let empty = config("old-empty");
+    let mut settings = load(&empty, FileFormat::Jsonc);
+    assert!(!settings.fold_old_keys().expect("nothing"));
+    assert!(
+        std::fs::read_dir(&empty)
+            .expect("a directory")
+            .next()
+            .is_none()
+    );
+}

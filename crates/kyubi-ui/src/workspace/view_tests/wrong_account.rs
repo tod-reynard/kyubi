@@ -19,7 +19,7 @@ use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 use serde_json::{Value, json};
 
 use super::super::read_only::REFUSED;
@@ -376,7 +376,7 @@ fn a_paste_command_asks_as_a_paste_does(cx: &mut TestAppContext) {
 
 /// Has Vim's keys over the preset.
 fn vim_keys(cx: &mut VisualTestContext) {
-    cx.update(|_, cx| crate::keymap::bind_preset(cx, Keymap::vim(KeymapPreset::Kyubi)));
+    cx.update(|_, cx| crate::keymap::bind_preset(cx, KeymapPreset::Vim));
 }
 
 /// `p` asks as a paste does, and a yes puts the text where the caret is.

@@ -646,7 +646,7 @@ impl Workspace {
     }
 
     /// The selected key of timeline panel `panel`.
-    fn selected_key(&self, panel: u64) -> Option<u64> {
+    pub(super) fn selected_key(&self, panel: u64) -> Option<u64> {
         self.timeline_ui
             .get(&panel)
             .and_then(|u| u.selected)
@@ -1203,6 +1203,15 @@ impl Workspace {
             });
         })
         .detach();
+    }
+}
+
+impl TimelineLists {
+    /// Whether moves of `panel`'s selection wait for its next layout.
+    pub(super) fn waits(&self, panel: u64) -> bool {
+        self.panels
+            .get(&panel)
+            .is_some_and(|shown| !shown.waiting.is_empty())
     }
 }
 

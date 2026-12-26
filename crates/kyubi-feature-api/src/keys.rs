@@ -51,16 +51,21 @@ impl KeyGroupSpec {
 /// rows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Layer {
-    /// Every one: a key that is in nobody's way.
+    /// Every one: a chord, or a key that types nothing, such as `enter`,
+    /// that is in nobody's way.
     #[default]
     Every,
-    /// The `kyubi` preset, unless Vim's keys are laid over it: a bare key
-    /// that Vim gives another meaning, or has a `space` sequence for.
+    /// The `kyubi` and the `vim` preset: a bare key that types a character,
+    /// or a sequence that starts with one. In `standard` such a key is for
+    /// writing (D568).
+    Bare,
+    /// The `kyubi` preset: a bare key that Vim gives another meaning, or has
+    /// a `space` sequence for.
     Kyubi,
-    /// The `standard` preset: a chord, or a sequence that starts with one.
+    /// The `standard` preset: a chord or a named key, never a sequence.
     Standard,
-    /// Vim's keys outside text. A sequence that starts with `space` goes
-    /// here, for no preset has a leader of its own (D119, D50).
+    /// The `vim` preset. A sequence that starts with `space` goes here, for
+    /// no other preset has a leader (D119, D50).
     Vim,
 }
 
@@ -69,9 +74,10 @@ impl Layer {
     pub fn is_in(self, keys: Keymap) -> bool {
         match self {
             Self::Every => true,
-            Self::Kyubi => keys.preset == KeymapPreset::Kyubi && !keys.vim_everywhere(),
+            Self::Bare => keys.preset != KeymapPreset::Standard,
+            Self::Kyubi => keys.preset == KeymapPreset::Kyubi,
             Self::Standard => keys.preset == KeymapPreset::Standard,
-            Self::Vim => keys.vim_everywhere(),
+            Self::Vim => keys.preset == KeymapPreset::Vim,
         }
     }
 }

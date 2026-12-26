@@ -106,13 +106,14 @@ use tracing as _;
 
 /// Initializes the components, then binds kyubi's keymap after theirs, so
 /// kyubi's bindings win at equal depth: the default keymap of `keys`,
-/// the resolved `keymap` settings, which take effect at startup. `delivery`
-/// says whether desktop notifications reach the operating system:
-/// [`notify::Delivery::Withheld`] for an automation session,
-/// [`notify::Delivery::System`] otherwise.
+/// the resolved `keymap` settings, which [`keymap::follow`] follows from
+/// then on. `delivery` says whether desktop notifications reach the
+/// operating system: [`notify::Delivery::Withheld`] for an automation
+/// session, [`notify::Delivery::System`] otherwise.
 pub fn init(cx: &mut App, delivery: notify::Delivery, keys: kyubi_settings::groups::Keymap) {
     gpui_component::init(cx);
     assets::add_fonts(cx);
+    keymap::keep_libraries(cx);
     keymap::bind_preset(cx, keys);
     notify::init(cx, delivery);
 }

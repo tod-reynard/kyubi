@@ -9732,17 +9732,24 @@ debug_variants!(crate::vim::InsertAt {
     Below,
     Above
 });
-debug_variants!(crate::vim::Then {
-    Nothing,
-    Undo,
-    Redo,
-    Repeat,
-    Send,
-    Palette,
-    Search,
-    Leave,
-    Above
-});
+impl fmt::Debug for crate::vim::Then {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use crate::vim::Then;
+        f.write_str(match self {
+            Then::Nothing => "Nothing",
+            Then::Undo => "Undo",
+            Then::Redo => "Redo",
+            Then::Repeat => "Repeat",
+            Then::Send => "Send",
+            Then::Palette => "Palette",
+            Then::Search => "Search",
+            Then::Leave => "Leave",
+            Then::Above { rows } => {
+                return f.debug_struct("Above").field("rows", rows).finish();
+            }
+        })
+    }
+}
 debug_variants!(crate::vim::Reach {
     Before,
     Through,

@@ -29,7 +29,7 @@ use kyubi_matrix::account::person::{
 use kyubi_matrix::account::rows::{Membership, Person, RoomEntry, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
 use super::context_menu_tests::{bounds, click};
@@ -136,7 +136,7 @@ fn list(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, rooms: Vec<Ro
 /// navigator focused.
 fn window(
     cx: &mut TestAppContext,
-    preset: impl Into<Keymap>,
+    preset: KeymapPreset,
 ) -> (Entity<Workspace>, Inbox, Inbox, &mut VisualTestContext) {
     let inboxes = [Inbox::default(), Inbox::default()];
     let handles = inboxes
@@ -442,7 +442,7 @@ fn draws(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, part: &str, 
 /// joined.
 #[gpui::test]
 fn an_invited_room_shows_its_invitation_until_it_is_joined(cx: &mut TestAppContext) {
-    let (workspace, inbox, other, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, other, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, INVITED);
     let mut asked = take(&inbox);
     assert_eq!(asked.len(), 1, "the invitation is read and nothing else");
@@ -505,7 +505,7 @@ fn an_invited_room_shows_its_invitation_until_it_is_joined(cx: &mut TestAppConte
 /// names. Where it knows nothing it says that, and not that there is nothing.
 #[gpui::test]
 fn an_invitation_shows_what_the_device_knows_of_its_sender(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     page_of(&workspace, &inbox, cx, invitation("Join us"));
     let page = focused(&workspace, cx).0.expect("the page");
     assert_eq!((page.verified, page.encrypted), (Some("no"), false));
@@ -847,7 +847,7 @@ fn a_long_invitation_scrolls_by_key(cx: &mut TestAppContext) {
 /// identity is one of them.
 #[gpui::test]
 fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, INVITED);
     let first = read_out(&inbox).expect("the invitation is read");
     let rooms = vec![
@@ -890,7 +890,7 @@ fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_list_of_invitations_reads_one_after_another(cx: &mut TestAppContext) {
     const SECOND: RoomKey = RoomKey(7);
-    let (workspace, inbox, other, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, other, cx) = window(cx, KeymapPreset::Vim);
     let rooms = vec![
         entry(HOME, Membership::Joined),
         entry(INVITED, Membership::Invited),
@@ -981,7 +981,7 @@ fn a_list_of_invitations_reads_one_after_another(cx: &mut TestAppContext) {
 /// whether that comes during the read or after it.
 #[gpui::test]
 fn a_listed_invitation_not_stored_yet_is_read_again(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     let rooms = vec![entry(INVITED, Membership::Invited)];
     let tab = TabArg::Invites;
     cx.dispatch_action(SetTab { tab });
@@ -1008,7 +1008,7 @@ fn a_listed_invitation_not_stored_yet_is_read_again(cx: &mut TestAppContext) {
 /// names, so it is read whole once the account has joined.
 #[gpui::test]
 fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, INVITED);
     let event = AccountEvent::Members(MembersEvent::List {
         room: INVITED,
@@ -1040,7 +1040,7 @@ fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
 /// page opened since.
 #[gpui::test]
 fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, INVITED);
     let older = read_out(&inbox).expect("the invitation is read");
     cx.dispatch_action(crate::actions::Close);
@@ -1065,7 +1065,7 @@ fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_profile_of_who_invited_is_one_press_away(cx: &mut TestAppContext) {
     for by_key in [true, false] {
-        let (workspace, inbox, other, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+        let (workspace, inbox, other, cx) = window(cx, KeymapPreset::Vim);
         open(&workspace, cx, INVITED);
         // Nobody is named before the invitation was read.
         press(cx, "u");
@@ -1139,7 +1139,7 @@ fn a_declined_invitation_closes_its_panel(cx: &mut TestAppContext) {
 /// answer the selected room.
 #[gpui::test]
 fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     assert_eq!(
         offered(&workspace, cx, HOME),
         ["levels", "mute", "settings", "leave"]
@@ -1180,7 +1180,7 @@ fn the_navigator_offers_what_the_core_does(cx: &mut TestAppContext) {
 /// left.
 #[gpui::test]
 fn leaving_a_room_asks_first(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, OTHER);
     open(&workspace, cx, HOME);
     drop(take(&inbox));
@@ -1272,7 +1272,7 @@ fn a_room_left_from_the_navigator_keeps_the_keys_there(cx: &mut TestAppContext) 
 /// the navigator browses the space once the account lists it.
 #[gpui::test]
 fn an_accepted_space_is_browsed(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, INVITED);
     drop(take(&inbox));
     press(cx, "a");
@@ -1308,7 +1308,7 @@ fn an_accepted_space_is_browsed(cx: &mut TestAppContext) {
 /// back leaves a page that says so, and never a composer.
 #[gpui::test]
 fn an_invitation_that_changes_is_followed(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, INVITED);
     let answer = |inbox: &Inbox, reason: &str| {
         for asked in take(inbox) {
@@ -1364,7 +1364,7 @@ fn an_invitation_that_changes_is_followed(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_answer_never_goes_to_an_invitation_that_moved_in(cx: &mut TestAppContext) {
     const NEW: RoomKey = RoomKey(9);
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     let before = vec![
         entry(HOME, Membership::Joined),
         entry(INVITED, Membership::Invited),
@@ -1413,7 +1413,7 @@ fn an_answer_never_goes_to_an_invitation_that_moved_in(cx: &mut TestAppContext) 
 /// A removed account's leave question goes with it.
 #[gpui::test]
 fn a_question_goes_with_its_account(cx: &mut TestAppContext) {
-    let (workspace, _, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, _, _, cx) = window(cx, KeymapPreset::Vim);
     select(&workspace, cx, HOME);
     press(cx, "space i l");
     assert!(focused(&workspace, cx).1.is_some(), "the question is asked");
@@ -1439,7 +1439,7 @@ fn click_on(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, room: Roo
 /// invitation or does nothing, and is no draft in any room.
 #[gpui::test]
 fn a_click_on_an_invitation_goes_to_its_page(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     click_on(&workspace, cx, HOME);
     cx.simulate_input("x");
     click_on(&workspace, cx, INVITED);
@@ -1470,7 +1470,7 @@ fn a_click_on_an_invitation_goes_to_its_page(cx: &mut TestAppContext) {
 /// not with the look at the room before it.
 #[gpui::test]
 fn a_leave_takes_a_reason(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, HOME);
     drop(take(&inbox));
     cx.dispatch_action(room::Leave);
@@ -1507,7 +1507,7 @@ fn a_leave_takes_a_reason(cx: &mut TestAppContext) {
 /// field has the keys, which go back to the panel.
 #[gpui::test]
 fn a_question_that_closes_gives_the_keys_back(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, HOME);
     drop(take(&inbox));
     cx.dispatch_action(room::Leave);
@@ -1532,7 +1532,7 @@ fn a_question_that_closes_gives_the_keys_back(cx: &mut TestAppContext) {
 /// invitation.
 #[gpui::test]
 fn an_invitation_is_declined_with_a_reason(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Vim);
     open(&workspace, cx, INVITED);
     drop(take(&inbox));
     press(cx, "shift-d");

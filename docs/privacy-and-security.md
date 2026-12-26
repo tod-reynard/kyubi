@@ -4213,7 +4213,7 @@ Nothing of it is written beside the text on the clipboard, where every
 other program could read it.
 
 *Vim's registers, designed 2026-12-23
-([D562](architecture.md#decision-records)).* With `keymap.modal = "vim"`
+([D562](architecture.md#decision-records)).* In the `vim` keymap preset
 the composers of one account share registers, which hold message text.
 They are in memory alone, go when the account does, are seen by no other
 account, and never reach a log, a snapshot or a key context. A yank goes

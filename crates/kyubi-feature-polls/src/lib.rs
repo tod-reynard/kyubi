@@ -570,25 +570,21 @@ macro_rules! poll_keys {
 
 /// The default bindings (ui-and-keyboard.md, `TimelineEvent`), on the
 /// selected row of a timeline or thread panel: `v 1` to `v 9` toggle that
-/// answer of the selected poll, and `v e` ends it. The `standard` preset
-/// has no bare letter, so a chord leads there, and with Vim's keys, where
-/// `v` selects text, `space v` does (D564). Answer IDs are random, so a
+/// answer of the selected poll, and `v e` ends it. In the `vim` preset, where
+/// `v` selects text, `space v` leads (D564), and the `standard` preset, which
+/// has no sequence (D568), leaves both to the buttons and the palette.
+/// Answer IDs are random, so a
 /// binding names an answer by its number; a poll's later answers take their
 /// buttons, the palette or `kyubi-ctl do`.
-static BINDINGS: [KeyBindingSpec; 30] = poll_keys![
+static BINDINGS: [KeyBindingSpec; 20] = poll_keys![
     Kyubi "v",
-    Standard "secondary-shift-v",
     Vim "space v",
 ];
 
 /// Their leads, for the which-key overlay.
-static KEY_GROUPS: [KeyGroupSpec; 3] = [
+static KEY_GROUPS: [KeyGroupSpec; 2] = [
     KeyGroupSpec {
         keystrokes: "v",
-        name: "Vote",
-    },
-    KeyGroupSpec {
-        keystrokes: "secondary-shift-v",
         name: "Vote",
     },
     KeyGroupSpec {

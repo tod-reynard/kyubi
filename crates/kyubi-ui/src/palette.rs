@@ -28,6 +28,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::command_search::{Command, command_order};
+use kyubi_settings::groups::KeymapPreset;
 
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
@@ -665,12 +666,9 @@ impl Palette {
         self.select(0, cx);
     }
 
-    /// With Vim's keys everywhere, the listed entry that Vim calls `typed`.
+    /// In the `vim` preset, the listed entry that Vim calls `typed`.
     fn vim_named(&self, typed: &str, cx: &App) -> Option<usize> {
-        if !cx
-            .try_global::<crate::workspace::VimEverywhere>()
-            .is_some_and(|e| e.0)
-        {
+        if crate::keymap::preset(cx) != KeymapPreset::Vim {
             return None;
         }
         let (action, _) = catalogue::VIM_NAMES

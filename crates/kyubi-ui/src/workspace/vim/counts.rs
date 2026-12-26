@@ -1,17 +1,16 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Counts outside text (D563): `3 j` moves three rows on. With
-//! `keymap.modal_scope` at `everywhere`, a digit that no binding takes is
-//! kept, and the next key is carried out as often as it says if it moves.
-//! Any other key drops it, and so does a press of a button. How the digits
-//! add up and how often is often enough is `kyubi_core::vim`'s (VI-21).
+//! Counts outside text (D563): `3 j` moves three rows on. In the `vim`
+//! preset a digit that no binding takes is kept, and the next key is carried
+//! out as often as it says if it moves. Any other key drops it, and so does
+//! a press of a button. How the digits add up and how often is often enough
+//! is `kyubi_core::vim`'s (VI-21).
 
 use gpui::{Context, KeyDownEvent, KeystrokeEvent, Window};
 use kyubi_core::vim;
 
 use super::super::Workspace;
-use super::Everywhere;
 
 /// The actions that move, by their names without the namespace: each list
 /// has its own.
@@ -42,8 +41,7 @@ impl Workspace {
     ) -> bool {
         let key = &event.keystroke;
         let m = &key.modifiers;
-        let everywhere = cx.try_global::<Everywhere>().is_some_and(|e| e.0);
-        if !everywhere || m.control || m.alt || m.platform || m.function {
+        if !Self::has_modes(cx) || m.control || m.alt || m.platform || m.function {
             return false;
         }
         let typed = key.key_char.as_deref().unwrap_or(&key.key);
@@ -83,9 +81,12 @@ impl Workspace {
         };
         let name = action.name().rsplit("::").next().unwrap_or_default();
         if MOVES.contains(&name) {
+            // The actions run in turn once this one is over.
+            self.vim.counting = true;
             for _ in 1..vim::list_repeats(count) {
                 window.dispatch_action(action.boxed_clone(), cx);
             }
+            cx.defer_in(window, |this, _, _| this.vim.counting = false);
         }
     }
 

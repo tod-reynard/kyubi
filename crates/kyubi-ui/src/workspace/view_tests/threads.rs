@@ -16,7 +16,7 @@
 use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
+use gpui::{Entity, Focusable as _, ListOffset, TestAppContext, VisualTestContext, px};
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_core::send::{ReceiptKind, TypingEnd, receipt_check, typing_end};
 use kyubi_core::thread_rules::{Subscription, UnreadCounts};
@@ -32,6 +32,7 @@ use kyubi_matrix::account::threads::{
 };
 use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
+use kyubi_settings::groups::KeymapPreset;
 
 use super::super::send_as::SEND_WAITS;
 use super::super::status::StatusLine;
@@ -725,6 +726,57 @@ fn a_threads_composer_is_left_as_a_rooms(cx: &mut TestAppContext) {
     assert_eq!(selected(cx), Some(299), "and from there by one");
     press(cx, "g b");
     assert_eq!(selected(cx), Some(1));
+}
+
+/// In the `vim` preset a thread's composer is the last lines of its
+/// messages, as a room's (D566): `k` leads out over its first line, and the
+/// next row after the newest is the composer, in Normal.
+#[gpui::test]
+fn a_threads_composer_is_its_last_lines(cx: &mut TestAppContext) {
+    let (handle, _heard, _replies) = Recording::start(false, false);
+    let (workspace, cx) = super::workspace_in(cx, vec![handle], KeymapPreset::Vim);
+    let panel = open_thread_panel(&workspace, cx, 7);
+    let rows = ThreadEvent::Timeline {
+        room: RoomKey(1),
+        thread: ThreadKey(7),
+        diffs: vec![VectorDiff::Reset {
+            values: (1..=5).map(|k| message_row(k, false)).collect(),
+        }],
+    };
+    thread_event(&workspace, cx, rows);
+    workspace.update_in(cx, Workspace::focus_composer);
+    cx.run_until_parked();
+    let state = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let ws = workspace.read(cx);
+            let composer = ws.thread_composer(panel).expect("a composer");
+            let writes = composer.read(cx).focus_handle(cx).is_focused(window);
+            let row = ws.threads.selected_row(panel.raw()).map(|row| row.0);
+            (writes, row)
+        })
+    };
+    let next = |cx: &mut VisualTestContext| {
+        workspace
+            .update_in(cx, |ws, window, cx| {
+                ws.host_request(HostRequest::SelectNextThread, panel.raw(), window, cx)
+            })
+            .expect("the move is taken");
+        cx.run_until_parked();
+    };
+    cx.simulate_input("one");
+    cx.simulate_keystrokes("escape 2 k");
+    cx.run_until_parked();
+    assert_eq!(state(cx), (false, Some(4)));
+    next(cx);
+    assert_eq!(state(cx), (false, Some(5)));
+    next(cx);
+    assert_eq!(state(cx), (true, Some(5)));
+    cx.simulate_input("x");
+    let draft = cx.update(|_, cx| {
+        let composer = workspace.read(cx).thread_composer(panel);
+        composer.expect("a composer").read(cx).value().to_string()
+    });
+    assert_eq!(draft, "on", "a letter is a command");
 }
 
 /// A thread panel draws its rows through a list that follows its thread's

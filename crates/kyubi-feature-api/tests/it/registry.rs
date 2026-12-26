@@ -848,32 +848,22 @@ fn a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently() {
     assert!(!modules.rebuild_due(&[true, true], &[true, true]));
 }
 
-/// Which keymap has a binding is its layer's to say (D564): Vim's keys only
-/// where they reach outside the composer, and a bare key of `kyubi` not
-/// under them.
+/// Which preset has a binding is its layer's to say (D564, D566).
 #[test]
-fn a_binding_belongs_to_the_keymaps_of_its_layer() {
-    use kyubi_settings::groups::{Keymap, KeymapPreset, ModalScope};
-    let kyubi = Keymap::plain(KeymapPreset::Kyubi);
-    let standard = Keymap::plain(KeymapPreset::Standard);
-    let composer_only = |mut keys: Keymap| {
-        keys.modal_scope = ModalScope::ComposerOnly;
-        keys
-    };
-    for (keys, has) in [
-        (kyubi, [true, true, false, false]),
-        (standard, [true, false, true, false]),
-        (Keymap::vim(KeymapPreset::Kyubi), [true, false, false, true]),
-        (
-            Keymap::vim(KeymapPreset::Standard),
-            [true, false, true, true],
-        ),
-        (
-            composer_only(Keymap::vim(KeymapPreset::Kyubi)),
-            [true, true, false, false],
-        ),
+fn a_binding_belongs_to_the_presets_of_its_layer() {
+    use kyubi_settings::groups::KeymapPreset::{Kyubi, Standard, Vim};
+    let layers = [
+        Layer::Every,
+        Layer::Bare,
+        Layer::Kyubi,
+        Layer::Standard,
+        Layer::Vim,
+    ];
+    for (preset, has) in [
+        (Kyubi, [true, true, true, false, false]),
+        (Standard, [true, false, false, true, false]),
+        (Vim, [true, true, false, false, true]),
     ] {
-        let layers = [Layer::Every, Layer::Kyubi, Layer::Standard, Layer::Vim];
-        assert_eq!(layers.map(|layer| layer.is_in(keys)), has, "{keys:?}");
+        assert_eq!(layers.map(|l| l.is_in(preset.into())), has, "{preset:?}");
     }
 }

@@ -14,24 +14,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use gpui::{Action as _, App, OperatingSystem, TestAppContext};
 use kyubi_feature_api::FeatureModule;
 use kyubi_feature_api::registry::Modules;
-use kyubi_settings::groups::{Keymap, KeymapPreset, ModalScope};
+use kyubi_settings::groups::KeymapPreset;
 
 use super::{
     DefaultBinding, DefaultFailures, bind_preset, defaults, defaults_for, panel_modifier, texts,
 };
 use crate::accounts;
 
-const PRESETS: [Keymap; 4] = [
-    Keymap::plain(KeymapPreset::Kyubi),
-    Keymap::vim(KeymapPreset::Kyubi),
-    Keymap::plain(KeymapPreset::Standard),
-    Keymap::vim(KeymapPreset::Standard),
-];
-
-/// `standard`, without Vim's keys and with them.
-const STANDARD: [Keymap; 2] = [
-    Keymap::plain(KeymapPreset::Standard),
-    Keymap::vim(KeymapPreset::Standard),
+const PRESETS: [KeymapPreset; 3] = [
+    KeymapPreset::Kyubi,
+    KeymapPreset::Standard,
+    KeymapPreset::Vim,
 ];
 
 /// Every row of each preset loads, and binding a preset adds exactly its
@@ -94,7 +87,7 @@ fn the_standard_preset_has_the_chords_of_d50() {
         ("secondary-shift-o", "workspace::OpenLayout"),
         ("secondary-,", "workspace::OpenSettings"),
     ];
-    let rows = |keys: Keymap| -> Vec<(&'static str, &'static str)> {
+    let rows = |keys: KeymapPreset| -> Vec<(&'static str, &'static str)> {
         defaults(keys)
             .iter()
             .filter(|d| d.context == "Workspace")
@@ -103,7 +96,7 @@ fn the_standard_preset_has_the_chords_of_d50() {
     };
     for chord in chords {
         for keys in PRESETS {
-            let standard = keys.preset == KeymapPreset::Standard;
+            let standard = keys == KeymapPreset::Standard;
             // Both open the settings and the layouts with these.
             let shared = matches!(chord.0, "secondary-," | "secondary-shift-o");
             assert_eq!(
@@ -252,37 +245,27 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
     }
 }
 
-/// Vim's keys bring the `space` and the `ctrl-w` sequences to either preset
-/// (D560), which `kyubi` has not without them (D119), nor `standard` those
-/// of `space`. With `composer_only` neither preset gets one.
+/// The `space` sequences are Vim's alone, and `ctrl-w` leads its window keys
+/// there: `kyubi` closes the panel with it (D119), and `standard` the tab
+/// (D568).
 #[test]
-fn vims_keys_bring_the_sequences() {
-    let led = |keys: Keymap, by: &str| {
+fn the_sequences_are_vims() {
+    let led = |keys: KeymapPreset, by: &str| {
         defaults(keys)
             .iter()
             .filter(|d| d.keystrokes.starts_with(by))
             .count()
     };
-    for preset in [KeymapPreset::Kyubi, KeymapPreset::Standard] {
-        let plain = Keymap::plain(preset);
-        let vim = Keymap::vim(preset);
-        let modes = Keymap {
-            modal_scope: ModalScope::ComposerOnly,
-            ..vim
-        };
-        assert!(led(vim, "space ") > 30, "{preset:?}");
-        assert!(led(vim, "ctrl-w ") > 30, "{preset:?}");
-        for by in ["space ", "ctrl-w "] {
-            assert_eq!(led(modes, by), led(plain, by), "{preset:?}: {by}");
-        }
-        assert_eq!(led(plain, "space "), 0, "{preset:?}");
+    for by in ["space ", "ctrl-w "] {
+        assert!(led(KeymapPreset::Vim, by) > 30, "{by}");
+        assert_eq!(led(KeymapPreset::Kyubi, by), 0, "{by}");
+        assert_eq!(led(KeymapPreset::Standard, by), 0, "{by}");
     }
-    assert_eq!(led(Keymap::plain(KeymapPreset::Kyubi), "ctrl-w "), 0);
 }
 
 /// With Vim's keys everywhere, none of them waits for another binding: no
 /// binding that can hold where it does is a longer sequence that starts
-/// with it. A row that would is left out ([`super::Rows::Yields`]).
+/// with it. A row that would is left out ([`super::Rows::Kyubi`]).
 #[test]
 fn no_key_waits_for_a_longer_one() {
     // The first term of a predicate, which names the place: two rows of
@@ -329,20 +312,15 @@ fn no_key_waits_for_a_longer_one() {
     }
 }
 
-/// With Vim's keys, the keys of the `kyubi` preset that would send something
-/// or keep one waiting are gone: the reactions of `l`, `h`, `d` and the
+/// The `vim` preset has not the keys of the `kyubi` preset that would send
+/// something or keep one waiting: the reactions of `l`, `h`, `d` and the
 /// digits, which are counts, and `secondary-w` where it is `ctrl-w`; `r`
-/// still picks a reaction, and `shift-r` replies (D561). With
-/// `composer_only` the preset keeps them.
+/// picks a reaction, and `shift-r` replies (D561).
 #[test]
-fn vims_keys_come_before_the_presets() {
-    let vim = Keymap::vim(KeymapPreset::Kyubi);
-    let modes = Keymap {
-        modal_scope: ModalScope::ComposerOnly,
-        ..vim
-    };
+fn vim_has_not_the_keys_it_reads_otherwise() {
+    let (kyubi, vim) = (KeymapPreset::Kyubi, KeymapPreset::Vim);
     for os in SYSTEMS {
-        let of = |keys: Keymap, name: &str| -> Vec<&'static str> {
+        let of = |keys: KeymapPreset, name: &str| -> Vec<&'static str> {
             defaults_for(keys, os)
                 .iter()
                 .filter(|d| d.action.name() == name)
@@ -351,16 +329,16 @@ fn vims_keys_come_before_the_presets() {
         };
         for name in ["timeline::React", "timeline::ToggleNthReaction"] {
             assert_eq!(of(vim, name), Vec::<&str>::new(), "{os:?}: {name}");
-            assert!(!of(modes, name).is_empty(), "{os:?}: {name}");
+            assert!(!of(kyubi, name).is_empty(), "{os:?}: {name}");
         }
         let closes = of(vim, "tab_group::Close").contains(&"secondary-w");
         assert_eq!(closes, os == OperatingSystem::Mac, "{os:?}");
-        assert!(of(modes, "tab_group::Close").contains(&"secondary-w"));
+        assert!(of(kyubi, "tab_group::Close").contains(&"secondary-w"));
         assert!(of(vim, "timeline::PickReaction").contains(&"r"));
         assert!(of(vim, "timeline::Reply").contains(&"shift-r"));
         assert!(of(vim, "timeline::Reply").contains(&"enter"));
         assert!(of(vim, "timeline::DeleteMessage").contains(&"d d"));
-        assert!(!of(modes, "timeline::Reply").contains(&"shift-r"));
+        assert!(!of(kyubi, "timeline::Reply").contains(&"shift-r"));
     }
 }
 
@@ -377,20 +355,19 @@ fn the_digit_and_page_chords_are_those_of_d119_and_d860() {
     use crate::actions;
     let typed = ["!", "@", "#", "$", "%", "^", "&", "*", "("];
     for os in SYSTEMS {
-        let bound = |preset: Keymap, keys: &str, action: &dyn gpui::Action| {
+        let bound = |preset: KeymapPreset, keys: &str, action: &dyn gpui::Action| {
             defaults_for(preset, os).iter().any(|d| {
                 d.keystrokes == keys && d.context == "Workspace" && d.action.partial_eq(action)
             })
         };
         let mac = os == OperatingSystem::Mac;
         let kyubi = |keys: &str, action: &dyn gpui::Action| {
+            assert!(bound(KeymapPreset::Kyubi, keys, action), "{os:?}: {keys}");
+            assert!(bound(KeymapPreset::Vim, keys, action), "{os:?}: {keys}");
             assert!(
-                bound(KeymapPreset::Kyubi.into(), keys, action),
+                !bound(KeymapPreset::Standard, keys, action),
                 "{os:?}: {keys}"
             );
-            for preset in STANDARD {
-                assert!(!bound(preset, keys, action), "{os:?} {preset:?}: {keys}");
-            }
         };
         let (tabs, rooms) = if mac {
             ("cmd-", "ctrl-alt-")
@@ -406,30 +383,18 @@ fn the_digit_and_page_chords_are_those_of_d119_and_d860() {
             let room = navigator::OpenNthRoom { room: n };
             kyubi(&format!("{rooms}{n}"), &room);
             assert_eq!(
-                bound(KeymapPreset::Kyubi.into(), &format!("alt-{typed}"), &room),
+                bound(KeymapPreset::Kyubi, &format!("alt-{typed}"), &room),
                 os == OperatingSystem::Linux,
                 "{os:?}: alt-{typed}"
             );
             let tab = actions::ActivateTab { tab: n };
-            assert!(bound(
-                KeymapPreset::Kyubi.into(),
-                &format!("{tabs}{n}"),
-                &tab
-            ));
+            assert!(bound(KeymapPreset::Kyubi, &format!("{tabs}{n}"), &tab));
             let standard = format!("{}{n}", panel_modifier(os));
-            assert!(
-                bound(KeymapPreset::Standard.into(), &standard, &tab),
-                "{os:?}"
-            );
+            assert!(bound(KeymapPreset::Standard, &standard, &tab), "{os:?}");
             let group = actions::FocusGroup { group: n };
             let groups = format!("secondary-{n}");
-            assert!(
-                !bound(KeymapPreset::Kyubi.into(), &groups, &group),
-                "{os:?}"
-            );
-            for preset in STANDARD {
-                assert!(bound(preset, &groups, &group), "{os:?} {preset:?}");
-            }
+            assert!(!bound(KeymapPreset::Kyubi, &groups, &group), "{os:?}");
+            assert!(bound(KeymapPreset::Standard, &groups, &group), "{os:?}");
         }
         let page = if mac { "cmd-alt-" } else { "alt-" };
         kyubi(&format!("{page}pagedown"), &navigator::NextTab);
@@ -441,7 +406,7 @@ fn the_digit_and_page_chords_are_those_of_d119_and_d860() {
         let palette = defaults(preset)
             .iter()
             .any(|d| d.keystrokes == "secondary-p" && d.action.name() == "palette::Open");
-        assert_eq!(palette, preset.preset == KeymapPreset::Kyubi, "{preset:?}");
+        assert_eq!(palette, preset != KeymapPreset::Standard, "{preset:?}");
     }
 }
 
@@ -547,6 +512,11 @@ fn every_workspace_chord_of_the_kyubi_preset_holds_in_the_composer(cx: &mut Test
         let mut lost = Vec::new();
         for d in defaults_for(KeymapPreset::Kyubi, cx.platform_info().os) {
             if d.context != "Workspace" || d.keystrokes.contains(' ') {
+                continue;
+            }
+            // The field copies its selection, and without one hands the key
+            // on (D569).
+            if d.action.partial_eq(&crate::actions::Escape) {
                 continue;
             }
             if !runs(cx, &composer, d.keystrokes, d.action.as_ref()) {
@@ -786,25 +756,32 @@ fn no_keys_mean_two_things_on_a_message(cx: &mut TestAppContext) {
     }
 }
 
-/// `secondary-t` opens a new-tab panel in the `kyubi` preset alone (D104,
-/// D112), in text too, as `secondary-w` closes a panel there; the other
-/// presets reach `workspace::NewTab` through the palette and the split
-/// keys.
+/// `secondary-t` opens a new tab and `secondary-w` closes one in every
+/// preset, in text too (D104, D112, D568), but for Vim's `ctrl-w`, which
+/// leads its window keys.
 #[test]
-fn secondary_t_opens_a_new_tab_in_the_kyubi_preset() {
-    for preset in PRESETS {
-        let contexts: Vec<&str> = defaults(preset)
-            .iter()
-            .filter(|d| d.keystrokes == "secondary-t")
-            .inspect(|d| assert_eq!(d.action.name(), "workspace::NewTab", "{preset:?}"))
-            .map(|d| d.context)
-            .collect();
-        let expected: &[&str] = if preset.preset == KeymapPreset::Kyubi {
-            &["Workspace"]
-        } else {
-            &[]
-        };
-        assert_eq!(contexts, expected, "{preset:?}");
+fn a_tab_opens_and_closes_as_in_a_browser() {
+    for os in SYSTEMS {
+        for preset in PRESETS {
+            let of = |keys: &str| -> Vec<(&str, &str)> {
+                defaults_for(preset, os)
+                    .iter()
+                    .filter(|d| d.keystrokes == keys)
+                    .map(|d| (d.action.name(), d.context))
+                    .collect()
+            };
+            assert_eq!(of("secondary-t"), [("workspace::NewTab", "Workspace")]);
+            let leads = preset == KeymapPreset::Vim && os != OperatingSystem::Mac;
+            let close: &[(&str, &str)] = if leads {
+                &[]
+            } else {
+                &[
+                    ("tab_group::Close", "TabGroup && !Input"),
+                    ("tab_group::Close", "TabGroup > Input"),
+                ]
+            };
+            assert_eq!(of("secondary-w"), close, "{os:?} {preset:?}");
+        }
     }
 }
 
@@ -837,7 +814,7 @@ fn secondary_j_starts_hint_mode_in_every_preset(cx: &mut TestAppContext) {
             .filter(|d| d.action.name().starts_with("hint::"))
             .map(|d| (d.keystrokes, d.action.name()))
             .collect();
-        let expected: &[(&str, &str)] = if preset.vim_everywhere() {
+        let expected: &[(&str, &str)] = if preset == KeymapPreset::Vim {
             &[("f", "hint::Start"), ("shift-f", "hint::StartSplit")]
         } else {
             &[]

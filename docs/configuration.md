@@ -1172,9 +1172,7 @@ security-ordered, with the safe end first.
 | `appearance.status_bar.accounts` | **`true`**, `false` | profile | replace | whether it shows the accounts |
 | `appearance.status_bar.keep_messages` | **`false`**, `true` | profile | replace | whether a message stays until it is dismissed or replaced, instead of leaving after 6 to 20 seconds |
 | `appearance.identity_colours.<element>` | booleans, **`true`** but `composer_user_id` and `composer_room_alias` (**`false`**) | profile | replace | one switch per element that names an account, room or space ([D116](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours)): `account_rail_{avatar,open_panel,indicator}`, `space_rail_{avatar,indicator,unread}`, `room_list_{space_name,space_avatar,subspace_name,subspace_avatar,name,avatar,indicator,unread}`, `tab_{name,avatar,account_avatar,indicator,account_indicator}`, `title_bar_{name,avatar,accent}`, `composer_{accent,avatar,user_id,room_alias}`, `timeline_{names,avatars,mentions}`, `on_screen_avatar`, `account_manager_avatar`, `verification_avatar`, `status_bar_avatar`, `account_marker`. An account's element off, or before its user ID is known, is neutral, never in a colour from its place (D140). Read since 2026-12-20; the rails' `ring` switches removed and the switch of the dot on an account with a panel open added 2026-12-21 (D127), called `account_rail_presence` until 2026-12-23, `tab_account_indicator` added that day (D496), `space_rail_unread` added the same day (D128), `room_list_unread` added 2026-12-22 (D451), and the five account avatars and `account_marker` the same day (D140) |
-| `keymap.preset` | **`kyubi`**, `standard` | application | replace | the default keymap's preset ([D101](architecture.md#decision-records)); read at startup. `vim-like` was a third value until 2026-12-23 and is not known any more (D560) |
-| `keymap.modal` | **`none`**, `vim` | application | replace | Vim's keys on top of the preset, with modes in the composer ([D560](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys)); read at startup |
-| `keymap.modal_scope` | **`everywhere`**, `composer_only` | application | replace | how far `keymap.modal` reaches: lists, messages and windows too, or only the composer and the text of a message (D560); without effect while `keymap.modal` is `none`; read at startup |
+| `keymap.preset` | **`kyubi`**, `standard`, `vim` | application | replace | the default keymap ([D101, D566](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#default-keymap)); a change counts at once (D565). `keymap.modal` and `keymap.modal_scope` were settings beside it until 2026-12-26; the next start turns them into `vim` or drops them |
 | `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
 | `keyboard.hint_alphabet` | string of hint characters, default `asdfghjklqwertyuiop` (D122) | profile | replace | |
 | `keyboard.key_badges` | boolean, default `true` | profile | replace | show the keys of what is on screen while a modifier is held (D861). Read since 2026-12-23, as is the next |
@@ -2067,8 +2065,7 @@ The keymap is not resolved by the settings resolver. Its sections (key
 context, bindings, unbinds), the chord grammar and the layering of the
 default keymap, feature-module fragments and the user file belong to
 [ui-and-keyboard.md](ui-and-keyboard.md). Settings about the keymap
-(`keymap.preset`, `keymap.modal`, `keymap.modal_scope`,
-`keyboard.which_key_delay`) are ordinary settings.
+(`keymap.preset`, `keyboard.which_key_delay`) are ordinary settings.
 
 Theme files (`<config>/themes/<name>.*`, designed in
 [ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) use the

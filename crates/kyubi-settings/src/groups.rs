@@ -490,8 +490,7 @@ impl Default for IdentityColours {
     }
 }
 
-/// The default keymap's preset: Kyubi's own, which is the default, and then
-/// the others by name.
+/// The keys kyubi starts from, each choice complete by itself (D566).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeymapPreset {
@@ -501,28 +500,9 @@ pub enum KeymapPreset {
     Kyubi,
     /// Arrow keys and the usual shortcuts of desktop applications.
     Standard,
-}
-
-/// The modal keys laid over the preset (D560).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ModalKeys {
-    /// The preset's keys alone.
-    #[default]
-    None,
-    /// Vim's: the composer has Insert, Normal and Visual modes.
+    /// Vim's keys everywhere, and its Insert, Normal and Visual modes in the
+    /// message field. The chords are the Kyubi preset's.
     Vim,
-}
-
-/// How far the modal keys reach (D561).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ModalScope {
-    /// The composer, lists, messages and windows.
-    #[default]
-    Everywhere,
-    /// The composer's modes alone.
-    ComposerOnly,
 }
 
 /// # Keymap
@@ -530,70 +510,37 @@ pub enum ModalScope {
 #[setting(group = "keymap", order = 110)]
 pub struct Keymap {
     /// # Keymap preset
-    /// The preset the default keymap starts from. Your own keymap file is
-    /// applied over it either way.
-    #[setting(max_scope = "application", keywords = ["keys", "bindings"])]
+    /// The keyboard shortcuts Kyubi starts from. Your own keymap file is
+    /// applied over them.
+    #[setting(max_scope = "application", keywords = ["keys", "bindings", "shortcuts", "vim", "vi", "modal", "normal", "insert"])]
     pub preset: KeymapPreset,
-    /// # Modal keys
-    /// Vim's modes and keys, added to the preset. The message field then
-    /// starts in Insert, and `escape` leads to Normal. It takes effect when
-    /// Kyubi starts.
-    #[setting(max_scope = "application", keywords = ["vim", "vi", "modal", "normal", "insert"])]
-    pub modal: ModalKeys,
-    /// # Where the modal keys work
-    /// Everywhere: in the message field, and in lists, messages and for
-    /// windows too, where a key of the preset that is in Vim's way gives
-    /// way. Or in the message field only. It takes effect when Kyubi
-    /// starts.
-    #[setting(max_scope = "application", keywords = ["vim", "modal", "composer"])]
-    pub modal_scope: ModalScope,
 }
 
+/// What tests written before D566 call the choices, until none does
+/// (TODO.md, "The last tests that name the keymaps of before D566").
+#[doc(hidden)]
 impl Keymap {
-    /// `preset` without modal keys.
     pub const fn plain(preset: KeymapPreset) -> Self {
-        Self {
-            preset,
-            modal: ModalKeys::None,
-            modal_scope: ModalScope::Everywhere,
-        }
+        Self { preset }
     }
 
-    /// `preset` with Vim's keys everywhere.
-    pub const fn vim(preset: KeymapPreset) -> Self {
-        Self {
-            preset,
-            modal: ModalKeys::Vim,
-            modal_scope: ModalScope::Everywhere,
-        }
-    }
-
-    /// Whether the composer has Vim's modes.
-    pub fn modes(self) -> bool {
-        self.modal == ModalKeys::Vim
-    }
-
-    /// Whether Vim's keys reach lists, messages and windows.
-    pub fn vim_everywhere(self) -> bool {
-        self.modes() && self.modal_scope == ModalScope::Everywhere
+    pub const fn vim(_: KeymapPreset) -> Self {
+        Self::plain(KeymapPreset::Vim)
     }
 }
 
+#[doc(hidden)]
 impl KeymapPreset {
-    /// Not a preset: what tests that were written before D560 call Vim's
-    /// keys, until none of them does (TODO.md, "The last tests that name
-    /// the `vim-like` preset").
-    #[doc(hidden)]
     #[expect(
         non_upper_case_globals,
         reason = "the tests name it as the variant it was"
     )]
-    pub const VimLike: Keymap = Keymap::vim(Self::Standard);
+    pub const VimLike: Self = Self::Vim;
 }
 
 impl From<KeymapPreset> for Keymap {
     fn from(preset: KeymapPreset) -> Self {
-        Self::plain(preset)
+        Self { preset }
     }
 }
 

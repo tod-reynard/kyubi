@@ -591,7 +591,8 @@ impl Modules {
     /// The registries with only the default bindings that `keys` has
     /// ([`Layer::is_in`](crate::keys::Layer::is_in)). Everything else stays.
     #[must_use]
-    pub fn for_keys(mut self, keys: Keymap) -> Self {
+    pub fn for_keys(mut self, keys: impl Into<Keymap>) -> Self {
+        let keys = keys.into();
         self.bindings.retain(|(_, spec)| spec.layer.is_in(keys));
         self
     }

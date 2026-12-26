@@ -372,7 +372,8 @@ proof fn lemma_vi6_motions_in_values() {
     assert(spec_apply(spec_text(seq!['a', 'b']), (Place { goal: Some(Goal::End), ..spec_between(Mode::Visual, 0, 2) }), spec_command((Place { goal: Some(Goal::End), ..spec_between(Mode::Visual, 0, 2) }).mode, seq!['l']), None, Seq::<Cell>::empty(), false, false).place == (Place { goal: Some(Goal::End), ..spec_between(Mode::Visual, 0, 2) })) by (compute_only);
     assert(spec_apply(spec_text(seq!['a', 'b', 'c']), (Place { goal: Some(Goal::End), ..spec_normal(2) }), spec_command((Place { goal: Some(Goal::End), ..spec_normal(2) }).mode, seq!['h']), None, Seq::<Cell>::empty(), false, false).place == Place { caret: 1, ..spec_normal(2) }) by (compute_only);
     assert(spec_apply(spec_text(seq!['a', 'b', 'c', '\n', 'd', 'e', '\n', 'f']), (Place { goal: Some(Goal::Column(2)), ..spec_normal(5) }), spec_command((Place { goal: Some(Goal::Column(2)), ..spec_normal(5) }).mode, seq!['h']), None, Seq::<Cell>::empty(), false, false).place == Place { caret: 4, ..spec_normal(5) }) by (compute_only);
-    // `k` on the first line goes to the messages, but not with a count.
+    // `k` on the first line goes to the messages, and a count goes on there
+    // with what is left of it (VI-23).
     assert(spec_apply(
         spec_text(seq!['a', 'b']),
         spec_normal(1),
@@ -381,7 +382,7 @@ proof fn lemma_vi6_motions_in_values() {
         Seq::<Cell>::empty(),
         false,
         false,
-    ) == spec_then(spec_normal(1), Then::Above)) by (compute_only);
+    ) == spec_then(spec_normal(1), Then::Above { rows: 1 })) by (compute_only);
     assert(spec_apply(
         spec_text(seq!['a', 'b']),
         spec_normal(1),
@@ -390,7 +391,68 @@ proof fn lemma_vi6_motions_in_values() {
         Seq::<Cell>::empty(),
         false,
         false,
-    ) == spec_stands(spec_normal(1))) by (compute_only);
+    ) == spec_then(spec_normal(1), Then::Above { rows: 2 })) by (compute_only);
+    assert(spec_apply(
+        spec_text(seq!['a', '\n', 'b', '\n', 'c']),
+        spec_normal(4),
+        spec_command(Mode::Normal, seq!['3', 'k']),
+        None,
+        Seq::<Cell>::empty(),
+        false,
+        false,
+    ) == spec_then(
+        Place { caret: 0, goal: Some(Goal::Column(0)), ..spec_normal(4) },
+        Then::Above { rows: 1 },
+    )) by (compute_only);
+    assert(spec_apply(
+        spec_text(seq!['a', '\n', 'b']),
+        spec_normal(2),
+        spec_command(Mode::Normal, seq!['3', 'k']),
+        None,
+        Seq::<Cell>::empty(),
+        false,
+        false,
+    ).then == Then::Above { rows: 2 }) by (compute_only);
+    // The lines in the text come off the count before the most repeats do.
+    assert(spec_apply(
+        spec_text(seq!['a', '\n', 'b']),
+        spec_normal(2),
+        Command { count: Some(400), register: None, act: Act::Move(Motion::Up) },
+        None,
+        Seq::<Cell>::empty(),
+        false,
+        false,
+    ).then == Then::Above { rows: 399 }) by (compute_only);
+    assert(spec_apply(
+        spec_text(seq!['a', '\n', 'b']),
+        spec_normal(2),
+        Command { count: Some(501), register: None, act: Act::Move(Motion::Up) },
+        None,
+        Seq::<Cell>::empty(),
+        false,
+        false,
+    ).then == Then::Above { rows: 500 }) by (compute_only);
+    // From the messages `j` leads to the first line, in Normal.
+    assert(spec_from_above(spec_text(seq!['a', 'b', '\n', 'c', 'd']), spec_insert(4))
+        == spec_normal(0)) by (compute_only);
+    assert(spec_from_above(spec_text(seq!['a', 'b', '\n', 'c', 'd']), spec_normal(1))
+        == spec_normal(1)) by (compute_only);
+    assert(spec_from_above(spec_text(seq!['a', 'b', '\n', 'c', 'd']), spec_insert(2))
+        == spec_normal(1)) by (compute_only);
+    assert(spec_from_above(spec_text(seq!['\n', 'c']), spec_insert(2)) == spec_normal(0))
+        by (compute_only);
+    assert(spec_from_above(Seq::<Cell>::empty(), spec_insert(0)) == spec_normal(0))
+        by (compute_only);
+    // As far as the first line it stays in the text.
+    assert(spec_apply(
+        spec_text(seq!['a', '\n', 'b', '\n', 'c']),
+        spec_normal(4),
+        spec_command(Mode::Normal, seq!['2', 'k']),
+        None,
+        Seq::<Cell>::empty(),
+        false,
+        false,
+    ) == spec_stands(Place { caret: 0, goal: Some(Goal::Column(0)), ..spec_normal(4) })) by (compute_only);
 }
 
 /// VI-7, in values: what an operator takes with a motion.

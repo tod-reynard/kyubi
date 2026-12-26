@@ -205,14 +205,13 @@ pub(super) fn workspace_of(
     workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::Kyubi)
 }
 
-/// As [`workspace_of`], with Vim's keys laid over the preset, whose `space`
-/// sequences reach what the test is about.
+/// As [`workspace_of`], in the `vim` preset, whose `space` sequences reach
+/// what the test is about.
 pub(super) fn vim_workspace_of(
     cx: &mut TestAppContext,
     handles: Vec<Arc<dyn AccountHandle>>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
-    let keys = kyubi_settings::groups::Keymap::vim(kyubi_settings::groups::KeymapPreset::Standard);
-    workspace_in(cx, handles, keys)
+    workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::Vim)
 }
 
 /// As [`vim_workspace_of`], with one account.
@@ -232,6 +231,7 @@ pub(super) fn workspace_in(
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
+        crate::keymap::keep_libraries(cx);
         crate::keymap::bind_preset(cx, preset);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);

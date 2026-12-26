@@ -135,6 +135,23 @@ impl HeldKeys {
     }
 }
 
+/// Presses `escape` once the key that is down has been dealt with, which
+/// stays the one that is held.
+pub(super) fn press_escape(held: &Rc<RefCell<HeldKeys>>, window: &mut Window, cx: &mut App) {
+    let held = Rc::clone(held);
+    window.defer(cx, move |window, cx| {
+        let Ok(escape) = Keystroke::parse("escape") else {
+            return;
+        };
+        let down = held.borrow().down.clone();
+        let _taken = window.dispatch_keystroke(escape, cx);
+        let mut held = held.borrow_mut();
+        held.down = down;
+        // No release of `escape` will come.
+        held.spent = None;
+    });
+}
+
 /// Whether `key` ends the sequence that `window` waits to complete, with no
 /// binding for it.
 fn ends_a_sequence(event: &KeystrokeEvent, window: &Window, cx: &App) -> bool {

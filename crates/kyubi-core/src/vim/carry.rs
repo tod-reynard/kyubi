@@ -10,7 +10,7 @@ use vstd::prelude::*;
 use super::*;
 use super::{
     Act, Again, COUNT_MAX, Cell, Command, Find, Goal, INDENTS_MAX, Mode, Motion, Object, Operator,
-    Outcome, Place, Reach, Span, TEXT_MAX, Target, Then, edits, keys, marks,
+    Outcome, Place, REPEATS_MAX, Reach, Span, TEXT_MAX, Target, Then, edits, keys, marks,
 };
 
 verus! {
@@ -749,6 +749,22 @@ fn escape(t: &[Cell], p: Place) -> (r: Outcome)
     }
 }
 
+/// VI-23. How many lines a count of `left` leads over the first line.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the number is less than the most repeats, a `u32`, which the proof shows"
+)]
+fn over(left: usize) -> (r: u32)
+    ensures
+        r == spec_min(left as int, REPEATS_MAX as int),
+{
+    if left < REPEATS_MAX as usize {
+        left as u32
+    } else {
+        REPEATS_MAX
+    }
+}
+
 /// VI-9 to VI-12. What a command does to a text that may be changed.
 fn carry(t: &[Cell], p: Place, c: Command, last: Option<Find>, reg: &[Cell], reg_lines: bool) -> (r:
     Outcome)
@@ -780,11 +796,15 @@ fn carry(t: &[Cell], p: Place, c: Command, last: Option<Find>, reg: &[Cell], reg
     let visual = matches!(p.mode, Mode::Visual | Mode::VisualLine);
     match c.act {
         Act::Move(motion) => {
-            if matches!((motion, p.mode, c.count), (Motion::Up, Mode::Normal, None))
-                && marks::line_start(t, caret) == 0 {
-                return edits::hands(p, Then::Above);
+            let up = matches!((motion, p.mode), (Motion::Up, Mode::Normal));
+            let went = moved(t, p, kept(t, p), motion, c.count, last);
+            if up {
+                let above = marks::times(t, '\n', 0, caret);
+                if above < n {
+                    return Outcome { then: Then::Above { rows: over(n - above) }, ..went };
+                }
             }
-            moved(t, p, kept(t, p), motion, c.count, last)
+            went
         },
         Act::Operate(op, target) => operates(t, p, op, target, c.count, last),
         Act::Select { object, around } => match named(t, caret, object, around) {
@@ -855,6 +875,30 @@ fn seen(t: &[Cell], place: Place) -> (r: Place)
         caret
     };
     Place { mode: place.mode, caret, anchor, goal: place.goal }
+}
+
+/// VI-23. The place for keys that come from above the text.
+pub(super) fn from_above(t: &[Cell], place: Place) -> (r: Place)
+    ensures
+        r == spec_from_above(t@, place),
+        r.mode == Mode::Normal,
+        r.goal is None,
+        r.caret <= t@.len(),
+        forall|k: int| 0 <= k < r.caret ==> (#[trigger] t@[k]).ch != '\n',
+        place.caret < t@.len() && (forall|k: int|
+            0 <= k <= place.caret ==> (#[trigger] t@[k]).ch != '\n') ==> r.caret == place.caret,
+        (exists|k: int| 0 <= k < place.caret && k < t@.len() && (#[trigger] t@[k]).ch == '\n')
+            ==> r.caret == 0,
+{
+    let caret = marks::within(t, place.caret);
+    proof {
+        super::props::lemma_breaks_above(t@, caret as int);
+    }
+    if marks::times(t, '\n', 0, caret) == 0 {
+        edits::normal(marks::rest(t, caret))
+    } else {
+        edits::normal(marks::rest(t, 0))
+    }
 }
 
 /// VI-9 to VI-14. What a command does.

@@ -31,9 +31,9 @@ use gpui::{
 use gpui_base::{TextSelection, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 use kyubi_matrix::account::rows::RowKey;
 
+use super::Workspace;
 use super::rich_rows::CELL_BREAK;
 use super::status::StatusLine;
-use super::{PanelKind, Workspace};
 use crate::clipboard;
 
 /// How strongly the selection's colour lies over the text.
@@ -238,9 +238,7 @@ impl Workspace {
     pub(super) fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let text = selected_text(window, cx);
         let panel = self.layout.focused_panel();
-        let on_messages = self.selection_shown(panel.raw())
-            && matches!(self.panel_kind(panel), PanelKind::Timeline(..));
-        match (text.is_empty(), on_messages) {
+        match (text.is_empty(), self.on_a_message()) {
             (false, _) => {
                 let p = self.picked.panel().unwrap_or(panel.raw());
                 self.copied_selection(p, &text, cx);

@@ -22,6 +22,7 @@ pub mod convert;
 pub mod edit;
 pub mod groups;
 pub mod jsonc;
+mod old_keys;
 pub mod read;
 mod registry;
 pub mod rooms;

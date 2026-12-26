@@ -67,7 +67,7 @@ use kyubi_matrix::account::actor::{
 use kyubi_matrix::account::rows::{RoomKey, TimelineRow, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 use proptest::prelude::*;
@@ -94,6 +94,10 @@ const SEED: u64 = 1;
 
 /// The most steps in one walk.
 const STEPS: usize = 40;
+
+/// How often `escape` is pressed to leave any place: a menu over a dialog's
+/// field, the dialog, a message field's mode and the field.
+const ESCAPES: usize = 5;
 
 /// Actions the walk never takes: quitting ends the app the walk runs in,
 /// and GPUI's test window has no OS character palette
@@ -541,7 +545,7 @@ pub(super) fn record(n: u64) -> Record {
 }
 
 impl Running {
-    fn start(preset: impl Into<Keymap>, seed: u64) -> Self {
+    fn start(preset: KeymapPreset, seed: u64) -> Self {
         let case = CASE.fetch_add(1, Ordering::Relaxed);
         let app = TestAppContext::build(TestDispatcher::new(seed), None);
         let faults = Rc::new(Faults::default());
@@ -1361,6 +1365,28 @@ fn active_tabs(tree: &NodeSnap, out: &mut HashSet<u64>) {
     }
 }
 
+impl Running {
+    /// D567. In the `vim` preset a few presses of `escape` lead out of
+    /// wherever the walk ended, to where Vim's window keys work.
+    fn has_a_way_out(&mut self) {
+        for _ in 0..ESCAPES {
+            self.cx.simulate_keystrokes("escape");
+            self.cx.run_until_parked();
+        }
+        self.done.push(format!("{ESCAPES} times key escape"));
+        let leads = self.cx.update(|window, cx| {
+            let ctrl_w = Keystroke::parse("ctrl-w").expect("a key");
+            let _taken = window.dispatch_keystroke(ctrl_w, cx);
+            window.has_pending_keystrokes()
+        });
+        if !leads {
+            self.fail("ctrl-w leads no window keys");
+        }
+        self.cx.simulate_keystrokes("escape");
+        self.cx.run_until_parked();
+    }
+}
+
 /// Whether state named `what` may be kept for a panel of `kind`.
 fn kind_fits(what: &str, kind: PanelKind) -> bool {
     match what {
@@ -1389,9 +1415,9 @@ impl StateMachineTest for Walk {
 
     fn init_test(model: &Model) -> Running {
         let preset = if model.vim {
-            Keymap::vim(KeymapPreset::Standard)
+            KeymapPreset::Vim
         } else {
-            Keymap::plain(KeymapPreset::Kyubi)
+            KeymapPreset::Kyubi
         };
         Running::start(preset, model.seed)
     }
@@ -1403,7 +1429,10 @@ impl StateMachineTest for Walk {
         running
     }
 
-    fn teardown(mut running: Running, _: Model) {
+    fn teardown(mut running: Running, model: Model) {
+        if model.vim {
+            running.has_a_way_out();
+        }
         running.round_trip();
         paint::stop_noting();
         running.app.quit();
@@ -1514,7 +1543,7 @@ fn a_press_in_a_new_tab_panel_leaves_the_keys_with_its_filter() {
 /// an element no frame draws.
 #[test]
 fn hint_mode_started_twice_goes_back_where_it_began() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(super::hints::actions::Start));
     act(&mut running, Box::new(super::hints::actions::Start));
     take(&mut running, &Step::Key("j"));
@@ -1559,7 +1588,7 @@ fn a_list_at_a_new_width_keeps_its_scroll_bar() {
 /// no panel, so a new tab over the form left the keys with its hidden field.
 #[test]
 fn the_form_for_a_new_account_closes_the_switcher() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(crate::actions::switcher::Open));
     act(&mut running, Box::new(super::add_account::actions::Add));
     let workspace = running.workspace.clone();
@@ -1600,7 +1629,7 @@ fn the_palette_names_the_keys_of_the_panel_that_has_the_focus() {
 /// row, its border crossing the row's edge.
 #[test]
 fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(crate::actions::NewTab));
     act(
         &mut running,
@@ -1616,7 +1645,7 @@ fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
 /// in strips just outside its overlay mark, across the two panels' edge.
 #[test]
 fn the_palette_over_two_panels_is_an_overlay() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     take(&mut running, &Step::Key(":"));
     act(
         &mut running,
@@ -1660,7 +1689,7 @@ fn a_tooltip_over_two_panels_is_an_overlay() {
 /// its filter field, which no frame drew.
 #[test]
 fn the_navigator_filter_takes_focus_only_from_the_navigator() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(crate::actions::Close));
     act(
         &mut running,

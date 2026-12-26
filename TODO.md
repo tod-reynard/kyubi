@@ -3082,16 +3082,38 @@ What M6 built is under Done. What is left of the rules in
       with white space of CL-8's list. Done when the owner has read the
       top-level statements of CL-8, CL-18 and CL-22.
 
-- [ ] The last tests that name the `vim-like` preset
-      ([D560](docs/architecture.md#decision-records)). The preset is
-      gone (2026-12-23), but features that waited to land beside it had
-      tests with `KeymapPreset::VimLike`, so `kyubi-settings` keeps a
-      hidden constant of that name for them, which no setting reaches.
-      On master none does since then; one of the settings' links (D710)
-      may still bring one. Done when the tests say
-      `Keymap::vim(KeymapPreset::Standard)`, the constant is removed,
-      and so is the sentence under the media viewer's keys in
-      ui-and-keyboard.md that says the preset is gone.
+- [ ] The last tests that name the keymaps of before D566
+      ([D566](docs/architecture.md#decision-records)). Features that
+      waited to land beside the `vim` preset have tests that ask for
+      Vim's keys by `KeymapPreset::VimLike`, `Keymap::vim` and
+      `Keymap::plain`, so `kyubi-settings` keeps hidden items of these
+      names for them, which no setting reaches (`groups.rs`). Intended
+      outcome: one way to name a keymap, `KeymapPreset`. Done when no
+      test names the others and they are removed, with the conversion
+      `From<KeymapPreset> for Keymap` where nothing else needs it.
+
+- [ ] Take `keymap.modal` out of the settings reader
+      ([D566](docs/architecture.md#decision-records)).
+      `kyubi-settings`'s `old_keys.rs` turns the two keys of before
+      2026-12-26 into `keymap.preset` at each start. Done when it is
+      removed, once every version that wrote them is a year old
+      (2027-12).
+
+- [ ] The `standard` preset against browsers and desktop apps
+      ([D568](docs/architecture.md#decision-records)). *Problem:* its
+      keys were picked one by one, and nobody held them against what
+      somebody expects who knows a web browser. Intended outcome, in
+      this order: every key of the preset is checked against the keys
+      that browsers and desktop apps share, and
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#the-standard-preset)
+      lists what each does and what has no key; a character typed or a
+      text pasted outside a text field goes into the composer of the
+      room or thread in focus, its first character included, and never
+      where a dialog, a menu or a question has the keyboard (D350 and
+      D351 hold); the arrow keys go between the composer and the
+      messages, and `escape` there only closes or cancels, while `up` in
+      an empty composer still edits the last message. Done when view
+      tests cover each, dead keys and AltGr among them.
 
 - [ ] The property test of Vim keys, component 123
       ([verification.md](docs/verification.md#123-vim-keys), D560 to
@@ -5601,7 +5623,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       paragraph objects, a count before `i` or `o`, numbered and capital
       registers, `n` and `N` for a search, `z z`, `z t` and `z b`, and
       Visual over several messages. *Left of the modes:* Helix.
-      *Left of their tests:* Vim's keys and input methods among the
+      *Since 2026-12-26* (D565 to D569) Vim is `keymap.preset = "vim"`,
+      a preset of its own that counts at once, and the walk ends with a
+      way out in it. *Left of their tests:* input methods among the
       steps of the workspace walk, and random keys pressed one by one
       against the same given to `vim::Press` (B560 to B563).
 

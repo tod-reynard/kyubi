@@ -27,19 +27,22 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    Action, App, Context, Entity, EntityId, Focusable as _, Global, IntoElement, KeyContext,
-    KeyDownEvent, Keystroke, Styled as _, Window, canvas, fill, point, px, size,
+    Action, App, Context, Entity, EntityId, Focusable as _, IntoElement, KeyContext, KeyDownEvent,
+    Keystroke, Styled as _, Window, canvas, fill, point, px, size,
 };
 use gpui_base::input::{InputEditorStyle, TextareaState};
 use kyubi_core::layout::PanelId;
-use kyubi_core::timeline_list::Move;
+use kyubi_core::timeline_list::{Move, selection_place};
 use kyubi_core::vim::{Command, Key, Mode, Press, Source, Then};
 use kyubi_matrix::storage::AcctId;
+use kyubi_settings::groups::KeymapPreset;
 
 use self::modal::Modal;
 use self::registers::{Register, Registers};
 use super::status_bar::Lead;
-use super::{Workspace, paste_check};
+use super::timeline_list::RowMove;
+use super::{PanelKind, Workspace, paste_check};
+use crate::accounts::composer;
 use crate::clipboard;
 use crate::live_region::LiveRegion;
 
@@ -65,19 +68,6 @@ pub mod actions {
     }
 }
 
-/// Whether composers have Vim's modes, which the keymap bound at startup
-/// says.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Modes(pub(crate) bool);
-
-impl Global for Modes {}
-
-/// Whether Vim's keys reach lists, messages and windows, likewise.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Everywhere(pub(crate) bool);
-
-impl Global for Everywhere {}
-
 /// What the workspace keeps for the modes.
 #[derive(Default)]
 pub(super) struct VimUi {
@@ -90,8 +80,19 @@ pub(super) struct VimUi {
     fresh: RefCell<BTreeSet<EntityId>>,
     /// The count pressed outside text, for the next key that moves.
     count: Option<u32>,
+    /// Whether the moves of a count are being carried out, which go on in a
+    /// composer that one of them led to.
+    counting: bool,
     /// The fields that draw no caret of their own, as the mode has another.
     bare: BTreeSet<EntityId>,
+}
+
+#[cfg(test)]
+impl VimUi {
+    /// Whether a field draws no caret of its own.
+    pub(super) fn draws_no_caret(&self) -> bool {
+        !self.bare.is_empty()
+    }
 }
 
 /// What the status bar shows of the modes. It holds nothing of a draft.
@@ -127,9 +128,9 @@ impl Shown {
             // They would drop the command that waits.
             (Lead::Send | Lead::Messages | Lead::Normal, Some(_)) if !self.keys.is_empty() => None,
             (Lead::Send, Some(Mode::Normal)) => press("enter"),
-            // `escape` leads to the messages from Normal, and there first.
-            (Lead::Messages, Some(Mode::Normal))
-            | (
+            // `k` leads there from the first line, and this key from any.
+            (Lead::Messages, Some(Mode::Normal)) => Some(Box::new(composer::LeaveUp)),
+            (
                 Lead::Normal,
                 Some(Mode::Insert | Mode::Visual | Mode::VisualLine | Mode::Replace),
             ) => press("escape"),
@@ -252,7 +253,7 @@ fn keys_in(text: &str) -> Option<Vec<Key>> {
 impl Workspace {
     /// Whether composers have Vim's modes.
     pub(super) fn has_modes(cx: &App) -> bool {
-        cx.try_global::<Modes>().is_some_and(|modes| modes.0)
+        crate::keymap::preset(cx) == KeymapPreset::Vim
     }
 
     /// Follows every composer's field: what was typed, and what a pointer or
@@ -261,16 +262,10 @@ impl Workspace {
     /// wrote outside Insert is taken back. It runs in every frame.
     pub(super) fn follow_vim(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !Self::has_modes(cx) {
-            self.vim.fresh.borrow_mut().clear();
+            self.end_modes(cx);
             return;
         }
-        let spots: Vec<Spot> = self
-            .layout
-            .panels()
-            .into_iter()
-            .flat_map(|panel| [self.vim_text(panel), self.vim_composer(panel)])
-            .flatten()
-            .collect();
+        let spots = self.vim_spots();
         self.vim
             .texts
             .retain(|id, _| spots.iter().any(|s| s.field.entity_id() == *id));
@@ -290,6 +285,33 @@ impl Workspace {
             .fresh
             .borrow_mut()
             .retain(|id| texts.contains_key(id));
+    }
+
+    /// The fields that have modes: each panel's composer and open text.
+    fn vim_spots(&self) -> Vec<Spot> {
+        let panels = self.layout.panels().into_iter();
+        panels
+            .flat_map(|panel| [self.vim_text(panel), self.vim_composer(panel)])
+            .flatten()
+            .collect()
+    }
+
+    /// Leaves every field as one without modes, when the setting was turned
+    /// off: with its text, its selection and a caret of its own. The
+    /// registers go too, since they hold what was written.
+    fn end_modes(&mut self, cx: &mut Context<'_, Self>) {
+        self.vim.count = None;
+        self.vim.fresh.borrow_mut().clear();
+        self.vim.registers.clear();
+        self.vim.texts.clear();
+        if self.vim.bare.is_empty() {
+            return;
+        }
+        for spot in self.vim_spots() {
+            // Without a mode of its own a field draws its caret.
+            self.bare_caret(&spot.field, cx);
+        }
+        self.vim.bare.clear();
     }
 
     /// The message's text open in `panel`.
@@ -452,7 +474,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if !Self::has_modes(cx) {
-            return self.refuse("Refused: keymap.modal is not vim", cx);
+            return self.refuse("Refused: the keymap preset is not Vim", cx);
         }
         let Some(spot) = self.vim_spot(panel, window, cx) else {
             return self.refuse("Refused: no message field has the keyboard", cx);
@@ -555,13 +577,20 @@ impl Workspace {
             // A message's text ends in no messages above it, and `escape`
             // closes it.
             Then::Leave if spot.reads => self.close_message_text(window, cx),
-            Then::Above | Then::Send if spot.reads => {}
+            Then::Above { .. } | Then::Send if spot.reads => {}
             Then::Send => self.enter_from(panel, true, window, cx),
-            Then::Leave => self.escape_from(panel, window, cx),
-            // As `ctrl-up` does, to the newest message (D863).
-            Then::Above => {
+            // The messages stand above the text, and `k` leads to them.
+            Then::Leave => {
+                let _cancelled = self.cancel_from(panel, window, cx);
+            }
+            // A key held down stops at the edge.
+            Then::Above { .. } if self.held_keys.borrow().repeats() => {}
+            Then::Above { rows } => {
                 self.sync_focus(window, cx);
-                self.select_from_composer(panel, Move::Newest.into(), cx);
+                self.select_from_composer(panel, RowMove::FromComposer, cx);
+                for _ in 1..rows {
+                    self.select_from_composer(panel, Move::Prev.into(), cx);
+                }
             }
             Then::Palette => {
                 window.dispatch_action(Box::new(crate::actions::palette::Open), cx);
@@ -590,6 +619,69 @@ impl Workspace {
         if let Some(spot) = spot {
             let _then = self.vim_do(&spot, command, window, cx);
         }
+    }
+
+    /// `j` or `down` among the messages of `panel`, in Vim's keys: whether it
+    /// led on into the composer, whose text stands below the newest message
+    /// as a document's last lines do (D566). It goes to the text's first
+    /// line in Normal, and what is left of a count goes on there. A key held
+    /// down stops at the edge.
+    pub(super) fn vim_steps_down(
+        &mut self,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if !Self::has_modes(cx) {
+            return false;
+        }
+        let Some(spot) = self.vim_composer(panel) else {
+            return false;
+        };
+        if spot.field.read(cx).focus_handle(cx).is_focused(window) {
+            if self.vim.counting {
+                let _took = self.vim_key(&spot, Key::Char('j'), window, cx);
+            }
+            return self.vim.counting;
+        }
+        if self.reads_only(panel) || !self.at_the_newest(panel, cx) {
+            return false;
+        }
+        if self.held_keys.borrow().repeats() {
+            return true;
+        }
+        self.focus_composer_as_left(window, cx);
+        self.follow_field(&spot, window, cx);
+        if let Some(modal) = self.vim.texts.get_mut(&spot.field.entity_id()) {
+            modal.enter_above();
+            self.show_vim(&spot.field, window, cx);
+        }
+        self.data_revision += 1;
+        true
+    }
+
+    /// Whether nothing among the messages of `panel` stands below the
+    /// selected one: it is the newest, or none can be selected.
+    fn at_the_newest(&self, panel: PanelId, cx: &App) -> bool {
+        let (rows, selected) = match self.panel_kind(panel) {
+            PanelKind::Timeline(account, room) => {
+                if self.lists.waits(panel.raw()) {
+                    return false;
+                }
+                let rows = self.list_rows(account, room, cx);
+                (rows, self.selected_key(panel.raw()))
+            }
+            PanelKind::Thread(account, room, thread) => {
+                let rows = self.thread_list_rows(account, room, thread, cx);
+                (
+                    rows,
+                    self.threads.selected_row(panel.raw()).map(|row| row.0),
+                )
+            }
+            _ => return false,
+        };
+        let newest = RowMove::from(Move::Newest).to(&rows, None, None);
+        newest.is_none() || selection_place(&rows, selected).is_some_and(|at| at.newest)
     }
 
     /// Keeps `register` where `stores` says. A copy the clipboard refuses is

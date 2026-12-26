@@ -12,42 +12,6 @@
 //! its line here, its optional dependency and its feature in `Cargo.toml`,
 //! and the feature to the default set when it is planned for the release.
 
-use kyubi_feature_api::registry::Modules;
-use kyubi_matrix::log_events;
-use kyubi_settings::groups::Keymap;
-
-/// Every linked module, frozen into the registries and checked for
-/// duplicates by `kyubi-core` (`check_registry` and `outcome`, RG-1 to
-/// RG-8), with the answer carried out: the registries as they are; in a
-/// release build, exactly the registrations the core keeps (the first of
-/// each key), with a diagnostic
-/// for each one dropped; or a refusal to start, whose reason names every
-/// clash. The core's own slash commands and the default bindings of
-/// `keys` go to the check first, so a module that registers one of them
-/// again is the one reported. `debug_build` is whether debug assertions
-/// are on.
-pub(crate) fn modules(debug_build: bool, keys: Keymap) -> Result<Modules, String> {
-    let modules = Modules::collect().for_keys(keys);
-    // Each module's gate and flag agree with the rules (RG-9, RG-10), or
-    // kyubi does not start.
-    modules
-        .check_declarations()
-        .map_err(|undeclared| undeclared.to_string())?;
-    let checked = modules
-        .check(&kyubi_ui::features::core_defaults(keys), debug_build)
-        .map_err(|refused| refused.to_string())?;
-    for duplicate in &checked.duplicates {
-        // The names are ones kyubi's modules declare, never a Matrix
-        // identifier.
-        tracing::warn!(
-            name: log_events::FEATURES_DUPLICATE,
-            dropped = %duplicate.dropped,
-            kept = %duplicate.kept,
-        );
-    }
-    Ok(checked.modules)
-}
-
 // The broadcast module (features-and-mscs.md, Sending to several rooms).
 #[cfg(feature = "feature-broadcast")]
 use kyubi_feature_broadcast as _;
@@ -74,7 +38,9 @@ use kyubi_feature_threads as _;
 
 #[cfg(test)]
 mod tests {
-    use kyubi_settings::groups::{Keymap, KeymapPreset};
+    use kyubi_feature_api::registry::Modules;
+    use kyubi_settings::groups::KeymapPreset;
+    use kyubi_ui::features::linked;
 
     /// The modules this build links pass the startup duplicate check as a
     /// debug build, which refuses on any duplicate (RG-6), against the
@@ -83,16 +49,13 @@ mod tests {
     #[test]
     fn the_linked_modules_pass_the_startup_check() {
         for keys in [
-            Keymap::plain(KeymapPreset::Kyubi),
-            Keymap::vim(KeymapPreset::Kyubi),
-            Keymap::plain(KeymapPreset::Standard),
-            Keymap::vim(KeymapPreset::Standard),
+            KeymapPreset::Kyubi,
+            KeymapPreset::Vim,
+            KeymapPreset::Standard,
+            KeymapPreset::Vim,
         ] {
-            let modules = super::modules(true, keys).expect("no registration clashes");
-            assert_eq!(
-                modules.modules().len(),
-                super::Modules::collect().modules().len()
-            );
+            let modules = linked(true, keys).expect("no registration clashes");
+            assert_eq!(modules.modules().len(), Modules::collect().modules().len());
         }
     }
 
@@ -122,9 +85,9 @@ mod tests {
     }
 
     /// D564. A key sequence that starts with `space` is Vim's alone, a
-    /// module's as much as the core's (D119, D50), and every keymap has keys
-    /// for the answers and the end of a poll and for the browser of a space,
-    /// which nothing shorter takes and which write in text.
+    /// module's as much as the core's (D119, D50), and every preset has a key
+    /// for the browser of a space, and `kyubi` and `vim` for the answers and
+    /// the end of a poll, which nothing shorter takes and which write in text.
     #[gpui::test]
     fn space_leads_in_vims_keys_alone(cx: &mut gpui::TestAppContext) {
         const TIMELINE: [&str; 3] = ["Workspace", "TabGroup", "Timeline"];
@@ -132,19 +95,14 @@ mod tests {
         const NAVIGATOR: [&str; 3] = ["Workspace", "TabGroup", "Navigation Navigator"];
         const COMPOSER: [&str; 5] = ["Workspace", "TabGroup", "Timeline", "Composer", "Input"];
         for (keys, poll, browse) in [
-            (Keymap::plain(KeymapPreset::Kyubi), "v", "b"),
-            (
-                Keymap::plain(KeymapPreset::Standard),
-                "secondary-shift-v",
-                "secondary-shift-b",
-            ),
-            (Keymap::vim(KeymapPreset::Kyubi), "space v", "space o b"),
-            (Keymap::vim(KeymapPreset::Standard), "space v", "space o b"),
+            (KeymapPreset::Kyubi, Some("v"), "b"),
+            (KeymapPreset::Standard, None, "secondary-shift-b"),
+            (KeymapPreset::Vim, Some("space v"), "space o b"),
         ] {
             cx.update(|cx| {
                 cx.clear_key_bindings();
                 kyubi_ui::keymap::bind_preset(cx, keys);
-                let modules = super::modules(true, keys).expect("no registration clashes");
+                let modules = linked(true, keys).expect("no registration clashes");
                 kyubi_ui::features::install(modules, cx);
                 let space = gpui::Keystroke::parse("space").expect("a keystroke");
                 let led = cx.key_bindings().borrow().bindings().any(|binding| {
@@ -153,8 +111,11 @@ mod tests {
                         _ => false,
                     }
                 });
-                assert_eq!(led, keys.vim_everywhere(), "{keys:?}");
-                for stack in [&TIMELINE[..], &THREAD] {
+                assert_eq!(led, keys == KeymapPreset::Vim, "{keys:?}");
+                for (poll, stack) in poll
+                    .into_iter()
+                    .flat_map(|poll| [(poll, &TIMELINE[..]), (poll, &THREAD)])
+                {
                     let runs = |last: &str| typed(cx, stack, &format!("{poll} {last}"));
                     assert_eq!(runs("1"), Some("polls::Vote"), "{keys:?}: {stack:?}");
                     assert_eq!(runs("9"), Some("polls::Vote"), "{keys:?}: {stack:?}");
@@ -162,12 +123,40 @@ mod tests {
                 }
                 let opens = Some("spaces::OpenBrowser");
                 assert_eq!(typed(cx, &NAVIGATOR, browse), opens, "{keys:?}");
-                assert_ne!(
-                    typed(cx, &COMPOSER, &format!("{poll} 1")),
-                    Some("polls::Vote")
-                );
+                let in_text = poll.and_then(|poll| typed(cx, &COMPOSER, &format!("{poll} 1")));
+                assert_ne!(in_text, Some("polls::Vote"));
             });
         }
+    }
+
+    /// D568. In the `standard` preset a key that types a character is for
+    /// writing, and no key is the first of a sequence: that holds for the
+    /// core's table and for every module's keys. A module's bare keys are
+    /// `Layer::Bare`'s. `space` ticks the row that has the keyboard.
+    #[gpui::test]
+    fn standard_has_no_bare_key_and_no_sequence(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            cx.clear_key_bindings();
+            kyubi_ui::keymap::bind_preset(cx, KeymapPreset::Standard);
+            let modules = linked(true, KeymapPreset::Standard).expect("no registration clashes");
+            kyubi_ui::features::install(modules, cx);
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            let odd: Vec<String> = keymap
+                .bindings()
+                .filter(|binding| {
+                    let [only] = binding.keystrokes() else {
+                        return true;
+                    };
+                    let only = only.inner();
+                    let m = &only.modifiers;
+                    let chord = m.control || m.alt || m.platform || m.function;
+                    !chord && only.key.chars().count() == 1
+                })
+                .map(|binding| format!("{:?} {}", binding.keystrokes(), binding.action().name()))
+                .collect();
+            assert_eq!(odd, Vec::<String>::new());
+        });
     }
 
     /// D650. Only what Kyubi is whole without has a switch: a new module
@@ -176,7 +165,7 @@ mod tests {
     /// them, for the row that stands in their place while it is off.
     #[test]
     fn a_switch_says_what_off_means_and_basic_parts_have_none() {
-        let modules = super::Modules::collect();
+        let modules = Modules::collect();
         let mut without = Vec::new();
         for entry in modules.modules() {
             let id = entry.id.as_str();

@@ -357,7 +357,7 @@ fn a_reopened_new_tab_gives_its_filter_the_keys(cx: &mut TestAppContext) {
         workspace
             .read(cx)
             .new_tabs
-            .filter_handle(panel.raw(), cx)
+            .keys_handle(panel.raw(), cx)
             .is_some_and(|handle| handle.is_focused(window))
     });
     assert!(filter_focused, "the filter has the keys");

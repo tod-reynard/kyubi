@@ -70,6 +70,7 @@ use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingValues};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
+use kyubi_matrix::log_events;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::Keymap;
 use kyubi_settings::store::{Context as SettingsContext, Place};
@@ -136,6 +137,43 @@ pub fn core_defaults(keys: impl Into<Keymap>) -> CoreDefaults {
         commands: crate::workspace::own_command_names(),
         bindings: crate::keymap::texts(keys),
     }
+}
+
+/// Every linked module, frozen into the registries and checked for
+/// duplicates by `kyubi-core` (`check_registry` and `outcome`, RG-1 to
+/// RG-8), with the answer carried out: the registries as they are; in a
+/// release build, exactly the registrations the core keeps (the first of
+/// each key), with a diagnostic
+/// for each one dropped; or a refusal to start, whose reason names every
+/// clash. The core's own slash commands and the default bindings of
+/// `keys` go to the check first, so a module that registers one of them
+/// again is the one reported. `debug_build` is whether debug assertions
+/// are on.
+///
+/// # Errors
+///
+/// When a module's gate and flag disagree, or when the core refuses.
+pub fn linked(debug_build: bool, keys: impl Into<Keymap>) -> Result<Modules, String> {
+    let keys = keys.into();
+    let modules = Modules::collect().for_keys(keys);
+    // Each module's gate and flag agree with the rules (RG-9, RG-10), or
+    // kyubi does not start.
+    modules
+        .check_declarations()
+        .map_err(|undeclared| undeclared.to_string())?;
+    let checked = modules
+        .check(&core_defaults(keys), debug_build)
+        .map_err(|refused| refused.to_string())?;
+    for duplicate in &checked.duplicates {
+        // The names are ones kyubi's modules declare, never a Matrix
+        // identifier.
+        tracing::warn!(
+            name: log_events::FEATURES_DUPLICATE,
+            dropped = %duplicate.dropped,
+            kept = %duplicate.kept,
+        );
+    }
+    Ok(checked.modules)
 }
 
 /// Installs the frozen modules: sets the global, binds the default key

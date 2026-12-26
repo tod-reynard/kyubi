@@ -21,7 +21,7 @@ use kyubi_matrix::account::rows::{
     FileKind, Reaction, RoomKey, RowFile, RowImage, RowKey, RowPool, Shield, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
 use super::super::Workspace;
@@ -168,7 +168,7 @@ impl Shown<'_> {
     fn vim_keys(&mut self) {
         self.cx.update(|_, cx| {
             cx.clear_key_bindings();
-            crate::keymap::bind_preset(cx, Keymap::vim(KeymapPreset::Kyubi));
+            crate::keymap::bind_preset(cx, KeymapPreset::Vim);
         });
     }
 

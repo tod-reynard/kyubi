@@ -374,39 +374,41 @@ const SIDEBAR: &str = "ThreadsSidebar && !Input";
 /// `ThreadPanel`). `t` opens a thread from the timeline's selected event;
 /// `shift-p` in a thread panel is the core's `panel::KeepOpen`, not the
 /// module's.
-static BINDINGS: [KeyBindingSpec; 28] = [
-    bind(TIMELINE, "t", "threads::Open"),
+static BINDINGS: [KeyBindingSpec; 30] = [
+    bare(TIMELINE, "t", "threads::Open"),
     // A list of its own has no key but this: `shift-t` shows the one beside
     // the timeline (D564).
     KeyBindingSpec {
         layer: Layer::Vim,
         ..bind(TIMELINE, "space o h", "threads::OpenList")
     },
-    bind(TIMELINE, "shift-t", "threads::FocusList"),
-    bind(PANEL, "g r", "threads::SelectRoot"),
-    bind(PANEL, "g p", "threads::FocusParent"),
-    bind(PANEL, "q", "threads::Close"),
-    bind(PANEL, "shift-s", "threads::ToggleSubscription"),
-    bind(PANEL, "r", "threads::ReplyInThread"),
-    bind(PANEL, "shift-r", "threads::MarkRead"),
-    bind(PANEL, "n", "threads::NextUnread"),
-    bind(PANEL, "shift-n", "threads::PrevUnread"),
-    bind(PANEL, "j", "threads::SelectNext"),
-    bind(PANEL, "k", "threads::SelectPrev"),
-    bind(PANEL, "shift-t", "threads::FocusList"),
-    bind(LIST, "o", "threads::Open"),
+    bare(TIMELINE, "shift-t", "threads::FocusList"),
+    bare(PANEL, "g r", "threads::SelectRoot"),
+    bare(PANEL, "g p", "threads::FocusParent"),
+    bare(PANEL, "q", "threads::Close"),
+    bare(PANEL, "shift-s", "threads::ToggleSubscription"),
+    bare(PANEL, "r", "threads::ReplyInThread"),
+    bare(PANEL, "shift-r", "threads::MarkRead"),
+    bare(PANEL, "n", "threads::NextUnread"),
+    bare(PANEL, "shift-n", "threads::PrevUnread"),
+    bare(PANEL, "j", "threads::SelectNext"),
+    bare(PANEL, "k", "threads::SelectPrev"),
+    bind(PANEL, "down", "threads::SelectNext"),
+    bind(PANEL, "up", "threads::SelectPrev"),
+    bare(PANEL, "shift-t", "threads::FocusList"),
+    bare(LIST, "o", "threads::Open"),
     bind(LIST, "enter", "threads::Open"),
-    bind(LIST, "shift-s", "threads::ToggleSubscription"),
-    bind(LIST, "f", "threads::ToggleFilter"),
-    bind(LIST, "m", "threads::LoadMore"),
-    bind(LIST, "n", "threads::NextUnread"),
-    bind(LIST, "shift-n", "threads::PrevUnread"),
-    bind(LIST, "j", "threads::SelectNext"),
-    bind(LIST, "k", "threads::SelectPrev"),
+    bare(LIST, "shift-s", "threads::ToggleSubscription"),
+    bare(LIST, "f", "threads::ToggleFilter"),
+    bare(LIST, "m", "threads::LoadMore"),
+    bare(LIST, "n", "threads::NextUnread"),
+    bare(LIST, "shift-n", "threads::PrevUnread"),
+    bare(LIST, "j", "threads::SelectNext"),
+    bare(LIST, "k", "threads::SelectPrev"),
     bind(LIST, "down", "threads::SelectNext"),
     bind(LIST, "up", "threads::SelectPrev"),
-    bind(LIST, "shift-r", "threads::MarkRead"),
-    bind(SIDEBAR, "shift-t", "threads::ToggleList"),
+    bare(LIST, "shift-r", "threads::MarkRead"),
+    bare(SIDEBAR, "shift-t", "threads::ToggleList"),
     bind(SIDEBAR, "shift-enter", "threads::OpenOther"),
 ];
 
@@ -421,6 +423,19 @@ const fn bind(
         keystrokes,
         action,
         args: None,
+    }
+}
+
+/// As [`bind`], for a key that types a character, which `standard` leaves to
+/// writing.
+const fn bare(
+    context: &'static str,
+    keystrokes: &'static str,
+    action: &'static str,
+) -> KeyBindingSpec {
+    KeyBindingSpec {
+        layer: Layer::Bare,
+        ..bind(context, keystrokes, action)
     }
 }
 

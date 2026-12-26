@@ -361,6 +361,8 @@ pub mod palette {
             SelectNext,
             /// Select the previous entry.
             SelectPrev,
+            /// Put the keyboard in the filter of a new tab, from its list.
+            FocusFilter,
             /// Run the selected action.
             Confirm,
         ]
@@ -394,6 +396,9 @@ actions!(
         /// Lock kyubi until the passphrase is entered: it ends and starts
         /// again.
         Lock,
+        /// Do what `escape` does where the keyboard is. On a key that copies
+        /// too, what is there to copy is copied first.
+        Escape,
         /// Zoom in: draw everything in the window one step larger.
         ZoomIn,
         /// Zoom out: draw everything in the window one step smaller.

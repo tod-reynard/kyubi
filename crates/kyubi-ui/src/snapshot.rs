@@ -279,7 +279,7 @@ pub enum ModelSnap {
         unsent: Option<UnsentSnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
-        /// The mode of the composer, with Vim's keys (`keymap.modal`).
+        /// The mode of the composer, with Vim's keys (`keymap.preset`).
         vim: Option<VimSnap>,
         /// The slash command the composer holds, while it holds one.
         command: Option<Box<crate::workspace::CommandSnap>>,
@@ -425,7 +425,7 @@ pub enum ModelSnap {
         unsent: Option<UnsentSnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
-        /// The mode of the composer, with Vim's keys (`keymap.modal`).
+        /// The mode of the composer, with Vim's keys (`keymap.preset`).
         vim: Option<VimSnap>,
         /// The slash command the composer holds, while it holds one.
         command: Option<Box<crate::workspace::CommandSnap>>,

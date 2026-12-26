@@ -1668,6 +1668,15 @@ impl Render for Stage {
                 this.rename(a.name.as_deref(), a.label.as_deref(), w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Quit, w, cx| this.quit(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::Escape, w, cx| {
+                // What the workspace hears it answers itself.
+                if this.switcher.is_some() {
+                    let workspace = this.workspace().clone();
+                    workspace.update(cx, |ws, cx| ws.press_escape(w, cx));
+                } else {
+                    cx.propagate();
+                }
+            }))
             .on_action(cx.listener(|this, _: &actions::Lock, w, cx| {
                 let _said = this.lock_for(LockCause::Asked, w, cx);
             }))

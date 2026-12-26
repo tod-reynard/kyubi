@@ -380,7 +380,7 @@ fn entry(t: &Tokens, i: usize, row: &Row) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_settings::groups::{Keymap, KeymapPreset};
+    use kyubi_settings::groups::KeymapPreset;
 
     use super::first_sentence;
     use crate::palette::catalogue::words_for;
@@ -391,10 +391,9 @@ mod tests {
     fn every_sequence_has_words() {
         let mut without = Vec::new();
         for preset in [
-            Keymap::plain(KeymapPreset::Kyubi),
-            Keymap::vim(KeymapPreset::Kyubi),
-            Keymap::plain(KeymapPreset::Standard),
-            Keymap::vim(KeymapPreset::Standard),
+            KeymapPreset::Kyubi,
+            KeymapPreset::Standard,
+            KeymapPreset::Vim,
         ] {
             for bound in crate::keymap::defaults(preset) {
                 if bound.keystrokes.contains(' ') && words_for(&*bound.action).is_none() {

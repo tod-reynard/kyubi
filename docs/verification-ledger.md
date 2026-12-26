@@ -65941,6 +65941,70 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   places of `to_ask` are stood near its resource limit, and ran out in
   one of the mutants' runs.
 
+### 2026-12-26, Vim keys, over the first line, verified
+
+- **Component and properties**:
+  [123. Vim keys](verification.md#123-vim-keys), an amendment: VI-23 is
+  new, and `Then::Above` says by how many lines. It takes the place of
+  the rule that only a `k` without a count leads out of the first line.
+  Proved: all of it. The other properties stand as they were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies and proof by
+  `claude-opus-5-6` (Claude Code harness, cloud container), one session,
+  at reasoning-effort settings that changed during it, 8 for the most
+  part. That is not D71's split, chosen for the size of the change: one
+  clause, two small functions. Audit by the `verus-auditor`
+  (`claude-fable-5-2`), before the commit.
+
+- **Size**: 20 lines of exec bodies, some 60 of specification,
+  contracts, lemmas and hints, and 13 rows in values.
+
+- **Effort**: about eight runs, on the module as a crate of its own (20
+  s each). Failures and their causes:
+  - `REPEATS_MAX` was not imported in the bodies' module;
+  - `apply` went over its resource limit with a literal clause on
+    `Above`; the clause is in `lemma_vi14_what_can_change` instead,
+    where the lemma on every command proves it;
+  - one row in values named the wrong anchor.
+
+  Under the default limit throughout; 259 verified, 0 errors for the
+  module with `--no-cheating`.
+
+- **Spec review**: the auditor found no wrong clause and three weak
+  points. (1) The way back, `j` into the draft, was decided in the
+  shell: it is `from_above` now, with literal clauses and five rows. The
+  auditor has not seen that part. (2) A key held down stops at the edge
+  in the shell alone: said under *Not proved*. (3) No row had a line
+  above and more than one line left of the count, so that a body giving
+  1 there, or one taking the most repeats off first, met every second
+  statement: three rows added.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: `lemma_vi23_over_the_first_line`, the clause of
+  `lemma_vi14_what_can_change`, the literal clauses of `from_above`, and
+  the rows.
+
+- **Mutants**: three run by the same session on a copy, all rejected.
+  Body and specification function together: (1) the most repeats come
+  off before the lines above, rejected by a row in values and by the
+  lemma on every command; (2) the whole count goes over, rejected by a
+  row. Body alone: (3) a count that ends in the first line leads out
+  too, rejected by `carry`'s contract.
+
+- **Second check**: `kyubi-ui`'s
+  `view_tests::vim::the_composer_is_the_documents_last_lines`, by the
+  same session; the independent test is the open item of the component.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
 ### 2026-12-26, The inbox, removed and banned, verified
 
 - **Component and properties**:
