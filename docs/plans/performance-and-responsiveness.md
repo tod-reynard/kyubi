@@ -29,13 +29,17 @@ Goals:
 
 ## Concrete bottlenecks already in the codebase (inspected 2026-12-09)
 
-1. **`O(N^2)` allocating sort in `kyubi-core::members::member_order`
+1. *Fixed on 2026-12-25 (bug B1030).* **`O(N^2)` allocating sort in
+   `kyubi-core::members::member_order`
    (`crates/kyubi-core/src/members.rs:250-355`):** `member_order` calls
    `placed()` inside a loop over all members, and each call allocates a
    fresh `Vec<usize>` and copies every previously placed index. On a
    100,000-member room, one sort performs ~5 billion copies and 100,000
    allocations on the UI thread.
-2. **Full member-list SQLite reload on every membership event
+2. *Eased on 2026-12-25 (bug B1030): changes are gathered before the
+   list is read again, and a long list is put in order beside the
+   window's thread. The whole list is still read and sent.* **Full
+   member-list SQLite reload on every membership event
    (`crates/kyubi-matrix/src/account/members.rs:24-27,459-465`):** every
    incoming `m.room.member` or power-levels event triggers
    `sdk_room.members_no_sync(...)`, converts the full list, sends the

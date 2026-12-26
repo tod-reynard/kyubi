@@ -104,6 +104,10 @@
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
+//! For the index a search looks messages up in: what it holds of an event
+//! however often and in whatever order the event is seen, which edits may
+//! change a message, and which rooms are read again after a crash
+//! ([`message_index`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -134,11 +138,15 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
-//! long until a time without input does ([`lock`]); and what a log file is by
-//! its first bytes, which of its frames is read next, and what a run does with
-//! its own ([`log_file`]). For the reactions to a message: which keys are shown
-//! as one, who is counted for it, and what a press on one does ([`reactions`]).
+//! ([`command_search`]). For asking to join a room: whether a window offers to
+//! join, to ask or neither, what a request sends, what became of it, which
+//! requests of others are listed, how often they are read and when the desktop
+//! is told of them, and what is drawn of the reason somebody gives
+//! ([`knocking`]). For what lies on the disk: what locks kyubi, and how long
+//! until a time without input does ([`lock`]); and what a log file is by its
+//! first bytes, which of its frames is read next, and what a run does with its
+//! own ([`log_file`]). For the reactions to a message: which keys are shown as
+//! one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -265,6 +273,8 @@ pub mod key_verification;
 
 pub mod keys;
 
+pub mod knocking;
+
 pub mod lock;
 
 pub mod log_file;
@@ -284,6 +294,8 @@ pub mod long_message;
 pub mod members;
 
 pub mod message_search;
+
+pub mod message_index;
 
 pub mod message_edit;
 

@@ -34,6 +34,7 @@ use super::crypto::CryptoError;
 use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
 use super::keep_out::{Keeping, Unheard, unsure};
+use super::knocking::{KnockCommand, KnockError};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
@@ -168,7 +169,10 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::CreateRoom(_) | Command::Members(MembersCommand::StartChat { .. }) => {
             Asks::Account(Act::NewRoom)
         }
-        Command::Join { .. } | Command::JoinChild { .. } | Command::Rejoin { .. } => Asks::Account(Act::Join),
+        Command::Join { .. }
+        | Command::JoinChild { .. }
+        | Command::Rejoin { .. }
+        | Command::Knock(KnockCommand::Ask { .. }) => Asks::Account(Act::Join),
         Command::LeaveSpace { .. } => Asks::Account(Act::Leave),
         Command::ChangeMembership(change) => Asks::Account(match change.ask {
             MembershipAsk::Accept => Act::Join,
@@ -222,6 +226,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ViewText { .. }
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
+        | Command::OlderPhotos(_)
+        | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
@@ -251,6 +257,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::SpaceEditor { .. }
         | Command::SpaceParentEditor { .. }
         | Command::ReadInvitation { .. }
+        | Command::Knock(KnockCommand::Look { .. })
         | Command::Polls(PollCommand::Room { .. })
         | Command::Threads(
             ThreadCommand::Find { .. }
@@ -434,6 +441,13 @@ impl ReadOnly {
             listed.keep_out = found.map_or_else(|| unsure(listed.keep_out), |found| found.read);
             listed.out_by_space = found.is_some_and(|found| found.by_space);
         }
+    }
+
+    /// Whether the user keeps `room` read-only, so that nobody's request to
+    /// join can be answered there. A setting that could not be read counts
+    /// as the core answers it.
+    pub(super) async fn holds(&self, room: &Room) -> bool {
+        self.in_room(Act::Invite, room, LookupFor::Room).await != ActAnswer::Allowed
     }
 
     /// Whether a message to several rooms may go to `room` now, or to a
@@ -653,6 +667,9 @@ fn refuse(command: Command, why: HeldBack) {
             done.send(Err(SpaceEditError::HeldBack(why))).is_ok()
         }
         Command::CreateRoom(command) => command.done.send(Err(CreateError::HeldBack(why))).is_ok(),
+        Command::Knock(KnockCommand::Ask { done, .. }) => {
+            done.send(Err(KnockError::HeldBack(why))).is_ok()
+        }
         Command::Members(MembersCommand::StartChat { done, .. }) => {
             done.send(Err(ChatError::HeldBack(why))).is_ok()
         }

@@ -74,6 +74,8 @@ account.focus_opened debug context:number
 account.quote_asked debug by:string
 account.quote_answered debug|warn answer:string
 account.focus_failed warn stage:string
+message_index.opened info outcome:string
+message_index.failed warn stage:string
 account.report_sent info subject:string
 account.report_failed warn subject:string,error:string
 account.exposure_checked debug|warn devices:boolean,profile:boolean,bound:boolean
@@ -108,6 +110,7 @@ account.room_mark_failed warn reason:string
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string
+account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
 account.image_packs debug packs:number
 account.image_packs_asked debug rooms:number,ok:boolean
@@ -126,6 +129,10 @@ account.link_joined info|warn ok:boolean
 account.link_chat_started info|warn ok:boolean
 account.room_created info|warn outcome:string,space:boolean
 account.membership_changed info|warn ask:string,outcome:string
+account.way_in_read debug|warn outcome:string
+account.knocked info|warn outcome:string
+account.requests_read debug|warn ok:boolean,total:number,listed:number
+account.request_answered info outcome:string
 account.person_moderated info|warn act:string,outcome:string
 account.room_edited info|warn edit:string,outcome:string
 account.room_admin_read debug|warn outcome:string

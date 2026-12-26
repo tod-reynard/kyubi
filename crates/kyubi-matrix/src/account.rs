@@ -40,6 +40,7 @@ pub mod held;
 pub mod identity_reset;
 pub mod image_packs;
 mod keep_out;
+pub mod knocking;
 mod late;
 mod late_keys;
 pub mod latest;
@@ -56,6 +57,7 @@ mod media_rules;
 pub mod members;
 pub mod membership;
 pub mod mentions;
+pub mod message_index;
 mod missed;
 pub mod moderation;
 pub mod new_room;
@@ -76,6 +78,7 @@ pub mod receipts;
 mod received;
 pub mod removal;
 pub mod reporting;
+pub mod requests;
 pub mod restart;
 pub mod room_admin;
 pub mod room_info;
@@ -108,10 +111,16 @@ use kyubi_net::tor::{TorLease, TorUnavailable};
 use kyubi_net::{ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess};
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::sliding_sync::VersionBuilder;
-use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
+use matrix_sdk::store::StoreConfig;
+use matrix_sdk::{
+    AuthSession, Client, ClientBuildError, SqliteCryptoStore, SqliteEventCacheStore,
+    SqliteMediaStore, SqliteStateStore, SqliteStoreConfig, ThreadingSupport,
+};
+use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
 
 use self::avatars::AuthenticatedMedia;
+use self::message_index::MessageIndex;
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
 /// What the core is told of `network.default_policy` when it admits an
@@ -642,7 +651,8 @@ async fn admit(spec: &ClientSpec<'_>, homeserver: &UrlParts) -> Result<Admitted,
 /// [`BuildError::Unsupported`] when the server lacks simplified sliding
 /// sync; the other variants when a library fails.
 pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
-    build_client_telling(spec, &|_host| {}).await
+    let (client, _unattended) = build_client_telling(spec, &|_host| {}).await?;
+    Ok(client)
 }
 
 /// Hears the host of every server an account is about to talk to or turns
@@ -652,7 +662,9 @@ pub type TellHost<'a> = &'a (dyn Fn(&str) + Send + Sync);
 
 /// [`build_client`], telling `tell` each host before the client's first
 /// request to it, since the request's own log records hold its URL: the
-/// host first contacted, then the one discovery names.
+/// host first contacted, then the one discovery names. The message index
+/// follows the client's event cache (D890), and takes in what it writes once
+/// it is attended.
 #[expect(
     clippy::disallowed_methods,
     reason = "the one sanctioned matrix_sdk::Client constructor; it always calls .http_client(..)"
@@ -660,7 +672,7 @@ pub type TellHost<'a> = &'a (dyn Fn(&str) + Send + Sync);
 async fn build_client_telling(
     spec: &ClientSpec<'_>,
     tell: TellHost<'_>,
-) -> Result<Client, BuildError> {
+) -> Result<(Client, MessageIndex), BuildError> {
     let discover = spec.stage == Stage::Onboarding;
     let first = if discover {
         first_contact(spec.homeserver)?
@@ -698,8 +710,7 @@ async fn build_client_telling(
     .map_err(BuildError::Http)?;
     // Held by the client, whose stores can open no database without it.
     let databases = databases::open(spec.dirs, spec.store_key).await?;
-    let store = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
-        .key(Some(spec.store_key.as_bytes()));
+    let (stores, index) = open_stores(spec, databases.clone()).await?;
     // `None` asks nothing of the network in `build()`; the version is set
     // below, before anything syncs. Discovery takes it after the core has
     // judged the discovered host.
@@ -717,7 +728,8 @@ async fn build_client_telling(
         .respect_login_well_known(false)
         .http_client(http.into_reqwest())
         .media_fetcher(Arc::new(AuthenticatedMedia::default()))
-        .sqlite_store_with_config_and_cache_path(store, Some(&spec.dirs.cache))
+        .store_config(stores)
+        .cross_process_store_config(store_locks())
         .sliding_sync_version_builder(version_builder)
         .handle_refresh_tokens()
         // Every account gets a cross-signing identity and a key backup, and
@@ -783,7 +795,41 @@ async fn build_client_telling(
             .map_err(|_none| BuildError::Unsupported)?;
         client.set_sliding_sync_version(version);
     }
-    Ok(client)
+    Ok((client, index))
+}
+
+/// How the stores tell this process from another one with the same account:
+/// as the SDK's builder does by itself. Kyubi runs once for each data folder.
+fn store_locks() -> CrossProcessLockConfig {
+    CrossProcessLockConfig::multi_process("main")
+}
+
+/// Opens the account's stores under its key, the state and the keys in one
+/// directory and what can be fetched again in the other: what the SDK's
+/// `sqlite_store_with_config_and_cache_path` does (matrix-sdk 0.20.1,
+/// `client/builder/mod.rs`, `build_store_config`), but that the message
+/// index stands between the event cache and its store.
+async fn open_stores(
+    spec: &ClientSpec<'_>,
+    databases: databases::Held,
+) -> Result<(StoreConfig, MessageIndex), BuildError> {
+    let kept = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
+        .key(Some(spec.store_key.as_bytes()));
+    let cached = kept.clone().path(&spec.dirs.cache);
+    let (state, crypto, events, media) = tokio::try_join!(
+        SqliteStateStore::open_with_config(&kept),
+        SqliteCryptoStore::open_with_config(&kept),
+        SqliteEventCacheStore::open_with_config(&cached),
+        SqliteMediaStore::open_with_config(&cached),
+    )
+    .map_err(|e| BuildError::Build(e.into()))?;
+    let index = MessageIndex::open_held(&spec.dirs.cache, Some(databases)).await;
+    let stores = StoreConfig::new(store_locks())
+        .state_store(state)
+        .crypto_store(crypto)
+        .event_cache_store(index.watch(events))
+        .media_store(media);
+    Ok((stores, index))
 }
 
 /// Logging in failed.
@@ -900,7 +946,7 @@ pub async fn login_password(
         stage: Stage::Account,
         ..*spec
     };
-    let client = restore(&account, session.clone())
+    let (client, _unattended) = restore(&account, session.clone())
         .await
         .map_err(|e| LoginError::Accepted(Box::new(e)))?;
     Ok((client, session))
@@ -916,7 +962,7 @@ async fn sign_out(client: &Client) -> bool {
 }
 
 /// Builds the account's client on the account stage and restores a stored
-/// session into it, once.
+/// session into it, once. The message index is for the account's actor.
 ///
 /// # Errors
 ///
@@ -924,13 +970,15 @@ async fn sign_out(client: &Client) -> bool {
 pub async fn restore(
     spec: &ClientSpec<'_>,
     session: impl Into<AuthSession>,
-) -> Result<Client, LoginError> {
-    let client = build_client(spec).await.map_err(LoginError::Build)?;
+) -> Result<(Client, MessageIndex), LoginError> {
+    let (client, index) = build_client_telling(spec, &|_host| {})
+        .await
+        .map_err(LoginError::Build)?;
     client
         .restore_session(session)
         .await
         .map_err(|e| LoginError::Restore(Box::new(e)))?;
-    Ok(client)
+    Ok((client, index))
 }
 
 impl fmt::Debug for ClientSpec<'_> {
