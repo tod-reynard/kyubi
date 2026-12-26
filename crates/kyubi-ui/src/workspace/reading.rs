@@ -1038,7 +1038,10 @@ impl Workspace {
         count: usize,
         action: impl gpui::Action,
     ) -> AnyElement {
-        let words = (count > 0).then(|| count.to_string().into());
+        let words = match count {
+            0 => SharedString::default(),
+            count => count.to_string().into(),
+        };
         self.button_with(p, name, which, label, words, action)
     }
 
@@ -1051,18 +1054,21 @@ impl Workspace {
         label: &'static str,
         action: impl gpui::Action,
     ) -> AnyElement {
-        self.button_with(p, name, which, label, Some(label.into()), action)
+        self.button_with(p, name, which, label, label.into(), action)
     }
 
+    /// One button over panel `p`'s messages, with `words` beside its icon
+    /// where there are some.
     fn button_with(
         &self,
         p: u64,
         name: &str,
         which: Icon,
         label: &str,
-        words: Option<SharedString>,
+        words: SharedString,
         action: impl gpui::Action,
     ) -> AnyElement {
+        let count = words.len();
         let t = &self.tokens;
         let button = self
             .icon_button(
@@ -1076,14 +1082,14 @@ impl Workspace {
                 Box::new(action),
             )
             .rounded_full();
-        let button = if let Some(words) = words {
+        let button = if count == 0 {
+            button
+        } else {
             button
                 .w_auto()
                 .px(scaled(8.))
                 .gap(scaled(5.))
                 .child(div().text_size(scaled(12.)).text_color(t.text).child(words))
-        } else {
-            button
         };
         self.over_messages()
             // Whoever is writing here goes on writing.
