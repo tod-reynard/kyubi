@@ -3391,7 +3391,8 @@ pub fn backup_fetch_allowed(plan: DownloadPlan, cause: FetchCause) -> (r: bool)
 {
     match cause {
         FetchCause::OwnRow => plan.own_row_fetch,
-        FetchCause::ByHand | FetchCause::PooledAttempt => false,
+        FetchCause::ByHand => true,
+        FetchCause::PooledAttempt => false,
     }
 }
 
@@ -3488,8 +3489,32 @@ impl SessionFetch {
             },
             !step.fetch ==> step.record == self,
     {
-        let _ = (plan, cause, reason, first_sight, now_ms);
-        FetchStep { record: self, fetch: false }
+        // KS-25 and KS-29 decide through their own functions, so the fetch
+        // goes out only where both already allow it.
+        let by_hand = matches!(cause, FetchCause::ByHand);
+        let open = match self {
+            SessionFetch::InFlight { .. } => false,
+            SessionFetch::KeyReturned => by_hand,
+            // The comparison first: a clock that reads before the answer has
+            // let no time pass, and the difference would underflow.
+            SessionFetch::NotInBackup { at_ms } => by_hand || (now_ms >= at_ms && now_ms - at_ms
+                >= BACKUP_REST_MS),
+            SessionFetch::Unasked | SessionFetch::NoBackup | SessionFetch::Failed => by_hand
+                || first_sight,
+        };
+        if backup_fetch_allowed(plan, cause) && pool_eligible(reason) && open {
+            let kept = match self {
+                SessionFetch::KeyReturned => KeptAnswer::KeyReturned,
+                SessionFetch::NotInBackup { at_ms } => KeptAnswer::NotInBackup { at_ms },
+                SessionFetch::Unasked
+                | SessionFetch::InFlight { .. }
+                | SessionFetch::NoBackup
+                | SessionFetch::Failed => KeptAnswer::Nothing,
+            };
+            FetchStep { record: SessionFetch::InFlight { kept }, fetch: true }
+        } else {
+            FetchStep { record: self, fetch: false }
+        }
     }
 
     /// Records how the fetch that [`SessionFetch::row_seen`] sent out ended,
@@ -3529,8 +3554,31 @@ impl SessionFetch {
             // KS-42. Nothing is in flight afterwards.
             !(after is InFlight),
     {
-        let _ = (outcome, now_ms);
-        self
+        let kept = match self {
+            SessionFetch::InFlight { kept } => kept,
+            SessionFetch::Unasked
+            | SessionFetch::KeyReturned
+            | SessionFetch::NotInBackup { .. }
+            | SessionFetch::NoBackup
+            | SessionFetch::Failed => return self,
+        };
+        match kept {
+            // A key that came before stands, whatever this fetch brought.
+            KeptAnswer::KeyReturned => SessionFetch::KeyReturned,
+            KeptAnswer::NotInBackup { at_ms } => match outcome {
+                FetchOutcome::KeyReturned => SessionFetch::KeyReturned,
+                FetchOutcome::NotInBackup => SessionFetch::NotInBackup { at_ms: now_ms },
+                FetchOutcome::NoBackup | FetchOutcome::Failed => SessionFetch::NotInBackup {
+                    at_ms,
+                },
+            },
+            KeptAnswer::Nothing => match outcome {
+                FetchOutcome::KeyReturned => SessionFetch::KeyReturned,
+                FetchOutcome::NotInBackup => SessionFetch::NotInBackup { at_ms: now_ms },
+                FetchOutcome::NoBackup => SessionFetch::NoBackup,
+                FetchOutcome::Failed => SessionFetch::Failed,
+            },
+        }
     }
 }
 
@@ -5246,6 +5294,33 @@ pub proof fn lemma_ks42_own_rows_rest_an_hour_after_not_in_backup(
     ensures
         steps[j].time() - steps[i].time() >= 3_600_000,
 {
+    lemma_no_key_stands_from(steps, i, j);
+}
+
+/// After step `i` of a run told that the backup held no key, and before step
+/// `n`, the record is a key returned, or "no key" at a time not before step
+/// `i`'s, or a fetch that keeps one of the two.
+proof fn lemma_no_key_stands_from(steps: Seq<SessionStep>, i: int, n: int)
+    requires
+        0 <= i < n <= steps.len(),
+        clock_runs_on(steps),
+        fetch_ends_at(steps, i, FetchOutcome::NotInBackup),
+    ensures
+        match spec_session_after(steps.take(n)) {
+            SessionFetch::KeyReturned => true,
+            SessionFetch::NotInBackup { at_ms } => steps[i].time() <= at_ms,
+            SessionFetch::InFlight { kept: KeptAnswer::KeyReturned } => true,
+            SessionFetch::InFlight { kept: KeptAnswer::NotInBackup { at_ms } } => steps[i].time()
+                <= at_ms,
+            _ => false,
+        },
+    decreases n - i,
+{
+    // One step unfolded: the record before step `n - 1`, then that step.
+    assert(steps.take(n).drop_last() =~= steps.take(n - 1));
+    if n > i + 1 {
+        lemma_no_key_stands_from(steps, i, n - 1);
+    }
 }
 
 /// KS-42 over a run (D773: "once the backup returned a key, no message asks
@@ -5260,6 +5335,28 @@ pub proof fn lemma_ks42_no_own_row_asks_after_a_key_came(steps: Seq<SessionStep>
     ensures
         !own_row_fetches_at(steps, j),
 {
+    lemma_a_key_stands_from(steps, i, j);
+}
+
+/// After step `i` of a run told that the backup returned a key, and before
+/// step `n`, the record is a key returned, or a fetch that keeps one.
+proof fn lemma_a_key_stands_from(steps: Seq<SessionStep>, i: int, n: int)
+    requires
+        0 <= i < n <= steps.len(),
+        fetch_ends_at(steps, i, FetchOutcome::KeyReturned),
+    ensures
+        ({
+            let record = spec_session_after(steps.take(n));
+            record is KeyReturned || record == (SessionFetch::InFlight {
+                kept: KeptAnswer::KeyReturned,
+            })
+        }),
+    decreases n - i,
+{
+    assert(steps.take(n).drop_last() =~= steps.take(n - 1));
+    if n > i + 1 {
+        lemma_a_key_stands_from(steps, i, n - 1);
+    }
 }
 
 /// KS-26. Token integrity: under the facts a permit was issued under, its
@@ -5613,6 +5710,10 @@ pub proof fn lemma_ks30_cases(e: Seq<char>, other: Seq<char>)
             &&& seen_after(run) == seq![other, e]
         }),
 {
+    // Each run is two sights and the empty run before them. Without this the
+    // solver unfolds the second only by luck, as other lemmas of the module
+    // come and go.
+    reveal_with_fuel(seen_after, 3);
     let ms = OwnDecryption::Failed(UtdReason::MissingSession);
     let ot = OwnDecryption::Failed(UtdReason::Other);
     lemma_two_sights((e, OwnDecryption::Unknown), (e, ms));

@@ -1795,10 +1795,10 @@ What M6 built is under Done. What is left of the rules in
   [verification.md](docs/verification.md#3-key-pool-policy)). Problem:
   under `encryption.backup_download = once-and-per-message` each new
   message of a session the backup lacks asks the homeserver again, and a
-  message has one turn a run. The specification is frozen (2026-12-26,
-  ledger entry "Key-pool policy (the hour's rest and the request by
-  hand), not verified"). Left:
-  - the bodies and the proofs;
+  message has one turn a run. The specification is frozen and its bodies
+  are written and proved (2026-12-26, ledger entries "Key-pool policy
+  (the hour's rest and the request by hand)", not verified and
+  verified). Left:
   - the shell, `Fetches` and `sight` in `kyubi-matrix/src/key_pool.rs`:
     the steady clock, a later sight of a row held asked with the reason
     the client already holds, and the named action for the request by
