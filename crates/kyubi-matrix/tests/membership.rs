@@ -15,14 +15,18 @@ use kyubi_core::person::Cause;
 use kyubi_matrix::account::SendTo;
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::crypto::watch_identities;
+use kyubi_matrix::account::links::join_listed;
 use kyubi_matrix::account::members;
 use kyubi_matrix::account::membership::{
     ChangeMembership, InCommon, MembershipAsk, MembershipChange, MembershipError,
     MembershipOutcome, invitation, membership_reply, run, shown, shown_name,
 };
+use kyubi_matrix::account::moderation::{Failure, Stop, Way, stopper};
 use kyubi_matrix::account::person::{People, PersonCommand, PersonEvent, PersonIn, Verified};
+use kyubi_matrix::account::read_only::ReadOnly;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::reason::Reason;
+use kyubi_matrix::storage::AcctId;
 use matrix_sdk::ruma::events::AnyStrippedStateEvent;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
@@ -31,8 +35,7 @@ use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
-use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
 use matrix_sdk::{Client, RoomState};
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, KnockedRoomBuilder, LeftRoomBuilder};
@@ -114,6 +117,7 @@ async fn ask_why(
         room: keys.room(id(room)),
         ask,
         confirmed,
+        stop: None,
         reason: why.and_then(Reason::given),
         done,
     };
@@ -456,8 +460,8 @@ async fn declining_follows_no_predecessor() {
 #[tokio::test]
 async fn a_room_is_asked_to_be_forgotten_once() {
     let (server, client) = account().await;
-    let forget = Mock::given(method("POST"))
-        .and(path_regex("/forget$"))
+    let forget = Mock::given(matchers::method("POST"))
+        .and(matchers::path_regex("/forget$"))
         .respond_with(ResponseTemplate::new(500));
     forget.expect(1).mount(server.server()).await;
     let keys = Keys::default();
@@ -563,23 +567,22 @@ async fn a_question_says_that_the_members_are_unknown() {
 }
 
 /// A joined room is left alone where its creator named another room the
-/// account is in as its predecessor, and where the client holds no create
-/// event that could say.
+/// account is in as its predecessor, or the room itself, and where the client
+/// holds no create event that could say.
 #[tokio::test]
 async fn leaving_follows_no_predecessor() {
-    for names_one in [true, false] {
+    for predecessor in [Some(PRIVATE), Some(ROOM), None] {
         let (server, client) = account().await;
         let keys = Keys::default();
         joined(&server, &client, PRIVATE, |f, room| {
             room.add_state_event(f.create(ada(), RoomVersionId::V10))
         })
         .await;
-        joined(&server, &client, ROOM, |f, room| {
-            if names_one {
-                room.add_state_event(f.create(ada(), RoomVersionId::V10).predecessor(id(PRIVATE)))
-            } else {
-                room
+        joined(&server, &client, ROOM, |f, room| match predecessor {
+            Some(before) => {
+                room.add_state_event(f.create(ada(), RoomVersionId::V10).predecessor(id(before)))
             }
+            None => room,
         })
         .await;
         assert_eq!(
@@ -807,4 +810,166 @@ async fn a_request_to_join_is_withdrawn() {
         ask(&client, &keys, PRIVATE, MembershipAsk::Leave, true).await,
         Err(MembershipError::UnknownRoom)
     );
+}
+
+/// Answers the first request with a pause and the rest with `body`.
+async fn pauses_once(server: &MatrixMockServer, method: &str, path: &str, body: Value) {
+    let limit = ResponseTemplate::new(429).set_body_json(json!({
+        "errcode": "M_LIMIT_EXCEEDED", "error": "slow down", "retry_after_ms": 1,
+    }));
+    for (answer, times) in [
+        (limit, Some(1)),
+        (ResponseTemplate::new(200).set_body_json(body), None),
+    ] {
+        let mock = Mock::given(matchers::method(method))
+            .and(matchers::path_regex(path))
+            .respond_with(answer);
+        match times {
+            Some(times) => mock.up_to_n_times(times),
+            None => mock,
+        }
+        .mount(server.server())
+        .await;
+    }
+}
+
+/// A room left as one of a list (D681) is left with the one request, sent
+/// again after the pause the homeserver wants, of which the view hears; and
+/// not at all once the user has cancelled.
+#[tokio::test]
+async fn a_room_of_a_list_is_left_in_turn() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let keys = Keys::default();
+    joined(&server, &client, ROOM, |f, room| {
+        room.add_state_event(f.create(ada(), RoomVersionId::V10))
+    })
+    .await;
+    pauses_once(&server, "POST", "/leave$", json!({})).await;
+    let (mut stopper, stop) = stopper();
+    let mut ways = stopper.ways().expect("asked for once");
+    let leave = async |stop: Stop| {
+        let (done, answer) = membership_reply();
+        let command = ChangeMembership {
+            room: keys.room(id(ROOM)),
+            ask: MembershipAsk::Leave,
+            confirmed: true,
+            reason: Reason::given("spam"),
+            stop: Some(stop),
+            done,
+        };
+        run(&client, &keys, command, |_| {}).await;
+        answer.await.expect("an answer")
+    };
+    assert_eq!(leave(stop.step(3)).await, Ok(MembershipChange::Left));
+    for way in [Way::Out, Way::PutOff, Way::Out] {
+        assert_eq!(ways.recv().await, Some((3, way)));
+    }
+    // Without waiting for a sync, which need not tell of it (B752).
+    let room = client.get_room(id(ROOM)).expect("known");
+    assert_eq!(room.state(), RoomState::Left);
+    let before = sent(&server).await;
+    assert_eq!(before, [request("leave", ROOM), request("leave", ROOM)]);
+    let bodies = server.server().received_requests().await.expect("kept");
+    let mut bodies = bodies.iter().filter(|r| r.url.path().ends_with("/leave"));
+    assert!(bodies.all(|r| {
+        r.body_json::<Value>()
+            .is_ok_and(|b| b == json!({ "reason": "spam" }))
+    }));
+    stopper.stop();
+    assert_eq!(leave(stop).await, Err(MembershipError::Stopped));
+    assert_eq!(sent(&server).await, before);
+}
+
+/// So is a room joined by its address, over the servers named for it.
+#[tokio::test]
+async fn a_room_of_a_list_is_joined_in_turn() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let keys = Keys::default();
+    let gate = ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None);
+    pauses_once(&server, "POST", "/join/", json!({ "room_id": ROOM })).await;
+    let (mut stopper, stop) = stopper();
+    let mut ways = stopper.ways().expect("asked for once");
+    let href = "https://matrix.to/#/!room:a.example?via=b.example";
+    let why = Reason::given("hello");
+    assert_eq!(
+        join_listed(&client, &keys, &gate, href, why.as_ref(), &stop).await,
+        Ok(())
+    );
+    for way in [Way::Out, Way::PutOff, Way::Out] {
+        assert_eq!(ways.recv().await, Some((0, way)));
+    }
+    let requests = server.server().received_requests().await.expect("kept");
+    let joins: Vec<_> = requests
+        .iter()
+        .filter(|request| request.url.path().contains("/join/"))
+        .collect();
+    assert_eq!(joins.len(), 2);
+    assert!(
+        joins
+            .iter()
+            .all(|r| r.url.query().is_some_and(|q| q.contains("b.example")))
+    );
+    // The reason goes with each try.
+    let body =
+        |r: &matrix_sdk::test_utils::wiremock::Request| r.body_json::<Value>().expect("JSON");
+    assert!(
+        joins
+            .iter()
+            .all(|r| body(r) == json!({ "reason": "hello" }))
+    );
+    let nowhere = "https://matrix.to/#/@ada:a.example";
+    assert_eq!(
+        join_listed(&client, &keys, &gate, nowhere, None, &stop).await,
+        Err(Failure::UnknownRoom)
+    );
+
+    // An invitation is taken up whole or not at all, and there is no join to
+    // say why for where the account is in the room.
+    server
+        .sync_room(&client, InvitedRoomBuilder::new(id(ROOM)))
+        .await;
+    let again = join_listed(&client, &keys, &gate, href, why.as_ref(), &stop).await;
+    assert_eq!(again, Err(Failure::ReasonForInvitation));
+    // Also where the link names it by an address, which only the homeserver
+    // can tell (B690).
+    let alias = server.mock_room_directory_resolve_alias();
+    alias.ok(ROOM, Vec::new()).mount().await;
+    let named = "https://matrix.to/#/#garden:a.example";
+    let again = join_listed(&client, &keys, &gate, named, why.as_ref(), &stop).await;
+    assert_eq!(again, Err(Failure::ReasonForInvitation));
+    server
+        .sync_room(&client, JoinedRoomBuilder::new(id(ROOM)))
+        .await;
+    let again = join_listed(&client, &keys, &gate, href, why.as_ref(), &stop).await;
+    assert_eq!(again, Err(Failure::ReasonForJoined));
+    let again = join_listed(&client, &keys, &gate, href, None, &stop).await;
+    assert_eq!(again, Ok(()));
+    assert_eq!(ways.try_recv().ok(), None);
+}
+
+/// An address nobody answers for is no join that may have been made, and an
+/// invitation whose join got no answer is one.
+#[tokio::test]
+async fn a_join_is_unclear_only_once_it_was_sent() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let keys = Keys::default();
+    let gate = ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None);
+    server
+        .sync_room(&client, InvitedRoomBuilder::new(id(ROOM)))
+        .await;
+    Mock::given(matchers::path_regex("/directory/room/|/join"))
+        .respond_with(ResponseTemplate::new(502))
+        .mount(server.server())
+        .await;
+    for (href, failure) in [
+        ("https://matrix.to/#/%23nowhere:a.example", Failure::Refused),
+        ("https://matrix.to/#/!room:a.example", Failure::Unclear),
+    ] {
+        let (_steers, stop) = stopper();
+        let joined = join_listed(&client, &keys, &gate, href, None, &stop).await;
+        assert_eq!(joined, Err(failure), "{href}");
+    }
 }

@@ -5,8 +5,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Upstream's code but for one line, which upstream's own checks are for (D1095).
-exclude = ["crates/matrix-sdk-base"]
+# Vendored copies that no check of the workspace builds by themselves:
+# matrix-sdk-base is upstream's code but for one line, which upstream's own
+# checks are for (D1095); the tests of matrix-sdk-crypto need files and crates
+# that its copy does not bring (D444). Each is built as a dependency alone.
+exclude = ["crates/matrix-sdk-base", "crates/matrix-sdk-crypto"]
 # Only shipping crates. The dev-only crates (kyubi-automation,
 # kyubi-automation-proto, kyubi-ctl, kyubi-e2e-peer, kyubi-e2e) are built
 # with --workspace or -p, never by a bare `cargo build`.
@@ -14,6 +17,7 @@ default-members = [
   "crates/gpui_tokio",
   "crates/kyubi",
   "crates/kyubi-core",
+  "crates/kyubi-decoder",
   "crates/kyubi-feature-api",
   "crates/kyubi-feature-broadcast",
   "crates/kyubi-feature-pins",
@@ -43,6 +47,7 @@ gpui_tokio = { path = "crates/gpui_tokio" }
 kyubi-automation = { path = "crates/kyubi-automation" }
 kyubi-automation-proto = { path = "crates/kyubi-automation-proto" }
 kyubi-core = { path = "crates/kyubi-core" }
+kyubi-decoder = { path = "crates/kyubi-decoder" }
 kyubi-e2e-peer = { path = "crates/kyubi-e2e-peer" }
 kyubi-feature-api = { path = "crates/kyubi-feature-api" }
 kyubi-feature-broadcast = { path = "crates/kyubi-feature-broadcast" }
@@ -253,6 +258,8 @@ x11rb = "0.13.2"
 libsqlite3-sys = { path = "crates/libsqlite3-sys" }
 # Reads no encrypted room state by itself; Kyubi does (D1095).
 matrix-sdk-base = { path = "crates/matrix-sdk-base" }
+# A blocked device gets no key, whatever `encryption.send_to` is (D444).
+matrix-sdk-crypto = { path = "crates/matrix-sdk-crypto" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
@@ -353,8 +360,20 @@ resvg = { opt-level = 3 }
 # Stretching a passphrase takes many seconds without it.
 argon2 = { opt-level = 3 }
 blake2 = { opt-level = 3 }
+# The keys of an encrypted test's devices take ten seconds without it (D444).
+curve25519-dalek = { opt-level = 3 }
 # SQLite, which encrypts every page (D630).
 libsqlite3-sys = { opt-level = 3 }
+# The decoding process has only so much time for a picture (D850), and a
+# photo of 50 megapixels takes minutes without these.
+fdeflate = { opt-level = 3 }
+image = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+kyubi-media = { opt-level = 3 }
+moxcms = { opt-level = 3 }
+png = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).
 gpui = { opt-level = 1 }
 gpui-base = { opt-level = 1 }

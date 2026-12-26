@@ -109,11 +109,15 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
+The decoding process (component 153) is `kyubi-core`'s `decoding`.
+
 Text files (component 124) are `text_file`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
+
+Quick reactions (component 165) are `quick_reactions`'s.
 
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
@@ -259,6 +263,13 @@ From
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **Background tasks** (component 138) are the module `tasks`, and their
+  properties are `BT-`. They decide whether another ban goes out after a
+  cancel, so they are on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, what is sent after a
+  pause, a cancel or a restart, what is asked about again, and what is
+  written to the session file.
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
@@ -279,9 +290,11 @@ From
   151).
 - **`ES-`** is the prefix of encrypted room state (component 185).
 - **`VI-`** is the prefix of Vim keys (component 123).
+- **`QR-`** is the prefix of quick reactions (component 165).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
+- **`DC-`** is the prefix of the decoding process (component 153).
 - **`TF-`** is the prefix of text files (component 124).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
@@ -341,11 +354,14 @@ edit of a space's children), `LeavePermit` (leaving one room, one way),
 of a room's settings), `LevelsPermit` (one edit of its power levels),
 `AclPermit` (one server access list for one room), `RevealPermit`
 (something the automation endpoint shows in clear), `ReplacePermit` (the
-rename of an encrypted copy over its database) and `Authorized` (a SOCKS
-connection). Each has private fields, no public constructor other than
-its verified decision function and no `Clone`, and the shell's effect
-function takes it by value. The core cannot make the shell ask for a
-token, so a shell integration test checks each effect path
+rename of an encrypted copy over its database), `DecodePermit` (one
+received file for one decoding process), `Request` (that file, as the
+process is asked for it), `Again` (the second request for a file) and
+`Authorized` (a SOCKS connection). Each has private fields, no public
+constructor other than its verified decision function and no `Clone`,
+and the shell's effect function takes it by value. The core cannot make
+the shell ask for a token, so a shell integration test checks each
+effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1699,6 +1715,35 @@ Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
 to one `-L dependency=`.
 ```
 
+### Findings of 2026-12-25, quick reactions
+
+Found by the verus-prover's run on QR-1 to QR-10, at the pinned release;
+the ledger entry is "Quick reactions, verified".
+
+- **A guard on a `match` over an indexed place panics Verus.**
+  `match list[i] { Some(key) if key > 3 => .. }` stops it with
+  "assertion failed: stms0.len() == 0" (`vir/src/ast_to_sst.rs`, line
+  3928), and so does `matches!(list[i], Some(key) if ..)`, whatever the
+  guard is. In a crate's focused run only "could not compile" shows. A
+  `match` on a local that holds the item verifies.
+- **A clause whose own triggers stand only inside a nested `exists` is
+  not found from an equal `forall`.** `spec_left` and `spec_counts` say
+  "for all `a < b` there are `x < y` with `all[x] == r[a]` and
+  `all[y] == r[b]`". In the negated goal `r[a]` and `r[b]` occur only
+  under the inner quantifier, so no ground term matches the triggers of
+  an `assert forall` in the same words, and it fails although proved.
+  What worked: a specification function from a place in `r` to its place
+  in `all`, one fact for each place, one fact that the function keeps
+  the order, and two ground terms of `all` to begin with, those of the
+  first and the last place of `r` (`lemma_filter_is_left`,
+  `lemma_places_are_counts`).
+- **A trim can leave a proof that holds by luck.** After a trim that
+  kept only what a function's own run needed, the module verified three
+  times, and a lemma ran out of its budget as soon as an unrelated
+  function changed. Runs with `--smt-option smt.random_seed=<n>` and a
+  look at the rlimit units before and after a removal are cheap; put a
+  hint back whose removal multiplies the cost.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
@@ -1800,23 +1845,25 @@ that every other statement named. What that means in kyubi:
   previews), 86 (copied text: a masked spoiler is never copied as text),
   111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
   a person, PV-18 to PV-22, which other accounts are looked through and
-  what each asks, and PV-8 to PV-12 and PV-16, which devices are said to
-  read), 92 (profiles: PF-1, what launch connects, and PF-15, capture
-  during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
-  AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
-  login page and a proxy's address, and AA-11, when OAuth may be used),
-  95 (joining and leaving a room), 115 (moderation) and 96 (what a
-  re-encoded picture is written with) and 102 (wrong-account guards) and
-  114 (the command language: CL-8, what is refused before a command
-  acts, CL-18, whom a pattern names, and CL-22, whom a word names), 121
-  (editing an account: AE-1 to AE-3, with which policy an account starts
-  again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
-  when a request that cannot be undone is sent and what is said of its
-  end), 130 (encrypted databases: DB-1 to DB-6), 144 (asking to join:
-  KN-2 to KN-4, when a request is sent and with which reason, and KN-6,
-  who is told of one) and 136 (the lock: LK-1) and 137 (log files: LE-1
-  to LE-6). A new component that decides what leaves the machine, what
-  is shown in clear, or what is kept secret joins the list.
+  what each asks, PV-8 to PV-12 and PV-16, which devices are said to
+  read, and PV-30 to PV-36 and PV-38, which device is blocked, by which
+  accounts, and what each asks for it), 92 (profiles: PF-1, what launch
+  connects, and PF-15, capture during a switch), 106 (identity reset),
+  98 (adding an account: AA-1 to AA-3, what an add undoes and leaves on
+  the server, AA-7 to AA-9, the login page and a proxy's address, and
+  AA-11, when OAuth may be used), 95 (joining and leaving a room), 115
+  (moderation) and 96 (what a re-encoded picture is written with) and
+  102 (wrong-account guards) and 114 (the command language: CL-8, what
+  is refused before a command acts, CL-18, whom a pattern names, and
+  CL-22, whom a word names), 121 (editing an account: AE-1 to AE-3, with
+  which policy an account starts again, AE-4 to AE-6, which devices are
+  signed out, and AE-8 to AE-12, when a request that cannot be undone is
+  sent and what is said of its end), 130 (encrypted databases: DB-1 to
+  DB-6), 144 (asking to join: KN-2 to KN-4, when a request is sent and
+  with which reason, and KN-6, who is told of one) and 136 (the lock:
+  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
@@ -1837,6 +1884,10 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
+
+Component 153 (the decoding process) is on it too: DC-1, which process
+may be given a received file, DC-3, what may be asked of it, and DC-4
+and DC-5, which of its answers are believed.
 
 ### Checking a spec by mutating it
 

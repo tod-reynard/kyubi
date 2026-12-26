@@ -55,7 +55,7 @@ use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::encrypted_state::{self, StateMarks, room_topic, set_name};
 use super::moderation::{
     Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, newest, once,
-    patiently, room_of, state, stopper, write_state,
+    patiently, room_of, state, stopper, unread, write_state,
 };
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey};
@@ -852,6 +852,7 @@ async fn listed(client: &Client, room: &Room, stop: &mut Stop) -> Result<bool, F
         }
     })
     .await
+    .map_err(unread)
 }
 
 /// The room's server access list as the homeserver holds it.
@@ -1396,13 +1397,13 @@ impl Change<'_> {
             // try once.
             Edit::Encrypt => {
                 let sent = tries
-                    .stop
-                    .within(ENCRYPT_WAITS, self.room.enable_encryption())
+                    .sdk(ENCRYPT_WAITS, Box::pin(self.room.enable_encryption()))
                     .await
                     .map_err(EditAnswer::Failed)?;
                 match sent {
-                    Ok(()) => Ok(Sent::Got(EditAnswer::Done)),
-                    Err(error) => Err(EditAnswer::Failed(failure(&error))),
+                    Sent::Got(Ok(())) => Ok(Sent::Got(EditAnswer::Done)),
+                    Sent::Got(Err(error)) => Err(EditAnswer::Failed(failure(&error))),
+                    Sent::Paused => Ok(Sent::Paused),
                 }
             }
             Edit::Listed(listed) => made(list(self.client, self.room, listed, tries).await),
@@ -1502,7 +1503,7 @@ async fn list(
     let request = set_room_visibility::v3::Request::new(room.room_id().to_owned(), visibility);
     let request = client.send(request).with_request_config(once());
     tries
-        .send(async move { request.await.map(|_done| ()).map_err(Into::into) })
+        .act(async move { request.await.map(|_done| ()).map_err(Into::into) })
         .await
 }
 
@@ -1516,6 +1517,13 @@ async fn once_made(
     dry: bool,
     tries: &mut Tries,
 ) -> Made {
+    // What is read and what is written go in one turn, so that no other
+    // change of this account's is written over.
+    let _kept = if dry {
+        None
+    } else {
+        Some(tries.stop.keep().await.map_err(EditAnswer::Failed)?)
+    };
     read_only
         .check_room(ROOM_CHANGE, change.room)
         .await
@@ -1550,9 +1558,9 @@ async fn one(
     read_only: &ReadOnly,
     change: &RoomChange,
     dry: bool,
-    stop: &Stop,
+    (stop, at): (&Stop, usize),
 ) -> EditAnswer {
-    let mut tries = Tries::new(stop);
+    let mut tries = Tries::new(stop, vec![at]);
     loop {
         match once_made(client, keys, read_only, change, dry, &mut tries).await {
             Ok(Sent::Got(answer)) | Err(answer) => return answer,
@@ -1585,7 +1593,7 @@ pub async fn run_edits(
         let answer = if stop.asked() {
             EditAnswer::Failed(Failure::Stopped)
         } else {
-            one(client, keys, read_only, change, dry, &stop).await
+            one(client, keys, read_only, change, dry, (&stop, at)).await
         };
         if !dry {
             log_events::ended!(

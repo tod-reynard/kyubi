@@ -3773,8 +3773,10 @@ document in brackets at the end of an entry is the one that raised it.
   example, so that nothing has to be installed beside it. It should also
   play rare codecs and damaged files. The video is streamed in memory,
   and no part of it is written to disk unencrypted. Seeking to any place
-  without the whole download is wanted if it can be had. The library is
-  not chosen yet; the record that chooses it follows with the work.
+  without the whole download is wanted if it can be had. On 2026-12-25
+  the user chose FFmpeg's libraries over libmpv
+  ([D851](architecture.md#decision-records);
+  [plan](plans/video-playback.md)).
 
 - **Q355. Preview limits.** The largest encrypted file kyubi downloads
   whole to make a preview without a click (when the sender gave no
@@ -5464,7 +5466,10 @@ document in brackets at the end of an entry is the one that raised it.
   `[patch.crates-io]` entry, which needs a D-record). The recommendation
   is (a), and (b) if it takes long: a button that promises to stop a
   device from reading must always do so. [accounts-and-crypto.md,
-  ui-and-keyboard.md]
+  ui-and-keyboard.md] *Answered 2026-12-23 by the owner and
+  [D444](architecture.md#decision-records):* (c), the button is built
+  and matrix-sdk-crypto is patched so that a block holds under every
+  value.
 
 - **Q620. What does kyubi do about poll events it cannot read?** A
   poll's back-fill may meet events that do not decrypt, and one of them
@@ -5823,6 +5828,19 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
 
+- **Q970. Is a screen reader told that something slow is done?** (Raised
+  2026-12-23, while D680 was specified.)
+  [D680](architecture.md#decision-records) says that the end of a listed
+  task is said once. That covers a command on many people, and also an
+  image that took more than five seconds and has loaded, or a file that
+  was fetched. Built so, as D680 proposes since, and changed if answered
+  otherwise: (a) the end of an image, a file or an act on one person is
+  said when it failed, and not when it is done, since the picture, the
+  saved file or the person's new state is then there to be read. Or: (b)
+  both are said. Recommended: (a), so that a page of slow pictures does
+  not talk over what is being read.
+  [verification.md, Background tasks](verification.md#138-background-tasks)
+
 - **Q960. Remembering a choice about long messages where something wins
   over the room.** (Raised 2026-12-23 by the specification of component
   135.) A choice remembered from the question of
@@ -5872,6 +5890,25 @@ document in brackets at the end of an entry is the one that raised it.
   itself; (c) encrypt the file as attachments are, which on 2026-12-26
   no other client would read. Recommended: (a) until other clients agree
   on (c), and keep showing a picture somebody else set.
+
+- **Q1140. Asking a server for a part of a video.** A jump ahead without
+  the whole download needs a `Range` request. Tuwunel 2.1.0 answers it
+  with the whole file (tested 2026-12-25), and Synapse's media code
+  reads no such header (read 2026-12-23), though a content network in
+  front of a server may. The SDK never sends one, so a client that does
+  stands out ([D23](architecture.md#decision-records)), and the server
+  learns where the user jumps. Off, on, or on for the accounts that
+  allow it? Recommended: off in the first version, then a setting for
+  each account. [plans/video-playback.md]
+
+- **Q1141. Where a video plays.** In the media viewer, in its row, or
+  either? Recommended: in the viewer first, in the row later.
+  [plans/video-playback.md]
+
+- **Q1142. Videos over 512 MiB**, the most that is handed to a confined
+  process today. "Save as" only, or played with what has arrived in a
+  temporary file, encrypted with a key that stays in memory?
+  Recommended: "Save as" only at first. [plans/video-playback.md]
 
 ## Settled by a test or prototype
 
