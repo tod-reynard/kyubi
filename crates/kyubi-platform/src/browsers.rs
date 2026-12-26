@@ -305,9 +305,36 @@ pub fn find_browsers() -> Vec<FoundBrowser> {
     {
         found.push(tor);
     }
+    each_once(found)
+}
+
+/// `found` with every browser in it once. A Tor Browser known by its files
+/// takes the place of the entries that only have its name, such as those of
+/// a launcher or a script (D901): two of them would be offered otherwise,
+/// one with a warning that it is not on Tor.
+fn each_once(mut found: Vec<FoundBrowser>) -> Vec<FoundBrowser> {
+    if found.iter().any(FoundBrowser::is_tor) {
+        let system = found
+            .iter()
+            .any(|one| one.system && (one.is_tor() || named_tor_browser(one)));
+        found.retain(|one| one.is_tor() || !named_tor_browser(one));
+        for tor in found.iter_mut().filter(|one| one.is_tor()) {
+            tor.system = system;
+        }
+    }
     let mut seen = std::collections::BTreeSet::new();
     found.retain(|browser| seen.insert(browser.id.clone()));
     found
+}
+
+/// Whether `browser` calls itself Tor Browser, which proves nothing.
+fn named_tor_browser(browser: &FoundBrowser) -> bool {
+    let is = |name: &str| {
+        let letters = name.chars().filter(|c| c.is_ascii_alphabetic());
+        let letters: String = letters.map(|c| c.to_ascii_lowercase()).collect();
+        letters.starts_with("torbrowser")
+    };
+    is(&browser.name) || browser.id.split('.').any(is)
 }
 
 /// The browser whose program is at `path`, which the user named. `None`
@@ -322,8 +349,7 @@ pub fn browser_at(path: &Path) -> Option<FoundBrowser> {
         return None;
     }
     let id = path.to_str()?.to_owned();
-    // The program itself, or the script beside its folder.
-    if let Some(tor) = path.ancestors().skip(1).take(2).find_map(tor_browser) {
+    if let Some(tor) = tor_browser_of(path) {
         return Some(FoundBrowser { id, ..tor });
     }
     let stem = path.file_stem()?.to_str()?;
@@ -356,6 +382,12 @@ fn is_program(path: &Path) -> bool {
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
     }
+}
+
+/// The Tor Browser that `program` starts: the program itself, or the script
+/// beside its folder.
+fn tor_browser_of(program: &Path) -> Option<FoundBrowser> {
+    program.ancestors().skip(1).take(2).find_map(tor_browser)
 }
 
 /// The Tor Browser unpacked in `place`, if there is one: the folder of its
@@ -610,6 +642,33 @@ mod tests {
             Family::Flag("--incognito"),
             "the first name that is known"
         );
+    }
+
+    /// What only has the name of Tor Browser gives way to one known by its
+    /// files, and stays where there is none.
+    #[test]
+    fn one_tor_browser_is_offered() {
+        let named = |id: &str, name: &str, family| FoundBrowser {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            ..browser(family, Vec::new())
+        };
+        let other = || {
+            vec![
+                named("a", "Tor Browser Launcher", Family::Other),
+                named(TOR_BROWSER, "Tor", Family::Other),
+                named("hector", "Hector Browser", Family::Other),
+            ]
+        };
+        let ids = |found: Vec<FoundBrowser>| -> Vec<String> {
+            each_once(found).into_iter().map(|one| one.id).collect()
+        };
+        assert_eq!(ids(other()), ["a", TOR_BROWSER, "hector"]);
+        let mut with = other();
+        with.push(named(TOR_BROWSER, "Tor Browser", Family::Tor));
+        let once = each_once(with);
+        assert!(once.iter().any(FoundBrowser::is_tor));
+        assert_eq!(ids(once), ["hector", TOR_BROWSER]);
     }
 
     #[test]

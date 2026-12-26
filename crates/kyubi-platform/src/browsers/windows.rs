@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
-use super::{Arg, FoundBrowser, IconAt, family, unpacked_in};
+use super::{Arg, FoundBrowser, IconAt, family, is_program, tor_browser_of, unpacked_in};
 
 const CLIENTS: &str = r"Software\Clients\StartMenuInternet";
 const CHOICE: &str =
@@ -25,6 +25,13 @@ fn program(command: &str) -> Option<PathBuf> {
     }
     let end = command.to_ascii_lowercase().find(".exe")? + ".exe".len();
     command.get(..end).map(PathBuf::from)
+}
+
+/// The program a registered command line starts, where there is one. A batch
+/// file is none: the system has a shell read its arguments, the address
+/// among them.
+fn started_by(command: &str) -> Option<PathBuf> {
+    program(command).filter(|program| is_program(program))
 }
 
 /// The file and the number of a `DefaultIcon`.
@@ -63,15 +70,11 @@ pub(super) fn registered() -> Vec<FoundBrowser> {
 
 fn browser(id: String, client: &Key, choice: Option<&str>) -> Option<FoundBrowser> {
     let of = |path: &str, name: &str| client.open(path).and_then(|key| key.get_string(name));
-    let program = program(&of(r"shell\open\command", "").ok()?)?;
+    let program = started_by(&of(r"shell\open\command", "").ok()?)?;
     // Internet Explorer's entry is still there and starts Edge.
     let stem = program.file_stem()?.to_str()?.to_owned();
-    if !program.is_file() || stem.eq_ignore_ascii_case("iexplore") {
+    if stem.eq_ignore_ascii_case("iexplore") {
         return None;
-    }
-    // Tor Browser leaves no entry, but a copy of it could.
-    if let Some(tor) = program.ancestors().nth(2).and_then(super::tor_browser) {
-        return Some(tor);
     }
     let name = client
         .get_string("")
@@ -79,9 +82,14 @@ fn browser(id: String, client: &Key, choice: Option<&str>) -> Option<FoundBrowse
         .filter(|name| !name.is_empty() && !name.starts_with('@'))
         .unwrap_or_else(|| id.clone());
     let handler = of(r"Capabilities\URLAssociations", "https").ok();
+    let system = handler.is_some() && handler.as_deref() == choice;
+    // Tor Browser leaves no entry, but a copy of it could.
+    if let Some(tor) = tor_browser_of(&program) {
+        return Some(FoundBrowser { system, ..tor });
+    }
     Some(FoundBrowser {
         name,
-        system: handler.is_some() && handler.as_deref() == choice,
+        system,
         args: vec![Arg::Private, Arg::Address],
         family: family(&[&stem, &id]),
         icon: Some(
@@ -129,6 +137,23 @@ mod tests {
         ] {
             assert_eq!(program(command), expected.map(PathBuf::from), "{command}");
         }
+    }
+
+    /// An address goes to no batch file, whose arguments a shell reads.
+    #[test]
+    fn only_a_program_is_started() {
+        let folder = std::env::temp_dir().join(format!("kyubi-programs-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let at = |name: &str| {
+            let path = folder.join(name);
+            std::fs::write(&path, "").unwrap();
+            started_by(&format!("\"{}\" -x", path.display())).is_some()
+        };
+        let seen = ["web.exe", "web.bat", "web.cmd", "web"].map(at);
+        let gone = started_by(&format!("\"{}\"", folder.join("gone.exe").display()));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(seen, [true, false, false, false]);
+        assert_eq!(gone, None);
     }
 
     #[test]

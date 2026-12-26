@@ -13343,3 +13343,24 @@ panel sets it by itself.
 Reason: a second setting is one more thing to explain, but it is the
 only place that can say what the user was told. Without it Kyubi would
 ask too often, or open too much.
+
+### D903. On Windows a Tor Browser that Kyubi did not start counts as taking no links (accepted)
+
+D902 has Kyubi start Tor Browser with the link where it cannot tell
+whether the one that runs takes links. On Windows the lock of the
+profile says that a Tor Browser runs, and nothing without administrator
+rights or reading another process says how it was started. Kyubi knows
+only of the one it started itself, by the time the lock was made.
+
+- **The one that Kyubi did not start** counts as taking none, so the
+  link is copied and the panel says so (LB-13). Nearly always the user
+  started it from its shortcut, which has no `--allow-remote`. A second
+  start would then show an "already running" error, and the link would
+  be gone.
+- **What it costs**: whoever starts Tor Browser with that option
+  themselves gets the link by the clipboard all the same.
+- **On Linux** the arguments of the process are read, and on macOS the
+  system hands the link to the application, so both stay as D902 says.
+
+Found by the review of the finished shell (2026-12-26). It takes the
+place of D902's "where Kyubi cannot tell" for Windows alone.

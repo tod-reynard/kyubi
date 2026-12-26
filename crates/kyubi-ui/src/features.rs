@@ -249,6 +249,10 @@ struct AccountGate {
     /// The same settings for the room's threads, where `[thread]` blocks
     /// hold; kept and dropped with `room_settings`.
     thread_settings: HashMap<RoomKey, RoomSettingValues>,
+    /// The rooms of `room_settings` whose values were resolved before a
+    /// setting last changed. An actor that rests or is gone answers late or
+    /// never, so they may be out of date for long.
+    stale: BTreeSet<RoomKey>,
     /// The account-level resolutions: what services follow.
     account: Vec<(ModuleId, Resolution)>,
     /// Each watched room's resolutions: what panels install handlers by.
@@ -538,6 +542,7 @@ impl FeatureState {
                 gate.rooms.remove(&room);
                 gate.room_settings.remove(&room);
                 gate.thread_settings.remove(&room);
+                gate.stale.remove(&room);
                 gate.room.remove(&room);
                 gate.claims.remove(&room);
                 let Some(handle) = handle(index) else {
@@ -681,6 +686,7 @@ impl FeatureState {
                 if gate.keeps_answer(*room) {
                     gate.room_settings.insert(*room, values.clone());
                     gate.thread_settings.insert(*room, in_thread.clone());
+                    gate.stale.remove(room);
                     self.resolve_room(index, handle, *room, cx);
                 }
             }
@@ -721,6 +727,8 @@ impl FeatureState {
     ) {
         for (index, (acct, handle, state)) in accounts.iter().enumerate() {
             self.resolve_account(index, acct, handle, *state, cx);
+            let gate = self.gate(index);
+            gate.stale = gate.room_settings.keys().copied().collect();
             let _sent = handle.command(Command::RefreshRoomSettings);
         }
     }
@@ -791,6 +799,22 @@ impl FeatureState {
     ) -> Option<&serde_json::Value> {
         self.settings_for(index, room, target)
             .and_then(|values| values.get(key))
+    }
+
+    /// [`Self::room_value`] where no setting has changed since it was
+    /// resolved, for what must not go on by a consent that was taken back:
+    /// an account that is paused answers only once it runs again.
+    pub fn current_room_value(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        key: &str,
+    ) -> Option<&serde_json::Value> {
+        let gate = self.accounts.get(index)?;
+        (!gate.stale.contains(&room))
+            .then(|| self.room_value(index, room, target, key))
+            .flatten()
     }
 
     /// Whether [`Self::composer_markdown`] says what `room` of account

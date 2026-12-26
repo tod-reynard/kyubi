@@ -3009,6 +3009,7 @@ impl Workspace {
                 ".{}.row.{}.link.{}",
                 found.at.panel, found.row.0, action.link
             ),
+            pooled: false,
         })
     }
 

@@ -1698,10 +1698,11 @@ links.
   have registered, without starting any and without a request
   ([D901](architecture.md#decision-records)). Kyubi starts the chosen
   one with the address as one argument, never through a shell. Logs and
-  snapshots have neither the address nor a browser's path. The settings
-  file names the browsers in the user's list, a program added by hand
-  with its path; the one used last is kept with the window's layout,
-  which is sealed.
+  snapshots have neither the address nor, but as the value of
+  `links.browsers` in the settings editor, a browser's path. The
+  settings file names the browsers in the user's list, a program added
+  by hand with its path; the one used last is kept with the window's
+  layout, which is sealed.
 - For the page of a browser login
   ([Login without leaving Tor](#login-without-leaving-tor)) and of an
   identity reset, a `tor` or `tor-external` account gets "Copy link"

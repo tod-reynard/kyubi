@@ -5748,7 +5748,12 @@ handling, and stable accessibility IDs.
   (`link::FindBrowsers`). `links.browsers` has their order, which are
   offered and which open a private window; its row in the settings
   editor is a list with a line for each browser, and "Add a browser…"
-  (`link::AddBrowser`) adds a program by its path.
+  (`link::AddBrowser`) adds a program by its path. Where links go to the
+  system's browser and the list has it open private windows, Kyubi
+  starts it itself, since the system can't be asked for one. After a
+  setting has changed, a room's rules count for a link once its account
+  has said what they are now, and until then a link asks: an account
+  that is paused says it when it runs again.
 
   A `magnet:` link waits in the panel of messages as a question that
   offers "Copy link" alone, and `enter` copies. A Matrix link to a room

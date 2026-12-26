@@ -109,6 +109,9 @@ pub(super) struct Followed {
     pub(super) text: Option<String>,
     /// The end of the ID it is drawn under.
     pub(super) drawn: String,
+    /// Whether only another account could read the message when the link was
+    /// followed (D46).
+    pub(super) pooled: bool,
 }
 
 /// Where "Don't ask again" holds.
@@ -153,6 +156,25 @@ impl Default for Rules {
             with: OpenLinksWith::ASK.to_owned(),
             leave: LeaveUnasked::Never,
         }
+    }
+}
+
+/// The rules in the values that `read` gives.
+fn rules_read<'a>(read: impl Fn(&str) -> Option<&'a serde_json::Value>) -> Rules {
+    let with = read(OPEN_WITH).and_then(serde_json::Value::as_str);
+    let leave = read(LEAVE_UNASKED).and_then(|v| serde_json::from_value(v.clone()).ok());
+    with.zip(leave).map_or_default(|(with, leave)| Rules {
+        with: with.to_owned(),
+        leave,
+    })
+}
+
+/// Which of a room's settings count for a message in a thread, or in none.
+const fn lookup(thread: bool) -> LookupFor {
+    if thread {
+        LookupFor::Thread
+    } else {
+        LookupFor::Room
     }
 }
 
@@ -438,10 +460,9 @@ impl Workspace {
                 };
                 match hand_over(&address, &to, cx) {
                     Some(handed) => {
-                        let asked = LinkPanel {
-                            offers: vec![with],
-                            ..self.new_link_panel(from, address, listed, click, window, cx)
-                        };
+                        // Should the browser take no link, the panel offers
+                        // the others too.
+                        let asked = self.new_link_panel(from, address, listed, click, window, cx);
                         self.after_handing(asked, with, None, true, handed, window, cx);
                     }
                     // The connection changed since: the panel says how.
@@ -477,7 +498,13 @@ impl Workspace {
         ask: bool,
         cx: &mut Context<'_, Self>,
     ) -> Click {
-        let rules = self.link_rules(from.account, from.room, from.thread, cx);
+        // Values from before a setting changed count for nothing here: the
+        // consent may just have been taken back.
+        let place = lookup(from.thread);
+        let rules = rules_read(|key| {
+            self.features
+                .current_room_value(from.account, from.room, place, key)
+        });
         let (doubtful, _) = address.map_or_default(|a| a.doubt(from.text.as_deref()));
         let listed = self.link_browsers(cx);
         let last = self.links.last.clone();
@@ -504,8 +531,8 @@ impl Workspace {
     }
 
     /// Whether only another account could read the message the link is in
-    /// (D46). One that is gone meanwhile counts, since nothing says it was
-    /// not.
+    /// (D46): as its row says, or where that is not loaded any more, as it
+    /// said when the link was followed.
     fn is_pooled(&self, from: &Followed) -> bool {
         let Some(row) = from.row else {
             return false;
@@ -515,7 +542,7 @@ impl Workspace {
             .and_then(|panel| self.message_panel(panel));
         at.and_then(|at| self.rows_of(at))
             .and_then(|rows| rows.iter().find(|r| r.key == row))
-            .is_none_or(|row| row.pool.is_some())
+            .map_or(from.pooled, |row| row.pool.is_some())
     }
 
     /// The user's list of browsers.
@@ -624,20 +651,10 @@ impl Workspace {
         cx.default_global::<LinkBrowsers>().listed(&list)
     }
 
-    /// How links open in `room` of `account`.
-    fn link_rules(&self, account: usize, room: RoomKey, thread: bool, _: &App) -> Rules {
-        let place = if thread {
-            LookupFor::Thread
-        } else {
-            LookupFor::Room
-        };
-        let read = |key: &str| self.features.room_value(account, room, place, key);
-        let with = read(OPEN_WITH).and_then(serde_json::Value::as_str);
-        let leave = read(LEAVE_UNASKED).and_then(|v| serde_json::from_value(v.clone()).ok());
-        with.zip(leave).map_or_default(|(with, leave)| Rules {
-            with: with.to_owned(),
-            leave,
-        })
+    /// How links open in `room` of `account`, as was last heard of it.
+    fn link_rules(&self, account: usize, room: RoomKey, thread: bool) -> Rules {
+        let place = lookup(thread);
+        rules_read(|key| self.features.room_value(account, room, place, key))
     }
 
     /// The same for the account outside its rooms, or for the profile.
@@ -956,12 +973,12 @@ impl Workspace {
         from: &Followed,
         what: &Remember,
         opened: Option<String>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let account = self.rules_of(Scope::Account, from.account, cx);
         let profile = self.rules_of(Scope::Profile, from.account, cx);
-        let room = self.link_rules(from.account, from.room, from.thread, cx);
+        let room = self.link_rules(from.account, from.room, from.thread);
         let raised = |rules: &Rules| {
             let had = agreed(rules.leave);
             let now = consent_after(had, what.warned, what.tor);
@@ -987,6 +1004,10 @@ impl Workspace {
             if written.is_ok() {
                 written = write(File::Account(own), OPEN_WITH, with(), cx);
             }
+        }
+        if what.scope != Scope::Room {
+            // Each account reads its rooms' settings again.
+            self.settings_written(window, cx);
         }
         if let Err(why) = written {
             self.status = Some(StatusLine::failed(why));
@@ -1052,12 +1073,12 @@ impl Workspace {
     /// `link::AskAgain`: links of the focused panel's room ask again which
     /// browser opens them. What says otherwise is taken back where it was
     /// said: for the room, else for the account, else for the profile.
-    pub(super) fn link_ask_again(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn link_ask_again(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(at) = self.message_panel(self.layout.focused_panel()) else {
             return self.say("Refused: the focused panel shows no messages", cx);
         };
         let thread = matches!(at.shows, super::focused_row::Shows::Thread(_));
-        let room = self.link_rules(at.account, at.room, thread, cx);
+        let room = self.link_rules(at.account, at.room, thread);
         let ask = OpenLinksWith::ASK;
         if room.with == ask && room.leave == LeaveUnasked::Never {
             return self.say("Refused: links in this room ask already", cx);
@@ -1095,6 +1116,7 @@ impl Workspace {
         };
         let written = write(file.clone(), OPEN_WITH, ask.into(), cx)
             .and_then(|()| write(file, LEAVE_UNASKED, never, cx));
+        self.settings_written(window, cx);
         self.status = Some(match written {
             Ok(()) => says.into(),
             Err(why) => StatusLine::failed(why),
@@ -1104,11 +1126,11 @@ impl Workspace {
 
     /// Whether links of the focused panel's room open without a question,
     /// or some would.
-    pub(super) fn links_open_unasked(&self, cx: &App) -> bool {
+    pub(super) fn links_open_unasked(&self) -> bool {
         self.message_panel(self.layout.focused_panel())
             .is_some_and(|at| {
                 let thread = matches!(at.shows, super::focused_row::Shows::Thread(_));
-                self.link_rules(at.account, at.room, thread, cx) != Rules::default()
+                self.link_rules(at.account, at.room, thread) != Rules::default()
             })
     }
 

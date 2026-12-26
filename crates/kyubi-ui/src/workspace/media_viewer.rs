@@ -281,6 +281,9 @@ pub(crate) struct MediaViewer {
     /// Whether a reaction was sent from here, whose question, if it has one,
     /// the panel under the viewer asks.
     reacted: bool,
+    /// Whether only another account could read the message (D46), as its row
+    /// said when it was last loaded.
+    pub(super) pooled: bool,
     /// What a touchpad has scrolled since the last step of the zoom.
     scrolled: f32,
     pub(super) focus: FocusHandle,
@@ -384,7 +387,9 @@ impl Workspace {
         let workspace = cx.entity();
         let viewer = cx.new(|cx| {
             let watch = cx.observe_in(&workspace, window, |this: &mut MediaViewer, ws, w, cx| {
-                if this.is_gone(ws.read(cx)) {
+                let ws = ws.read(cx);
+                this.pooled = this.is_pooled(ws).unwrap_or(this.pooled);
+                if this.is_gone(ws) {
                     this.close(w, cx);
                 }
             });
@@ -400,6 +405,7 @@ impl Workspace {
                 press: None,
                 pressed: false,
                 reacted: false,
+                pooled: true,
                 scrolled: 0.,
                 focus: cx.focus_handle(),
                 back: window.focused(cx),
@@ -843,6 +849,17 @@ impl MediaViewer {
             cx.notify();
         });
         cx.notify();
+    }
+
+    /// Whether only another account could read the message; none where its
+    /// row is not loaded. A picture of a person view is no message's.
+    fn is_pooled(&self, ws: &Workspace) -> Option<bool> {
+        let Some(key) = self.at.row else {
+            return Some(false);
+        };
+        let (_, _, rows) = ws.message_rows(self.panel)?;
+        let row = rows.iter().find(|row| row.key == key)?;
+        Some(row.pool.is_some())
     }
 
     /// Whether the image is no longer the message's, as after it is deleted

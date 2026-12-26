@@ -13,6 +13,7 @@ use std::ops::Range;
 
 use kyubi_core::egress::LinkFacts;
 use kyubi_core::link_browser::names_another_site;
+use kyubi_core::text_file::{CharShown, char_shown};
 use url::Url;
 
 use super::link_opener::facts;
@@ -74,32 +75,35 @@ impl Address {
     /// Whether it passes for another site's (LB-10), and the site `text`,
     /// what the message shows for the link, names where that is the reason.
     pub(super) fn doubt(&self, text: Option<&str>) -> (bool, Option<String>) {
-        let named = text.and_then(|text| self.named_in(text));
-        let another = |named: &str| names_another_site(Some(named), self.host(), false);
-        let says = named.filter(|named| another(named));
+        let named = text.map_or_default(|text| self.named_in(text));
+        let another = |named: &String| names_another_site(Some(named), self.host(), false);
+        let says = named.into_iter().find(another);
         let doubtful = names_another_site(says.as_deref(), self.host(), self.credentials);
         (doubtful, says)
     }
 
-    /// The host that `text` names: in the first address with a scheme or a
-    /// leading `www.` in it, or where all of it reads as a host or as an
-    /// address without its scheme.
-    fn named_in(&self, text: &str) -> Option<String> {
-        let mut words = text.split_whitespace().map(trimmed);
-        let whole = |word: &&str| {
-            let word = word.to_ascii_lowercase();
-            ["http://", "https://", "www."]
-                .iter()
-                .any(|start| word.starts_with(start))
+    /// The hosts that `text` names: in each address with a scheme or a
+    /// leading `www.`, whatever stands before it, or where there is none and
+    /// the text is one word, in that, if it reads as a host or as an address
+    /// without its scheme. What is not drawn is left out first, so that it
+    /// can hide no address in a text that a reader takes for one.
+    fn named_in(&self, text: &str) -> Vec<String> {
+        let drawn = |c: &char| c.is_whitespace() || char_shown(*c, None) != CharShown::Named;
+        let text: String = text.chars().filter(drawn).collect();
+        let whole: Vec<String> = text.split_whitespace().filter_map(address_in).collect();
+        if !whole.is_empty() {
+            return whole;
+        }
+        let edge = |c: char| !c.is_alphanumeric();
+        let mut words = text.split_whitespace().map(|word| word.trim_matches(edge));
+        let mut words = words.by_ref().filter(|word| !word.is_empty());
+        let (Some(only), None) = (words.next(), words.next()) else {
+            return Vec::new();
         };
-        if let Some(word) = words.clone().find(whole) {
-            return host_of(word);
+        if !reads_as_host(only) || self.names_file(only) {
+            return Vec::new();
         }
-        let only = words.next().filter(|word| !word.is_empty())?;
-        if words.next().is_some() || !reads_as_host(only) || self.names_file(only) {
-            return None;
-        }
-        host_of(only)
+        host_of(only).into_iter().collect()
     }
 
     /// Whether `word` is the name of a file, and not of a site, going by
@@ -132,18 +136,57 @@ const FILE_OR_SITE: [&str; 10] = [
     "ai", "cc", "java", "md", "mov", "pl", "py", "rs", "sh", "zip",
 ];
 
-/// `word` without the brackets and the punctuation around it.
-fn trimmed(word: &str) -> &str {
-    word.trim_matches(|c: char| {
+/// The host of the first address in `word` that begins with a scheme of the
+/// web or with `www.` and can be read. What follows it is part of it, as the
+/// page an archive keeps is.
+fn address_in(word: &str) -> Option<String> {
+    word.char_indices().find_map(|(at, _)| {
+        let rest = word.get(at..)?;
+        let before = word.get(..at)?.chars().next_back();
+        let bare = begins(rest, "www.") && !before.is_some_and(char::is_alphanumeric);
+        (has_scheme(rest) || bare)
+            .then(|| host_of(trimmed(rest)))
+            .flatten()
+    })
+}
+
+/// Whether `text` begins with `start`, in letters of either case.
+fn begins(text: &str, start: &str) -> bool {
+    text.get(..start.len())
+        .is_some_and(|begin| begin.eq_ignore_ascii_case(start))
+}
+
+/// Whether `text` begins with a scheme of the web. The URL library reads one
+/// slash as two, and a backslash as a slash.
+fn has_scheme(text: &str) -> bool {
+    ["http:/", "https:/", "http:\\", "https:\\"]
+        .iter()
+        .any(|start| begins(text, start))
+}
+
+/// `address` without the brackets and the punctuation after it.
+fn trimmed(address: &str) -> &str {
+    address.trim_end_matches(|c: char| {
         matches!(
             c,
-            '(' | ')' | '<' | '>' | '[' | ']' | '{' | '}' | '"' | '\'' | ',' | ';' | ':' | '!'
-        ) || matches!(
-            c,
-            '\u{2018}'..='\u{201f}' | '\u{2026}' | '\u{ab}' | '\u{bb}'
+            '(' | ')'
+                | '<'
+                | '>'
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | '"'
+                | '\''
+                | ','
+                | ';'
+                | ':'
+                | '!'
+                | '.'
+                | '?'
+                | '\u{2018}'..='\u{201f}' | '\u{2026}' | '\u{ab}' | '\u{bb}'
         )
     })
-    .trim_end_matches(['.', '?'])
 }
 
 /// Whether `word` begins as a site's name does, up to its port or path.
@@ -166,7 +209,7 @@ fn reads_as_host(word: &str) -> bool {
 /// library writes it.
 fn host_of(word: &str) -> Option<String> {
     let read = |text: &str| Some(Url::parse(text).ok()?.host_str()?.to_owned());
-    if word.contains("://") {
+    if has_scheme(word) {
         read(word)
     } else {
         read(&format!("https://{word}"))
@@ -240,6 +283,24 @@ mod tests {
             ("the page", None),
             ("see bank.example for more", None),
             ("e.g.", None),
+            // Whatever stands before or in an address, drawn or not.
+            ("\u{1f512}https://bank.example", Some("bank.example")),
+            ("\u{1f512} bank.example", Some("bank.example")),
+            ("\u{2060}https://bank.example", Some("bank.example")),
+            ("https://ba\u{200b}nk.example", Some("bank.example")),
+            ("-https://bank.example/", Some("bank.example")),
+            ("xhttps://bank.example/", Some("bank.example")),
+            ("https:\\\\bank.example", Some("bank.example")),
+            ("http:// https://bank.example", Some("bank.example")),
+            ("https://|https://bank.example", Some("bank.example")),
+            (
+                "https://other.example https://bank.example",
+                Some("bank.example"),
+            ),
+            ("\u{202e}elpmaxe.knab", Some("elpmaxe.knab")),
+            ("https://other.example/https://bank.example", None),
+            ("awww.nice", Some("awww.nice")),
+            ("oh awww.nice", None),
             ("v1.2.3", None),
             ("", None),
         ] {

@@ -592,6 +592,7 @@ impl MediaViewer {
             href,
             text: Some(text),
             drawn: format!("kyubi.media_viewer.link.{}", action.link),
+            pooled: self.pooled,
         };
         let ask = action.ask;
         self.ask(

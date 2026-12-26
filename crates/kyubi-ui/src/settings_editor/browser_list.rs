@@ -6,6 +6,8 @@
 //! to a private window of it. Every press writes the setting, by the action
 //! that `settings::Set` is for any other.
 
+use std::path::Path;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
@@ -19,6 +21,16 @@ use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
 use crate::workspace::{Arranged, browser_icon, link_actions};
+
+/// How a browser that is not on this computer is called: as its entry is, or
+/// where that is a path, which may name the user, by the program alone.
+fn unfound(id: &str) -> String {
+    let path = Path::new(id);
+    let program = path.file_name().filter(|_| path.is_absolute());
+    program
+        .map_or(id.into(), |name| name.to_string_lossy())
+        .into_owned()
+}
 
 /// The value of the setting that has the lines of `all` up to the last that
 /// must be in it: those it had already, and the one at `touched`. What
@@ -217,7 +229,7 @@ fn line(all: &[Arranged], at: usize, p: u64, row: &RowView, t: &Tokens) -> AnyEl
         return div().into_any_element();
     };
     let known = one.known.as_deref();
-    let name = known.map_or_else(|| one.entry.browser.clone(), |known| known.name.clone());
+    let name = known.map_or_else(|| unfound(&one.entry.browser), |known| known.name.clone());
     let parts = Line {
         p,
         base: format!("kyubi.panel.settings.{p}.browser.{at}"),
@@ -265,7 +277,7 @@ fn line(all: &[Arranged], at: usize, p: u64, row: &RowView, t: &Tokens) -> AnyEl
         })
     });
     // An entry with a path is there because the user added it.
-    let own = std::path::Path::new(&one.entry.browser).is_absolute();
+    let own = Path::new(&one.entry.browser).is_absolute();
     let remove = (one.listed && (known.is_none() || own)).then(|| {
         let others = all.iter().enumerate();
         let others = others.filter(|(place, one)| *place != at && one.listed);
@@ -336,7 +348,7 @@ fn line(all: &[Arranged], at: usize, p: u64, row: &RowView, t: &Tokens) -> AnyEl
 mod tests {
     use kyubi_settings::groups::LinkBrowser;
 
-    use super::{Arranged, moved, written};
+    use super::{Arranged, moved, unfound, written};
 
     fn lines(all: &[(&str, bool)]) -> Vec<Arranged> {
         let line = |(name, listed): &(&str, bool)| Arranged {
@@ -368,5 +380,15 @@ mod tests {
         assert_eq!(to(2, false).as_deref(), Some("acb"));
         assert_eq!(to(0, true).as_deref(), Some("ba"));
         assert_eq!(to(3, true), None);
+    }
+
+    /// A path may name the user, and what is drawn reaches labels and
+    /// snapshots.
+    #[test]
+    fn a_browser_that_is_gone_is_called_by_its_file() {
+        let folder = std::env::temp_dir();
+        let path = folder.join("web").to_string_lossy().into_owned();
+        assert_eq!(unfound(&path), "web");
+        assert_eq!(unfound("org.example.Web"), "org.example.Web");
     }
 }

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use super::unpacked_in;
-use super::{Arg, FoundBrowser, IconAt, family};
+use super::{Arg, FoundBrowser, IconAt, family, tor_browser_of};
 
 /// The type whose handlers are browsers.
 const HTTPS: &str = "x-scheme-handler/https";
@@ -221,8 +221,16 @@ fn browsers_in(data: &[PathBuf], config: &[PathBuf], desktops: &str) -> Vec<Foun
                 && entry.try_exec.as_deref().is_none_or(is_there)
                 && let Some((program, args)) = command(&entry.exec)
             {
+                let system = default.as_deref() == Some(id.as_str());
+                // A link to it in a folder of programs is followed.
+                let absolute = program.is_absolute().then_some(&program);
+                let real = absolute.and_then(|program| program.canonicalize().ok());
+                if let Some(tor) = real.as_deref().and_then(tor_browser_of) {
+                    found.push(FoundBrowser { system, ..tor });
+                    continue;
+                }
                 found.push(FoundBrowser {
-                    system: default.as_deref() == Some(id.as_str()),
+                    system,
                     family: family(&names(&program, &id)),
                     icon: entry.icon.and_then(|icon| icon_file(&icon, data)),
                     name: entry.name,
@@ -477,5 +485,61 @@ mod tests {
             Some(IconAt::File(all.join("icons/hicolor/128x128/apps/web.png")))
         );
         assert!(found.first().unwrap().takes_private());
+    }
+
+    /// Tor Browser with an entry of its own is known by its files, through
+    /// a link too, and is offered once beside what only has its name.
+    #[cfg(unix)]
+    #[test]
+    fn a_registered_tor_browser_is_known_by_its_files() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let root = std::env::temp_dir().join(format!("kyubi-tor-entry-{}", std::process::id()));
+        let inside = root.join("opt/tor-browser/Browser");
+        let program = inside.join("start-tor-browser");
+        std::fs::create_dir_all(inside.join("TorBrowser")).unwrap();
+        write(
+            &inside.join("application.ini"),
+            "[App]\nRemotingName=Tor Browser\n",
+        );
+        write(&program, "");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        symlink(&program, root.join("bin/tor")).unwrap();
+        let entries = root.join("data/applications");
+        let started = |name: &str, program: &Path| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nExec={} %u\n\
+                 MimeType=x-scheme-handler/https;\n",
+                program.display()
+            )
+        };
+        write(
+            &entries.join("anon.desktop"),
+            &started("Anon", &root.join("bin/tor")),
+        );
+        write(
+            &entries.join("org.example.torbrowser-launcher.desktop"),
+            &started("Launcher", Path::new("/x/launcher")),
+        );
+        write(
+            &entries.join("tor-browser.desktop"),
+            &started("Tor", Path::new("/x/script")),
+        );
+        write(&entries.join("web.desktop"), &entry("web", ""));
+        write(
+            &root.join("config/mimeapps.list"),
+            "[Default Applications]\nx-scheme-handler/https=tor-browser.desktop;\n",
+        );
+        let found = browsers_in(&[root.join("data")], &[root.join("config")], "");
+        let program = program.canonicalize().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found.len(), 4);
+        let once = super::super::each_once(found);
+        let seen: Vec<_> = once
+            .iter()
+            .map(|b| (b.id.as_str(), b.is_tor(), b.system))
+            .collect();
+        assert_eq!(seen, [("tor-browser", true, true), ("web", false, false)]);
+        assert_eq!(once.first().unwrap().program, program);
     }
 }

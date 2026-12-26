@@ -100,7 +100,8 @@ impl Fake {
 /// One browser, as links and the settings show it.
 pub(crate) struct Known {
     /// The name the settings know it by. It may be a path, which can name
-    /// the user, so it goes into no log and no snapshot.
+    /// the user, so no log has it, and no snapshot but as a value of the
+    /// setting that names it.
     pub(crate) id: String,
     /// Its name for a reader.
     pub(crate) name: String,
@@ -183,6 +184,9 @@ pub(crate) struct LinkBrowsers {
     looked: Option<(Instant, Vec<String>)>,
     /// When Kyubi last started its Tor Browser.
     tor_started: Option<SystemTime>,
+    /// What the next look of a view test waits for.
+    #[cfg(test)]
+    pub(super) wait: Option<futures_channel::oneshot::Receiver<()>>,
 }
 
 impl Global for LinkBrowsers {}
@@ -298,6 +302,15 @@ impl LinkBrowsers {
         self.looked = Some((Instant::now(), seen));
     }
 
+    /// Has the next look of a view test wait, as the first one does.
+    #[cfg(test)]
+    pub(super) fn look_waits(&mut self) -> futures_channel::oneshot::Sender<()> {
+        let (done, wait) = futures_channel::oneshot::channel();
+        self.looked = None;
+        self.wait = Some(wait);
+        done
+    }
+
     /// The browsers of a view test.
     #[cfg(test)]
     pub(super) fn with(found: Vec<Known>) -> Self {
@@ -342,6 +355,16 @@ pub(crate) fn look(list: &[LinkBrowser], again: bool, cx: &mut App) -> Option<Ta
     let browsers = cx.default_global::<LinkBrowsers>();
     if !again && browsers.fresh(list) {
         return None;
+    }
+    #[cfg(test)]
+    if let Some(wait) = browsers.wait.take() {
+        let seen = paths(list);
+        return Some(cx.spawn(async move |cx| {
+            let _ended = wait.await;
+            cx.update_global::<LinkBrowsers, _>(|browsers, _| {
+                browsers.looked = Some((Instant::now(), seen));
+            });
+        }));
     }
     if cfg!(test) {
         // A test has the browsers it gives, never the computer's.

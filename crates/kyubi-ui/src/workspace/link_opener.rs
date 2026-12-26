@@ -317,11 +317,20 @@ pub(super) fn hand_over(address: &Address, to: &Handing<'_>, cx: &mut App) -> Op
     if !may_open(&link, to.target, &browsers, to.warned, to.policy, to.pooled) {
         return None;
     }
-    let Target::Browser(key) = to.target else {
-        cx.open_url(address.as_str());
-        return Some(Task::ready(Handed::Opened { tor_started: false }));
+    let one = match to.target {
+        Target::Browser(key) => to.listed.iter().find(|one| one.key == key)?,
+        Target::System => {
+            // The system opens no private window, so where the user wants
+            // one Kyubi starts the system's browser itself.
+            let own = to.listed.iter().find(|one| one.known.system);
+            let web = matches!(link.scheme.as_str(), "http" | "https");
+            let Some(own) = own.filter(|one| web && one.private && one.known.takes_private) else {
+                cx.open_url(address.as_str());
+                return Some(Task::ready(Handed::Opened { tor_started: false }));
+            };
+            own
+        }
     };
-    let one = to.listed.iter().find(|one| one.key == key)?;
     let (tor, private) = (one.known.tor, one.private);
     let program = one.known.program.clone();
     let started = cx.default_global::<LinkBrowsers>().tor_started();

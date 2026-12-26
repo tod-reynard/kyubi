@@ -6,7 +6,7 @@
 //! what "Don't ask again" writes and `link::AskAgain` takes back, and what
 //! becomes of a link whose browser does not take it.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gpui::{BorrowAppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -89,6 +89,8 @@ type Changes = Arc<Mutex<Vec<(String, Value)>>>;
 struct Changing {
     acct: AcctId,
     changes: Changes,
+    /// How often it was asked for its rooms' settings again.
+    refreshed: Arc<AtomicUsize>,
 }
 
 impl AccountHandle for Changing {
@@ -97,12 +99,18 @@ impl AccountHandle for Changing {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::ChangeRoomSettings { changes, done, .. } = command {
-            if let Ok(mut kept) = self.changes.lock() {
-                let of = |change: RoomChange| (change.key, change.value.unwrap_or_default());
-                kept.extend(changes.into_iter().map(of));
+        match command {
+            Command::ChangeRoomSettings { changes, done, .. } => {
+                if let Ok(mut kept) = self.changes.lock() {
+                    let of = |change: RoomChange| (change.key, change.value.unwrap_or_default());
+                    kept.extend(changes.into_iter().map(of));
+                }
+                let _gone = done.send(Ok(()));
             }
-            let _gone = done.send(Ok(()));
+            Command::RefreshRoomSettings => {
+                self.refreshed.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -117,6 +125,7 @@ struct Test<'a> {
     cx: &'a mut VisualTestContext,
     acct: AcctId,
     changes: Changes,
+    refreshed: Arc<AtomicUsize>,
     browsers: Browsers,
 }
 
@@ -127,10 +136,11 @@ fn test<'a>(cx: &'a mut TestAppContext, name: &str, policy: NetworkPolicy, href:
     settings(cx, name, acct, policy, false);
     // A room's settings are read once modules are there (GT-17).
     cx.update(|cx| crate::features::install(Modules::collect(), cx));
-    let changes = Changes::default();
+    let (changes, refreshed) = (Changes::default(), Arc::default());
     let handle = Arc::new(Changing {
         acct,
         changes: Arc::clone(&changes),
+        refreshed: Arc::clone(&refreshed),
     });
     let (workspace, cx, _) = shown_by(cx, handle, Some(policy), linked_row(5, href));
     let browsers = Browsers::found(cx, true);
@@ -139,6 +149,7 @@ fn test<'a>(cx: &'a mut TestAppContext, name: &str, policy: NetworkPolicy, href:
         cx,
         acct,
         changes,
+        refreshed,
         browsers,
     };
     test.settle();
@@ -245,6 +256,22 @@ impl Test<'_> {
 
     fn changes(&self) -> Vec<(String, Value)> {
         self.changes.lock().expect("held").clone()
+    }
+
+    /// Writes `key` in the settings of the account.
+    fn write(&mut self, target: Target, key: &str, value: Value) {
+        let edit = Edit {
+            target,
+            condition: None,
+            key: key.to_owned(),
+            op: EditOp::Set(value),
+        };
+        self.cx.update(|_, cx| {
+            let written =
+                cx.update_global::<SettingsGlobal, _>(|settings, _| settings.0.write(&edit));
+            written.expect("written");
+        });
+        self.settle();
     }
 
     fn policy(&mut self, policy: NetworkPolicy) {
@@ -381,6 +408,7 @@ fn each_connection_has_its_warning(cx: &mut TestAppContext) {
         let handle = Arc::new(Changing {
             acct,
             changes: Changes::default(),
+            refreshed: Arc::default(),
         });
         let row = linked_row(5, HREF);
         let policy = policy.map(|(policy, _)| policy);
@@ -391,6 +419,7 @@ fn each_connection_has_its_warning(cx: &mut TestAppContext) {
             cx,
             acct,
             changes: Changes::default(),
+            refreshed: Arc::default(),
             browsers,
         };
         t.ask();
@@ -492,6 +521,8 @@ fn a_choice_is_remembered_more_widely(cx: &mut TestAppContext) {
     assert_eq!(t.account_has(LEAVE_UNASKED), json!("proxy"));
     assert_eq!(t.profile_has(OPEN_WITH), json!("ask"));
     assert_eq!(t.changes(), [], "the room had nothing of its own");
+    let refreshed = t.refreshed.load(Ordering::Relaxed);
+    assert!(refreshed > 0, "its rooms are to know (B931)");
 
     t.policy(NetworkPolicy::Direct);
     t.ask();
@@ -619,18 +650,7 @@ fn a_browser_that_does_not_start_is_said(cx: &mut TestAppContext) {
 fn the_list_of_browsers_is_the_users(cx: &mut TestAppContext) {
     let mut t = test(cx, "list", NetworkPolicy::Direct, HREF);
     let write = |t: &mut Test<'_>, list: Value| {
-        let edit = Edit {
-            target: Target::Profile("default".to_owned()),
-            condition: None,
-            key: BROWSERS.to_owned(),
-            op: EditOp::Set(list),
-        };
-        t.cx.update(|_, cx| {
-            let written =
-                cx.update_global::<SettingsGlobal, _>(|settings, _| settings.0.write(&edit));
-            written.expect("written");
-        });
-        t.settle();
+        t.write(Target::Profile("default".to_owned()), BROWSERS, list);
     };
     write(
         &mut t,
@@ -705,4 +725,112 @@ fn the_address_is_the_one_that_was_read(cx: &mut TestAppContext) {
     t.ask();
     t.keys("1");
     assert_eq!(t.browsers.opened()[0], [(HOME.to_owned(), false)]);
+}
+
+/// Consent that was taken back counts no more, also in an account that is
+/// paused and so does not say what its rooms' settings are now (B930).
+#[gpui::test]
+fn consent_taken_back_counts_at_once(cx: &mut TestAppContext) {
+    let mut t = test(cx, "stale", NetworkPolicy::Tor, HREF);
+    let account = || Target::Account(t.acct.to_string());
+    let (with, leave) = (account(), account());
+    t.write(with, OPEN_WITH, json!("wolf"));
+    t.write(leave, LEAVE_UNASKED, json!("tor"));
+    t.room_has("wolf", "tor");
+    t.run(link::AskAgain);
+    assert_eq!(
+        t.status(),
+        "Links in this account ask again which browser opens them."
+    );
+    t.ask();
+    assert!(t.browsers.none_opened());
+    assert_eq!(t.panel().leaves, "tor");
+    t.keys("escape");
+
+    t.room_has("wolf", "tor");
+    t.ask();
+    assert_eq!(t.browsers.opened()[1], page(false), "as the account says");
+}
+
+/// Where the browser set for links takes none, the panel leads to all the
+/// others (B934).
+#[gpui::test]
+fn a_link_that_was_not_taken_can_go_elsewhere(cx: &mut TestAppContext) {
+    let mut t = test(cx, "elsewhere", NetworkPolicy::Tor, HREF);
+    t.browsers.tor.deaf.store(true, Ordering::Relaxed);
+    t.room_has("tor", "never");
+    t.ask();
+    assert!(t.panel().copied);
+    t.keys("backspace");
+    assert_eq!(t.offers().len(), 3);
+    t.keys("1");
+    assert_eq!(t.browsers.opened()[0], page(false));
+}
+
+/// The system's browser opens a private window too where the user wants one,
+/// which the system itself could not have it do (B935).
+#[gpui::test]
+fn the_systems_browser_opens_a_private_window(cx: &mut TestAppContext) {
+    let mut t = test(cx, "system-private", NetworkPolicy::Direct, HREF);
+    let list = json!([{ "browser": "fox", "show": true, "private": true }]);
+    t.write(Target::Profile("default".to_owned()), BROWSERS, list);
+    t.room_has("system", "never");
+    t.ask();
+    assert_eq!(t.browsers.opened()[0], page(true));
+    assert_eq!(t.cx.opened_url(), None);
+}
+
+/// A message that is not loaded any more is not taken for another account's
+/// (B936).
+#[gpui::test]
+fn a_link_opens_after_its_message_left_the_loaded_rows(cx: &mut TestAppContext) {
+    let mut t = test(cx, "left", NetworkPolicy::Direct, HREF);
+    t.ask();
+    super::feed(
+        &t.workspace,
+        t.cx,
+        vec![eyeball_im::VectorDiff::Remove { index: 0 }],
+    );
+    t.settle();
+    t.keys("1");
+    assert_eq!(t.browsers.opened()[0], page(false));
+}
+
+/// A choice for the account holds in the very room it was made in, whatever
+/// that room had of its own.
+#[gpui::test]
+fn a_choice_for_the_account_holds_in_a_room_with_its_own(cx: &mut TestAppContext) {
+    let mut t = test(cx, "own", NetworkPolicy::Proxy, HREF);
+    t.room_has("fox", "never");
+    t.ask();
+    t.keys("a");
+    t.run(link::NextScope);
+    assert_eq!(t.panel().scope, "this account");
+    t.keys("2");
+    assert_eq!(t.account_has(OPEN_WITH), json!("wolf"));
+    assert_eq!(t.account_has(LEAVE_UNASKED), json!("proxy"));
+    assert_eq!(t.changes(), [(OPEN_WITH.to_owned(), json!("wolf"))]);
+}
+
+/// The first link waits until the browsers are known, and is dropped where
+/// the user has gone elsewhere by then.
+#[gpui::test]
+fn the_first_link_waits_for_the_browsers(cx: &mut TestAppContext) {
+    let mut t = test(cx, "first", NetworkPolicy::Direct, HREF);
+    let waits = |t: &mut Test<'_>| {
+        t.cx.update(|_, cx| cx.global_mut::<LinkBrowsers>().look_waits())
+    };
+    for stays in [true, false] {
+        let found = waits(&mut t);
+        t.ask();
+        assert!(t.asked().is_none(), "nothing is known yet");
+        if !stays {
+            t.keys("ctrl-shift-p");
+        }
+        found.send(()).expect("a look waits");
+        t.settle();
+        assert_eq!(t.asked().is_some(), stays);
+        t.keys("escape");
+    }
+    assert!(t.browsers.none_opened());
 }
