@@ -257,6 +257,13 @@ From
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **Background tasks** (component 138) are the module `tasks`, and their
+  properties are `BT-`. They decide whether another ban goes out after a
+  cancel, so they are on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, what is sent after a
+  pause, a cancel or a restart, what is asked about again, and what is
+  written to the session file.
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
