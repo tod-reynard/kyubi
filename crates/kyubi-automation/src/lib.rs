@@ -49,7 +49,8 @@ use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{
-    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, VimSnap, WorkspaceSnap,
+    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, PersonRoomSnap, UnsentSnap, VimSnap,
+    WorkspaceSnap,
 };
 use kyubi_ui::workspace::{CommandSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
@@ -861,10 +862,21 @@ async fn answer(
             // one now; otherwise the PNG can lag the snapshot by an edit.
             let image = cx.update(|cx| rasterize(pixels, window, cx));
             match image {
-                Ok(Ok(image)) => match image.save_with_format(&path, image::ImageFormat::Png) {
-                    Ok(()) => Response::Done,
-                    Err(e) => error(ErrorCode::Failed, &format!("could not write the PNG: {e}")),
-                },
+                Ok(Ok(image)) => {
+                    let mut png = std::io::Cursor::new(Vec::new());
+                    let written = image
+                        .write_to(&mut png, image::ImageFormat::Png)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| {
+                            std::fs::write(&path, png.get_ref()).map_err(|e| e.to_string())
+                        });
+                    match written {
+                        Ok(()) => Response::Done,
+                        Err(e) => {
+                            error(ErrorCode::Failed, &format!("could not write the PNG: {e}"))
+                        }
+                    }
+                }
                 Ok(Err(e)) => error(ErrorCode::Failed, &format!("render_to_image failed: {e}")),
                 Err(_) => error(ErrorCode::Failed, "the window is gone"),
             }
@@ -2082,7 +2094,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             banner,
             verified,
             membership,
-            role,
             profile,
             profile_name,
             status,
@@ -2094,13 +2105,30 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             devices,
             devices_followed,
             devices_asked,
+            names_through,
             rooms,
+            spaces,
             rooms_asked,
+            rooms_note,
             selected,
             chat,
             report,
         } => {
             let text = |text: &Option<String>| text.as_deref().map(|t| shown(t, clear));
+            let shared = |rooms: &[PersonRoomSnap]| -> Vec<PersonRoomSnapshot> {
+                rooms
+                    .iter()
+                    .map(|room| PersonRoomSnapshot {
+                        reference: format!("shared:{}", room.room),
+                        name: shown(&room.name, clear),
+                        account: format!("acct:{}", room.account),
+                        accounts: room.accounts.iter().map(|n| format!("acct:{n}")).collect(),
+                        nick: text(&room.nick),
+                        role: room.role.map(str::to_owned),
+                        power: room.power,
+                    })
+                    .collect()
+            };
             PanelModel::Person {
                 account: format!("acct:{account}"),
                 account_label: shown(account_label, clear),
@@ -2114,7 +2142,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 banner: banner.map(str::to_owned),
                 verified: verified.map(str::to_owned),
                 membership: membership.map(str::to_owned),
-                role: role.map(str::to_owned),
                 profile: profile.map(str::to_owned),
                 profile_name: text(profile_name),
                 status: text(status),
@@ -2133,15 +2160,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     .collect(),
                 devices_followed: *devices_followed,
                 devices_asked: devices_asked.map(str::to_owned),
-                rooms: rooms
-                    .iter()
-                    .map(|room| PersonRoomSnapshot {
-                        reference: format!("room:{}", room.room),
-                        name: shown(&room.name, clear),
-                    })
-                    .collect(),
+                names_through: names_through.map(|n| format!("acct:{n}")),
+                rooms: shared(rooms),
+                spaces: shared(spaces),
                 rooms_asked: rooms_asked.map(str::to_owned),
-                selected: selected.map(|k| format!("room:{k}")),
+                rooms_note: text(rooms_note),
+                selected: selected.map(|k| format!("shared:{k}")),
                 chat: chat.as_ref().map(|c| ChatAskSnapshot {
                     member: format!("user:{}", c.member),
                     text: shown(&c.text, clear),
@@ -3415,6 +3439,15 @@ mod reveal {
             version: None,
         };
         let some = |text: &str| Some(text.to_owned());
+        let shared_room = |name: &str, nick| kyubi_ui::snapshot::PersonRoomSnap {
+            room: 2,
+            name: name.to_owned(),
+            account: 1,
+            accounts: vec![1],
+            nick,
+            role: Some("user"),
+            power: Some(0),
+        };
         let person = ModelSnap::Person {
             account: 1,
             account_label: "first".to_owned(),
@@ -3428,7 +3461,6 @@ mod reveal {
             banner: None,
             verified: None,
             membership: None,
-            role: None,
             profile: Some("answered"),
             profile_name: some("Hana on tour"),
             status: some("Out for tea"),
@@ -3444,11 +3476,11 @@ mod reveal {
             }],
             devices_followed: true,
             devices_asked: None,
-            rooms: vec![kyubi_ui::snapshot::PersonRoomSnap {
-                room: 2,
-                name: "gardening".to_owned(),
-            }],
+            names_through: None,
+            rooms: vec![shared_room("gardening", some("Hana of the garden"))],
+            spaces: vec![shared_room("allotments", None)],
             rooms_asked: None,
+            rooms_note: some("Asking for more rooms"),
             selected: None,
             chat: None,
             report: None,
@@ -3468,6 +3500,9 @@ mod reveal {
                     "09:00",
                     "Kitchen tablet",
                     "gardening",
+                    "Hana of the garden",
+                    "allotments",
+                    "Asking for more rooms",
                     "general",
                 ][..],
             ),

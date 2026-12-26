@@ -4881,6 +4881,7 @@ dependencies = [
  "gpui_platform",
  "gpui_tokio",
  "image",
+ "jiff 1.0.2",
  "kyubi-automation",
  "kyubi-core",
  "kyubi-feature-api",
@@ -4897,11 +4898,13 @@ dependencies = [
  "kyubi-settings",
  "kyubi-ui",
  "miette",
+ "rpassword",
  "serde_json",
  "skrifa 0.44.0",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zbus 5.19.0",
  "zeroize",
 ]
 
@@ -5108,6 +5111,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "html5ever 0.39.0",
+ "image",
  "insta",
  "keyring-core",
  "kyubi-core",
@@ -5180,11 +5184,13 @@ dependencies = [
 name = "kyubi-platform"
 version = "0.0.0"
 dependencies = [
+ "block2 0.6.2",
  "libc",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "windows 0.62.2",
  "windows-registry",
+ "zeroize",
 ]
 
 [[package]]
@@ -5227,6 +5233,7 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "kyubi-core",
+ "kyubi-platform",
  "libsqlite3-sys",
  "rusqlite",
  "thiserror 2.0.21",
@@ -8311,12 +8318,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rsqlite-vfs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a1efe12a1469752d0e6ff5ebec0b6ef4924cc5c4c71046b0ec730040535819d"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

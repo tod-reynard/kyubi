@@ -13,11 +13,15 @@ mod acl;
 mod browsers;
 #[path = "../contrast.rs"]
 mod contrast;
+#[path = "../harden.rs"]
+mod harden;
 #[path = "../instance.rs"]
 mod instance;
 #[path = "../names.rs"]
 mod names;
 #[path = "../received.rs"]
 mod received;
+#[path = "../secret_mem.rs"]
+mod secret_mem;
 #[path = "../spawn.rs"]
 mod spawn;

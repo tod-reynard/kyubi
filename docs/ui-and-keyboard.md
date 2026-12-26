@@ -1582,9 +1582,10 @@ when the choice would show one address to the servers of two profiles
 | Action | Key | What it does |
 |---|---|---|
 | `profile::OpenSwitcher` | `secondary-shift-s`, `space w p`; click the chip | opens the switcher |
-| `profile::Switch {name}` | `enter` or click in the switcher | shows the profile, activating it if needed |
+| `profile::Switch {name, disconnect}` | `enter` or click in the switcher | shows the profile, activating it if needed; `disconnect` names the profiles the user agreed to disconnect for it |
 | `profile::Next` / `profile::Previous` | `secondary-shift-pagedown` / `secondary-shift-pageup`, `space w ]` / `space w [` | shows the next or previous active profile; never activates one |
-| `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent |
+| `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent. For a profile that waits: it is not connected any more |
+| `profile::ConnectNow {name, agreed}` | `ctrl-enter` in the switcher; the button on the row of a profile that waits, and the palette | connects it without the rest of its wait, once the user agreed |
 | `profile::Create` | the switcher's last row, "New profile" | asks for a name, then shows the new profile, empty |
 | `profile::Rename {name, label}` | `f2` in the switcher; the pencil on the row, and the chip's right-click menu | changes the label; nothing on disk moves |
 | `profile::MoveAccount {account, to, new}` | `m` in the account manager; "Move to another profile" in the right-click menu of an account on the rail | asks for the profile, or makes a new one, and moves the account there |
@@ -1596,6 +1597,23 @@ with [Vim keys](#vim-keys), as everywhere.
 When the profile shown is disconnected, the window shows the active
 profile shown most recently before it. With none, or at a launch that
 asks, the list of profiles fills the window and nothing is connected.
+
+**Profiles that never run together**
+([D596](architecture.md#decision-records), `privacy.timing.apart`; built
+2026-12-25, `kyubi-ui` `stage/apart.rs`). Choosing a profile while
+another of its group runs asks in the switcher first: it names the
+profiles that would be disconnected and says how long the wait after
+that is. `enter` or the button agrees, `escape` or "Cancel" changes
+nothing. The profile chosen then waits, first until the other has ended
+and then a random time. Its row says "Waits until the other profile has
+ended" or "Connects in about 12 minutes", and has a button that connects
+it now, which asks and says what that gives away, and one that ends the
+wait. When the time has come the profile connects behind the one that is
+shown, or in the window where none is, and the status line says so. Only
+one profile waits: asking for another ends the first wish, and the
+status line says that too. If the other profile can't be disconnected,
+because something is still being sent, the wait ends and the status line
+gives the reason.
 
 **Moving an account** ([D242](architecture.md#decision-records)). The
 switcher opens as "Move @alice:example.org to", without the profile the
@@ -1614,10 +1632,12 @@ is found.
 **For assistive tools and automation.** The switcher is a `Dialog`,
 `kyubi.switcher`, with the field `kyubi.switcher.query` and a `ListBox`
 whose options are `kyubi.switcher.profile.<n>` and `kyubi.switcher.new`;
-a row's buttons are `kyubi.switcher.rename.<n>` and
-`kyubi.switcher.unload.<n>`, and the chip is `kyubi.bar.profile`. `<n>`
-is the profile's number in this process: no ID and no snapshot has its
-name in it
+a row's buttons are `kyubi.switcher.rename.<n>`,
+`kyubi.switcher.unload.<n>` and, while the profile waits,
+`kyubi.switcher.now.<n>`; the answers of a question are
+`kyubi.switcher.no` and `kyubi.switcher.yes`, and the chip is
+`kyubi.bar.profile`. `<n>` is the profile's number in this process: no
+ID and no snapshot has its name in it
 ([The semantic snapshot](testing-and-automation.md#the-semantic-snapshot)).
 
 ## Views
@@ -1649,7 +1669,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Manage | `Manage` | (account, room) | what a room or a space is set to, from its state, followed through the panel's account ([D471](architecture.md#decision-records)); built 2026-12-22 ([below](#manage-view)) | `kyubi-ui` | no |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
-| Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; built 2026-12-22 ([Profile](#profile), D440, D441) | `kyubi-ui` | yes; opens a room both are in, and the direct chat |
+| Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; the profile's other accounts for the shared rooms and the devices' names; built 2026-12-22 ([Profile](#profile), D440 to D443) | `kyubi-ui` | yes; opens a shared room or space as any account in it, and the direct chat |
 | Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
 | Settings editor | `SettingsEditor` | The window, with a tab for all profiles, its profile and each of the profile's accounts (D660); or one room or space through an account | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
@@ -1825,6 +1845,21 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     Kyubi never goes back by itself.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
+  - *Pause* and *Connect* (`p`, `account::Pause`; `shift-p`,
+    `account::Resume`; [D594](architecture.md#decision-records)).
+    Pausing ends everything of the account that is connected, in its
+    place: its panels keep what they show, each with a strip that says
+    the account is paused and offers "Connect". Nothing is asked first,
+    unless messages wait to be sent or something is just being sent:
+    then the status line says so, and a second press within 30 seconds
+    pauses it all the same. The page says why an account rests: because
+    the user paused it, because its start mode does so
+    ([`accounts.start_mode`](configuration.md)), or because its settings
+    can't be read. One on `on-demand` connects when the user moves into
+    one of its panels, opens one or chooses it in the navigator or a
+    switcher; a window that comes to the front, a notification and the
+    pointer connect nothing. The keys that step along the rail don't
+    either: they pass accounts on their way.
   - *Kyubi's own Tor gave up.* The page of an account that uses it says
     so and has "Restart Tor" (`.restart_tor`, `tor::Restart`), which is
     in the palette then too. The account connects no other way.
@@ -1853,10 +1888,11 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 - **The account's menu** is one menu, for a right click on the account
   in the rail and for a click on it in the status bar: browse its rooms,
-  "New Tor circuit" for an account over Tor, its connection, its
-  devices, verification, mute, then "Edit account", "Move to another
-  profile" where there are profiles, and "Remove from Kyubi…", which
-  asks first. Deactivating is not in it (D540).
+  "Pause" or, while it rests, "Connect", "New Tor circuit" for an
+  account over Tor, its connection, its devices, verification, mute,
+  then "Edit account", "Move to another profile" where there are
+  profiles, and "Remove from Kyubi…", which asks first. Deactivating is
+  not in it (D540).
 
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
@@ -1871,26 +1907,61 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 ### The passphrase window
 
-*Built, 2026-12-23 ([D392](architecture.md#decision-records)).* On a
-system without a keyring a small window of its own comes before the main
-one (`kyubi-ui`'s `unlock.rs`). There is no workspace yet, so it is no
-panel and has no palette. It has three forms, by the core's answer
-(ST-20):
+*Built, 2026-12-23 ([D392, D634](architecture.md#decision-records)).* A
+small window of its own, before the main one, wherever kyubi's keys are
+behind a passphrase or are about to be (`kyubi-ui`'s `unlock.rs`). There
+is no workspace yet, so it is no panel and has no palette. Its forms:
 
 - **Enter your passphrase**, where there is a `keys.enc`: one masked
-  field.
-- **Choose a passphrase**, at the first start: what it is for, that a
-  lost one cannot be recovered, and two masked fields.
+  field, and "I lost my passphrase…" (`unlock::StartOver`), which asks
+  before it puts the locked accounts into a folder of their own.
+- **Choose a passphrase**, at the first start on a system without a
+  keyring (ST-20): what it is for, that a lost one cannot be recovered,
+  and two masked fields.
+- **Protect Kyubi with a passphrase**: the same for an installation
+  whose keys are in the keyring. Once they are in the file it asks for
+  the new passphrase once more, and only when that opened the file are
+  the keys deleted from the keyring.
+- **Change the passphrase**: the old one, and the new one twice.
+- **Keep the keys in the system's keyring**: the passphrase, one last
+  time.
 - **Kyubi cannot open your accounts**, where the accounts are sealed
   under a keyring that did not open: no field, and that nothing was
   changed. Kyubi ends with a failure's exit code once it is closed.
 
-Focus starts in the first field. `enter` in a field (`unlock::Submit`)
-does what the first button does, `tab` goes through fields and buttons,
+Each form that takes a passphrase lists the key files joined to it, by
+their number, with a button to add some and one to forget them. The
+three that move keys can be called off with "Back", which leaves
+everything as it was.
+
+Focus starts in the first field. `enter` in a field, or in a form
+without one (`unlock::Submit`), does what the first button does, `tab`
+goes through fields and buttons, `escape` goes back (`unlock::Back`),
 and `ctrl-q` (`cmd-q`) or the Quit button quits (`unlock::Quit`), as
-closing the window does. A passphrase that will not do, or does not open
-the keys, is said in an `Alert` under the fields, which are then empty
-again. The fields publish no value.
+closing the window does. `secondary-o` adds key files and `alt-o`
+forgets them; with `shift` they do so for the new passphrase; `alt-l` is
+the lost passphrase. A passphrase that will not do, or does not open the
+keys, is said in an `Alert` under the fields, which are then empty
+again. From the fourth wrong one in a row the button waits, up to 30
+seconds, and says so. The fields publish no value.
+
+### Locking
+
+*Built, 2026-12-23 ([D636](architecture.md#decision-records)).*
+`secondary-shift-k`, `space k l`, the palette and the account manager's
+"Lock Kyubi" (`app::Lock`) lock kyubi: its windows close, the accounts
+end, and the [passphrase window](#the-passphrase-window) comes back,
+which says why it is there. Opened again, kyubi has the windows and tabs
+it had. It locks by itself as the settings under `privacy.at_rest` say:
+before the computer sleeps, with the system's screen, or after a time
+without a key, click or pointer movement.
+
+A lock needs a passphrase. Without one the account manager and the
+palette offer "Protect Kyubi with a passphrase" (`passphrase::Set`) in
+its place, and with one "Change the passphrase" (`passphrase::Change`)
+and "Stop asking for the passphrase" (`passphrase::UseKeyring`), which
+moves the keys back to the system's keyring. Each of them starts kyubi
+again, since the keys move while no account runs.
 
 ### The inbox
 
@@ -1944,9 +2015,11 @@ what is left").
 The view `PrivacyDashboard`, titled "Privacy"
 ([D590 to D593](architecture.md#decision-records)). It lists what the
 accounts of the window's profile give away, how serious each thing is,
-who can see it, and the way to the remedy. `space o y`, the palette, the
-new-tab panel and the button in the status bar open it as a tab of the
-centre.
+who can see it, and the way to the remedy. `secondary-shift-y`, the
+palette, the new-tab panel and the shield in the window bar
+(`kyubi.bar.privacy`, D599) open it as a tab of the centre. While a High
+finding is open the shield is drawn as a warning with the number of
+them, and opens the dashboard with those listed.
 
 - **The head** holds the filters by severity, each with its number of
   findings, "Show addresses" and, with several accounts, "Check all" and
@@ -2227,7 +2300,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
 | `secondary-,` | `workspace::OpenSettings`, the window's settings ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
-| `space o y` | open the privacy dashboard, or focus it where it is (`privacy::OpenDashboard`, D590) | yes |
+| `secondary-shift-y`, with Vim keys `space o y` too | open the privacy dashboard, or focus it where it is (`privacy::OpenDashboard`, D590, D598); the chord works in text too | yes |
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
@@ -2262,6 +2335,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
 | `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
 | `secondary-shift-n` | `workspace::NewWindow` | |
+| `secondary-shift-k`, `space k l` | `app::Lock`: lock Kyubi ([Locking](#locking)) | the sequence: yes |
+| `space k s` / `k c` / `k r` | `passphrase::Set` / `Change` / `UseKeyring`: protect Kyubi with a passphrase, change it, or keep the keys in the system's keyring | yes |
 | `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | `app::ZoomIn` / `app::ZoomOut` / `app::ResetZoom`: draw everything larger / smaller / at its usual size, in every preset (built 2026-12-21; [Interface zoom](#interface-zoom)) | |
 | `secondary-q` | `app::Quit` | |
 
@@ -2768,6 +2843,7 @@ the account's page, 2026-12-23.
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
+| `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
 | `j` / `down`, `k` / `up` while `devices` | next / previous device (`account_devices::SelectNext`, `SelectPrev`; `Select {place}` takes one by its place) | yes |
 | `r` / `x` / `shift-x` / `i` while `devices` | rename the selected device (`account_devices::Rename`) / sign it out (`SignOut`) / sign out all but this one (`SignOutOthers`) / show or hide the addresses (`ToggleAddresses`) | yes |
@@ -3483,9 +3559,12 @@ the marked members, or without marks the selected one: `a`
 (`Remove`), `shift-b` (`Ban`), `shift-u` (`Unban`) and `shift-r`
 (`SetRole`). They are in the member's menu and, while somebody is
 marked, on the bar under the list. A menu offers an act where the power
-levels let the account do it to this member. The members of a space are
-opened from its tab's menu (`timeline::OpenSpaceMembers`), and those of
-a selected room by `space o m` in the navigator.
+levels let the account do it to this member. Since 2026-12-23
+*Change role* says the role and the power level somebody has now, and
+where the account may not change it, a line of the menu says it (D443).
+The members of a space are opened from its tab's menu
+(`timeline::OpenSpaceMembers`), and those of a selected room by
+`space o m` in the navigator.
 
 The question before an act is one for the window, drawn at the foot of
 the panel it was asked from, over the composer in a timeline
@@ -3493,17 +3572,18 @@ the panel it was asked from, over the composer in a timeline
 `Acting`). It names the act, the people, the room and the account; lists
 everyone where there is more than one, with why the core refuses some;
 says what the account could not take back; and has the reason, the roles
-to choose from with the power level beside them, and in a space the box
-for its rooms. `y` or `secondary-enter` (`moderate::Confirm`) agrees,
-`n` or `escape` (`moderate::Cancel`) closes it or stops what is under
-way, `r` or `tab` goes to the field, `h` and `l` choose the role, `s` or
-`alt-s` takes the space's rooms in, and `w` or `alt-w`
-(`moderate::WithoutHistory`) goes on with invitations that failed over
-the room's earlier messages without sharing them. `enter` alone agrees
-to nothing. While requests go out it counts them. Afterwards it closes
-if all were done and otherwise stays with why not, and "Try again" for
-those that failed. The snapshot's `acting` names nobody, and a member's
-`marked` says who is marked (automation protocol 50).
+to choose from with the power level beside them, the one they have now
+marked (D443), and in a space the box for its rooms. `y` or
+`secondary-enter` (`moderate::Confirm`) agrees, `n` or `escape`
+(`moderate::Cancel`) closes it or stops what is under way, `r` or `tab`
+goes to the field, `h` and `l` choose the role, `s` or `alt-s` takes the
+space's rooms in, and `w` or `alt-w` (`moderate::WithoutHistory`) goes
+on with invitations that failed over the room's earlier messages without
+sharing them. `enter` alone agrees to nothing. While requests go out it
+counts them. Afterwards it closes if all were done and otherwise stays
+with why not, and "Try again" for those that failed. The snapshot's
+`acting` names nobody, and a member's `marked` says who is marked
+(automation protocol 50).
 
 #### Manage view
 
@@ -3631,9 +3711,10 @@ and copied, and are in no label, accessibility ID or snapshot (D92).
 #### Profile
 
 *Built (2026-12-22):* who somebody is
-([D440, D441](architecture.md#decision-records),
-`workspace/person.rs`, `kyubi-matrix`'s `account/person.rs`; what it
-asks, lists and says is decided by `kyubi-core::person`,
+([D440 to D443](architecture.md#decision-records),
+`workspace/person.rs` and, for what the other accounts of the profile
+add, `workspace/shared_rooms.rs`; `kyubi-matrix`'s `account/person.rs`;
+what it asks, lists and says is decided by `kyubi-core::person`,
 [verification.md §111](verification.md#111-person-panel)). It opens for
 the sender of a message or for a member of a room, with a click on their
 avatar or name, *Show profile* in the menu, `u`, or the palette. It
@@ -3642,20 +3723,36 @@ right of a lone group; `shift-u` and *Show it to the right* always
 split. One person of one room has one view, which another opening
 focuses.
 
-It shows, as the panel's account sees them: the banner; the picture; the
-name in the room, and the profile's own where that differs; the
-pronouns; the user ID, with a button that copies it; the status; the
-biography, as plain text; whether this account has verified them; their
-role in the room; what time it is for them; each of their devices, with
-whether it can read what this account sends and why not; the profile
-fields kyubi does not know, folded; and the rooms both are in. The first
-12 devices and rooms are drawn until the rest is asked for.
+It shows, as the panel's account sees them: the banner; the picture and
+the name of their profile; the pronouns; the user ID, with a button that
+copies it; the status; the biography, as plain text; whether this
+account has verified them; what time it is for them; each of their
+devices, with whether it can read what this account sends and why not;
+and the profile fields kyubi does not know, folded. Where the profile
+has several accounts it names the one that trust and actions go through.
+A line names the room it was opened from only where the person is not in
+it.
 
-Opening it asks the homeserver for the profile and for the rooms both
-are in, and so does *Refresh*. A view that comes back with a saved
-window asks nothing, says so, and offers *Load the profile*. The devices
-are asked for only by *Ask for the devices*, which is there where the
-account does not keep their list up to date by itself (D441).
+Since 2026-12-23 it lists the **rooms you share** and, in a group of
+their own, the **spaces**, those of every account of the profile (D442),
+each once: with a badge for each of your accounts in it where there are
+several, the person's role there, and the name they have only there
+(D443). A role is quiet for an ordinary member and clear for a moderator
+and above; a power level without a name is shown as its number, and the
+exact one is in the tooltip. A press opens the room as the account whose
+badge is outlined, a press on another badge as that one. The first 12
+devices, rooms and spaces are drawn until the rest is asked for. The
+view says while an account still asks, when one failed, and when one is
+offline.
+
+Opening it asks the homeserver for the profile and for the shared rooms,
+and so does *Refresh*. The other accounts ask their own homeservers in
+turns, seconds apart. A view that comes back with a saved window asks
+nothing, says so, and offers *Load the profile*. The devices are asked
+for only by *Ask for the devices*, which is there where the account does
+not keep their list up to date by itself (D441). Names of devices that
+the panel's account was not given come through an account of yours on
+the person's homeserver, if there is one, and the view says which.
 
 | Keys | Action |
 |---|---|
@@ -3667,19 +3764,21 @@ account does not keep their list up to date by itself (D441).
 | `b` | load the banner, where the settings hold it back or it did not load (`person::LoadBanner`); a button in its place does the same |
 | `d` | ask for their devices (`person::CheckDevices`) |
 | `shift-d` / `shift-m` / `i` | show all devices / all shared rooms / the other profile fields, or fold them again (`person::ToggleDevices`, `ToggleRooms`, `ToggleFields`) |
-| `shift-j` / `shift-k`, `shift-down` / `shift-up` | select a room both are in (`person::SelectNextRoom`, `SelectPreviousRoom`) |
-| `enter` | open the selected room (`person::OpenRoom`), as a click on it does |
+| `shift-j` / `shift-k`, `shift-down` / `shift-up` | select a shared room or space (`person::SelectNextRoom`, `SelectPreviousRoom`) |
+| `enter` | open the selected one (`person::OpenRoom`), as a click on it does |
+| `a` | have the selected one open as the next of your accounts in it (`person::NextAccount`); a click on a badge opens it as that account at once |
 | `space r u` | report them to the account's homeserver (`reporting::ReportUser`; reporting module), as the *Report* button does |
 | `j` / `k`, `g g` / `shift-g`, and their other keys | scroll, as in [Room info](#room-info) |
 
 Key context `Navigation Person`, and `Navigation Person chat_asking`
 while it asks about the chat. The snapshot's `person` model (automation
-protocol 51) names the person and the rooms by key and has the texts,
-redacted unless values are asked for. The user ID and the device IDs are
-drawn and copied and are in no label, accessibility ID or snapshot, and
-the snapshot only counts the fields kyubi does not know (D92). A saved
-window names the person by their user ID, in the sealed file alone, as
-it names rooms.
+protocol 51; the accounts, the roles and the spaces since 64) names the
+person by key and the shared rooms by numbers of the window's own, and
+has the texts, redacted unless values are asked for. The user ID and the
+device IDs are drawn and copied and are in no label, accessibility ID or
+snapshot, and the snapshot only counts the fields kyubi does not know
+(D92). A saved window names the person by their user ID, in the sealed
+file alone, as it names rooms.
 
 #### Verification panel
 
@@ -3896,7 +3995,9 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
+| `secondary-shift-k` | everywhere, text too | lock Kyubi (`app::Lock`, [Locking](#locking)) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
+| `secondary-shift-y` | everywhere, text too | open the privacy dashboard (`privacy::OpenDashboard`, D598); in the `standard` preset too |
 | `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
 | `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |
@@ -5665,7 +5766,7 @@ handling, and stable accessibility IDs.
   `program`, `copy`, `join` or `chat`, its text, and for the first two
   what is left behind, whether the address is in doubt, the browsers by
   name with the marked one, and "Don't ask again" (automation protocol
-  72). They never hold the link.
+  73). They never hold the link.
 
 - **Inline images** render only if the setting allows; otherwise their
   `alt` text shows. Any image fetch goes through the account actor.

@@ -109,6 +109,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(account::Connection::default()),
         Box::new(account::NewTorCircuit::default()),
         Box::new(account::ConnectAsBefore::default()),
+        Box::new(account::Pause::default()),
+        Box::new(account::Resume::default()),
         Box::new(super::add_account::actions::Restart),
         Box::new(account::Devices::default()),
         Box::new(account::Deactivate),
