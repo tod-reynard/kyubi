@@ -17,22 +17,25 @@
 //!   Starts may overlap: each result is counted in the one [`Starts`], under a
 //!   lock, in the order they end.
 //! - [`request`] for the [`Request`] of a file, which spends the permit. Only
-//!   that is sent, and the process gets nothing after it.
+//!   that is sent. The process gets no other file, and after this one nothing,
+//!   or, where it is an animation that plays, only which frame of it is wanted
+//!   and how large.
 //! - [`Request::answer_bytes`] with the size an answer names, before a byte of
 //!   its pixels is read or room is made for them. `None` ends the process.
+//!   An animation names its size once, when it is opened. After that kyubi
+//!   says how large a frame is to be, asks here how many bytes that has, and
+//!   reads so many: a frame names no size.
 //! - [`after_unanswered`] when a request ends without a whole answer. It takes
 //!   the request, and its [`Again`] is the only way to a second one
-//!   ([`request_again`]).
-//!
-//! A [`Bound`] is a value of its own, so that one frame of an animation can be
-//! asked for under the same rule as a picture.
+//!   ([`request_again`]). It is not asked for an animation, which keeps its
+//!   last frame and gets no second process.
 use vstd::prelude::*;
 
 verus! {
 
 /// DC-1. The version of the messages between kyubi and the decoding process.
 /// Both programs read it here, and a change of the messages raises it.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// DC-3. The most bytes of a file that are handed over: 512 MiB.
 pub const MOST_FILE_BYTES: u64 = 512 * 1024 * 1024;
@@ -49,8 +52,8 @@ pub const MOST_SHORTER_SIDE: u32 = 2_896;
 /// asked: 256 MiB.
 pub const MOST_PIXEL_BYTES: u64 = 256 * 1024 * 1024;
 
-/// The most processes that work on a file at once. No decision here reads it:
-/// it is the shell's.
+/// The most processes that work on a file at once, beside the animations that
+/// are open already. No decision here reads it: it is the shell's.
 pub const MOST_IN_HAND: u32 = 3;
 
 /// DC-7. The wait after one failed start: a second.
@@ -318,7 +321,7 @@ pub enum Bound {
     /// times as many: an avatar or a sticker.
     Shorter(u32),
     /// Neither side is over so many pixels: a preview, the viewer's picture, or
-    /// one frame of an animation.
+    /// an animation with its frames.
     Longer(u32),
 }
 
@@ -326,7 +329,7 @@ pub enum Bound {
 /// asked for the second time. Only [`request`] and [`request_again`] make one,
 /// and it cannot be copied. The shell sends it once, keeps it while the process
 /// has the file in hand, and gives it to [`after_unanswered`] when no whole
-/// answer came.
+/// answer came to a picture.
 ///
 /// ```compile_fail,E0599
 /// use kyubi_core::decoding::Request;
@@ -408,7 +411,9 @@ impl Request {
     }
 
     /// Decides whether an answer of `width` by `height` pixels fits what was
-    /// asked, and how many bytes of pixels then follow it.
+    /// asked, and how many bytes of pixels then follow it. For an animation it
+    /// is asked with the size the process names, and then with each size kyubi
+    /// wants a frame at.
     ///
     /// - DC-4: it fits exactly when both sides are at least 1 and the bound of
     ///   this request holds, where a side of 0 counts as 1.

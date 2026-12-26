@@ -70315,3 +70315,84 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `keys.enc` the harness wins, which D392 does not say.
 
 - **Human help**: none.
+
+### 2026-12-26, The decoding process, animations, verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  in `kyubi-core::decoding`, and the shell's part of
+  [145. Animated pictures](verification.md#145-animated-pictures).
+  Received animations are now decoded in a process too
+  ([D841](architecture.md#decision-records)), one that stays for as long
+  as its animation plays. No specification function, contract, lemma,
+  signature or body changed, so DC-1 to DC-9 and AM-1 to AM-11 stand as
+  they were proved. What changed:
+  - `PROTOCOL` is 2, since the messages change.
+  - DC-10 in words: after its one file a process gets nothing but which
+    frame of that file is wanted and how large. The types still hold
+    that there is one request for each permit. What else is written to
+    the pipe was and is the shell's.
+  - What the shell is to do, in both sections, and the doc comments.
+
+  The entry of the proof is
+  ["The decoding process, verified"](#2026-12-25-the-decoding-process-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. No prover was
+  needed.
+
+- **Size**: one constant; the rest is comments and prose.
+
+- **Effort**: one session. The module in the crate
+  (`cargo verus focus -p kyubi-core --fwd-verus-args-to roots -- --verify-module decoding`)
+  gives 42 verified and 0 errors before and after the change, in about 3
+  minutes with the build. The six doctests of `decoding` and
+  `scripts/verus-api-check.py` passed. The whole crate's gate was not
+  run, nor the module `animation`, of which only comments changed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: unchanged. DC-10's are the doctests on
+  `DecodePermit`.
+
+- **Mutants**: none added, as no clause changed.
+
+- **Second check**: none yet for component 153: the `TODO.md` item "The
+  tests of the decoding process's decisions". For component 145 it is
+  the item "Animated pictures, component 145".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier looked for a decision that the core
+  lacks and found none.
+  - `Request::answer_bytes` counts the pixels of a frame, asked with the
+    size kyubi chose. `lemma_dc4_a_smaller_answer_fits` says that it
+    gives a number for every size from one pixel up to the opened one.
+  - The planned bound of 3840 pixels for the longer side would have
+    refused a picture of 8000 × 1000, which section 145 says plays. The
+    section now names the largest side that may be asked for, 8192.
+    Beyond that an animation no longer plays, a reading added there.
+  - A request for an animation is not given to `after_unanswered`: a
+    reading added to section 153.
+
+  The verus-auditor has not read the new words, and the owner has not
+  read the clauses of DC-1, DC-3, DC-4 and DC-5, which are unchanged.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that an animation's process gets no second file,
+  that kyubi reads as many bytes as `answer_bytes` says, and when that
+  process is ended: `kyubi-decoder`'s, to be tested there.
+
+- **Notes**: the shell was not finished when this was written, so its
+  part was read from the plan and not from code.

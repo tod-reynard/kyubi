@@ -290,7 +290,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 151 | The badge of the log's button | `kyubi-core::log_badge` | LU-1 to LU-5 | Over any run of records and looks, the badge says exactly how many warnings and errors the log stored since it was last on screen in any window, or since the start of the run, also those the full log has dropped; records of other levels count nothing; a window that shows the log has no badge, and none has one where nothing is unseen; it is loud exactly when an error is among the unseen ([D814](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
+| 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file, and after it nothing but which frame of that file is wanted and how large; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25, DC-10 reworded for animations 2026-12-26 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
@@ -40849,7 +40849,9 @@ proved the same day against that second freeze (ledger entry "Animated
 pictures, verified"). The independent mutation pass
 ([D84](architecture.md#decision-records)) and the property test have not
 run, and the owner has not read AM-10's clauses, which are on the
-high-stakes list.
+high-stakes list. Since 2026-12-26 a received animation is decoded in a
+process of its own ([component 153](#153-the-decoding-process)). That
+changed no function here, only what the shell is to do.
 
 *Sketch (as frozen the second time):*
 
@@ -40879,8 +40881,9 @@ pub fn animated_images(in_room: bool, room: Option<AnimatedImages>,
     account: Option<AnimatedImages>) -> (chosen: AnimatedImages);
 ```
 
-**The caller** is `kyubi-ui`, in the same feature, with the decoder in
-`kyubi-media` for `frame_time` and `admitted`. What the shell is to do:
+**The caller** is `kyubi-ui`, in the same feature, with
+`kyubi-decoder`'s side in kyubi's own process for `frame_time`, and for
+`admitted` of an animation alone. What the shell is to do:
 
 - **The setting is the resolver's answer.** In a room `animated_images`
   is given what the resolver answers for the room, which already holds
@@ -40927,13 +40930,21 @@ pub fn animated_images(in_room: bool, room: Option<AnimatedImages>,
 - **`on_screen` is not "laid out".** A list lays out rows beyond its
   edge. A picture is on the screen while some of it is inside what its
   list shows.
-- **`width` and `height` are the file's own**, read from its header by
-  the decoder, for `cost` and `admitted` alike. The event's are its
-  sender's statement, and one that states 1 × 1 would pass every limit.
-- **`ended` is the decoder thread's answer** that it showed every round
-  the file asks for. The shell counts no rounds, and does not take a
-  frame that is late for the last one. That a file of N rounds ends
+- **`width` and `height` are the file's own**, as the decoding process
+  reads them from its header, for `cost` and `admitted` alike. The
+  event's are its sender's statement, and one that states 1 × 1 would
+  pass every limit. A process that was taken over can name a wrong size
+  too. No frame is then larger than what it named, so kyubi holds no
+  more than it counted.
+- **`learned` is the decoding process's answer**, with a picture or when
+  an animation is opened. A wrong one at most has a file tried or left
+  alone: `file_step` still says whether it is fetched.
+- **`ended` is the decoding process's answer** that it showed every
+  round the file asks for. The shell counts no rounds, and does not take
+  a frame that is late for the last one. That a file of N rounds ends
   after N and not after N + 1 is `kyubi-media`'s to test.
+- **`frame_time` is asked in kyubi's own process**, for every frame,
+  with the time the decoding process gives.
 - **`frame_time` is given whole milliseconds, rounded up.** GIF and WebP
   frames have whole ones; an APNG's is a fraction of a second. In
   `image` 0.25.10, read on 2026-12-23, a frame's `Delay` is a ratio of
@@ -41074,7 +41085,9 @@ admitted, the default) fails its contract.
   loses it then. A WebP, and a sticker of another type, of which nothing
   is said get none until then, though they are tried.
 - **The limit is one of pixels, not of sides**: a picture of 2160 × 3840
-  plays, and so does one of 8000 × 1000.
+  plays, and so does one of 8000 × 1000. Since 2026-12-26 one with a
+  side over 8192 does not, few pixels or many: no larger side may be
+  asked of a decoding process (DC-3).
 - **No picture without pixels is admitted**, and a frame has no longest
   time.
 - **The limits of a file are its declared size's and its found one's
@@ -41095,11 +41108,13 @@ admitted, the default) fails its contract.
 
 **Not proved.** What the caller is to do, as listed above. That the
 badge is only on a picture that can play here: one over the size limit,
-or whose file is over 64 MiB, has it too if it is said to move. Which
-picture's message has the action in its menu (D750: one that may move
-and has no badge), which no function here answers. How often a file goes
-round, and that no more bytes come than a file declared, since
-`matrix-sdk` measures nothing.
+or whose file is over 64 MiB, has it too if it is said to move. That the
+size, the frame times and the end are what the file has: a process that
+was taken over says what it likes. Its own memory is held by its limit
+and not by AM-7. Which picture's message has the action in its menu
+(D750: one that may move and has no badge), which no function here
+answers. How often a file goes round, and that no more bytes come than a
+file declared, since `matrix-sdk` measures nothing.
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
@@ -41852,13 +41867,14 @@ given a file, which of its answers are believed, and what follows when
 it fails are choices over plain data, so under D15 the core makes them:
 `kyubi-core::decoding`, specified on 2026-12-23 by the verus-specifier,
 audited and revised the same day, revised on 2026-12-25, when every file
-got a process of its own, and proved the same day. Streaming a video is
-not covered; its rules get properties of their own.
+got a process of its own, and proved the same day. On 2026-12-26 DC-10
+was reworded, since animations are decoded there too. Streaming a video
+is not covered; its rules get properties of their own.
 
 *Sketch (as specified):*
 
 ```rust
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 pub const MOST_FILE_BYTES: u64 = 536_870_912;
 pub const MOST_LONGER_SIDE: u32 = 8_192;
 pub const MOST_SHORTER_SIDE: u32 = 2_896;
@@ -41889,7 +41905,9 @@ fields and no `Clone`.
 **The caller** is `kyubi_decoder::client`, in the same feature. It holds
 up to `MOST_IN_HAND` (3) processes that work on a file each, up to three
 that wait with their pipes and permits, and one `Starts` behind a lock.
-What the shell is to do beside that:
+An animation that plays has a process beside these, for as long as it is
+open; it takes one of the three places only while it is opened. How many
+may be open is AM-7's to say. What the shell is to do beside that:
 
 - **Each start is counted once** with `started`, whatever became of it,
   when it has ended. Up to four may overlap, and each result is folded
@@ -41908,17 +41926,32 @@ What the shell is to do beside that:
   no thread can watch the time, or there is no memory for the pixels,
   the file is neither shown nor refused, and whoever wants it asks
   later, from the start.
-- **A `Request` is sent once**, nothing else is written to the pipe, and
-  the process ends with its answer. Where `request` gives none, the
-  permit is spent all the same and the process ends unused.
+- **A `Request` is sent once**, with its file. For a picture nothing
+  else is written to the pipe, and the process ends with its answer.
+  Where `request` gives none, the permit is spent all the same and the
+  process ends unused.
+- **An animation is asked for with `Longer(MOST_LONGER_SIDE)`**, so that
+  the core's limit on its pixels decides, and not its longer side
+  (component 145). Its size is believed only if `answer_bytes` gives a
+  number for it and `admitted(0, 0, width, height)` is true. No pixels
+  follow it.
+- **After that its process gets only frame questions**, one at a time:
+  the next frame or the last one again, and the width and height to draw
+  it at. Kyubi holds both between 1 and the opened size, so
+  `answer_bytes` of the same request gives a number for them. Kyubi
+  reads that many bytes. The answer names no size.
+- **An animation's process ends** when the animation is closed, when it
+  answers anything else, and when a frame takes too long. The last frame
+  stays.
 - **A size is judged before room is made for its pixels**, by the
   request the answer belongs to. On `None` the shell ends the process,
   and the request is then `Ended`.
-- **Each request that got no whole answer goes to `after_unanswered`.**
-  An `Again` is used for the next process at once. Where none starts it
-  is dropped, and a later question is a first one again. A file that
-  waits before it has a request was not handed over, so that does not
-  count.
+- **Each request for a picture that got no whole answer goes to
+  `after_unanswered`.** An animation's is dropped: it is not begun again
+  unasked. An `Again` is used for the next process at once. Where none
+  starts it is dropped, and a later question is a first one again. A
+  file that waits before it has a request was not handed over, so that
+  does not count.
 - **The clock is monotonic**, in milliseconds, and one for a `Starts`.
 
 **Properties.** DC-1, DC-3, DC-4 and DC-5 are the ones for the owner to
@@ -41954,11 +41987,11 @@ was taken over.
   way that keep the bound of the request. `Shorter(side)`, for avatars
   and stickers: the shorter side is at most `side` and the longer at
   most eight times `side`. `Longer(side)`, for previews, the viewer and
-  a frame of an animation: neither is over `side`. Which side is the
-  width does not matter, and what is smaller than an answer that fits,
-  and not empty, fits. Second statements: the clause of
-  `Request::answer_bytes` on `Some`, each side by itself;
-  `lemma_dc4_answers_in_values`; and `lemma_dc4_a_smaller_answer_fits`.
+  animations: neither is over `side`. Which side is the width does not
+  matter, and what is smaller than an answer that fits, and not empty,
+  fits. Second statements: the clause of `Request::answer_bytes` on
+  `Some`, each side by itself; `lemma_dc4_answers_in_values`; and
+  `lemma_dc4_a_smaller_answer_fits`.
 
 - DC-5. How many bytes follow. Four for each pixel, without overflow,
   and never more than 256 MiB (268,435,456). That limit refuses no
@@ -41999,15 +42032,17 @@ was taken over.
 - DC-9. Totality. No function has a precondition, none panics or
   overflows, and each depends on its arguments alone.
 
-- DC-10. A process is handed one file. Each permit leads to at most one
-  request, a first or a second one: `request` and `request_again` take
-  it, only `started` makes one, and there is no copy. The types hold
-  this, checked by the Rust compiler and not by the prover. A lemma
-  could only repeat it over a model with no tie to the code, so there is
-  none. Second statement: the four doctests on `DecodePermit`. One
-  passes a permit by value to each function, and three must not compile:
-  two first requests under one permit, a second one after a first, and a
-  copy.
+- DC-10. A process is handed one file, and after it nothing but which
+  frame of that file is wanted and how large. Each permit leads to at
+  most one request, a first or a second one: `request` and
+  `request_again` take it, only `started` makes one, and there is no
+  copy. What is written after the file is the shell's (see
+  *Not proved*). The types hold the rest, checked by the Rust compiler
+  and not by the prover. A lemma could only repeat it over a model with
+  no tie to the code, so there is none. Second statement: the four
+  doctests on `DecodePermit`. One passes a permit by value to each
+  function, and three must not compile: two first requests under one
+  permit, a second one after a first, and a copy.
 
 **Readings chosen**, where D850 is silent or leaves room:
 
@@ -42043,6 +42078,10 @@ was taken over.
   got its permit takes the count to none, also if it began before the
   failures counted ahead of it, and one that fails after that is the
   first of a new row.
+- **An animation gets no second process.** D850 has a file asked for
+  once more when its process ends. An animation may have shown frames by
+  then, and would jump back to its first. It plays again when the
+  pointer, the selection or a press asks for it.
 - **A process that got its permit and ended later is no failed start**
   ([D850](architecture.md#decision-records) says why). DC-6 bounds what
   that costs by two starts for each file.
@@ -42062,7 +42101,8 @@ was taken over.
   drops it when that ends: permits are not numbered. The shell keeps
   each in the same value as its process's pipes. Likewise that an answer
   is judged by its own request, that each request is sent once, to the
-  process whose permit it took, and that this process then ends.
+  process whose permit it took, and that this process then ends, or gets
+  only frame questions.
 - That a file is handed over at most twice in all. DC-6 bounds one
   question. A later question for the same file, under another bound or
   after it was given up, is a new one. The shell remembers the files

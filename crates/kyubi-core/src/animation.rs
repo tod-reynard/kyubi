@@ -556,7 +556,8 @@ pub fn frame_time(stated_ms: u32) -> (time: u32)
 
 /// AM-7. The bytes an animation of `width` by `height` pixels is counted at
 /// while it is open, or `u64::MAX` where they are more than that. Both sides
-/// are the file's own, read from its header, and never what its event says.
+/// are the file's own, as the decoding process reads them, and never what its
+/// event says.
 pub fn cost(width: u32, height: u32) -> (bytes: u64)
     ensures
         spec_cost(width as int, height as int) <= u64::MAX ==> bytes == spec_cost(
@@ -576,8 +577,8 @@ pub fn cost(width: u32, height: u32) -> (bytes: u64)
 
 /// AM-7. Whether one more animation, of `width` by `height` pixels, may play
 /// beside the `playing` that a window has open, which hold `held` bytes by
-/// [`cost`]. Both sides are the file's own, read from its header, and never
-/// what its event says, which its sender chose.
+/// [`cost`]. Both sides are the file's own, as the decoding process reads them,
+/// and never what its event says, which its sender chose.
 pub fn admitted(playing: u32, held: u64, width: u32, height: u32) -> (may: bool)
     ensures
         may == spec_admitted(playing as int, held as int, width as int, height as int),
