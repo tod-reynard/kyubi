@@ -1798,15 +1798,14 @@ This is the checklist an implementer follows. It assumes a new MSC
    binding out to taking a key a core view uses.
 
 10. **Settings.** Decide by the [rule for switches](#flag-tier) whether
-    Kyubi is whole without the module. If so, declare `features.foo`
-    through the flag macro with the right maturity, a scope its off can
-    be kept at, and a description that says what off means, starting
-    "When off". If not, declare none and add the module to the list in
-    `crates/kyubi/src/features.rs`, with a D-record. Declare the
-    module's own settings under `foo.` with `#[derive(Setting)]`. Give
-    each a description, max scope and merge kind. Use `tighten-only` for
-    any module setting that publishes data. A module that passed step 4
-    declares its flag off by default.
+    the module is an experiment: support for an MSC that is not final.
+    If so, declare `labs.foo` through the flag macro with the maturity
+    `Experimental`, a scope its off can be kept at, and a description
+    that says what off means, starting "When off". If not, declare none.
+    Declare the module's own settings under `foo.` with
+    `#[derive(Setting)]`. Give each a description, max scope and merge
+    kind. Use `tighten-only` for any module setting that publishes data.
+    A module that passed step 4 declares its flag off by default.
 
 11. **Composer.** Add slash commands, if any.
 
@@ -1876,9 +1875,9 @@ This is the checklist an implementer follows. It assumes a new MSC
    it had any.
 
 What users see afterwards: the module's events render through the
-generic fallback. `features.foo` and `foo.*` in their files become
-"unknown setting" diagnostics, not errors. Key bindings to `foo::*`
-actions are reported as bindings to unknown actions and ignored
+generic fallback. `labs.foo` and `foo.*` in their files become "unknown
+setting" diagnostics, not errors. Key bindings to `foo::*` actions are
+reported as bindings to unknown actions and ignored
 ([configuration.md](configuration.md)). Module caches under
 `accounts/<acct-id>/` are left behind until the next cache sweep. No
 other feature module changes, `kyubi-feature-api` does not change, and
