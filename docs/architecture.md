@@ -14455,10 +14455,10 @@ will not loosen the limits, since resvg does not bound its own work.
 send. This is how.
 
 - **The message says that it is one.** An image message or a sticker
-  whose declared type is `image/svg+xml` holds a *drawing*. Nothing else
-  is taken for one before its bytes are there, and an avatar, a custom
-  emoji or a pack's picture never is. An SVG sent as a file keeps its
-  file card, whose text can be read ([D570](#decision-records)).
+  whose declared type is `image/svg+xml`, in any letter case and with or
+  without parameters, holds a *drawing*. Nothing else is taken for one
+  before its bytes are there. An SVG sent as a file keeps its file card,
+  whose text can be read ([D570](#decision-records)).
 - **The drawing itself is fetched** (**proposed**). Homeservers make no
   thumbnail of an SVG, so an unencrypted drawing is fetched whole, where
   any other unencrypted picture's preview is the homeserver's thumbnail.
@@ -14469,11 +14469,16 @@ send. This is how.
   for every picture whether anything loads without a click.
 - **1 MiB holds before and after the fetch.** A drawing that is declared
   larger is not fetched, and a click changes nothing. One whose body is
-  larger is refused before anything reads it.
+  larger is refused before anything reads it. The viewer is the
+  exception: it fetches what the user opens by the rule for every image,
+  so that it can be saved, and then does not draw it.
 - **The bytes choose the decoder.** Where a message's picture turns out
-  to be text whose first character that is no white space is `<`, it is
-  drawn; everything else goes the way of pictures. Kyubi's own process
-  looks no further into it than that.
+  to be text (UTF-8 without control characters, as kyubi tells text by
+  its bytes) that begins with `<`, after a byte order mark and XML's
+  white space if there are any, it is drawn; everything else goes the
+  way of pictures. Kyubi's own process looks no further into it than
+  that. What a homeserver sends as its thumbnail is never drawn, so no
+  avatar, custom emoji or pack's picture is either.
 - **A request of its own.** The core makes the request for a drawing, a
   value apart from the one for a picture. It allows two seconds, and
   nothing takes it to make a second one.
