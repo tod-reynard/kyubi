@@ -978,7 +978,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g b", accounts::ReturnToRow, TL),
             bare("g b", accounts::ReturnToRow, THREAD_ROW),
             bare("g @", accounts::GoToNextMention, TL),
-            bare("g o", accounts::GoToReplied::default(), TL),
+            bare("g o", accounts::GoToReplied::default(), MESSAGES),
             all("enter", report::Send, REPORT),
             all("escape", report::Cancel, REPORT),
         ]);

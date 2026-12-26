@@ -13379,6 +13379,42 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
+### D693. What a message replies to is a faint line over its sender's name (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for replies drawn as Sable draws them, and
+showed how they look there: Sable's "connected" style, its default (read
+in Sable's source, AGPL-3.0, on 2026-12-25; none of its code is used).
+Until then the quote was a box with a bar at its side, between the head
+and the message. What a quote says ([D691](#decision-records)) stays.
+
+- **One small line over the head**, with no box, bar or background: the
+  name of the person answered, in their colour, then the text, in the
+  muted colour and cut off at the line's end. A long name takes at most
+  half of the line (**proposed**).
+- **A thin curve** leads from the top of the replier's avatar up and
+  over to that line. It is decoration: the row's words say the same, so
+  it has no accessible node. In a high-contrast theme it is drawn in
+  full strength (D400).
+- **The head stays one block.** The avatar, the name, the notes and the
+  time stand below the quote, on their own lines as on every row, and
+  the message's buttons (D206) stand on the head's line, clear of the
+  quote.
+- **The name is the one the person has now.** A message's own row takes
+  a name that comes later, and so does every quote of it (bug B708). The
+  names are read from the account's store; nobody is asked for them.
+- **It leads to its message in every panel that shows messages.** The
+  click and `g o` of [D521](#decision-records) hold in a thread panel
+  and in an event panel too: they go to the message within that panel
+  and point it out, and open an event panel (D68) where the panel has
+  not loaded it. This takes the place of D521's last word on those two
+  panels for the replies alone; they still have no way back.
+- A reply always has a head ([D264](#decision-records)), so there is
+  always an avatar for the curve to start at.
+
+Reason: read from the top, the quote comes before the answer, as the
+messages did, and the message under its sender's name looks like any
+other. The box weighed more than the message it introduced.
+
 ### D694. A file is sent as a text is, and only what has the keys looks so (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. The owner reported that a file could not be sent as a reply,

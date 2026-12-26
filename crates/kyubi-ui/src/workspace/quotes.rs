@@ -24,8 +24,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, canvas, div,
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    canvas, div, relative,
 };
 use kyubi_core::replied::{quotes_to_ask, still_to_ask};
 use kyubi_core::send_queue::switch_due;
@@ -43,7 +44,7 @@ use super::messages_at::MessagesAt;
 use super::navigator_view::id_tip;
 use super::row_actions::badge_text;
 use super::timeline_list::Ask;
-use super::timeline_view::{click_all, come_late};
+use super::timeline_view::{AVATAR_GAP, ROW_GAP, SENDER_AVATAR, click_all, come_late};
 use crate::a11y::Pressable as _;
 use crate::accounts::{GoToReplied, Reader, UNNAMED_SENDER};
 use crate::assets::{Icon, icon};
@@ -51,6 +52,18 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// What a screen reader calls the quote that leads to its message.
 const TO_REPLIED: &str = "Go to the message this replies to";
+
+/// The height of a quote's line over a reply's head (D693), in design
+/// pixels, as all of these.
+const QUOTE_LINE: f32 = 17.;
+/// How far a quote moves its message down: its line and the gap below it.
+pub(super) const QUOTE_APART: f32 = QUOTE_LINE + ROW_GAP;
+/// The size of a quote's text, smaller than the message's.
+const QUOTE_TEXT: f32 = 12.;
+/// The gap between what stands on a quote's line.
+const QUOTE_GAP: f32 = 5.;
+/// The width of the curve from the avatar to the quote.
+const CURVE: f32 = 1.5;
 
 /// The action over a replied-to message.
 pub mod actions {
@@ -242,18 +255,25 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{}.{p}.row.{row}.quote", self.message_view(p));
+        // The quote leads to its message (D521), but not to one that this
+        // account can't see. Its words and its curve are in full strength
+        // while the pointer is on it (D693).
+        let leads = reply.shown != QuoteShown::Refused;
+        let pointed = SharedString::from(format!("quote-{p}-{row}-pointed"));
         let text = div()
+            .debug_selector(|| format!("quote-{p}-{row}-words"))
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_color(t.text_muted)
             .child(crate::emoji::text(words(reply)));
         // What the device holds comes in a moment, and is not announced as
         // loading first.
         let text = if reply.shown == QuoteShown::Loading {
             come_late(format!("quote-{p}-{row}-loading"), text)
         } else {
-            text.into_any_element()
+            text.id(SharedString::from(format!("quote-{p}-{row}-words")))
+                .group_hover(pointed.clone(), |d| d.text_color(t.text))
+                .into_any_element()
         };
         let by_id = reply.named_by_id.then_some(0..reply.sender_name.len());
         let name = id_draw::draw_ids(&reply.sender_name, by_id.as_slice());
@@ -263,11 +283,14 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .items_center()
-            .gap(scaled(7.))
+            .gap(scaled(QUOTE_GAP))
             .when(!reply.sender_name.is_empty(), |d| {
                 d.child(
+                    // A long name leaves half of the line to the words.
                     div()
                         .flex_none()
+                        .max_w(relative(0.5))
+                        .truncate()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(
                             self.identity(Element::TimelineNames, reply.face.seed)
@@ -277,15 +300,11 @@ impl Workspace {
                 )
             })
             .child(text);
-        // In a room's timeline the quote leads to its message (D521), but
-        // not to one that this account can't see.
-        let leads = self.message_view(p) == "timeline" && reply.shown != QuoteShown::Refused;
         let said = if leads {
             said.id(SharedString::from(id.clone()))
                 .role(Role::Link)
                 .aria_label(TO_REPLIED)
                 .cursor_pointer()
-                .hover(|d| d.bg(t.hover))
                 .pressable(
                     id.clone(),
                     click_all(p, vec![Box::new(GoToReplied { row: Some(row) })]),
@@ -294,8 +313,18 @@ impl Workspace {
         } else {
             said.into_any_element()
         };
-        self.quote_line()
+        div()
             .relative()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(QUOTE_GAP))
+            .h(scaled(QUOTE_LINE))
+            .line_height(scaled(QUOTE_LINE))
+            .text_size(scaled(QUOTE_TEXT))
+            .text_color(t.text_muted)
+            .when(leads, |d| d.group(pointed.clone()))
+            .child(self.quote_curve((p, row), pointed))
             .debug_selector(|| format!("quote-{p}-{row}"))
             .children(self.pool_mark(reply, format!("quote-{p}-{row}-keys"), &id))
             .child(said)
@@ -313,6 +342,27 @@ impl Workspace {
                     .map(|quoted| self.quotes.noted(account, quoted)),
             )
             .into_any_element()
+    }
+
+    /// The curve from the top of the replier's avatar up and over to the
+    /// quote (D693). It stands beside the quote's own box, over the avatar,
+    /// and says nothing that the row's words don't.
+    fn quote_curve(&self, (p, row): (u64, u64), pointed: SharedString) -> Stateful<Div> {
+        let t = &self.tokens;
+        let from = SENDER_AVATAR / 2. + AVATAR_GAP;
+        div()
+            .id(SharedString::from(format!("quote-{p}-{row}-curve")))
+            .debug_selector(|| format!("quote-{p}-{row}-curve"))
+            .absolute()
+            .left(scaled(-from - CURVE / 2.))
+            .w(scaled(from + CURVE / 2. - AVATAR_GAP / 2.))
+            .top(scaled((QUOTE_LINE - CURVE) / 2.))
+            .h(scaled(f32::midpoint(QUOTE_LINE, CURVE) + ROW_GAP))
+            .border_color(t.faint(t.text_muted, 0.6))
+            .group_hover(pointed, |d| d.border_color(t.text_muted))
+            .border_t(scaled(CURVE))
+            .border_l(scaled(CURVE))
+            .rounded_tl(scaled(6.))
     }
 
     /// The mark of a text that another account's keys decrypted (D46), as a

@@ -15,11 +15,14 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::inbox::removal::How;
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, PageAnswer};
+use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
+use kyubi_matrix::account::quiet::Shown as AskedIn;
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
     QuoteShown, QuoteText, ReplyPreview, RoomKey, RowContent, RowKey, TimelineRow,
 };
+use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::account::unread::{ReadUpTo, ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
@@ -49,6 +52,8 @@ struct Account {
     pages: Vec<oneshot::Sender<PageAnswer>>,
     /// What every reply answers.
     replied: Option<u64>,
+    /// The panels' timelines it was asked about a reply in.
+    asked_in: Vec<AskedIn>,
     heard: Vec<&'static str>,
 }
 
@@ -111,7 +116,8 @@ impl AccountHandle for Fake {
             Command::Unread(UnreadCommand::Place { event, done, .. }) => {
                 let _answered = done.send(Some(now.place(event)));
             }
-            Command::Links(LinkCommand::Replied { done, .. }) => {
+            Command::Links(LinkCommand::Replied { done, shown, .. }) => {
+                now.asked_in.push(shown);
                 let to = now.replied.map(|event| now.place(event));
                 let _answered = done.send(to);
             }
@@ -797,6 +803,84 @@ fn a_reply_leads_to_what_it_answers_and_back(cx: &mut TestAppContext) {
     cx.dispatch_action(actions::JumpBack);
     cx.run_until_parked();
     assert_ne!(focused(&workspace, cx), panel, "the panel before");
+}
+
+/// In a thread panel and an event panel a click on the quote, or the key,
+/// goes to the message the reply answers within the panel, which the
+/// account is asked about, and points it out. One that is not there opens
+/// in an event panel (D693).
+#[gpui::test]
+fn a_reply_leads_to_what_it_answers_in_threads_and_event_panels(cx: &mut TestAppContext) {
+    for in_thread in [true, false] {
+        let mut app = cx.clone();
+        let (workspace, cx, fake) = room(&mut app, 1..=80, Some(80));
+        fake.now().replied = Some(3);
+        let mut rows: Vec<_> = (1..=80).map(|k| message_row(k, false)).collect();
+        rows[78] = reply(79);
+        let shown = workspace.update_in(cx, |ws, window, cx| {
+            let from = ws.layout.focused_panel();
+            if in_thread {
+                let thread = ThreadKey(7);
+                ws.open_thread(from, 0, RoomKey(1), thread, window, cx);
+                let values = rows.into_iter().collect();
+                let diffs = vec![VectorDiff::Reset { values }];
+                let room = RoomKey(1);
+                let event = ThreadEvent::Timeline {
+                    room,
+                    thread,
+                    diffs,
+                };
+                ws.threads.apply(0, event);
+                cx.notify();
+                AskedIn::Thread(thread)
+            } else {
+                ws.open_focused(from, 0, RoomKey(1), FocusTarget::Link(79), window, cx);
+                let PanelKind::Event(_, _, focus) = ws.panel_kind(ws.layout.focused_panel()) else {
+                    panic!("no event panel");
+                };
+                ws.show_focused_rows(focus, 0, rows, Some(RowKey(79)));
+                cx.notify();
+                AskedIn::Event(focus)
+            }
+        });
+        cx.run_until_parked();
+        let panel = focused(&workspace, cx);
+        let at = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                let ws = workspace.read(cx);
+                let list = match shown {
+                    AskedIn::Event(focus) => ws.focused.list_of(focus),
+                    _ => ws.threads.list_of(panel.raw()),
+                };
+                let selected = ws.message_row(None, None).ok().map(|found| found.row.0);
+                let seen = list.and_then(|l| l.bounds_for_item(2)).is_some();
+                (selected, seen)
+            })
+        };
+        if in_thread {
+            cx.simulate_keystrokes("g g shift-g");
+        }
+        cx.run_until_parked();
+        let quote: &'static str = Box::leak(format!("quote-{}-79", panel.raw()).into_boxed_str());
+        let drawn = cx.debug_bounds(quote).expect("the quote is drawn");
+        cx.simulate_click(drawn.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(focused(&workspace, cx), panel);
+        assert_eq!(at(cx), (Some(3), true));
+
+        cx.dispatch_action(accounts::GoToReplied { row: Some(2) });
+        cx.run_until_parked();
+        assert_eq!(fake.now().asked_in, [shown, shown]);
+
+        fake.now().oldest = 10;
+        keys(cx, "k k");
+        cx.dispatch_action(accounts::GoToReplied { row: Some(79) });
+        cx.run_until_parked();
+        let opened = focused(&workspace, cx);
+        assert_ne!(opened, panel, "a panel of its own");
+        let kind = cx.update(|_, cx| workspace.read(cx).panel_kind(opened));
+        assert!(matches!(kind, PanelKind::Event(0, RoomKey(1), _)));
+    }
 }
 
 /// Reaching the newest message forgets where the jumps were made from.

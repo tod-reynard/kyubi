@@ -47,6 +47,7 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_tip;
 use super::questions::{Answer, module_action};
+use super::quotes::QUOTE_APART;
 use super::rich_rows::as_said;
 use super::room_sidebar::{self, keeps_keys};
 use super::row_actions::{Pointed, PointedAt};
@@ -84,7 +85,10 @@ const HINT: f32 = 0.75;
 const BODY_LINE: f32 = 1.48;
 /// The gap between a row's head and what stands below it, in design
 /// pixels.
-const ROW_GAP: f32 = 3.;
+pub(super) const ROW_GAP: f32 = 3.;
+/// The gap between a row's avatar and what stands beside it, in design
+/// pixels.
+pub(super) const AVATAR_GAP: f32 = 10.;
 
 /// The space above a message's head and below the last message under it.
 const ROW_PAD: f32 = 6.;
@@ -1814,7 +1818,8 @@ impl Workspace {
 
     /// A message as every panel draws it: the sender's avatar, then their
     /// name in their colour and their user ID (D123) with the time and the
-    /// row's marks, what it replies to, and `below`. One that continues the
+    /// row's marks, and `below`; what it replies to stands over all of it
+    /// (D693). One that continues the
     /// same person's message above it has no avatar, name and user ID
     /// (D264). A click selects the row.
     pub(super) fn row_frame(&self, frame: RowFrame<'_>, below: Vec<AnyElement>) -> Stateful<Div> {
@@ -1906,6 +1911,21 @@ impl Workspace {
                 .debug_selector(|| format!("row-{p}-{key}-time"))
                 .into_any_element()
         };
+        // D693: what a message replies to is a line over its head, whose
+        // curve starts at the avatar. A reply always has a head (D264).
+        let quote = r
+            .reply
+            .as_deref()
+            .map(|reply| self.render_quote(reply, (p, key), account));
+        let beside = if quote.is_some() {
+            div()
+                .flex_none()
+                .mt(scaled(QUOTE_APART))
+                .child(beside)
+                .into_any_element()
+        } else {
+            beside
+        };
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's. The message being edited has the edge
         // the bar above the composer has (D250).
@@ -1961,7 +1981,7 @@ impl Workspace {
                     .pb(scaled(if run.goes_on { RUN_PAD } else { ROW_PAD }))
                     .flex()
                     .flex_row()
-                    .gap(scaled(10.))
+                    .gap(scaled(AVATAR_GAP))
                     .when(run.head, |d| d.rounded_t(RADIUS_CONTROL))
                     .when(!run.goes_on, |d| d.rounded_b(RADIUS_CONTROL))
                     .when_some(back, gpui::Styled::bg)
@@ -1978,14 +1998,11 @@ impl Workspace {
                             .flex_col()
                             .gap(scaled(ROW_GAP))
                             .line_height(relative(BODY_LINE))
+                            .children(quote)
                             .children(head)
                             .map(|content| {
-                                let quote = r
-                                    .reply
-                                    .as_deref()
-                                    .map(|r| self.render_quote(r, (p, key), account));
                                 if readers.is_none() && notes.is_none() {
-                                    return content.children(quote).children(below);
+                                    return content.children(below);
                                 }
                                 // D185: under the time, a column as wide on
                                 // every row, whoever stands in it.
@@ -2002,7 +2019,6 @@ impl Workspace {
                                                 .flex()
                                                 .flex_col()
                                                 .gap(scaled(3.))
-                                                .children(quote)
                                                 .children(below),
                                         )
                                         .children(notes.map(|notes| {
@@ -2028,24 +2044,6 @@ impl Workspace {
                             }),
                     ),
             )
-    }
-
-    /// The line that a message a row replies to is drawn on, still empty:
-    /// `quotes.rs` fills it.
-    pub(super) fn quote_line(&self) -> Div {
-        let t = &self.tokens;
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(7.))
-            .px(scaled(8.))
-            .py(scaled(2.))
-            .border_l_2()
-            .border_color(t.border)
-            .rounded_r(scaled(3.))
-            .bg(t.code_background)
-            .text_size(scaled(11.8))
     }
 
     /// The reactions under a message of panel `p`, a `view`. A click sends
@@ -2203,7 +2201,12 @@ impl Workspace {
         // line. A message without a head has no such line (D264), so there
         // they stand over the row above, which is not the one pointed at.
         // Their right edge is the head's.
-        .top(scaled(if above.is_none() { 5. } else { -22. }))
+        .top(scaled(match above {
+            Some(_) => -22.,
+            // What the message replies to stands over that line (D693).
+            None if r.reply.is_some() => 5. + QUOTE_APART,
+            None => 5.,
+        }))
         .left(scaled(16.))
         .right(scaled(20.))
         .w_auto()

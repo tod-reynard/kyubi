@@ -61,7 +61,7 @@ impl Workspace {
         self.go_where(panel, (account, room), None, (asked, answer), window, cx);
     }
 
-    /// Asks the account of timeline `panel` where a message is, and goes
+    /// Asks the account of `panel` where a message is, and goes
     /// there: to what the reply `from` answers or, without one, to the last
     /// message that was read.
     pub(super) fn go_where(
@@ -93,7 +93,15 @@ impl Workspace {
                 this.status = None;
                 match place {
                     Ok(Some(LinkedEvent::Row(row))) => {
-                        if !this.jump_to_row(panel, row, from.map(|k| k.0), AskedBy::Later, cx) {
+                        let there = match this.panel_kind(panel) {
+                            PanelKind::Thread(..) => this.jump_in_thread(row, cx),
+                            PanelKind::Event(..) => this.jump_in_event(row, cx),
+                            _ => {
+                                let from = from.map(|k| k.0);
+                                this.jump_to_row(panel, row, from, AskedBy::Later, cx)
+                            }
+                        };
+                        if !there {
                             this.status = Some(GONE.into());
                         }
                     }

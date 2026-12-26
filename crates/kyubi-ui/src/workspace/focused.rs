@@ -72,7 +72,7 @@ use kyubi_core::layout::{
 };
 use kyubi_core::timeline::refills_first_screen;
 use kyubi_core::timeline_list::{
-    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call,
+    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call, selection_place,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
@@ -140,6 +140,8 @@ struct FocusedPanel {
     /// The row `event::SelectRow` selected; until then the focused
     /// event's row is the selected one.
     selected: Option<RowKey>,
+    /// The row a jump led to, drawn as selected while it is (D521).
+    led: Option<RowKey>,
     loading: Loading,
     /// The list GPUI draws: one item for each row.
     list: ListState,
@@ -588,6 +590,7 @@ impl Workspace {
                 rows: Vector::new(),
                 at: None,
                 selected: None,
+                led: None,
                 loading: Loading::Asked,
                 list,
                 revision: 0,
@@ -891,7 +894,8 @@ impl Workspace {
             row,
             at: None,
             selected,
-            shown: self.selection_shown(p),
+            shown: self.selection_shown(p)
+                || focused.led.is_some() && focused.led == focused.selected,
             label,
             // It follows nothing live (D185).
             readers: None,
@@ -995,6 +999,31 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Selects `row` in the focused event panel, brings it into view and
+    /// points it out, as a jump there. Says whether the panel lists it.
+    pub(super) fn jump_in_event(&mut self, row: RowKey, cx: &mut Context<'_, Self>) -> bool {
+        let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
+            return false;
+        };
+        let Some(panel) = self.focused.contexts.get_mut(&focus) else {
+            return false;
+        };
+        let rows = panel.list_rows();
+        let Some(at) = selection_place(&rows, Some(row.0)) else {
+            return false;
+        };
+        panel.selected = Some(row);
+        panel.led = Some(row);
+        super::timeline_list::reveal_row(&panel.list, at.place);
+        // The answer that led here came after the press.
+        if let Some(ask) = self.step_focused_paging(focus) {
+            self.ask_in_turn(vec![ask], cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
+        true
     }
 
     /// `event::SelectNextRow` and the other moves: moves the focused event

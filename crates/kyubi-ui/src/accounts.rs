@@ -186,7 +186,7 @@ pub struct SelectThreadRoot {
 }
 
 /// Go to the message that a row replies to: the given row, or else the
-/// selected one. One the timeline has not loaded opens in an event panel.
+/// selected one. One the panel has not loaded opens in an event panel.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
 #[action(namespace = timeline)]
 pub struct GoToReplied {

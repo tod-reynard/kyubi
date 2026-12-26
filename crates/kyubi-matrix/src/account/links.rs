@@ -71,6 +71,7 @@ use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
 use super::notify::ProfileIds;
+use super::quiet::Shown;
 use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
@@ -108,11 +109,14 @@ pub enum LinkCommand {
         /// know the event as one of that room.
         done: oneshot::Sender<Option<LinkedEvent>>,
     },
-    /// Find the message a row of the room's live timeline replies to, for
-    /// the UI to go to it (`timeline::GoToReplied`, D521).
+    /// Find the message a row replies to, for the UI to go to it
+    /// (`timeline::GoToReplied`, D521), among the messages of the timeline
+    /// that shows the row.
     Replied {
         /// The room.
         room: RoomKey,
+        /// Which of the room's timelines shows the row.
+        shown: Shown,
         /// The reply's row.
         row: RowKey,
         /// Answered with where the message is, or nothing where the row is
@@ -361,17 +365,19 @@ impl Links {
     }
 }
 
-/// Carries out a link command. `live` gives the room's live timeline, if
-/// one is open, and the generation its rows' keys are made with.
+/// Carries out a link command. `open` gives a room's live timeline or
+/// another one, if it is open, and the generation its rows' keys are made
+/// with.
 pub(super) async fn command(
     client: &Client,
     keys: &Keys,
     ids: Option<&ProfileIds>,
     links: &mut Links,
     (read_only, reaches): (&ReadOnly, &Reaches),
-    live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
+    open: impl Fn(RoomKey, Shown) -> Option<(Arc<Timeline>, u64)>,
     command: LinkCommand,
 ) {
+    let live = |room| open(room, Shown::Room);
     let (href, confirmed, reason, own, done) = match command {
         LinkCommand::Open {
             href,
@@ -391,9 +397,15 @@ pub(super) async fn command(
             let _gone = done.send(answer);
             return;
         }
-        LinkCommand::Replied { room, row, done } => {
-            let answer = match replied_to(keys, live(room), room, row).await {
-                Some(event) => Some(locate(keys, links, &live, room, event).await),
+        LinkCommand::Replied {
+            room,
+            shown,
+            row,
+            done,
+        } => {
+            let there = |room| open(room, shown);
+            let answer = match replied_to(keys, there(room), room, row).await {
+                Some(event) => Some(locate(keys, links, &there, room, event).await),
                 None => None,
             };
             let _gone = done.send(answer);
@@ -613,8 +625,8 @@ pub(super) fn opens(uri: &MatrixUri, rooms: &[Room], keys: &Keys, confirmed: boo
     link_opens(uri, &held, confirmed)
 }
 
-/// Where `event` of `room` is: its row in the room's live timeline, or a
-/// number for the event panel.
+/// Where `event` of `room` is: its row in the timeline that `live` gives,
+/// the room's live one or another, or a number for the event panel.
 pub(super) async fn locate(
     keys: &Keys,
     links: &mut Links,
@@ -630,14 +642,14 @@ pub(super) async fn locate(
     LinkedEvent::NotLoaded(links.number(room, event))
 }
 
-/// The event that row `row` of `room`'s live timeline replies to.
+/// The event that row `row` of `timeline`, one of `room`'s, replies to.
 async fn replied_to(
     keys: &Keys,
-    live: Option<(Arc<Timeline>, u64)>,
+    timeline: Option<(Arc<Timeline>, u64)>,
     room: RoomKey,
     row: RowKey,
 ) -> Option<OwnedEventId> {
-    let (timeline, generation) = live?;
+    let (timeline, generation) = timeline?;
     let items = timeline.items().await;
     let item = items
         .iter()

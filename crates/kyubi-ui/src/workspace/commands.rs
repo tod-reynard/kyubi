@@ -457,7 +457,8 @@ impl Workspace {
             &["timeline::SelectThreadRoot"],
         );
         needs(
-            self.selected_row().is_some_and(|row| row.reply.is_some()),
+            self.message_row(None, None)
+                .is_ok_and(|found| self.row_at(found).is_some_and(|row| row.reply.is_some())),
             &["timeline::GoToReplied"],
         );
         let (edit, delete) = self.message_changes_offered();

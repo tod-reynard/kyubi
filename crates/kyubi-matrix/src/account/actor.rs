@@ -3729,17 +3729,20 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
-                let timelines = &actor.timelines;
+                let (timelines, threads) = (&actor.timelines, &actor.threads);
+                let focused = &actor.focused;
                 links::command(
                     &actor.client,
                     &actor.keys,
                     actor.marks.ids.as_ref(),
                     &mut actor.links,
                     (&actor.read_only, &actor.reaches),
-                    |room| {
-                        timelines
+                    |room, shown| match shown {
+                        Shown::Room => timelines
                             .get(&room)
-                            .map(|open| (Arc::clone(&open.timeline), open.generation))
+                            .map(|open| (Arc::clone(&open.timeline), open.generation)),
+                        Shown::Thread(thread) => threads.open_timeline(room, thread),
+                        Shown::Event(focus) => focused.open_timeline(focus),
                     },
                     command,
                 )

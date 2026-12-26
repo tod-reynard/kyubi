@@ -9897,6 +9897,31 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the handle gives such a command
   straight to the task that asks for these messages.
 
+### B708. 2026-12-25, a quote keeps a user ID after its sender's name is known
+
+- **Found by**: looking at the running app with new replies in a room
+  opened for the first time.
+- **Where**: `kyubi-matrix`'s `account/rows.rs` and `account/quotes.rs`,
+  unverified shell.
+- **What goes wrong**: sliding sync leaves out most of a room's members,
+  so their names come a moment after the first messages. The message's
+  own row then took the name, and the quote of the same message over a
+  reply kept the user ID until the room was loaded anew. After a change
+  of name the two said different names.
+- **Since**: the first quotes; matrix-sdk-ui 0.20.1 gives a message a
+  copy of the one it answers, whose sender it never looks at again
+  (`update_missing_sender_profiles`). The quotes of messages that are
+  not loaded read the name once, too (D690).
+- **Would have caught it first**: random syncs and member lists in a
+  random order, judged by an invariant: once the account is idle, a
+  person has one name in a room, wherever it is drawn. It does not
+  exist.
+- **Regression test**: `a_quote_names_its_sender_once_the_name_is_known`
+  in `crates/kyubi-matrix/tests/quotes.rs`.
+- **Fixed by**: this entry's commit: the account's runner of these
+  messages reads their senders' names, and again when the room's members
+  change.
+
 ### B707. 2026-12-23, after a restart in place no replied-to message loads
 
 - **Found by**: reading the merge with D541, before either landed
