@@ -80,13 +80,14 @@ fn tell(moved: &Moved) {
     );
 }
 
-/// Which of matrix-sdk's stores a file is.
+/// Which of matrix-sdk's stores a file is, or the message index (D890).
 fn store_name(file: &OsStr) -> &'static str {
     match file.to_str() {
         Some("matrix-sdk-state.sqlite3") => "state",
         Some("matrix-sdk-crypto.sqlite3") => "crypto",
         Some("matrix-sdk-event-cache.sqlite3") => "events",
         Some("matrix-sdk-media.sqlite3") => "media",
+        Some(super::message_index::table::FILE) => "search",
         _ => "other",
     }
 }

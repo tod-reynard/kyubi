@@ -299,7 +299,9 @@ test:
         echo 'SKIPPED tier=insta-unreferenced reason=cargo-insta is not installed'
     fi
     cargo nextest run --workspace --locked --no-tests=pass --manifest-path tor/Cargo.toml
-    cargo test --doc --workspace --locked
+    # An explicit --doc runs the examples of a library with `doctest = false`
+    # too; upstream's in crates/wiremock need crates we don't have (D337).
+    cargo test --doc --workspace --exclude wiremock --locked
     cargo test --doc --workspace --locked --manifest-path tor/Cargo.toml
 
 # The GPUI view tests alone: the tests of kyubi-ui and the feature crates,
