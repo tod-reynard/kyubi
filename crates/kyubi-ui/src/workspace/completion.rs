@@ -13,8 +13,8 @@
 //! `enter` and `escape` do while the menu is open is `enter_step`'s and
 //! `escape_step`'s. The entries for a query are in the order of the core's
 //! `keys::rank_named` (D551), and the emoji in that of its `emoji_search`
-//! (D517). This file gathers what there is to offer,
-//! shows it, and puts an entry in the draft.
+//! (D517). This file gathers what there is to offer, shows it, and puts an
+//! entry in the draft.
 //!
 //! A person or a room goes in as one inline token (`draft_text.rs`). The
 //! people are the room's members as the panel's account has them: from its
@@ -69,6 +69,16 @@ use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
 /// How many entries the menu shows at once, and how many people, rooms or
 /// emoji it has. Commands and flags are few, and it has them all.
 const SHOWN: u8 = 8;
+
+/// The place of the selected entry while none is, since the best match is too
+/// far from what was typed for `enter` to take it (D517). No menu holds it, so
+/// `enter` sends (SL-12) and a step goes to the first or the last (CM-6).
+const UNSELECTED: usize = usize::MAX;
+
+/// `selected`, or the first entry's place while none is.
+const fn or_first(selected: usize) -> usize {
+    if selected == UNSELECTED { 0 } else { selected }
+}
 
 /// The height of an entry, in pixels before scaling.
 const ENTRY_HEIGHT: f32 = 28.;
@@ -222,9 +232,8 @@ struct Menu {
     /// What was typed of the entry.
     query: String,
     entries: Vec<Choice>,
-    /// The selected entry's place; none while the best match is too far from
-    /// what was typed for `enter` to take it (D517).
-    selected: Option<usize>,
+    /// The selected entry's place, or [`UNSELECTED`].
+    selected: usize,
 }
 
 /// The members a composer may mention, as far as they are known.
@@ -302,7 +311,7 @@ impl CompletionUi {
         let menu = self.menu.as_ref().filter(|menu| menu.panel == panel)?;
         Some(CompletionMenu {
             entries: menu.entries.len(),
-            selected: menu.selected,
+            selected: Some(menu.selected),
         })
     }
 
@@ -419,8 +428,12 @@ impl Workspace {
             Kind::Message(Completes::Emoji) => self.emoji_for(at, query),
             kind => (self.choices(at, kind, query, caret, cx), true),
         };
-        let selected = selected.unwrap_or(near.then_some(0));
-        let selected = selected.map(|entry| entry.min(entries.len().saturating_sub(1)));
+        let selected = match selected {
+            Some(UNSELECTED) => UNSELECTED,
+            Some(entry) => entry.min(entries.len().saturating_sub(1)),
+            None if near => 0,
+            None => UNSELECTED,
+        };
         self.completion.nothing = entries
             .is_empty()
             .then(|| (at, trigger, caret, query.to_owned()));
@@ -432,7 +445,7 @@ impl Workspace {
             selected,
             entries,
         });
-        self.completion.scroll.scroll_to_item(selected.unwrap_or(0));
+        self.completion.scroll.scroll_to_item(or_first(selected));
         self.data_revision += 1;
     }
 
@@ -914,11 +927,8 @@ impl Workspace {
     /// entry of the menu.
     pub(super) fn step_completion(&mut self, step: MenuStep, cx: &mut Context<'_, Self>) {
         if let Some(menu) = &mut self.completion.menu {
-            // No selection is one the menu does not hold (CM-6).
-            let from = menu.selected.unwrap_or(usize::MAX);
-            let to = menu_move(menu.entries.len(), from, step);
-            menu.selected = Some(to);
-            self.completion.scroll.scroll_to_item(to);
+            menu.selected = menu_move(menu.entries.len(), menu.selected, step);
+            self.completion.scroll.scroll_to_item(menu.selected);
             self.data_revision += 1;
             cx.notify();
         }
@@ -965,7 +975,8 @@ impl Workspace {
     }
 
     /// Puts the menu's entry at place `entry`, from 0, or the selected one,
-    /// or the first where none is, in the draft of its composer, and a space behind it where the core says so.
+    /// or the first where none is, in the draft of its composer, and a space
+    /// behind it where the core says so.
     pub(super) fn accept_completion(
         &mut self,
         entry: Option<usize>,
@@ -977,7 +988,7 @@ impl Workspace {
         };
         let Some(put) = menu
             .entries
-            .get(entry.or(menu.selected).unwrap_or(0))
+            .get(entry.unwrap_or(or_first(menu.selected)))
             .map(Choice::put)
         else {
             self.completion.menu = Some(menu);
@@ -1271,16 +1282,15 @@ impl Workspace {
         };
         let count = menu.entries.len();
         // The keys stay in the composer, so what they chose is spoken here.
-        let selected = menu.selected.and_then(|at| menu.entries.get(at));
-        let chosen = selected.map(Choice::label);
+        let chosen = menu.entries.get(menu.selected).map(Choice::label);
         let chosen = live_region::selection(
             "kyubi.completion.selection",
             chosen.as_deref(),
-            menu.selected.unwrap_or(0),
+            menu.selected,
             count,
         );
         let rows = menu.entries.iter().enumerate().map(|(n, choice)| {
-            let selected = Some(n) == menu.selected;
+            let selected = n == menu.selected;
             let (mark, name, note) = self.completion_row(at, choice);
             div()
                 .id(SharedString::from(format!("completion-{p}-{n}")))
@@ -1492,7 +1502,7 @@ impl Workspace {
                 Kind::Command(Offers::Values(_)) => "values",
             },
             entries: menu.entries.iter().map(Choice::label).collect(),
-            selected: menu.selected.map_or(0, |entry| entry + 1),
+            selected: menu.selected.checked_add(1).unwrap_or(0),
         })
     }
 }

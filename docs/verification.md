@@ -284,8 +284,8 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
-| 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 | 183 | Emoji that are found | `kyubi-core::emoji_search` | ES-1 to ES-8 | An emoji whose short code or name holds what is typed in one piece is found as every list finds it (KT-23, KT-27), and before all others; behind these stand those that have its letters in their order from the start of a word, and those one slip away (a wrong letter, a letter too many, two switched), in the order of eight more steps; no letter is left out of fewer than three letters or of one repeated letter, and no slip is forgiven in fewer than four; letters further apart than twice their number are listed only where there is nothing else; each match says whether it is near, so that `enter` takes no far one ([D517](architecture.md#decision-records)); specified and proved 2026-12-26 |
+| 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -40767,6 +40767,125 @@ Readings 8 to 10 were named by the audit or its answers, and accepted.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 183. Emoji that are found
+
+**Purpose.** Which emoji the composer's menu and the picker list for
+what is typed, in which order, and which of them `enter` may take though
+nobody chose it ([D517](architecture.md#decision-records)). These are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::emoji_search`.
+
+**Status.** Specified and proved on 2026-12-26 with no assumption
+(ledger entry "Emoji that are found, verified"), by the session that
+wrote D517, and audited before its last change (D89). The independent
+mutants have not run (D84).
+
+*Sketch:*
+
+```rust
+pub struct Match { pub entry: usize, pub near: bool }
+pub fn emoji_found(query: &[u32], entries: &[Named]) -> (found: Vec<Match>)
+    ensures spec_found(query@, spec_named(entries@), found@), /* and the clauses below */;
+```
+
+**The callers**, both in `kyubi-ui`: the composer's completion menu,
+which gives a short code as the name and nothing as the other text, and
+the emoji picker, which gives a short code and beside it Unicode's name
+with more words, or a pack's description. What the shell is to do:
+
+- **It case-folds** what is typed and the texts (EX-3), puts a space for
+  each `_` and for a `-` that is not the first, and takes the spaces at
+  the ends of what is typed away.
+- **It gives the entries in the order equals are to keep** (D517): those
+  used, then by length, then the table's.
+- **It shows one emoji once**, by its best match, since an emoji has an
+  entry for each of its short codes.
+- **In the composer it selects the first entry only when it is near**,
+  and `enter` with nothing selected sends (SL-12).
+
+**Properties.**
+
+- ES-1. In one piece. An entry of which a text holds the query in one
+  piece has its step of KT-27, one of the first eight, and stands before
+  every other. An empty query fits all, in the order given. Second
+  statement: `lemma_es7_in_other_words`, by places in the text.
+
+- ES-2. Short texts. Fewer than three code points, or one code point
+  several times, are found in one piece or not at all; a slip is
+  forgiven from four on. Second statement: the last three lines of
+  `lemma_es5_in_values`.
+
+- ES-3. Letters left out. The query's code points stand in one text in
+  their order, the first where a word starts (KT-23). What counts is the
+  fewest code points this takes from the first to the last, over all
+  such places. The first letters found from a place on are the nearest.
+  Second statement: `lemma_es3_in_other_words`, that the letters take at
+  most so many exactly when there are places for them that lie within as
+  many; and `lemma_es3_in_values`.
+
+- ES-4. One slip. A piece of a text that starts where a word does is the
+  query but for one of: a wrong letter that is not the first and does
+  not stand for the end of a word; two neighbours that are switched; a
+  letter too many that is not the first. Second statement:
+  `lemma_es4_in_values`.
+
+- ES-5. The steps behind the first eight, the best first:
+
+  | step | what holds |
+  |---|---|
+  | 9 | the name has the letters from its first on, at most two others between |
+  | 10 | the whole name is one slip away |
+  | 11 | the name has the letters over at most twice their number |
+  | 12 | something in the name is one slip away |
+  | 13 | the other text has the letters over at most twice their number |
+  | 14 | something in the other text is one slip away |
+  | 15 | the name has the letters over more |
+  | 16 | the other text has the letters over more |
+
+  The list holds each entry once. Those of the first nine steps always
+  stand in it, those of 10 to 14 only where no entry has the query in
+  one piece, and those of 15 and 16 only where no entry has a better
+  step. Second statement: `lemma_es5_in_values`, an entry for each step
+  and some that are not found.
+
+- ES-6. The order. By the step, in the steps with letters left out but
+  the near one by how few code points they take, and then as given. It
+  leaves one answer: `lemma_es6_the_answer_is_the_only_one`.
+
+- ES-7. Near. Exactly the first nine steps, so the near ones stand
+  first. Second statement: `lemma_es7_in_other_words`.
+
+- ES-8. Totality. No precondition and no panic, whatever the lengths.
+
+**Readings chosen**, where D517 is silent:
+
+- A letter too few has no step of its own: with the first letter there,
+  the others stand over one code point more, which is a letter left out.
+- Beside a piece only near ones are listed (added after the audit, when
+  the menu was first tried): `wave` listed "wales" and six more.
+- Near ones are equals (changed after the audit, which found that `lgh`
+  then gave "light rail" before a "laughing" used every day): one or two
+  letters between say little, and the order given says what is used.
+- A slip is looked for in the first letters of a word, not in whole
+  words. With the last letter wrong or one too many, that is every word
+  that starts with the letters before it, which is what was listed one
+  key earlier.
+- A slip may lie over the space between two words when letters are
+  switched (`hear_teyes`), but a wrong letter never stands for a space,
+  which would find two words that happen to follow each other.
+- The first letter is held to where slips are concerned, since of four
+  letters with another first one too many words are left: `hello` would
+  find "yellow".
+- What is typed is one piece, its spaces included, as in KT-23.
+
+**Not proved.**
+
+- What the shell is to do, as listed above.
+- That it is fast. Each text is read once from every word in it, and a
+  slip compares the query with each word once for each of its letters.
+
+**Effort.** The ledger entry gives it.
+
 ### 167. What an address says
 
 **Purpose.** The privacy dashboard says of the address that a homeserver
@@ -40966,125 +41085,6 @@ registry needs a new freeze of AF-2, and no table depends on it.
 
 **Effort.** The ledger entry gives what the specification and the proof
 took.
-
-### 183. Emoji that are found
-
-**Purpose.** Which emoji the composer's menu and the picker list for
-what is typed, in which order, and which of them `enter` may take though
-nobody chose it ([D517](architecture.md#decision-records)). These are
-choices over plain data, so under D15 the core makes them:
-`kyubi-core::emoji_search`.
-
-**Status.** Specified and proved on 2026-12-26 with no assumption
-(ledger entry "Emoji that are found, verified"), by the session that
-wrote D517, and audited before its last change (D89). The independent
-mutants have not run (D84).
-
-*Sketch:*
-
-```rust
-pub struct Match { pub entry: usize, pub near: bool }
-pub fn emoji_found(query: &[u32], entries: &[Named]) -> (found: Vec<Match>)
-    ensures spec_found(query@, spec_named(entries@), found@), /* and the clauses below */;
-```
-
-**The callers**, both in `kyubi-ui`: the composer's completion menu,
-which gives a short code as the name and nothing as the other text, and
-the emoji picker, which gives a short code and beside it Unicode's name
-with more words, or a pack's description. What the shell is to do:
-
-- **It case-folds** what is typed and the texts (EX-3), puts a space for
-  each `_` and for a `-` that is not the first, and takes the spaces at
-  the ends of what is typed away.
-- **It gives the entries in the order equals are to keep** (D517): those
-  used, then by length, then the table's.
-- **It shows one emoji once**, by its best match, since an emoji has an
-  entry for each of its short codes.
-- **In the composer it selects the first entry only when it is near**,
-  and `enter` with nothing selected sends (SL-12).
-
-**Properties.**
-
-- ES-1. In one piece. An entry of which a text holds the query in one
-  piece has its step of KT-27, one of the first eight, and stands before
-  every other. An empty query fits all, in the order given. Second
-  statement: `lemma_es7_in_other_words`, by places in the text.
-
-- ES-2. Short texts. Fewer than three code points, or one code point
-  several times, are found in one piece or not at all; a slip is
-  forgiven from four on. Second statement: the last three lines of
-  `lemma_es5_in_values`.
-
-- ES-3. Letters left out. The query's code points stand in one text in
-  their order, the first where a word starts (KT-23). What counts is the
-  fewest code points this takes from the first to the last, over all
-  such places. The first letters found from a place on are the nearest.
-  Second statement: `lemma_es3_in_other_words`, that the letters take at
-  most so many exactly when there are places for them that lie within as
-  many; and `lemma_es3_in_values`.
-
-- ES-4. One slip. A piece of a text that starts where a word does is the
-  query but for one of: a wrong letter that is not the first and does
-  not stand for the end of a word; two neighbours that are switched; a
-  letter too many that is not the first. Second statement:
-  `lemma_es4_in_values`.
-
-- ES-5. The steps behind the first eight, the best first:
-
-  | step | what holds |
-  |---|---|
-  | 9 | the name has the letters from its first on, at most two others between |
-  | 10 | the whole name is one slip away |
-  | 11 | the name has the letters over at most twice their number |
-  | 12 | something in the name is one slip away |
-  | 13 | the other text has the letters over at most twice their number |
-  | 14 | something in the other text is one slip away |
-  | 15 | the name has the letters over more |
-  | 16 | the other text has the letters over more |
-
-  The list holds each entry once. Those of the first nine steps always
-  stand in it, those of 10 to 14 only where no entry has the query in
-  one piece, and those of 15 and 16 only where no entry has a better
-  step. Second statement: `lemma_es5_in_values`, an entry for each step
-  and some that are not found.
-
-- ES-6. The order. By the step, in the steps with letters left out but
-  the near one by how few code points they take, and then as given. It
-  leaves one answer: `lemma_es6_the_answer_is_the_only_one`.
-
-- ES-7. Near. Exactly the first nine steps, so the near ones stand
-  first. Second statement: `lemma_es7_in_other_words`.
-
-- ES-8. Totality. No precondition and no panic, whatever the lengths.
-
-**Readings chosen**, where D517 is silent:
-
-- A letter too few has no step of its own: with the first letter there,
-  the others stand over one code point more, which is a letter left out.
-- Beside a piece only near ones are listed (added after the audit, when
-  the menu was first tried): `wave` listed "wales" and six more.
-- Near ones are equals (changed after the audit, which found that `lgh`
-  then gave "light rail" before a "laughing" used every day): one or two
-  letters between say little, and the order given says what is used.
-- A slip is looked for in the first letters of a word, not in whole
-  words. With the last letter wrong or one too many, that is every word
-  that starts with the letters before it, which is what was listed one
-  key earlier.
-- A slip may lie over the space between two words when letters are
-  switched (`hear_teyes`), but a wrong letter never stands for a space,
-  which would find two words that happen to follow each other.
-- The first letter is held to where slips are concerned, since of four
-  letters with another first one too many words are left: `hello` would
-  find "yellow".
-- What is typed is one piece, its spaces included, as in KT-23.
-
-**Not proved.**
-
-- What the shell is to do, as listed above.
-- That it is fast. Each text is read once from every word in it, and a
-  slip compares the query with each word once for each of its letters.
-
-**Effort.** The ledger entry gives it.
 
 ## Order of work
 
