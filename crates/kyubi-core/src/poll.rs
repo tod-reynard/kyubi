@@ -39,10 +39,15 @@
 //!
 //! [`BackfillWatch`], in the `retry` module, says when the actor asks for
 //! a failed back-fill again and how often (PL-20 to PL-28).
+//!
+//! [`PollForm`], in the `form` module, is the form in which a poll is
+//! written (component 181, PO-1 to PO-10).
 use vstd::prelude::*;
 
+mod form;
 mod retry;
 
+pub use form::{PollField, PollForm, PollFormModel};
 pub use retry::{
     BACKFILL_FIRST_WAIT_SECS, BACKFILL_RETRIES, BackfillEvent, BackfillModel, BackfillStep,
     BackfillWatch, RetryWait, ReturnWait, sync_returned,

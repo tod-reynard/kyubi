@@ -274,6 +274,8 @@ From
 - **`KW-`** is the prefix of the operating system in a key binding's
   `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
+  `form` module).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`LU-`** is the prefix of the badge of the log's button (component
   151).
