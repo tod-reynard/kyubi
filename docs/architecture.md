@@ -7692,7 +7692,7 @@ Proposed with [D340](#decision-records), on the same day.
 Reason: seven rules of the core and any number of push rules can silence
 a message, and until now none of them said so.
 
-### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed)
+### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed; its first and third points superseded by D615 on 2026-12-25)
 
 The one-time audit of the core's specifications found three live faults
 in how threads open
@@ -12485,6 +12485,57 @@ This supersedes the part of D303's last point that says so.
 
 Reason: someone who reads a thread expects its messages to behave as
 those of the room it hangs in.
+
+### D615. A thread opens in the split that is there (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 that a thread open in an existing split
+instead of a new one. Under D330 the first thread of each timeline made
+a split of its own, whatever stood beside the timeline, so with two
+rooms side by side, or after going on to the next room, a third column
+appeared. This supersedes D330's first point ("The first thread splits,
+always") and its third ("Where the split does not fit, a tab"); the rest
+of D330 stands.
+
+- **Only a centre that is not split is split.** The first thread from a
+  timeline in the centre that has no thread place opens in another tab
+  group of the centre, and in a new group to the right only when the
+  timeline's group is the centre's only one.
+- **Threads gather** (proposed). Of several other groups the thread goes
+  to the most recently used one that holds a timeline's thread panel,
+  not counting a thread that was kept or moved, and without one to the
+  most recently used. A thread never opens over its own room, so two
+  rooms side by side have their threads in each other's group. It is a
+  tab after the active one there and in front of it, so a room that
+  stood there is one press on its tab away.
+- **The group becomes the thread place in the same edit**, as before, so
+  the timeline's next thread takes the first one's place and one undo
+  takes back both.
+- **The next room goes on with the thread place** (proposed). A timeline
+  previewed in place of another, from the navigator or by back and
+  forward, takes over that room's thread place, and the thread panel in
+  it is then the new room's: it stays on screen until the new room's
+  first thread takes its place. A thread that was kept (`shift-p`) or
+  moved stays, as with the same room's next thread.
+- **`threads.open_in` stays as it is.** `split` means this rule, `tab`
+  the tab beside the room. No setting brings D330's third column back.
+- **The case without room is gone.** A new group is made only beside the
+  centre's one group, where a split always fits.
+
+Reason: a column for each room's threads leaves none of them wide enough
+to read, and the user who made a split has said where the second thing
+goes. What D330 guarded against, a thread that covers a conversation, is
+what the owner asks for; the conversation keeps its tab. Without the
+fourth point, someone who clicks from room to room would gather a thread
+tab for each, which D200 rules out.
+
+In the fourth point a "timeline" is a room's or a thread's, as the core
+has one role for both: a thread that back leads to in the room's place
+hands the thread place on to the room that comes after it.
+
+Not chosen: a third value of `threads.open_in` for a split of its own,
+which `ctrl-w` and a drag give already; and closing the last room's
+thread when the next room is previewed, which takes away what may be
+being read beside it.
 
 ### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
 
