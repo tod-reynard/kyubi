@@ -173,7 +173,7 @@ impl Workspace {
             .rounded(RADIUS_CONTROL)
             .text_color(if on { t.text } else { t.text_muted })
             .when(on, |d| d.bg(t.selection).shows(Token::Selection))
-            .when(!on, |d| d.hover(|d| d.bg(t.hover)))
+            .when(!on, |d| d.hover(|d| d.bg(t.bar_hover())))
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
     }
 
@@ -213,7 +213,7 @@ impl Workspace {
                     .justify_center()
                     .rounded(RADIUS_CONTROL)
                     .when(on, |d| d.bg(t.selection))
-                    .when(!on, |d| d.group_hover(group, |d| d.bg(t.hover)))
+                    .when(!on, |d| d.group_hover(group, |d| d.bg(t.bar_hover())))
                     .child(icon(which, 15.).text_color(colour)),
             )
     }
@@ -379,7 +379,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(8.))
-                .group_hover(id, |d| d.bg(t.hover).text_color(t.text))
+                .group_hover(id, |d| d.bg(t.bar_hover()).text_color(t.text))
         };
         let search = div()
             .occlude()
@@ -568,7 +568,7 @@ impl Workspace {
             .px(scaled(4.))
             .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
-            .group_hover(APP_MENU, |d| d.bg(t.hover))
+            .group_hover(APP_MENU, |d| d.bg(t.bar_hover()))
             .when(named, |d| {
                 d.child(icon(Icon::ChevronDown, 11.).text_color(t.text_muted))
             });
@@ -674,7 +674,7 @@ impl Workspace {
                         // In a narrow window the label is cut sooner.
                         .max_w(scaled(if roomy { 140. } else { 64. }))
                         .rounded(RADIUS_CONTROL)
-                        .group_hover("bar-profile", |d| d.bg(t.hover))
+                        .group_hover("bar-profile", |d| d.bg(t.bar_hover()))
                         .child(crate::stage::tag(&t, &name, &title))
                         .child(ElsewhereDot { stage, tokens: t }),
                 )
@@ -1093,7 +1093,8 @@ impl Workspace {
                                     })),
                             )
                     } else {
-                        d.text_color(t.text_muted).hover(|d| d.bg(t.hover))
+                        d.text_color(t.text_muted)
+                            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
                     }
                 })
                 .children(avatar)
@@ -1218,7 +1219,7 @@ impl Workspace {
             .border_color(t.divider)
             .text_size(scaled(11.5))
             .text_color(t.text_muted)
-            .hover(|d| d.bg(t.hover))
+            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
             .child("Zoomed")
     }
 
@@ -1266,7 +1267,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .overflow_hidden()
-            .hover(|d| d.bg(t.hover))
+            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
             .map(|d| {
                 if flat {
                     d.flex_row().px(scaled(10.))

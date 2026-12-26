@@ -565,6 +565,15 @@ impl Tokens {
         ]
     }
 
+    /// The ground of a button, tab or field under the pointer, on a bar of the
+    /// window: the bar with a little of the text's colour. A row's
+    /// ([`Self::hover`]) can be all but the bar's own, since a theme picks it
+    /// for the lighter surface that lists have (B917). Words on it take
+    /// [`Self::text`]; an icon may keep the muted colour.
+    pub fn bar_hover(&self) -> Hsla {
+        tinted(self.background, self.text, BAR_HOVER)
+    }
+
     /// The surfaces a row of a list or a timeline has.
     pub const fn row_grounds(&self) -> [Hsla; 5] {
         [
@@ -743,6 +752,9 @@ pub fn tinted(base: Hsla, top: Hsla, share: f32) -> Hsla {
     })
 }
 
+/// How much of the text's colour [`Tokens::bar_hover`] has.
+const BAR_HOVER: f32 = 0.08;
+
 /// A colour as `0xRRGGBB`.
 fn rgb_hex(colour: Rgb) -> u32 {
     u32::from_be_bytes([0, colour.red, colour.green, colour.blue])
@@ -916,6 +928,28 @@ mod tests {
         };
         let (a, b) = (luminance(a), luminance(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// A button on a bar shows that the pointer is on it, in every look of
+    /// every bundled theme, and its words or its icon can still be read
+    /// (B917).
+    #[test]
+    fn the_pointer_is_seen_on_the_bars() {
+        let bad = std::cell::RefCell::new(Vec::new());
+        every_theme(|name, look, tokens| {
+            let t = tokens(false);
+            let under = to_rgb(t.bar_hover());
+            let seen = ratio(to_rgb(t.background), under);
+            let words = ratio(to_rgb(t.text), under);
+            let icon = ratio(to_rgb(t.text_muted), under);
+            let least = if look.high_contrast { 7. } else { 4.5 };
+            if seen < 1.1 || words < least || icon < 3. {
+                bad.borrow_mut().push(format!(
+                    "{name} {look:?}: seen {seen:.2}, words {words:.2}, icon {icon:.2}"
+                ));
+            }
+        });
+        assert_eq!(bad.into_inner(), Vec::<String>::new());
     }
 
     /// The contrast validator (verification.md §37) finds nothing in

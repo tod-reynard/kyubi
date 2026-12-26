@@ -11666,6 +11666,24 @@ found is answered under I or V, which would have come before it.
   bottom alone. Of four ways tried in a small window, that one drew the
   backdrop and no buttons, and leaves the window its system menu.
 
+### B917. 2026-12-26, the pointer on the window bar can't be seen in light
+
+- **Found by**: a measurement of a screenshot in another task: the
+  colours of the bar and of a button under the pointer were 230 and 231
+  of 255.
+- **Where**: `kyubi-ui`'s window bar, tab strips and status bar, which
+  drew `hover`.
+- **What goes wrong**: a button on a bar looks the same with the pointer
+  on it. In Kyubi's light theme `hover` is picked for a list's row, on a
+  lighter surface.
+- **Since**: the first light theme.
+- **Would have caught it first**: a test that every ground drawn under
+  the pointer differs from the one around it, in every theme.
+- **Regression test**: `theme::tests::the_pointer_is_seen_on_the_bars`,
+  over every look of every bundled theme.
+- **Fixed by**: this entry's commit: `Tokens::bar_hover` mixes a little
+  of the text's colour into the bar's.
+
 ### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
 
 - **Found by**: the fuzzer `attachment`

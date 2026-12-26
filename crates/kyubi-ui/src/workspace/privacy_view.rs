@@ -908,13 +908,13 @@ impl Workspace {
                     .rounded(RADIUS_CONTROL)
                     .text_size(scaled(12.))
                     .text_color(t.text)
-                    .group_hover("kyubi.bar.privacy", |d| d.bg(t.hover))
+                    .group_hover("kyubi.bar.privacy", |d| d.bg(t.bar_hover()))
                     .child(mark_icon(
                         t,
                         Icon::ShieldWarning,
                         15.,
                         Mark::Careful,
-                        &[t.background, t.hover],
+                        &[t.background, t.bar_hover()],
                     ))
                     .child(high.to_string()),
             )

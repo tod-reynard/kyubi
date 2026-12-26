@@ -597,7 +597,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(5.))
             .rounded(RADIUS_SMALL)
-            .hover(|d| d.bg(t.hover).text_color(t.text))
+            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
     }
 
     /// The focused view's name. A click opens the panel's menu, where it has
