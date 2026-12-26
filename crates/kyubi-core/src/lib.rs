@@ -116,7 +116,9 @@
 //! command's name says by its table of flags, what the word at the caret is,
 //! and whom a word or a pattern names ([`command`]). For the commands bots
 //! describe in a room: which are offered, which one a name means, and which
-//! parameter each word behind it is for ([`bot_command`]). For the feature
+//! parameter each word behind it is for ([`bot_command`]). For the buttons
+//! under a bot's message: which are shown and in which rows, what a press does,
+//! and what the form of a command sends ([`bot_button`]). For the feature
 //! modules' switches: whether a module without one or with one runs, whether
 //! what it shows in a room is offered there, and that an event of a module that
 //! is not active leaves a trace ([`switch`]). For the privacy dashboard: what
@@ -191,6 +193,8 @@ pub mod announce;
 pub mod appearance;
 
 pub mod attachment;
+
+pub mod bot_button;
 
 pub mod bot_command;
 

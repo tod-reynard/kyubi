@@ -148,6 +148,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [146. When an account is connected](#146-when-an-account-is-connected)
   - [154. Key badges](#154-key-badges)
   - [160. Bot commands](#160-bot-commands)
+  - [170. Bot buttons](#170-bot-buttons)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -274,6 +275,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 160 | Bot commands | `kyubi-core::bot_command` | BO-1 to BO-15 | A bot's command never takes a name of Kyubi's own, two bots' commands of one name are never guessed between, and each command offered can be run by naming its bot, which the menu does in the shortest form that means it, and no name holds a character that is not seen; the words behind the name are shared among the required parameters in order, all of them and each at least one, or the command is refused with the first parameter without a word or the first word too many, and what the hint says of a word, now and at the earliest once more words follow, is what running does with it; any text can be given as a value; and what a mention says is never read as a number, a boolean, a server or a fixed value ([D920](architecture.md#decision-records)); specified and audited twice 2026-12-25; verified 2026-12-26 |
+| 170 | Bot buttons | `kyubi-core::bot_button` | BB-1 to BB-11 | Of the buttons under a bot's message the first 50 that have an ID of their own and something to show are drawn, in the bot's rows if those hold and else in one; a press on one does nothing for exactly the first of ten reasons that holds, and else opens an address that is `https`, `http` or a Matrix link, asks before it copies, shows a form or sends a command; no command with a required parameter is sent without its form, a link and a copy ask nothing of the room, and a form is sent only with every field in order, or names the first that is not ([D921](architecture.md#decision-records)); specified 2026-12-26; not audited, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -594,6 +596,7 @@ existing one:
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | Which commands of a room's bots are offered and with which of their parameters; which command a name means, and the shortest form that means one; which required parameters each word behind it may be for, and which variant of its type a word is; what is a whole number; which names and keys can be typed, and how many values a parameter takes | [160. Bot commands](#160-bot-commands) | [D920](architecture.md#decision-records) |
+| Which buttons of a bot's message are drawn and in which rows; what a press on one does, or why it does nothing, for the view and again before a command is sent; which addresses a button may open; whether a form comes first, and which of its fields are sent or which one is in the way | [170. Bot buttons](#170-bot-buttons) | [D921](architecture.md#decision-records) |
 | Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
@@ -38689,6 +38692,255 @@ the time the functions take.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 170. Bot buttons
+
+**Purpose.** MSC4604 lets a message carry buttons: each has an ID, a
+label or a picture, maybe a row, and an action, which opens a link,
+copies a text or sends a command of [component 160](#160-bot-commands)'s
+kind
+([D921](architecture.md#decision-records),
+[plan](plans/bots.md#buttons)). What a bot writes there is a stranger's,
+and a press may send an event as the user. Decided here, in
+`kyubi-core::bot_button`: which buttons are drawn and in which rows,
+what a press does or why it does nothing, whether a form comes first,
+which addresses may be opened, and what a form sends. The labels, IDs
+and texts stay in the shell, which gives each ID of a message a number.
+
+**Status.** Specified and frozen on 2026-12-26 with stub bodies (ledger
+entry "Bot buttons, not verified"); not audited and not proved. D921 was
+being written at the same time, so the spec was checked against its
+brief, the plan and the text of
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604)
+(its diff, read 2026-12-26). A press decides what leaves the machine, so
+the component is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+*Sketch (as frozen):*
+
+```rust
+pub const MOST_BUTTONS: usize = 50;
+pub struct ButtonFacts { pub id: Option<u64>, pub label: bool, pub icon: bool, pub row: Option<u64> }
+pub struct Place { pub at: usize, pub row: usize }
+pub struct Placed { pub buttons: Vec<Place>, pub more: usize }
+pub enum Deed { Nothing, Unknown, Link { opens: bool }, Copy,
+    Command { fields: Option<usize>, filled: bool, hidden: bool } }
+pub enum Audience { Everybody, Named { me: bool } }
+pub struct PressFacts { pub audience: Audience, pub latest: bool, pub deleted: bool,
+    pub unchanged: bool, pub on_server: bool, pub joined: bool, pub may_send: bool,
+    pub read_only: bool, pub under_way: bool }
+pub enum Why { NoAction, UnknownAction, ForOthers, Outdated, Changed, Address, Unreadable,
+    NotOnServer, CannotWrite, UnderWay }
+pub enum Press { Off(Why), Open, Copy, Form, Send { hidden: bool } }
+pub enum Given { Nothing, Fits, Misfit }
+pub struct Field { pub optional: bool, pub given: Given }
+pub enum Gap { Missing { field: usize }, Misfit { field: usize } }
+pub fn placed(buttons: &[ButtonFacts]) -> Placed;
+pub fn address_opens(link: &LinkFacts) -> bool;
+pub fn press(deed: Deed, facts: PressFacts) -> Press;
+pub fn has_form(deed: Deed) -> bool;
+pub fn filled(fields: &[Field]) -> Result<Vec<usize>, Gap>;
+```
+
+`LinkFacts` is component 13's
+([Link actions](#link-actions)).
+
+**The callers** come in the same milestone: `kyubi-matrix`'s
+`account/buttons.rs`, which reads a message's buttons and answers
+`Command::PressButton`, and `kyubi-ui`'s `workspace/buttons.rs` and
+`workspace/button_form.rs`. What the shell is to do:
+
+- **`placed` gets the whole list as the bot sent it**, one entry for
+  each element, also for one that is no object, which has no ID, nothing
+  to show and no row. The places in the answer are places in that list.
+- **Numbers are handed out one by one and never hashed**, by the bytes
+  of the ID, within one message. An ID is a text of 1 to 255 bytes;
+  anything else is none.
+- **`label`** is whether something is left of the label once the
+  characters that are not seen are taken out, and **`icon`** whether the
+  bot gave a picture or an emoji that Kyubi can read. A button whose
+  picture is not drawn, as the room's setting for previews says no, has
+  one all the same, and is drawn with something in its place.
+- **`row`** is none also where the bot's row is no whole number from 0
+  on, such as a text or `-1`.
+- **`Deed::Unknown`** is an action that is there and cannot be read: of
+  another type, no object, or without its address, text or command. An
+  action that is not there, or is null, is `Nothing`.
+- **`fields`** is the length of `kept`'s list, asked of the parameters
+  in the button's own command, whatever the bot describes in the room;
+  `Some(0)` where it names none, and none where `kept` has no answer or
+  one of them cannot be read at all.
+- **`opens`** is `address_opens` of the address, with the facts that any
+  link in a message has (`link_opener::facts`). The press then goes the
+  way of such a link, through `link_action_for`, which may still ask or
+  only copy.
+- **`audience`** is `Everybody` only where the bot sends no
+  `target_users`. One that is no list names nobody.
+- **`latest`** is true in the timeline, whose item has the latest
+  revision, and false wherever older ones are shown.
+- **`may_send`** is of the type of event the press would send: a message
+  or, where `hidden`, the event of its own. The two may need different
+  power levels.
+- **The view asks `press`** for each button that is drawn, with
+  `unchanged` true, and `filled` true only from an open form whose
+  values `filled` accepts. `Off` is a disabled button with its reason in
+  the tooltip. While a form is open its button to send asks again, so a
+  form whose message was edited, deleted or cut off cannot be sent.
+- **The actor asks again before it sends**, from what it knows then and
+  not from the view: it reads the buttons of the message's content anew,
+  runs `placed`, and finds the button by its ID among those drawn.
+  `unchanged` is whether it is there with the label, the picture and the
+  action the press was made on; where it is not there, `deed` is what
+  the user saw. For a command with parameters it asks `filled` again of
+  the values that came with the press. It sends only on `Send`, and with
+  `Send`'s `hidden`.
+- **`under_way`** is set before the event goes to the send queue, by
+  account, message and button ID, and taken back when the queue has sent
+  it, has failed or was told to drop it.
+- **Each field of the form** is a parameter of `kept`'s list, in its
+  order. What stands in it is a `Misfit` or `Fits` by component 160's
+  `fit`, `whole_number` and `truth`. It is `Nothing` where the field is
+  empty, where no choice was made, which is not the same as `false`, and
+  for a list where it has no value. A list is a `Misfit` if one of its
+  values is. A default counts only where the form shows it in the field.
+
+**What the library delivers** (matrix-sdk-ui 0.20.1, read in its
+source). The timeline applies edits by itself:
+`EventTimelineItem::latest_edit_json` is the event of the newest edit,
+and its buttons are those in its `m.new_content`, never beside it; an
+edit without buttons takes them away. Without an edit `original_json`
+has them. Both are `None` once the message was redacted, also while the
+user's own redaction is on its way, and for an own message that has not
+come back from the homeserver. `event_id` may answer for such a message
+already, from the answer to the request that sent it, which is an ID of
+the homeserver's and enough for `on_server`.
+
+**Properties.**
+
+- BB-1. Drawn. A button is drawn if it has an ID and a label or a
+  picture, and no button before it has the same ID and a label or a
+  picture. They stand in the bot's order. Second statements: the clause
+  of `placed` that button `k` is one that can be drawn with `k` such
+  before it (`spec_stands`, `spec_standing`), beside a walk; and
+  `lemma_bb1_drawn_in_values`.
+- BB-2. At most 50. Of those the first 50 are drawn, and `more` is how
+  many there are beyond. Second statements: the literal clauses of
+  `placed`, with the number written out, and
+  `lemma_bb2_fifty_are_drawn`.
+- BB-3. Rows. The bot's rows hold if every entry of the list has one,
+  the first is 1, and each later one is that of the entry before it or
+  one more; entries that are not drawn count. Then two buttons that are
+  drawn stand in one row exactly if the bot put them in one, and rows in
+  which nothing is drawn take no place. Else all stand in one row. Rows
+  are numbered from 0 without a gap. Second statements: the clauses of
+  `placed` over `spec_in_rows`, which says it with quantifiers, beside a
+  walk; `lemma_bb3_the_rows_are_the_bots`, a relation with the bot's
+  numbers; and `lemma_bb3_rows_in_values`.
+- BB-4. Reasons. A press does nothing for the first of these that holds:
+  no action; an action Kyubi does not know; a button for others; one
+  that is not of the latest revision, or of a deleted message; one that
+  is no longer what the user saw; an address that is not opened;
+  parameters that cannot be read; a message that has not reached the
+  homeserver; a room the user cannot write in, being not in it, without
+  the right, or with the room set to read only; the last press still on
+  its way. Second statements: the clauses of `press`, one for each
+  reason, that say exactly when it is given; and
+  `lemma_bb4_the_order_of_the_reasons_in_values` and
+  `lemma_bb4_each_reason_alone_in_values`.
+- BB-5. Links and copies. What a press on one does depends on none of
+  the message's way to the homeserver, the right to write and the last
+  press. Second statements: the clauses of `press` on `Open` and `Copy`;
+  `lemma_bb5_a_link_and_a_copy_ask_nothing_of_the_room`; and
+  `lemma_bb4_each_reason_alone_in_values`.
+- BB-6. Commands. With nothing in its way a press on a command sends it,
+  with a message or without one as the bot asks, unless parameters are
+  kept and the form was not filled in: then it shows the form. No
+  command with a required parameter is sent without a filled form.
+  Second statements: the clauses of `press` on `Form` and `Send`;
+  `lemma_bb6_what_is_required_is_asked_for`, over component 160's
+  `kept`; `lemma_bb6_a_form_only_turns_into_sending`, that a filled form
+  changes nothing else; and `lemma_bb6_commands_in_values`.
+- BB-7. The label. It ends in "…" exactly if the command keeps a
+  parameter, whether the button is on or not. Second statements: the
+  literal clause of `has_form`; `lemma_bb7_the_label_says_what_follows`,
+  a relation with `press`; and `lemma_bb6_commands_in_values`.
+- BB-8. Addresses. A button opens an address that Kyubi reads as a
+  Matrix link, or whose scheme is `https` or `http`, in any case of its
+  letters, and no other. Second statements: the clause of
+  `address_opens`, letter by letter;
+  `lemma_bb8_what_opens_is_not_refused`, a relation with component 13's
+  `link_action`; and `lemma_bb8_addresses_in_values`.
+- BB-9. Filled in. A form is sent if each field has a value that fits,
+  or is optional and empty. What is sent are the fields with a value, in
+  their order. Second statements: the quantified clauses of `filled`
+  beside a walk, and `lemma_bb9_forms_in_values`.
+- BB-10. In the way. Else nothing is sent, and the first field that is
+  required and empty, or holds what does not fit, is named with which of
+  the two it is. Second statements: the literal clauses of `filled`, and
+  `lemma_bb9_forms_in_values`.
+- BB-11. Totality. The five functions have no precondition and never
+  panic. The signatures carry it.
+
+Each contract determines its answer, and each stub of the frozen spec
+fails it.
+
+**Readings chosen**, where the brief for D921 and MSC4604 are silent or
+say two things:
+
+- **An ignored button does not stand in the way.** Of two buttons with
+  one ID, of which the first has nothing to show, the second is drawn:
+  nothing else can be pressed under that ID.
+- **A button that is off takes its place all the same**: it counts among
+  the 50 and holds its ID against a later one.
+- **An entry of the list that is no object breaks the rows**, as it has
+  none, and is not counted in `more`.
+- **The rule on rows is judged over the whole list**, also behind the
+  50th button.
+- **An ID may hold any character.** MSC4604 makes it an opaque
+  identifier, which has 1 to 255 characters, all of them letters, digits
+  or `-._~` of ASCII. Kyubi holds bots to the length alone, as an ID is
+  only compared and sent back.
+- **Whom a button is for is asked of each button.** MSC4604 lists
+  `target_users` among a button's fields, and says of a user who is not
+  listed that "all buttons in the message" should be hidden or disabled.
+- **A `target_users` that cannot be read is for nobody**, so the button
+  is off and says that it is for other people. Taken as missing, it
+  would let everybody press what the bot meant for some.
+- **A `matrix:` address that Kyubi cannot read is not opened**, since a
+  click on it would do nothing (LA-5). `ftp` and `mailto`, which a link
+  in a text may have, are refused in a button, as the plan says.
+- **A deleted message and an older revision give one reason**, and so do
+  the three things for which the user cannot write.
+- **What the bot did wrong is said before what is wrong at the moment**:
+  a command whose parameters cannot be read says so also where the user
+  cannot write.
+- **A command of which only unknown optional parameters are left out**
+  is sent without a form, since there is nothing to ask for. This
+  departs from the letter of MSC4604, by which a client "MUST prompt" if
+  the description has any parameters. Component 160 leaves such
+  parameters out in the menu in the same way.
+- **A form comes also where every parameter is optional**, and can be
+  sent as it stands, with nothing.
+- **The label keeps its "…" while the button is off**, so that it does
+  not change its width while a command is on its way.
+- **A second press waits for the first one of the same button only.**
+  Other buttons of the message can be pressed meanwhile.
+- **An empty field is nothing**, so a required text cannot be sent
+  empty. White space alone is a value.
+- **An optional field with something in it that does not fit is in the
+  way.** Leaving it out would send another command than the form shows.
+
+**What the contracts rest on.** `placed` runs when a message's content
+changes, over as many entries as fit into an event of 64 KiB. It
+compares each ID with those before it, so its time grows with the square
+of their number.
+
+**Not proved.** What the shell owes, above: that the facts are true,
+that the actor asks at all and sends only on `Send`, and that what it
+sends is the button's command with the values of the fields that
+`filled` named.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -38927,6 +39179,7 @@ island lands.
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Bot commands | `kyubi-ui`, or `kyubi-matrix` for what it calls | Built 2026-12-26 (`bot_command_property_tests.rs`), by neither Verus role ([D77](architecture.md#decision-records)): from D920, its plan, the prose of BO-1 to BO-15 and of CL-1 to CL-10, the comments of the public types and the signatures, by an author who had not read the specification functions, contracts or bodies. `value_words` against a second reader that turns the draft into a row of letters, one for each byte, which knows its mention, and leaves quotations to a regular expression: every line of up to three of twelve pieces from each of its bytes, every line of four, 8,000 random drafts, and any text quoted and read back through `unquote`; `share` against every way to part up to fourteen words among up to four parameters, of which it must pick the one the prose names, and `parameter_at` for every word of up to seven, with `share` asked again for up to seven words more, and examples with as many words as a `usize` counts; `whole_number` against `str::parse::<i128>`; `truth` on all sixty ways to write its four words, each with any byte put in or changed, and on every text of up to three letters; `fit` for every list of up to three of twelve kinds and all 1,024 combinations of facts, through a `match` with no wildcard; `kept` and `offered` against `HashSet`-based models; `resolve` over all lists of up to four descriptions of three bots, two of one localpart, and two names, hidden ones among them, and `written` for each by typing its three forms as strings that are parted at their `@`, and both over 8,000 longer lists in which a bot may have several numbers for its localpart; `key_typable` on every byte and pair of bytes, and `name_typable` on every character there is, alone, at a name's start and within it, against the lists of BO-13, CL-1 and CL-8 as ranges of `char`; `takes` and `fill` on all sixteen shapes, written down; a command's draft through `read`, `value_words` and `share`, with six things like a flag at each place, bare, quoted and behind `--`; and 12,000 cases of arbitrary bytes, offsets and mention lists for the absence of a panic and for `Malformed`. It found nothing, and each of 51 faults planted one at a time made at least one test fail. Left out: what `name_typable` says of bytes that are no UTF-8, the time the functions take, and a run against the frozen stubs |
+| Bot buttons | `kyubi-matrix` for the buttons and the press, `kyubi-ui` for the form | Not built: an open item of [TODO.md](../TODO.md) ("The property test of bot buttons"), by neither Verus role ([D77](architecture.md#decision-records)), from D921, MSC4604 and the prose of BB-1 to BB-11 and not from the specification functions. `placed` over every list of up to four entries with few IDs, with and without a label and a picture, and rows from none to 4, and over random lists of up to 120, against a model that keeps the drawn IDs in a set and groups by the bot's rows; `press` over every deed, with none, zero, one and many fields, and every combination of the facts, the inputs built through a `match` with no wildcard, against a table written from D921 in which each reason has its place; the buttons of MSC4604's own example; `has_form` over the same deeds; `address_opens` over the schemes of LA-1 to LA-5 in every case of their letters, beside `link_action_for`; `filled` over every form of up to five fields against a loop; and in the actor, that a press whose message was edited, deleted or has lost the button in the meantime sends nothing |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |

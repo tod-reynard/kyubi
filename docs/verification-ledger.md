@@ -64208,3 +64208,167 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: nothing new.
 
 - **Notes**: none.
+
+### 2026-12-26, Bot buttons, not verified
+
+- **Component and properties**:
+  [170. Bot buttons](verification.md#170-bot-buttons), a new component,
+  BB-1 to BB-11, in a new module, `kyubi-core::bot_button` (`placed`,
+  `address_opens`, `press`, `has_form`, `filled`), for
+  [D921](architecture.md#decision-records). Specified and frozen with
+  stub bodies in the commit "Freeze the spec of bot buttons (component
+  170, BB-1 to BB-11, D921)"; not audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell's
+  side (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8. No proof yet.
+
+- **Size**: `bot_button.rs` 1342 lines, 1072 without blank and comment
+  lines: 13 specification functions, 14 lemmas, five public functions,
+  all stubs.
+
+- **Effort**: one session, the wall-clock time not measured. The module
+  type-checked at its first run, of 1 min 36 s, and a second one after a
+  comment changed gave the same: 26 verified and 10 errors, the five
+  stubs and five lemmas whose bodies are empty
+  (`lemma_bb2_fifty_are_drawn`, `lemma_bb3_the_rows_are_the_bots`,
+  `lemma_bb6_what_is_required_is_asked_for`,
+  `lemma_bb8_what_opens_is_not_refused` and
+  `lemma_bb8_addresses_in_values`). The other nine lemmas are proved,
+  six of them in values.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BB-1 the clause of `placed` over `spec_stands`
+  and `spec_standing`, and `lemma_bb1_drawn_in_values`; BB-2 the literal
+  clauses of `placed` and `lemma_bb2_fifty_are_drawn`; BB-3 the clauses
+  of `placed` over `spec_in_rows`, `lemma_bb3_the_rows_are_the_bots` and
+  `lemma_bb3_rows_in_values`; BB-4 the clauses of `press`, one for each
+  reason, `lemma_bb4_the_order_of_the_reasons_in_values` and
+  `lemma_bb4_each_reason_alone_in_values`; BB-5 the clauses on `Open`
+  and `Copy`, `lemma_bb5_a_link_and_a_copy_ask_nothing_of_the_room` and
+  `lemma_bb4_each_reason_alone_in_values`; BB-6 the clauses on `Form`
+  and `Send`, `lemma_bb6_what_is_required_is_asked_for`,
+  `lemma_bb6_a_form_only_turns_into_sending` and
+  `lemma_bb6_commands_in_values`; BB-7 the literal clause of `has_form`,
+  `lemma_bb7_the_label_says_what_follows` and
+  `lemma_bb6_commands_in_values`; BB-8 the clause of `address_opens`,
+  `lemma_bb8_what_opens_is_not_refused` and
+  `lemma_bb8_addresses_in_values`; BB-9 and BB-10 the clauses of
+  `filled` and `lemma_bb9_forms_in_values`; BB-11 the signatures. No
+  clause in plain terms uses a function of the walk it stands beside,
+  which is what the mutation pass over component 160 found wanting in
+  `fit`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs, each of which breaks a literal clause of its function.
+  Misreadings, applied to the specification function and the body
+  together, with what is meant to catch them: (1) BB-1, of two buttons
+  with one ID the last is drawn: `spec_stands`, the values; (2) BB-1,
+  the first with an ID holds it although it has nothing to show
+  (`spec_taken` compares the ID alone): the same; (3) BB-1, a label is
+  needed and a picture is not enough: the same; (4) BB-1, two buttons
+  without an ID are alike, or are drawn: the same; (5) BB-2, `more`
+  counts the ignored too, or the whole list less 50: the sum in the
+  literal clause; (6) BB-2, at most 50 entries of the list are looked
+  at, so ignored ones use up places: the same, and "`more` only with
+  50"; (7) BB-2, 49 or 51: the literal 50; (8) BB-3, the rule is judged
+  over the buttons that are drawn: `spec_in_rows`, the last value; (9)
+  BB-3, a row that was emptied leaves a gap: the clause on consecutive
+  buttons, the relation, the values; (10) BB-3, rows may start at 0, or
+  at any number: the values; (11) BB-3, a row may be more than one
+  higher, or lower than the one before: the values; (12) BB-3, a button
+  without a row goes into the row of the one before it: the values; (13)
+  BB-4, any two neighbours of the order of reasons changed: the clauses,
+  and the order in values; (14) BB-4, `Named { me: false }` counts only
+  for commands: the clause on `ForOthers`; (15) BB-4, an edit in the
+  meantime (`unchanged`) is asked of a command alone, or not at all: the
+  clause on `Changed`; (16) BB-4, a deleted message stops only commands:
+  the clause on `Outdated`; (17) BB-4, a read-only room stops only a
+  command with a message, `hidden` ones pass: the clause on
+  `CannotWrite`; (18) BB-5, a link or a copy needs the message on the
+  homeserver, or a right to write: the clauses on `Open` and `Copy`, the
+  relation; (19) BB-6, a hidden command, or one with a single parameter,
+  is sent without a form: the clause on `Form`,
+  `lemma_bb6_what_is_required_is_asked_for`; (20) BB-6, a filled form is
+  sent whatever else is in the way: the relation; (21) BB-6, `None`
+  parameters are none to ask for, and the command is sent: the clause on
+  `Unreadable`; (22) BB-7, the label ends in "…" only until the form was
+  filled in, or also where the parameters cannot be read: the literal
+  clause, the values; (23) BB-8, every address that LA-5 confirms is
+  opened, `ftp` and `mailto` with them: the letters, the values; (24)
+  BB-8, the scheme is compared by its bytes: the letters, `HTTPS`; (25)
+  BB-8, any `matrix:` address is opened, read or not: the values; (26)
+  BB-9, an empty optional field is sent too: the clause on what is in
+  the list; (27) BB-9, an optional field that does not fit is left out:
+  the clause on `Ok`; (28) BB-10, missing fields are named before those
+  that do not fit, wherever they stand: the clause that nothing before
+  the named field is in the way, the last value; (29) BB-10, the last
+  field in the way is named: the same. Slips, the body alone: (30) the
+  last entry of the list is not looked at; (31) `at` is the place among
+  those drawn; (32) the row compared with that of the entry before in
+  the list and not of the button drawn before; (33) `more` counted from
+  51 on; (34) a row of 2^64 - 1 followed by any other overflows; (35)
+  `may_send` not looked at; (36) `hidden` lost in `Send`; (37)
+  `fields > 1` for `fields > 0`; (38) `unc_path` not looked at; (39) the
+  last field not looked at; (40) `Missing` said of a field that does not
+  fit.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an open item of `TODO.md`, as is
+  the mutation pass.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the brief for D921,
+  the plan and the text of MSC4604, whose diff the specifier read whole
+  on 2026-12-26; D921 itself and the callers were not written yet. The
+  text differs from the brief's summary in two points, each a reading in
+  section 170: an ID is an opaque identifier, so it is never empty, and
+  `target_users` is said to be about all buttons of the message. The
+  suggested shape changed in six points: a label and a picture are two
+  facts; the audience, the deletion and the three things that stop
+  writing are facts of their own, so that the core and not the shell
+  puts them together; `readable` and `fields` are one `Option<usize>`;
+  `filled` tells the press that comes from a form from the one that asks
+  for it, without which the actor could never be answered `Send` for a
+  command with parameters; `address_opens` decides which address is
+  opened; and `has_form` what the label says while the button is off. A
+  script outside the tree, not committed, held a transcription of the
+  walks against one of the literal clauses, to find a contradiction:
+  `placed` over all lists of up to four of 37 kinds of entries, and with
+  the limit set to 1 and 2 over smaller ones, the relation of BB-3 too;
+  `press` over all 16,128 inputs with up to two parameters, where
+  exactly one clause holds each time; and `filled` over all forms of up
+  to five fields. None failed. It is the specifier's own and no second
+  check.
+
+  Not audited by the verus-auditor yet (D89). On the high-stakes list;
+  the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and five lemmas, the verus-prover's;
+  what section 170 lists under *Not proved*.
+
+- **Notes**: for the prover. `lemma_bb6_what_is_required_is_asked_for`
+  needs `bot_command`'s private `lemma_kept` as `pub(crate)`; its
+  contract needs no change. BB-8's lemmas have what they need in
+  `lemma_np1_words_are_their_ascii_bytes`,
+  `lemma_np1_comparison_is_ascii_case_insensitive` and the public lemmas
+  LA-1, LA-2 and LA-5, of which `egress` exports none but
+  `spec_link_action` and one each of LA-6 and LA-7 so far. `is_http`,
+  `is_https` and `utf8` of `network` are `pub(crate)`. `spec_rows_hold`
+  subtracts rows and does not add to them, as the body should. `Debug`
+  for the new types is in `fmt.rs` (D30).
