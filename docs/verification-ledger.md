@@ -64693,3 +64693,82 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   run, by which each count of `all` is that of `seen` and what
   `spec_stored_since` says of the level, and both counts of `all`
   together are at most the run's length.
+
+### 2026-12-26, The badge of the log's button, verified
+
+- **Component and properties**:
+  [151. The badge of the log's button](verification.md#151-the-badge-of-the-logs-button),
+  LU-1 to LU-5, in `kyubi-core::log_badge`, against the spec frozen in
+  `1a94f2302`, whose prose `5b89fb5a1` amended after the audit. Proved:
+  all five, that is the whole contracts of `LogCounts::counted`,
+  `log_badge` and `seen_after`, whose bodies were stubs, and
+  `lemma_lu5_the_badge_counts_what_came_since`, which failed with its
+  empty body. `LogCounts::none`, `lemma_lu3_badges_in_values` and
+  `lemma_lu4_a_look_clears_the_badge` verified before and are unchanged.
+  Not proved: none. The entry of the specification is
+  ["The badge of the log's button, not verified"](#2026-12-26-the-badge-of-the-logs-button-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the badge (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `log_badge.rs` has 225 lines without blank and comment
+  lines, 30 more than the frozen spec: the three bodies, one private
+  lemma and the call of it.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  bodies and the proof went through on the first run, so no run failed.
+  - The release's `verus` binary on a crate root of `log_badge.rs` and a
+    copy of `log_filter`'s `Level`: 13 verified, 0 errors, in 1.4 s.
+  - The module in the crate,
+    `cargo verus focus -p kyubi-core --locked -- --verify-module log_badge`:
+    12 verified, 0 errors, in 2 min 50 s, nearly all of it the build.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    9,472 verified, 0 errors, in 9 min 50 s.
+  - `scripts/verus-api-check.py`: 0 findings in 863 files.
+    `cargo fmt --all --check` passed.
+  - Not run: clippy and the plain build, for want of disk space, so CI
+    is the first to run them on these bodies; and `just` and verusfmt,
+    which are not installed there, so the layout is by hand and may
+    change once.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The property test of the log button's badge" stays open. It is to be
+  written by neither Verus role (D77), so not by the prover.
+
+- **Human help**: none. The induction is the specifier's note in the
+  entry above.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable, and no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 151 lists under *Not proved*.
+
+- **Notes**: `lemma_run_counts_since_the_last_look` is the induction.
+  Its third clause, that both counts together are at most the run's
+  length, is what keeps the saturating sums from ever being held within
+  the lemma's bound. The solver needs nothing but the step to the run
+  without its last moment.
