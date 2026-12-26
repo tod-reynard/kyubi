@@ -10352,6 +10352,50 @@ file
 read 2026-12-25), and the open room is easily lost in a long list or
 another space.
 
+### D454. A space has one line in the navigator, and its own messages can be opened (accepted; the choices listed as proposed are proposed)
+
+With `navigator.rows = "preview"` ([D175](#decision-records)) every row
+was two lines high, a space's too, though hardly anybody writes in a
+space itself. The owner found on 2026-12-26 that this looks odd, and
+that it is still useful to see when somebody does write there. Until
+then a space's own messages could not be read in Kyubi at all: a click
+folds the space, and nothing said that some were unread.
+
+- **A space's row is one line high**, as with
+  `navigator.rows = "compact"`, among rooms with two.
+- **An unread message of the space itself** stands after the space's
+  name on that line, faded, with its sender in front, while the rows are
+  previews. The row's height never changes. Once the message is read the
+  name stands alone. Joins and other changes of the space are no
+  messages. The name takes at most three fifths of the line
+  (**proposed**).
+- **The marks count it.** A folded space's row and a space's tab show
+  the marks of the space itself with those of its rooms. An unfolded
+  space's row, which showed none, shows those of the space itself. The
+  space's level applies to them ([D500](#decision-records)).
+- **`navigator::OpenMessages`** opens a space's own messages as a click
+  on a room opens the room: for the selected space, or with
+  `space = true` for the one the navigator shows. It is in the menus of
+  a space's row and tab, in the palette, on `m` and `shift-m` in the
+  navigator, and on a click on the message after the name. While the
+  shown space has something unread of its own, a button beside its name
+  at the head of the list opens it (**proposed**), since that space has
+  no row. `navigator::OpenTab`, `OpenRight` and `OpenBelow` open the
+  selected space's messages in the place they name (**proposed**); they
+  folded it before.
+- **A click on the space, `enter` and `z` still fold it.**
+- **The core decides** (`kyubi_core::levels::space_row`, NL-8 and NL-9,
+  [verification.md §117](verification.md#117-notification-levels)).
+
+The list has rows of two heights now, so it is gpui-component's virtual
+list, which is told each row's height, and no longer GPUI's
+`uniform_list`. GPUI's own `list` measures a row when it draws it, and
+would not know where a row far away stands.
+
+Reason: the owner's report. A room for announcements among a space's
+rooms is the usual place to write to a whole space, but the
+specification lets people write in the space, and other clients show it.
+
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the slash commands people expect, made
