@@ -64663,6 +64663,249 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Human help**: none.
 
+### 2026-12-23, What a file gives away (a check the user starts), not verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  MX-12 to MX-15, four new properties for
+  [D584](architecture.md#decision-records), in `kyubi-core::exposure`
+  (`check_own_counted`, `older_wait_ms`, `may_fetch`, `kept_after`,
+  `Checks::left`). Specified with stub bodies; not proved. Frozen three
+  times: MX-12 and MX-13 in `29a23e7d`, all four after the first audit
+  in `7a3046e7`, and MX-14 with `kept_after` after the second, in the
+  commit that holds this text. MX-1 to MX-11 are as they were: no
+  specification function, signature, clause or body of theirs was
+  touched, only the documentation of `Checks`, of `Checks::next` and of
+  `LookFacts::loads`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, in all three sessions. No switch of model; no subagent was
+  started.
+
+- **Size**: eight specification functions, five exec functions with stub
+  bodies, five lemmas with empty bodies, and three exec and two ghost
+  types; `exposure.rs` grew by 310 lines without blank and comment
+  lines, counted by a script.
+
+- **Effort**: three sessions, the second and the third after an audit
+  each. **Verus has not run on it**: its own check that the
+  specification is well formed is still to come, on CI, and so is
+  verusfmt. `cargo check -p kyubi-core`, `cargo fmt --all` and
+  `scripts/verus-api-check.py` (736 files, 0 findings) passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: MX-12: the two literal clauses of
+  `check_own_counted`, and `lemma_mx12_what_a_started_check_changes`,
+  the relation to `look` and `warns`, with the click that the press is.
+  MX-13: the two literal clauses of `older_wait_ms`, and
+  `lemma_mx13_every_wait_is_reached`, with the relation to MX-11. MX-14:
+  the three literal clauses of `may_fetch`, by what is kept of the file,
+  where `spec_may_fetch` goes by who asks; the four literal clauses of
+  `kept_after`, by asker and end;
+  `lemma_mx14_a_second_download_needs_a_failure_and_a_later_check`, over
+  every run of calls for one file, each end kept by `kept_after`'s
+  specification function; and `lemma_mx14_a_picture_in_values`. MX-15:
+  the three literal clauses of `left`, and
+  `lemma_mx15_what_each_call_changes`, the relation to MX-10.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus. Misreadings, applied to the specification function and
+  the body together: (1) MX-12, the press overrides `never`; (2) MX-12,
+  a setting that cannot be read counts as `fetch` during a check; (3)
+  MX-12, `downloaded` counts as `fetch` for every picture while a check
+  runs, covered or not, so that `covered` is not asked; (4) MX-12, every
+  setting counts as the next one, `never` as `downloaded`; (5) MX-12,
+  `fetch` counts as `downloaded` meanwhile, so that only the check
+  downloads: for each the clause on when the answer is not the setting,
+  and the lemma of MX-12; (6) MX-13, the wait goes up to 9,999, or
+  starts at 0, or is MX-11's: the clauses of `older_wait_ms`, and its
+  lemma. A misreading in `look`: (7) MX-3, an own file is asked for
+  before whose it is, so that `fetch` downloads anybody's: the clause of
+  `look` on `Fetch`, and the lemma of MX-12. Slips, the body alone: (8)
+  `check_own_counted` with `covered` turned round; (9) it answers
+  `fetch` for `fetch` and `downloaded` alike and `None` for the rest;
+  (10) `older_wait_ms` with the remainder by 8,000, so that ten seconds
+  are never reached. Added with the second freeze, misreadings: (11)
+  MX-14, a press takes the failed files out of the record, so that a
+  drawn message fetches one that failed for a drawn message; (12) MX-14,
+  a failed download is tried again for a drawn message; (13) MX-14, a
+  check tries again what failed for itself, `<=` in place of `<`; (14)
+  MX-14, a check that was stopped still starts what a room's own `fetch`
+  allows; (15) MX-14, a later check downloads again what arrived, or
+  what is under way; (16) MX-14, `busy` counts only for a drawn message,
+  so that a check downloads beside it; (17) MX-14, `Here` is enough for
+  a check: for each a literal clause of `may_fetch` and the lemma in
+  values, and for (11) to (15) the lemma over runs too; (18) MX-3,
+  `fetch` downloads also where media waits for a click, so that the
+  press changes nothing there: the clause of `look` on `Fetch`, and the
+  lemma of MX-12; (19) MX-15, the one under way is not counted, or those
+  that ended are: the clauses of `left`, and its lemma. Slips: (20)
+  `may_fetch` compares the numbers the other way round; (21) it does not
+  ask `runs` where the file was never tried; (22) `left` adds one where
+  none is under way; (23) `left` is 0 while one is under way and none
+  waits. Added with the third freeze, misreadings: (24) MX-14, a failure
+  for a drawn message is kept under 0 whatever `newest` is, so that a
+  check tries again what failed while it ran; (25) MX-14, a file that is
+  too large is kept as failed, so that the next check downloads it
+  again: for each a clause of `kept_after` and both lemmas of MX-14.
+  Slips: (26) `kept_after` keeps `Done` for every end; (27) it keeps
+  `No` for a file that arrived.
+
+- **Second check**: partial: `tests/exposure_properties.rs` covers MX-1
+  to MX-11 and not these four; an item of [TODO.md](../TODO.md) asks for
+  them, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none known; Verus has not run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D584, D581, Q870,
+  EG-24 for what a click loads, and the shell's `file_facts.rs`, which
+  will call all five. The stubs, the setting unchanged, a wait of 0, a
+  refusal, `No` and a count of 0, fail their literal clauses by reading.
+  Scripts outside the tree, not committed, held a transcription of the
+  contracts and of the lemmas: MX-12 over every setting and every
+  combination of the other facts with five sizes; MX-14 over every
+  argument with check numbers up to 3, and over all 59,049 runs of five
+  calls for one file; and MX-15 over queues of up to three files. They
+  agree, (1) to (5), (8) and the stub of `check_own_counted` each break
+  its clauses and its lemma, and (11) to (17), the last two for every
+  asker, and the stub of `may_fetch` each break its clauses and the
+  lemma in values. For the third freeze the lemma over runs held over
+  all 759,375 runs of five calls for one file, with numbers up to 3 and
+  the three ends, and so did the lemma in values; (13), (24) and (25)
+  each break both. They are the specifier's own and no second check.
+
+  Audited on 2026-12-23 by the verus-auditor (D89), `claude-fable-5-2`,
+  effort high, against `29a23e7d`: seven findings, none in the clauses
+  of `check_own_counted` and `older_wait_ms`. The specifier had them as
+  the changes to make, not in the auditor's words, and made each:
+
+  - Whether a download may start, over the record of what was tried, the
+    stop, and one at a time over two lists, was left to the shell: it is
+    MX-14 now, with `busy` among the arguments.
+  - A press that takes the failed files out of the record would let a
+    drawn message, after a stop, fetch one that had failed (finding 2):
+    a press no longer changes the record, and a failure keeps the number
+    of its check.
+  - The count of what is left was the shell's: MX-15.
+  - The lemma of MX-12 left out that the press is also the click:
+    `loads_clicked`.
+  - That a check covers what it found at the press, and what a second
+    press, a picture that is here, the number before a press and the
+    actor's end mean, was not said: it is in D584 and section 125.
+  - D584 left out a room whose setting cannot be read, where only its
+    downloads are, and said that a hundred pictures take most of a day,
+    where D581's waits come to about four and a half hours: corrected.
+  - The summary's "never twice", the one `Checks` of an account and the
+    documentation of `next` were stale: corrected.
+
+  Audited a second time on 2026-12-23 by the verus-auditor,
+  `claude-fable-5-2`, effort high, against `7a3046e7`: seven findings,
+  two in the clauses or the model of MX-14 and the rest in the prose.
+  `check_own_counted`, `older_wait_ms`, `Checks::left` and their lemmas
+  were found right and are unchanged. The specifier had the findings as
+  six changes to make, not in the auditor's words, and made each:
+
+  - A failure for a drawn message was kept under 0, so a check tried
+    again what had failed while it ran, against D584: `Asker::Drawn`
+    holds the number of the newest check, the failure is kept under it,
+    and the reading that allowed the retry is gone.
+  - What is kept when a download ends was only in the lemma's model and
+    the shell's prose: it is `kept_after` now, which the model uses. A
+    file that is too large is done with, where a reading had it fail and
+    be downloaded again by each later check.
+  - `covered` and `clicked` could be read as true for a drawn message
+    that a check covers: only the check's own list asks so, and only
+    while the check runs.
+  - A picture that is here was read whatever `look` said, and D584 put a
+    room under `never` and one whose setting cannot be read together:
+    corrected.
+  - Files whose metadata is known were not left out of a check's list
+    and of the count, nor asked for again before a download: section 125
+    says so.
+  - D584 had the dashboard say how many pictures are not here, which is
+    not what a press downloads: it says how many a check would download,
+    and never that the rest are clean.
+
+  The third freeze was not audited by itself. On the high-stakes list
+  (MX-12 and MX-14); not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 125 lists under *Not proved*, above all that `may_fetch`
+  is asked right before every download and is told what is true, and
+  that what `kept_after` says is kept.
+
+- **Notes**: `left` answers the largest number where a list and the file
+  under way are more than a `usize` holds: vstd does not say that no
+  list is that long, so a plain sum could not be proved free of
+  overflow. The shell keeps the record of what was tried, one `Tried`
+  for each file; the core says only what follows from it.
+
+### 2026-12-23, What a file gives away (a check the user starts), verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  MX-12 to MX-15, against the third freeze: `check_own_counted`,
+  `older_wait_ms`, `may_fetch`, `kept_after`, `Checks::left` and their
+  five lemmas. No statement was changed. One comment was: a body counts
+  as too large above `OWN_FETCH_BYTES`, and not above what its event
+  declares, since one that has come is as well read.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, reasoning effort 8, in the
+  session that builds the shell, not a verus-prover of its own: the
+  bodies are matches over plain values. It had passed the findings of
+  both audits on to the specifier and wrote no statement.
+
+- **Size**: five bodies, one helper lemma (`lemma_kept_since_a_start`,
+  an induction over the calls since a download started) and one
+  assertion in `left`, that a sequence of length 0 is the empty one.
+
+- **Effort**: three runs of Verus on the module, 100 seconds each, and
+  one of the whole crate. The first, on the stubs, was the
+  specification's well-formedness check: it passed, the five stubs and
+  the lemma over runs failed, and the other four lemmas held as they
+  stood.
+
+- **Checked with**: `cargo verus verify -p kyubi-core` with
+  `--no-cheating` in the cloud container, with the release whose
+  checksum CI pins: 8,211 verified, 0 errors. verusfmt 0.7.4.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: open, as the entry above lists them.
+
+- **Second check**: open, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as above. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 125 lists under *Not proved*.
+
 ### 2026-12-23, Where a closed panel goes, not verified
 
 - **Component and properties**:
@@ -66560,3 +66803,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   vstd find the closure by its trigger, in a lemma that does nothing
   else (`lemma_one_line`). A list in an `ensures` whose items a closure
   makes is best met with the same literal and `=~=` in the body.
+
+### 2026-12-25, Member order and filter (a merge sort), verified
+
+- **Component and properties**:
+  [38. Member order and filter](verification.md#38-member-order-and-filter),
+  MB-1 to MB-7 of `member_order`, whose body is another: it sorts by
+  merging halves where it placed one member after the other (bug B1030).
+  The contract and every spec function are as they were frozen on
+  2026-12-07. The earlier entry is "2026-12-07, Member order and filter,
+  verified".
+- **Kind**: core, `kyubi-core::members`.
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the proof, `claude-opus-5-6` (Claude Code
+  harness, at a reasoning-effort setting of 8), in the session that
+  changed the shell. No specification was written, so no verus-specifier
+  and no verus-auditor took part.
+- **Size**: `merged` 124 lines, `sorted` 86, `member_order` 67 and
+  `lemma_stands_before_carries` 11, contracts and proofs with them; some
+  50 of these lines are exec. `placed` and `lemma_placed` are gone.
+- **Effort**: two runs of the module on CI. The first (51855356740)
+  proved 38 of 39: `merged` used that the relation carries over a place
+  in between for a place and itself. The second (51855842417) proved all
+  39. A run of the whole crate (51856576497, 8986 proved) followed,
+  after two statements had changed places for clippy.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the earlier entry; none is changed.
+- **Mutants**: none run on the new body.
+- **Second check**: `kyubi-ui`'s `member_order_tests`, written before
+  this body against a rule of their own, and since this change a list of
+  150,000 members, compared with the standard library's stable sort.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none needed; the specification is unchanged.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: how long the sort takes, which is tested.
+- **Notes**: the ledger's sketch of 2026-12-07 already allowed another
+  sort, since MB-5 fixes the answer.

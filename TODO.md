@@ -3067,21 +3067,44 @@ What M6 built is under Done. What is left of the rules in
       Done when both are on the page with an action, a key and a palette
       row each, and pass the egress review.
 
-- [ ] A button that downloads the user's own older photos and checks
-      them (D581, Q870; the owner asked for it on 2026-12-23). Kyubi
-      checks only what is on this computer, so most photos sent from
-      other clients are not covered. The button is in the privacy
-      dashboard and says that the homeserver sees these downloads. It
-      covers one account's own pictures in the messages kyubi has, one
-      at a time after the random waits of MX-9 to MX-11, says how many
-      are left, and can be stopped. Done when a command of the account's
-      actor starts, reports and ends it, tests hold that nothing is
-      downloaded without it, and the dashboard calls it.
+- [ ] The privacy dashboard's button that checks the user's own older
+      photos (D584, Q870; the owner asked for it on 2026-12-23). What it
+      starts is built (2026-12-23): `media::CheckOlderPhotos` and
+      `media::StopCheckingPhotos`, the actor's `Command::OlderPhotos`
+      and, for the dashboard, `Workspace::count_older_photos` and
+      `older_photos`; `kyubi-matrix`'s `file_facts` tests hold that
+      nothing is downloaded without it. What remains is the button
+      (D590). It says that the homeserver sees the downloads, how many
+      pictures a check would download, never that the rest are clean,
+      and while a check runs, how many are left. Done when the dashboard
+      has it.
 
 - [ ] The mutants of component 125, what a file gives away, in the next
       independent mutation pass (D84). The ledger entry "What a file
       gives away, not verified" lists them. Done when each is rejected
       or the statement it passes is repaired.
+
+- [ ] Check MX-12 to MX-15 of component 125, what a check of older
+      pictures that the user starts may download, how long it waits,
+      whether a download for a look alone may start, what is kept of one
+      that has ended, and how many are left
+      ([verification.md](docs/verification.md#125-what-a-file-gives-away),
+      D584). `check_own_counted`, `older_wait_ms`, `may_fetch`,
+      `kept_after` and `Checks::left` are specified and proved
+      (2026-12-23). Done when `tests/exposure_properties.rs` holds them,
+      from the text of D584 and the prose of section 125 alone, by
+      neither Verus role (D77): every setting with and without a check,
+      each also through `look` with every other fact and both answers of
+      `loads`; the wait at and beside the ends of its range; `may_fetch`
+      for every look, record, asker and `busy`, with check numbers
+      below, at and above the one a download failed for; `kept_after`
+      for every asker and end; both over random runs for several files
+      and two lists, with checks started, stopped and started again
+      while downloads run, against a plain record; and `left` in the
+      random runs of `Checks`; when the mutants of the ledger entry
+      "What a file gives away (a check the user starts), not verified"
+      are rejected (D84); and when the owner has read the clauses of
+      `check_own_counted`, `may_fetch` and `kept_after`.
 
 - [ ] Have the owner read what component 125 says, what a file gives
       away

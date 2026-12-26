@@ -251,6 +251,13 @@ async fn client(
 /// Judges the rules and the loads of random accounts by the reference.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_random_media_setting_is_read_as_the_specification_says() {
+    // Unconstrained, or a dropped `MockGuard`, one for each account, can
+    // spin for ever: it waits for its lock inside this poll, which tokio
+    // stops serving once the poll has used its budget up.
+    tokio::task::unconstrained(judge_random_settings()).await;
+}
+
+async fn judge_random_settings() {
     let server = MatrixMockServer::new().await;
     let mut random = Seeded(61);
     let mut seen = [0_usize; 2];

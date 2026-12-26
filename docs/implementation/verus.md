@@ -1799,6 +1799,10 @@ Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
 
+MX-12 and MX-14 of component 125 are on it as well: what a check that
+the user starts may download, whether a download for a look alone may
+start, and what is kept of one that has ended.
+
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
 
