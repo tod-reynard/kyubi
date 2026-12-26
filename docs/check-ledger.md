@@ -7937,6 +7937,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both set up what they need; both pass.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, clippy on deleted messages, slip
+
+- **Check**: clippy over the workspace with all targets, before the
+  landing.
+- **Change under test**: the lines of deleted messages (D1033).
+- **What failed**: two findings in `kyubi-ui`: a `match` with one case
+  that does something, and a test's argument taken by value.
+- **Cause**: clippy ran only once the tests had passed.
+- **Bug**: none.
+- **Follow-up**: both written as clippy asks.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `message_search_rules::a_place_is_wanted_by_every_word_about_it`, bug
 
 - **Check**: property test of the core's rules in `kyubi-matrix`, in a

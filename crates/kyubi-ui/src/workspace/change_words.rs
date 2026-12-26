@@ -218,11 +218,10 @@ pub(super) fn line_in_run(row: &TimelineRow, change: &Change) -> Said {
     };
     let mut said = Said::default();
     let author = sender(row);
-    let of = |said: &mut Said| match &author {
-        Some(author) => {
+    let of = |said: &mut Said| {
+        if let Some(author) = &author {
             said.say(" of ").name(author);
         }
-        None => {}
     };
     match (by, &author) {
         (Deleter::Author, Some(author)) => {

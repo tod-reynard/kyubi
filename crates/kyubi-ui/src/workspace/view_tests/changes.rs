@@ -504,12 +504,12 @@ fn an_event_panel_shows_changes(cx: &mut TestAppContext) {
 }
 
 /// The message `key` by `user`, which `by` deleted.
-fn deleted(key: u64, user: u64, by: Deleter<u64>, reason: Option<&str>) -> TimelineRow {
+fn deleted(key: u64, user: u64, by: &Deleter<u64>, reason: Option<&str>) -> TimelineRow {
     let by = match by {
         Deleter::Author => Deleter::Author,
         Deleter::Other(by) => {
             let name = format!("P{by}");
-            Deleter::Other(person(by, Some(&name), &format!("@p{by}:{HOST}")))
+            Deleter::Other(person(*by, Some(&name), &format!("@p{by}:{HOST}")))
         }
         Deleter::Unsaid => Deleter::Unsaid,
         Deleter::Awaited => Deleter::Awaited,
@@ -533,11 +533,11 @@ const ME: u64 = 9;
 fn with_deleted() -> Vec<TimelineRow> {
     vec![
         message_row(1, false),
-        deleted(2, ME, Deleter::Other(3), Some("off topic")),
-        deleted(3, 2, Deleter::Author, None),
-        deleted(4, 2, Deleter::Author, None),
+        deleted(2, ME, &Deleter::Other(3), Some("off topic")),
+        deleted(3, 2, &Deleter::Author, None),
+        deleted(4, 2, &Deleter::Author, None),
         message_row(5, false),
-        deleted(6, ME, Deleter::Author, None),
+        deleted(6, ME, &Deleter::Author, None),
     ]
 }
 
@@ -618,7 +618,7 @@ fn a_message_deleted_on_screen_keeps_its_place(cx: &mut TestAppContext) {
     let last = top(cx, 40).expect("the newest is drawn");
     let set = VectorDiff::Set {
         index: 36,
-        value: deleted(37, 1, Deleter::Author, None),
+        value: deleted(37, 1, &Deleter::Author, None),
     };
     super::source::apply(&workspace, cx, vec![set]);
     draw(cx);
@@ -633,7 +633,7 @@ fn a_message_deleted_on_screen_keeps_its_place(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_deleted_root_still_leads_to_its_thread(cx: &mut TestAppContext) {
     cx.update(|cx| crate::features::install(Modules::collect(), cx));
-    let mut root = deleted(2, 2, Deleter::Author, None);
+    let mut root = deleted(2, 2, &Deleter::Author, None);
     root.thread = Some(RowThread::Root(Arc::new(RootSummary {
         thread: ThreadKey(7),
         replies: 3,
@@ -644,7 +644,7 @@ fn a_deleted_root_still_leads_to_its_thread(cx: &mut TestAppContext) {
     let rows = vec![
         message_row(1, false),
         root,
-        deleted(3, 2, Deleter::Author, None),
+        deleted(3, 2, &Deleter::Author, None),
     ];
     let threaded = Threaded {
         acct: AcctId::new_random(),
@@ -684,7 +684,7 @@ fn a_deleted_root_still_leads_to_its_thread(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_deletion_that_failed_keeps_its_line(cx: &mut TestAppContext) {
     cx.update(|cx| crate::features::install(Modules::collect(), cx));
-    let mut row = deleted(2, ME, Deleter::Refused, None);
+    let mut row = deleted(2, ME, &Deleter::Refused, None);
     if let Some(source) = row.source.as_mut().map(Arc::make_mut) {
         source.unsent = Some(Unsent {
             done: Done::Deleted,
