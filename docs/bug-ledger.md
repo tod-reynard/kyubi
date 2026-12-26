@@ -10504,3 +10504,26 @@ found is answered under I or V, which would have come before it.
   test.
 - **Fixed by**: this entry's commit: every `appearance.from.*` setting
   gets the list.
+
+### B913. 2026-12-26, nothing shows through a see-through window
+
+- **Found by**: comparing the colours in screenshots taken on Windows,
+  where the bars were a mix of two of the theme's own colours. It had
+  not landed.
+- **Where**: `kyubi-ui`'s `theme.rs`, `apply_to_components`, unverified
+  shell.
+- **What goes wrong**: gpui-component's `Root` paints the theme's
+  surface over the whole window, below everything Kyubi draws. The bars
+  let that colour through and never what is behind the window.
+- **Since**: see-through windows (D1000), on the same branch. The tests
+  asked the tokens and which window GPUI was asked for, not what was
+  painted.
+- **Would have caught it first**: a test that goes over the quads really
+  painted and adds up how much covers each point, before the first look
+  at a real window.
+- **Regression test**:
+  `what_is_behind_shows_where_it_should_and_nowhere_else`, which is that
+  test on a grid over the window, and which fails without the repair.
+- **Fixed by**: this entry's commit: the library's ground is clear while
+  the window is see-through, and the window without a profile paints its
+  own.
