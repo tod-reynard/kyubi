@@ -6151,6 +6151,16 @@ impl Render for Workspace {
                     this.rename_step(account_manager::RenameAct::SendAnyway, w, cx);
                 },
             ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::rename_actions::RemoveName, w, cx| {
+                    this.rename_step(account_manager::RenameAct::RemoveName, w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::rename_actions::ConfirmRemoval, w, cx| {
+                    this.rename_step(account_manager::RenameAct::ConfirmRemoval, w, cx);
+                },
+            ))
             .on_action(
                 cx.listener(|this, _: &account_manager::rename_actions::Cancel, w, cx| {
                     this.rename_step(account_manager::RenameAct::Cancel, w, cx);

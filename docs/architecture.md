@@ -12117,7 +12117,11 @@ in and does not put it back later.
   first request, by doing it or by refusing it. One that was lost on the
   way, or that the server or a proxy before it could not take just then,
   says nothing of what the server would do: kyubi then says that the
-  name still stands, and the user can try again.
+  name still stands, and the user can try again. An answer is one of the
+  server's own with a status of 2xx, or of 4xx but for 408 and 429
+  (**proposed**).
+- **One at a time.** An account's renames and removals wait for each
+  other, so that the empty name cannot wipe a newer one of the user's.
 - **The rest stays refused.** A name of white space alone would look
   like none and still be one. The refusal says to leave the field empty
   instead (**proposed**).
