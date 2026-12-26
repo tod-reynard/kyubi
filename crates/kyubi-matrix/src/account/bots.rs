@@ -398,7 +398,7 @@ impl std::fmt::Debug for BotCommandSend {
 }
 
 /// What a bot's command is sent as.
-pub(crate) struct Invocation {
+pub struct Invocation {
     kind: &'static str,
     content: Map<String, Value>,
 }
