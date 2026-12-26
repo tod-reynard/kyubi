@@ -522,12 +522,13 @@ fn a_message_goes_to_the_ticked_rooms_of_two_accounts(cx: &mut TestAppContext) {
     assert_eq!(home.status().as_deref(), Some("Sent to 3 rooms"));
 }
 
-/// A message that mentions Carol and the whole room, with a custom emoji,
-/// for rooms of two accounts. Before it goes, the picker and the question say
-/// whom it notifies, and the row of a room where the account may not notify
-/// everyone says so. Both accounts send a link to Carol, not the first one's
-/// key, which is somebody else's in the second; the emoji is its name
-/// (D236, D512). The draft leaves every panel of the room for good.
+/// A message with a mention and a custom emoji, broadcast from the composer:
+/// it names Carol and the whole room, for rooms of two accounts. Before it
+/// goes, the picker and the question say whom it notifies, and the row of a
+/// room where the account may not notify everyone says so. Both accounts send
+/// a link to Carol, not the first one's key, which is somebody else's in the
+/// second; the emoji is its name (D236, D512). The draft leaves every panel
+/// of the room for good.
 #[gpui::test]
 fn a_mention_stays_one_in_the_rooms_of_two_accounts(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
