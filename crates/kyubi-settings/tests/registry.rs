@@ -55,7 +55,6 @@ fn inventory_collects_every_first_setting() {
         "privacy.attachments.keep_filenames",
         "privacy.attachments.unstrippable",
         "privacy.attachments.review",
-        "privacy.attachments.ffmpeg_path",
         "privacy.screen_capture.exclude",
         "privacy.clipboard.secret_clear_secs",
         "privacy.clipboard.mark_messages",
@@ -164,7 +163,6 @@ fn defaults_are_the_documented_ones() {
         ("privacy.attachments.review", json!("always")),
         ("privacy.attachments.max_dimension", json!(2048)),
         ("privacy.attachments.jpeg_quality", json!(85)),
-        ("privacy.attachments.ffmpeg_path", json!("")),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
         ("privacy.clipboard.secret_clear_secs", json!(45)),
         ("privacy.clipboard.mark_messages", json!(false)),
@@ -236,7 +234,6 @@ fn documented_scopes_and_merge_kinds() {
         "application.start_profile",
         "network.tor.bridges",
         "network.tor.detect_environment",
-        "privacy.attachments.ffmpeg_path",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.apart",
         "privacy.timing.apart_min_minutes",
@@ -414,9 +411,7 @@ fn documented_scopes_and_merge_kinds() {
 /// scope, `replace` and security-ordered (`strip` safe on, the other two
 /// safe off), and so is `review`, `always` before `when-unclean`, so that a
 /// space someone else controls cannot switch the review off (D145);
-/// `max_dimension` and `jpeg_quality` are room scope and bounded (D85);
-/// `ffmpeg_path` is application-only and restricted, so no space or room
-/// layer names a program.
+/// `max_dimension` and `jpeg_quality` are room scope and bounded (D85).
 #[test]
 fn attachment_settings_have_their_documented_scopes_and_orders() {
     let reg = registry();
@@ -437,7 +432,6 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
     for (key, scope) in [
         ("privacy.attachments.max_dimension", Scope::Room),
         ("privacy.attachments.jpeg_quality", Scope::Room),
-        ("privacy.attachments.ffmpeg_path", Scope::Application),
     ] {
         assert_eq!(meta(key).max_scope, scope, "{key}");
         assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
@@ -453,23 +447,15 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
         order().expect("variants serialize"),
         [json!("always"), json!("when-unclean")]
     );
-    assert!(meta("privacy.attachments.ffmpeg_path").restricted);
     assert!(!meta("privacy.attachments.review").restricted);
     assert_eq!(
         meta("privacy.attachments.unstrippable").max_scope,
         Scope::Room
     );
-    // `review` takes its two documented values, `ffmpeg_path` text: a path,
-    // `none`, or empty for unset.
+    // `review` takes its two documented values.
     let check = |key: &str, value: Value| (meta(key).check)(value).is_ok();
     assert!(check("privacy.attachments.review", json!("when-unclean")));
     assert!(!check("privacy.attachments.review", json!("never")));
-    assert!(check("privacy.attachments.ffmpeg_path", json!("none")));
-    assert!(check(
-        "privacy.attachments.ffmpeg_path",
-        json!("/usr/bin/ffmpeg")
-    ));
-    assert!(!check("privacy.attachments.ffmpeg_path", json!(true)));
     for (key, min, max) in [
         ("privacy.attachments.max_dimension", 1, 16_384),
         ("privacy.attachments.jpeg_quality", 1, 100),

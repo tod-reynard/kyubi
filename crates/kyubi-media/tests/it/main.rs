@@ -12,8 +12,6 @@ mod attachment;
 mod cleaned;
 #[path = "../corpus.rs"]
 mod corpus;
-#[path = "../ffmpeg.rs"]
-mod ffmpeg;
 #[path = "../found.rs"]
 mod found;
 #[path = "../pipeline.rs"]

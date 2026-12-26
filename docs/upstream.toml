@@ -80,13 +80,6 @@ then = "turn it on in .cargo/config.toml"
 nice = true
 check = [{ issue = "https://github.com/rust-lang/cargo/issues/14136" }]
 
-[ffmpeg-tiled-heif]
-for = "FFmpeg reading a tiled HEIF picture from a pipe"
-holds_up = "nothing here: such a picture goes through a temporary file (D52)"
-then = "once a release has it, look at D52 again"
-nice = true
-check = [{ page = "https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/libavformat/mov.c", lacks = "grid box with non seekable input" }]
-
 [gpui-cached-views]
 for = "GPUI keeping the accessibility nodes of a view drawn with `.cached()` (its issue 200, once Zed's 66690)"
 holds_up = "kyubi may not cache any view that a screen reader or a test must see"

@@ -1692,20 +1692,6 @@ expression: s
         "privacy"
       ]
     },
-    "privacy.attachments.ffmpeg_path": {
-      "type": "string",
-      "title": "ffmpeg",
-      "description": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, Kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-      "markdownDescription": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-      "default": "",
-      "x-kyubi-max-scope": "application",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "privacy"
-      ],
-      "x-kyubi-restricted": true
-    },
     "privacy.attachments.jpeg_quality": {
       "type": "integer",
       "minimum": 1,
@@ -4547,20 +4533,6 @@ expression: s
             "privacy"
           ]
         },
-        "attachments.ffmpeg_path": {
-          "type": "string",
-          "title": "ffmpeg",
-          "description": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, Kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-          "markdownDescription": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-          "default": "",
-          "x-kyubi-max-scope": "application",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-restricted": true
-        },
         "attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -5089,20 +5061,6 @@ expression: s
         "attachments": {
           "type": "object",
           "properties": {
-            "ffmpeg_path": {
-              "type": "string",
-              "title": "ffmpeg",
-              "description": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, Kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-              "markdownDescription": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-              "default": "",
-              "x-kyubi-max-scope": "application",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-restricted": true
-            },
             "jpeg_quality": {
               "type": "integer",
               "minimum": 1,

@@ -1004,7 +1004,6 @@ dependencies = [
  "img-parts",
  "kamadak-exif",
  "kyubi-core",
- "kyubi-platform",
  "lofty",
  "lopdf",
  "moxcms",

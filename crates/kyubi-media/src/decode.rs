@@ -66,8 +66,7 @@ impl Bounds {
 }
 
 /// An image format kyubi decodes itself: the four raster formats of AT-1's
-/// allow-list. HEIC and AVIF go through the user's ffmpeg (D51) and have no
-/// decoder here.
+/// allow-list. HEIC and AVIF have no decoder here (D852).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFormat {
     /// JPEG, through `image`'s JPEG decoder.

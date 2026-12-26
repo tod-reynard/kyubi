@@ -1573,22 +1573,12 @@ pub struct Attachments {
     /// whatever this says.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
     pub jpeg_quality: JpegQuality,
-
-    /// # ffmpeg
-    /// The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to
-    /// remove the metadata of videos, as a full path, or `none` for never.
-    /// Empty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you
-    /// once to approve its path. Never used for accounts that use Tor. Not
-    /// applied yet: Kyubi runs no ffmpeg, whatever this says.
-    #[setting(max_scope = "application", restricted, tags = ["privacy"], keywords = ["ffmpeg", "heic", "avif", "video"])]
-    pub ffmpeg_path: String,
 }
 
 impl Default for Attachments {
     /// Metadata removed, images re-encoded, neutral names, `ask` for what
     /// cannot be removed, the review for every file, a long edge of 2048
-    /// pixels at JPEG quality 85 (D85) and no ffmpeg path, which is the empty
-    /// text
+    /// pixels at JPEG quality 85 (D85)
     /// ([privacy-and-security.md, Defaults](../../../docs/privacy-and-security.md#defaults)).
     fn default() -> Self {
         Self {
@@ -1599,7 +1589,6 @@ impl Default for Attachments {
             review: AttachmentReview::Always,
             max_dimension: MaxDimension::default(),
             jpeg_quality: JpegQuality::default(),
-            ffmpeg_path: String::new(),
         }
     }
 }

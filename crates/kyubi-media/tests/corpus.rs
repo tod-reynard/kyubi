@@ -212,8 +212,8 @@ fn upload(prepared: &Prepared) -> Upload<'static> {
     }
 }
 
-/// Every combination of the settings the processing step takes, without
-/// ffmpeg (whose routes `ffmpeg.rs` tests) on a `direct` account.
+/// Every combination of the settings the processing step takes, on a
+/// `direct` account.
 fn every_setting() -> Vec<Settings> {
     let mut all = Vec::new();
     for strip in [true, false] {
@@ -225,7 +225,6 @@ fn every_setting() -> Vec<Settings> {
                     unstrippable,
                     max_dimension: 2048,
                     jpeg_quality: 85,
-                    ffmpeg: None,
                     policy: NetworkPolicy::Direct,
                 });
             }
@@ -332,7 +331,6 @@ fn a_strip_leaves_none_of_the_seeded_metadata() {
         unstrippable: Unstrippable::Refuse,
         max_dimension: 2048,
         jpeg_quality: 85,
-        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
     let mut stripped = 0;
@@ -372,7 +370,6 @@ fn a_re_encode_leaves_the_pixels_alone() {
         unstrippable: Unstrippable::Refuse,
         max_dimension: 40,
         jpeg_quality: 85,
-        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
     for e in CORPUS.iter().filter(|e| e.still_image) {
@@ -416,7 +413,6 @@ fn the_stripped_camera_photo_keeps_its_orientation_and_is_clean() {
         unstrippable: Unstrippable::Refuse,
         max_dimension: 2048,
         jpeg_quality: 85,
-        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
     let prepared = Prepared::new(read("photo-camera.jpg"), &settings).expect("stripped");
@@ -443,7 +439,6 @@ fn each_item_has_its_own_handle_and_hides_its_bytes() {
         unstrippable: Unstrippable::Ask,
         max_dimension: 2048,
         jpeg_quality: 85,
-        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
     let a = Prepared::new(read("notes.txt"), &settings).expect("as is");

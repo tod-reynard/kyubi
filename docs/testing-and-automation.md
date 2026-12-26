@@ -851,13 +851,13 @@ minutes nightly).
   `tor/fuzz/` workspace; the helper's reading of its stdin, which only
   kyubi writes, has no target.
 - `attachment` runs `kyubi-media`'s processing step (`process`) under
-  original quality and without it, with stripping on and no ffmpeg: the
-  sniff, the metadata parsers, the core's action, then the strip and
-  re-parse or the decode under kyubi's limits. It asserts that a
-  stripped image still sniffs as its type. Its first run found that an
-  MP3 with bytes between its ID3 tag and its first frame no longer
-  sniffs as MP3 once stripped ([Q255](open-questions.md#for-the-user)),
-  so audio is left out of that assertion until Q255 is answered.
+  original quality and without it, with stripping on: the sniff, the
+  metadata parsers, the core's action, then the strip and re-parse or
+  the decode under kyubi's limits. It asserts that a stripped image
+  still sniffs as its type. Its first run found that an MP3 with bytes
+  between its ID3 tag and its first frame no longer sniffs as MP3 once
+  stripped ([Q255](open-questions.md#for-the-user)), so audio is left
+  out of that assertion until Q255 is answered.
 
 Seeds: synthetic settings files in each format, made-up helper sessions,
 and eleven of `kyubi-media`'s corpus files (made-up metadata,

@@ -512,13 +512,7 @@ pub(super) async fn room_attachments(
 
 /// The settings the processing step takes beside an item: the room's, with
 /// original quality as the review panel's toggle says or, before the user
-/// touched it, as the room's setting says, and no ffmpeg.
-///
-/// ffmpeg is held back although `kyubi-media` can run it: nothing reads
-/// `privacy.attachments.ffmpeg_path` or asks the user about a program found
-/// on `PATH` yet, and a video whose `moov` box follows its media cannot be
-/// read from a pipe ([Q300](../../../docs/open-questions.md#for-the-user);
-/// TODO.md, "HEIC and AVIF through the user's ffmpeg").
+/// touched it, as the room's setting says.
 #[must_use]
 pub fn settings(
     room: RoomAttachments,
@@ -531,7 +525,6 @@ pub fn settings(
         unstrippable: room.unstrippable,
         max_dimension: room.max_dimension,
         jpeg_quality: room.jpeg_quality,
-        ffmpeg: None,
         policy,
     }
 }

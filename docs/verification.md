@@ -13754,11 +13754,11 @@ was specified on 2026-12-07 by the verus-specifier, in three submodules
 of `kyubi-core::attachment` (ledger entry "Attachment decisions (the
 processing step)"); the verus-prover proved them the same day, and
 `kyubi-media` calls them since 2026-12-07 (`kyubi_media::process`; the
-re-encode asks the decisions below since 2026-12-22, and the ffmpeg
-routes, built in `kyubi-media` since 2026-12-12, are not given an ffmpeg
-by the account actor yet). They are what `kyubi-media` asks before an
-item reaches the permit: what to do with the item, which parts of an
-image survive a strip, and how its orientation is carried.
+re-encode asks the decisions below since 2026-12-22, and `ffmpeg` is
+always false until FFmpeg's libraries do its work, D852). They are what
+`kyubi-media` asks before an item reaches the permit: what to do with
+the item, which parts of an image survive a strip, and how its
+orientation is carried.
 
 *Sketch (as specified):*
 
@@ -13797,26 +13797,25 @@ pub fn orientation_of_block(bytes: &[u8]) -> (transform: Option<Transform>)
 `inventory` is what `kyubi-media`'s parse of the item as the user gave
 it found, in the type AT-6 reads. `mime` is the sniffed type on AT-1's
 allow-list, or none. `ffmpeg` says whether there is an ffmpeg kyubi may
-run: the one `privacy.attachments.ffmpeg_path` names, or one on `PATH`
-that the user approved ([D51](architecture.md#decision-records)).
+run: none since the user's own was removed on 2026-12-26, until FFmpeg's
+libraries do its work ([D852](architecture.md#decision-records)).
 
 - AT-9. The action. With `privacy.attachments.strip` on, a still JPEG,
   PNG, WebP or GIF image is re-encoded, or stripped by the keep lists
   when original quality is asked for and its parts could be read. An
   animated one is stripped, since re-encoding would lose the animation.
   A HEIC or AVIF image is re-encoded, and an MP4 or QuickTime video
-  stripped, through the user's ffmpeg, where there is one and the
-  account's policy is neither `tor` nor `tor-external`: ffmpeg is a
-  network client of its own, and
-  [Q107](open-questions.md#settled-by-a-test-or-prototype) is open.
-  Audio is stripped of its tags. Nothing is stripped by kyubi's own code
-  whose parse failed, since a strip works on the parts the parse found.
-  Every other item is left as it is: WebM video, documents, archives,
-  plain text, a type without an entry, an image or a video that would
-  need an ffmpeg that may not run, and every item while the setting is
-  off. `lemma_at9_the_action_of_each_type` says this for each of the 17
-  types and for none by name, with no word of the class it falls in
-  (2026-12-22).
+  stripped, through ffmpeg, where there is one and the account's policy
+  is neither `tor` nor `tor-external`: the user's ffmpeg, for which this
+  was written, is a network client of its own (D852 has it looked at
+  again). Audio is stripped of its tags. Nothing is stripped by kyubi's
+  own code whose parse failed, since a strip works on the parts the
+  parse found. Every other item is left as it is: WebM video, documents,
+  archives, plain text, a type without an entry, an image or a video
+  that would need an ffmpeg that may not run, and every item while the
+  setting is off. `lemma_at9_the_action_of_each_type` says this for each
+  of the 17 types and for none by name, with no word of the class it
+  falls in (2026-12-22).
 - AT-10. An item left as it is gets the permit's answer. Its inventory
   is the one the permit will read, so the action says now what AT-6 will
   say: `Refuse` when the parse failed, or when it found something and
@@ -15014,16 +15013,13 @@ where the two differ the permit decides, which fails closed); that the
 inventory it passes is the parse of the item as the user gave it, and
 that a type it has no parser for is reported as parsed, with one finding
 of kind `Unknown` ([Q186](open-questions.md#for-the-user), answered
-2026-12-12, D80); that `animated` and `ffmpeg` are true facts, and that
-the ffmpeg kyubi runs is the one the user configured or approved, under
-the flags
-[privacy-and-security.md](privacy-and-security.md#video-audio-documents-and-archives)
-lists; that it lists every part of a file in the file's order, with the
-marker, type or block facts the file holds, asks the verdict for each
-and for the chunks inside a WebP animation frame, and writes exactly the
-parts `kept_places` names; that the bytes of a kept part hold what its
-name says (a kept APP14 segment's data after `Adobe`, an image block's
-data); that it writes the flags `webp_flags` gives; that it reads the
+2026-12-12, D80); that `animated` and `ffmpeg` are true facts; that it
+lists every part of a file in the file's order, with the marker, type or
+block facts the file holds, asks the verdict for each and for the chunks
+inside a WebP animation frame, and writes exactly the parts
+`kept_places` names; that the bytes of a kept part hold what its name
+says (a kept APP14 segment's data after `Adobe`, an image block's data);
+that it writes the flags `webp_flags` gives; that it reads the
 orientation value from the item's EXIF, applies the transform named to
 the pixels with the `image` crate (EX-3), and inserts the block where
 the format's reader will find it; that the re-parse leaves out of the
@@ -15078,9 +15074,9 @@ the resampling filter, which no function decides; the JPEG quality,
 which is the setting's since D85 and which no function decides, and what
 is passed when it could not be read
 ([Q306](open-questions.md#for-the-user)); what the encoder's tables and
-the output's size in bytes tell of kyubi; the ffmpeg routes for HEIC and
-AVIF images, which the account actor does not run yet; and that the
-bound is one the user wants.
+the output's size in bytes tell of kyubi; the conversion of HEIC and
+AVIF images, which nothing does yet; and that the bound is one the user
+wants.
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
 weeks.

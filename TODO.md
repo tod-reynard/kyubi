@@ -101,7 +101,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     `src/inventory.rs`); a video's duration and frame size are not
     findings, and a HEIC or AVIF image is judged by its EXIF block
     alone, so one with XMP and no EXIF is sent without a question while
-    the strip setting is off or ffmpeg cannot run.
+    the strip setting is off or nothing can convert it.
 
   Done when each is confirmed or changed in the code and its document.
 
@@ -274,28 +274,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       lists them. Done when `cargo deny check bans` prints no
       `duplicate` warning that the skip list does not explain.
 
-- [ ] HEIC and AVIF through the user's ffmpeg
-  ([D51, D52](docs/architecture.md#decision-records)).
-  `kyubi_media::ffmpeg`, the setting `privacy.attachments.ffmpeg_path`,
-  the search of `PATH` and the egress row are built and tested, but the
-  account's actor gives the step no ffmpeg, so such a file is refused.
-  It waits on [Q300](docs/open-questions.md#for-the-user): a video whose
-  `moov` box follows its media cannot be read from a pipe. After the
-  answer:
-  - the decisions `kyubi_media::ffmpeg` makes over plain data move to
-    `kyubi-core` (D15): how the setting is read, which ffmpeg is offered
-    and when it counts as approved;
-  - the actor reads the setting, makes the owner-only directory under
-    the data root (`kyubi_platform::set_owner_only`) and builds the
-    `Ffmpeg`;
-  - the review dialog asks once to approve the full path of an `ffmpeg`
-    on `PATH` and writes the answer, as a named action (D25), with a
-    test that drives it through the actor.
+- [ ] Convert HEIC and AVIF pictures, and copy videos without their
+  metadata, with FFmpeg's libraries
+  ([D852](docs/architecture.md#decision-records)). *Problem:* such a
+  file is offered only as it is, with all it gives away.
+  *Intended outcome:* the libraries that play videos (D851) turn a HEIC
+  or AVIF picture into pixels for the usual steps, and copy a video's
+  streams into a new file without metadata or chapters, in a confined
+  process and in memory. It comes after the player, and with
+  [D580](docs/architecture.md#decision-records)'s checks of what a file
+  gives away. To settle on the way:
+  - copying needs FFmpeg's writer of MP4 files, which the player's build
+    leaves out; a keep-list copier of Kyubi's own is the other way;
+  - AT-9 gives accounts over Tor neither, because a program of the
+    user's could reach the network. A confined process cannot.
 
-  A keep-list container stripper without ffmpeg may replace the video
-  route; its evaluation (2026-12-13) comes first. A `tor` account stays
-  with the plain-file route while
-  [Q107](docs/open-questions.md#settled-by-a-test-or-prototype) is open.
   Done when an attached HEIC or AVIF file is converted, read again and
   sent, and tests cover each route.
 
@@ -5189,7 +5182,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       ([plan](docs/plans/background-tasks-view.md),
       [D11, D17, D25, D46](docs/architecture.md#decision-records)).
       *Problem:* long-running work (uploads, downloads, backup upload,
-      key export/import, `ffmpeg` conversions, model downloads, poll
+      key export/import, video conversions, model downloads, poll
       backfills, account removal, Tor bootstrap and bulk room actions)
       has no single place to inspect progress, see HTTP 429
       `retry_after_ms` countdowns, or pause, cancel and retry.
