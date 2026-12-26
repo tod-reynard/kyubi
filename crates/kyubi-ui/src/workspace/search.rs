@@ -10,9 +10,8 @@
 //!
 //! `search::InRoom` (`/` in a timeline, `secondary-f` anywhere) opens it for
 //! the room in focus and `search::InAccount` (`secondary-shift-f`) for every
-//! room of the account in focus, where the layout core's
-//! `open(from, facts, OpenKind::Target)` places it (D8, D17), with the keys
-//! in its field. A search opened for a room widens to every room and back
+//! room of the account in focus, where the layout core places a view beside
+//! a room (`one_place.rs`, D8, D961), with the keys in its field. A search opened for a room widens to every room and back
 //! with `search::ToggleScope`.
 //!
 //! The view sends each text typed to the panel's account, and no other
@@ -41,7 +40,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
+    AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole, SidePlace,
 };
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
@@ -397,7 +396,7 @@ impl Workspace {
         let Some(facts) = self.search_facts(account, room) else {
             return;
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_beside(from, facts, SidePlace::Beside, window, cx);
         self.reconcile_search(window, cx);
         self.focus_search_field(window, cx);
     }

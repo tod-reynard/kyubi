@@ -40,6 +40,7 @@ use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SendState, TimelineRow, may_hold_spoiler,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
@@ -173,12 +174,16 @@ pub(super) struct Carried {
 pub(super) struct EditsUi {
     edits: HashMap<u64, Open>,
     asked: HashMap<u64, Asked>,
-    /// The edits of previews that made way for another, by the room they
-    /// are in: the next panel of the room goes on with one (D960).
-    aside: HashMap<(usize, RoomKey), Aside>,
+    /// The edits of panels that made way for another, by the room or the
+    /// thread they are in: the next panel of it goes on with one (D960).
+    aside: HashMap<Of, Aside>,
     /// The number of the edit sent last.
     sent: u64,
 }
+
+/// Whose messages an edit is among: an account's index, a room, and in it
+/// the room's own or a thread's.
+pub(super) type Of = (usize, RoomKey, Option<ThreadKey>);
 
 /// An edit no panel shows, with the composer that holds its text.
 struct Aside {
@@ -211,39 +216,34 @@ impl EditsUi {
         }
     }
 
-    /// Keeps the edit in panel `panel`, a preview that made way for another
-    /// panel, with `composer`, which holds its text. An edit in a thread is
-    /// not kept: a thread has its own place beside its room.
+    /// Keeps the edit in panel `panel`, which made way for another panel,
+    /// with `composer`, which holds its text.
     pub(super) fn set_aside(&mut self, panel: u64, composer: Entity<TextareaState>) {
-        if let Some(open) = self.edits.remove(&panel).filter(|o| o.at.thread.is_none()) {
-            self.aside
-                .insert((open.at.account, open.at.room), Aside { open, composer });
+        if let Some(open) = self.edits.remove(&panel) {
+            let of = (open.at.account, open.at.room, open.at.thread);
+            self.aside.insert(of, Aside { open, composer });
         }
     }
 
-    /// Gives `panel`, a new one of (`account`, `room`), the edit that was
+    /// Gives `panel`, one that shows the messages of `of`, the edit that was
     /// set aside there, and answers the composer that holds its text.
-    pub(super) fn bring_back(
-        &mut self,
-        account: usize,
-        room: RoomKey,
-        panel: PanelId,
-    ) -> Option<Entity<TextareaState>> {
-        let Aside { mut open, composer } = self.aside.remove(&(account, room))?;
+    pub(super) fn bring_back(&mut self, of: Of, panel: PanelId) -> Option<Entity<TextareaState>> {
+        let Aside { mut open, composer } = self.aside.remove(&of)?;
         open.at.panel = panel;
         self.edits.insert(panel.raw(), open);
         Some(composer)
     }
 
-    /// Whether an edit is set aside in (`account`, `room`).
+    /// Whether an edit of a message in (`account`, `room`) itself is set
+    /// aside.
     #[cfg(test)]
     pub(super) fn waits_in(&self, account: usize, room: RoomKey) -> bool {
-        self.aside.contains_key(&(account, room))
+        self.aside.contains_key(&(account, room, None))
     }
 
     /// Drops the edits set aside in `account`'s rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
-        self.aside.retain(|(of, _), _| *of != account);
+        self.aside.retain(|(of, ..), _| *of != account);
     }
 
     /// The panels with an open edit.
@@ -935,9 +935,9 @@ impl Workspace {
                 let panel = at.panel.raw();
                 let gone =
                     |open: &Open| matches!(open.mode, Mode::Edit { row: of, .. } if of == row.0);
-                self.edits
-                    .aside
-                    .retain(|of, a| *of != (at.account, at.room) || !gone(&a.open));
+                self.edits.aside.retain(|(of, room, _), a| {
+                    (*of, *room) != (at.account, at.room) || !gone(&a.open)
+                });
                 if self.messages_at(at.panel) == Some(at) && self.edits.editing(panel) == Some(row)
                 {
                     self.end_edit(panel, window, cx);

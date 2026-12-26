@@ -47,7 +47,7 @@ use gpui::{
     SharedString, Stateful, Styled, Toggled, Window, div, prelude::*,
 };
 use gpui_base::input::InputState;
-use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
+use kyubi_core::layout::{AcctRef, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_core::room_list::Membership as CoreMembership;
 use kyubi_core::space::{
@@ -898,7 +898,7 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_like_a_room(from, facts, window, cx);
         if fresh {
             self.start_browser(context, SpaceTarget::Room(space), cx);
         }

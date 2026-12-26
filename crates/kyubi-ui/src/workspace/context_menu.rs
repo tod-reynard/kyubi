@@ -1305,7 +1305,7 @@ impl Workspace {
             }) => (panels.len(), collapsed),
             _ => (0, false),
         };
-        if self.layout.is_preview(panel) {
+        if self.is_not_kept(panel) {
             let keep = panel::KeepOpen { panel: Some(raw) };
             items.named("keep", "Keep open", keep);
         }

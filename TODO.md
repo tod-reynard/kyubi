@@ -210,17 +210,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
-- [ ] Views beside a room make no tabs under `tabs.keep_previews`
-      ([D960](docs/architecture.md#decision-records)). With
-      `when-asked`, room info, a search, members, a person, a thread
-      list or a message's source open in a split beside the room, and a
-      second one there is a tab nobody asked for. Intended: it takes the
-      first one's place, until the user keeps that one. The core knows a
-      preview only as the navigator's (LT-20), so it needs one for each
-      split, with its specification. Done when opening room info and
-      then a person from a room leaves one panel beside it, and
-      `panel::KeepOpen` keeps each.
-
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
   it left:
@@ -6189,6 +6178,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Views beside a room make no tabs under `tabs.keep_previews`
+      ([D961](docs/architecture.md#decision-records)). Done 2026-12-26:
+      with `when-asked`, room info, a search, members, a person, the
+      threads and a message's source take each other's place beside
+      their room, by the core's LT-61 to LT-64, and `panel::KeepOpen`
+      keeps each. Evidence: `kyubi-ui`'s `workspace::beside_tests` and
+      `view_tests::message_edit::an_edit_waits_in_its_thread`. The
+      core's independent test is an item of its own ("The test of one
+      view beside a room").
 
 - [x] A setting for what makes a preview a tab
       ([D960](docs/architecture.md#decision-records)). Done 2026-12-25:

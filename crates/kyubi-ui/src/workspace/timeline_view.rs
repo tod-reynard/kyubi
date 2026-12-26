@@ -583,7 +583,7 @@ impl Workspace {
         let t = &self.tokens;
         let p = panel.raw();
         let alone = self.alone(panel);
-        let preview = self.layout.is_preview(panel);
+        let preview = self.gives_way(panel);
         let entry = Self::timeline_entry(model, room);
         let topic = entry.and_then(|e| e.topic.as_deref()).map(|topic| {
             // One line: a topic's own line breaks would grow the header.

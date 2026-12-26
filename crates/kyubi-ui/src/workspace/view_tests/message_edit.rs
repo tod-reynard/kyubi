@@ -1541,3 +1541,41 @@ fn a_moderator_may_give_a_reason(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(state(&workspace, cx, panel).0, Some(1));
 }
+
+/// An edit in a thread waits as a room's does (D961): another view takes the
+/// thread's place beside the room, and the thread opened again goes on with
+/// the edit, over the draft it had put aside.
+#[gpui::test]
+fn an_edit_waits_in_its_thread(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    cx.dispatch_action(actions::OpenNavigator);
+    let room = show(&workspace, cx, 1);
+    let thread = open_thread(&workspace, cx, room);
+    workspace.update_in(cx, Workspace::focus_composer);
+    cx.simulate_input("half a thought");
+    cx.simulate_keystrokes("escape");
+    let at = drawn(cx, "kyubi.panel.thread.", ".row.2");
+    right_click(cx, at);
+    pick(cx, "edit");
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input("better");
+    cx.run_until_parked();
+    assert_eq!(state(&workspace, cx, thread).0, Some(2));
+    cx.dispatch_action(super::super::room_info::actions::Open);
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let open = ws.layout.panels();
+        assert!(!open.contains(&thread) && open.contains(&room));
+    });
+    let back = open_thread(&workspace, cx, room);
+    assert_eq!(state(&workspace, cx, back).0, Some(2));
+    assert_eq!(draft(&workspace, cx, back, true), "better");
+    workspace.update_in(cx, Workspace::focus_composer);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(sent(&changes), [(Some(7), 2, edit_to("better"), false)]);
+    assert_eq!(draft(&workspace, cx, back, true), "half a thought");
+}

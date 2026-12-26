@@ -63357,7 +63357,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   session that wrote D961 made this change, to the specification, the
   body and the proofs alike: a parameter for another, in which every
   proof held as it stood; `layout::side` 81 verified, 0 errors, and the
-  whole crate as the landing says. Two doubts became words on what the
+  whole crate, with D615's and master's changes merged, 9,404 verified,
+  0 errors with `--no-cheating`. Two doubts became words on what the
   shell does: a space goes with `jump`, and every timeline is asked for
   its view before an edit. Not reviewed by a person; the component is
   not on the high-stakes list.

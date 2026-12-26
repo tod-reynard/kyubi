@@ -38,6 +38,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Side,
+    SidePlace,
 };
 use kyubi_core::navigator::{Step, move_selection};
 use kyubi_core::person::{Cause, DeviceReads, Unsent, next_account};
@@ -476,15 +477,14 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        let kind = if right {
-            OpenKind::Beside(Axis::Horizontal, Side::After)
+        let opened = if right {
+            let kind = OpenKind::Beside(Axis::Horizontal, Side::After);
+            self.edited(window, cx, |l| l.open(from, facts, kind))
+                .is_some()
         } else {
-            OpenKind::Target
+            self.open_beside(from, facts, SidePlace::Beside, window, cx)
         };
-        if self
-            .edited(window, cx, |l| l.open(from, facts, kind))
-            .is_none()
-        {
+        if !opened {
             return;
         }
         match self.person.people.get(&whom) {

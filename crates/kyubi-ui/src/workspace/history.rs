@@ -41,7 +41,7 @@ impl Workspace {
         let focused = self.layout.focused_panel();
         match raw {
             Some(raw) => self.panel_numbered(raw),
-            None if self.layout.is_preview(focused) => Some(focused),
+            None if self.is_not_kept(focused) => Some(focused),
             None if self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator) => self
                 .layout
                 .panels()
@@ -51,14 +51,13 @@ impl Workspace {
         }
     }
 
-    /// Makes the preview numbered `raw` an ordinary tab, since the user
-    /// asked for that; what they do in it asks [`Self::keep_used`]. Any
+    /// Makes the preview numbered `raw`, or the view beside a room that
+    /// would make way for the next, an ordinary tab, since the user asked
+    /// for that; what they do in it asks [`Self::keep_used`]. Any
     /// other panel stays as it is. Focus does not move, so a draft being
     /// typed is not interrupted.
     pub(super) fn keep_preview(&mut self, raw: u64, cx: &mut Context<'_, Self>) {
-        let preview = self
-            .panel_numbered(raw)
-            .filter(|p| self.layout.is_preview(*p));
+        let preview = self.panel_numbered(raw).filter(|p| self.is_not_kept(*p));
         if let Some(panel) = preview
             && self.layout.pin_preview(panel).is_ok()
         {
@@ -81,8 +80,17 @@ impl Workspace {
             return;
         }
         let typing = self.composer_has_keys(self.layout.focused_panel(), window, cx);
-        if self.bring_back(window, cx, |l| l.jump(back)) && typing {
+        if self.go(back, window, cx) && typing {
             self.focus_composer_as_left(window, cx);
+        }
+    }
+
+    /// Goes back or forward in the core's list. Where only asking makes a
+    /// tab, a view that belongs beside a room comes back there (D961).
+    fn go(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+        match self.place_of_jump(back, cx) {
+            Some(place) => self.bring_back(window, cx, |l| l.jump_beside(back, place)),
+            None => self.bring_back(window, cx, |l| l.jump(back)),
         }
     }
 
@@ -90,7 +98,7 @@ impl Workspace {
     /// at is ready to type in, as after a click on it; a jump that leads
     /// nowhere leaves the keys where they are.
     fn jump_by_mouse(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if !self.holds_the_keys() && self.bring_back(window, cx, |l| l.jump(back)) {
+        if !self.holds_the_keys() && self.go(back, window, cx) {
             self.focus_composer_as_left(window, cx);
         }
     }

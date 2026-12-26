@@ -1286,7 +1286,7 @@ security-ordered, with the safe end first.
 | `threads.notify` | **`subscribed`**, `all`, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
 | `application.start_profile` | **`last`**, `ask`, or a profile's name | application | replace | which profile launch activates ([D241](architecture.md#decision-records)) |
 | `profile.label` | text, default empty | profile | replace | what the switcher calls the profile; empty shows its name (D241) |
-| `tabs.keep_previews` | **`when-used`**, `when-asked` | profile | replace | what makes a preview a tab: using it, such as writing in it ([D99](architecture.md#decision-records)), or only asking for a tab, with what was written waiting in its room ([D960](architecture.md#decision-records)); built 2026-12-25 |
+| `tabs.keep_previews` | **`when-used`**, `when-asked` | profile | replace | what makes a preview a tab: using it, such as writing in it ([D99](architecture.md#decision-records)), or only asking for a tab, with what was written waiting in its room ([D960](architecture.md#decision-records)), and one view beside a room, whose place the next takes ([D961](architecture.md#decision-records)); built 2026-12-25 and 2026-12-26 |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |
 | `settings.new_file_format` | **`jsonc`**, `yaml`, `toml` | application | replace | format of files kyubi creates |
 

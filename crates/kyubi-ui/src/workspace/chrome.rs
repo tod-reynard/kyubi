@@ -566,7 +566,7 @@ impl Workspace {
         {
             title = format!("{title}: {start}");
         }
-        if self.layout.is_preview(panel) {
+        if self.gives_way(panel) {
             format!("{title}, preview")
         } else {
             title
@@ -730,7 +730,7 @@ impl Workspace {
     fn render_view_header(&self, panel: PanelId, cx: &App) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
-        let preview = self.layout.is_preview(panel);
+        let preview = self.gives_way(panel);
         let (what, acts) = self
             .thread_head(panel, cx)
             .map_or_else(Default::default, |head| (Some(head.what), head.buttons));
@@ -855,7 +855,7 @@ impl Workspace {
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
             let p = panel.raw();
             let shown = i == active;
-            let preview = self.layout.is_preview(*panel);
+            let preview = self.gives_way(*panel);
             let marks = self.panel_marks(*panel);
             let title = Self::with_marks(self.marked_title(*panel), marks);
             let tab = div()

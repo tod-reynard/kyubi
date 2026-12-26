@@ -15,9 +15,8 @@
 //! it waits and when there is none.
 //!
 //! `timeline::ViewSource` (`g s`) on a timeline panel opens the selected
-//! row's source panel with the layout core's `open(from, facts,
-//! OpenKind::Target)` (D8, D17), which places it, or focuses the one that
-//! is open. The panel's context is its own, interned for (account, room,
+//! row's source panel where the layout core places a view beside a room
+//! (`one_place.rs`, D8, D961), or focuses the one that is open. The panel's context is its own, interned for (account, room,
 //! row). It shows the row as the account's mirror of the room's timeline
 //! holds it, and once the mirror no longer holds the row (the room's last
 //! timeline panel closed, or a rebuilt timeline has no row for its event)
@@ -48,7 +47,7 @@ use gpui::{
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point,
     px,
 };
-use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
+use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelRole, SidePlace};
 use kyubi_matrix::account::actor::{Command, SentEvent};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRow};
 use tokio::sync::oneshot;
@@ -456,9 +455,7 @@ impl Workspace {
         };
         self.status = None;
         // The homeserver is asked only once the panel is open.
-        let opened = self
-            .edited(window, cx, |l| l.open(from, facts, OpenKind::Target))
-            .is_some();
+        let opened = self.open_beside(from, facts, SidePlace::Beside, window, cx);
         if opened && encrypted {
             self.ask_sent_event(context.raw(), cx);
         }

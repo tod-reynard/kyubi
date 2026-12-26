@@ -85,6 +85,8 @@ mod avatars;
 #[cfg(test)]
 mod badge_tests;
 mod badges;
+#[cfg(test)]
+mod beside_tests;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
@@ -732,6 +734,9 @@ pub struct Workspace {
     reroutes: reroute::Reroutes,
     /// The accounts that rest, or may (`pausing.rs`).
     rests: pausing::Rests,
+    /// Whether only asking makes a tab, as [`Workspace::gives_way`] draws
+    /// it (`one_place.rs`).
+    tabs_asked: bool,
     /// What is open over an account's page in the account manager
     /// (`account_page.rs`).
     account_page: account_page::PageUi,
@@ -857,6 +862,7 @@ impl Workspace {
             this.report_rooms(cx);
             this.privacy_changed(cx);
             this.look_at_uses(cx);
+            this.previews_changed(cx);
         });
         let mut this = Self {
             layout,
@@ -967,6 +973,7 @@ impl Workspace {
             removal: removal::RemovalUi::default(),
             reroutes: reroute::Reroutes::default(),
             rests: pausing::Rests::default(),
+            tabs_asked: false,
             account_page: account_page::PageUi::default(),
             pastes: paste_check::PasteUi::default(),
             receipts: receipts::ReceiptsUi::default(),
@@ -993,6 +1000,7 @@ impl Workspace {
         this.listen_for_badges(window, cx);
         this.say_unread_settings(cx);
         this.say_lost(cx);
+        this.previews_changed(cx);
         this
     }
 
@@ -2224,7 +2232,7 @@ impl Workspace {
                 {
                     let state = self
                         .edits
-                        .bring_back(account, room, panel)
+                        .bring_back((account, room, None), panel)
                         .unwrap_or_else(|| cx.new(|cx| composer_marks::new_composer(window, cx)));
                     self.composers.insert(panel.raw(), state);
                 }
@@ -2480,7 +2488,8 @@ impl Workspace {
             Ok(made) => {
                 self.status = None;
                 self.notice = None;
-                self.set_aside(&leaving, window, cx);
+                let closed = self.settle_views(&leaving);
+                self.set_aside(&leaving, &closed, window, cx);
                 self.layout_changed(cx);
                 Some(made)
             }
@@ -3084,7 +3093,7 @@ impl Workspace {
                             self.panel_kind(p),
                             PanelKind::View(_) | PanelKind::Kept(_)
                         ),
-                        preview: self.layout.is_preview(p),
+                        preview: self.gives_way(p),
                         unread: marks.unread,
                         mentions: marks.mentions,
                         model: self.panel_model(p, cx),

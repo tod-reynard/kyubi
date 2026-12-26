@@ -9,8 +9,8 @@
 //! search.
 //!
 //! `room_info::Open` (`space o i`) opens it for the room in focus, where the
-//! layout core's `open(from, facts, OpenKind::Target)` places it (D8, D17),
-//! and asks the account's actor to follow the room
+//! layout core places a view beside a room (`one_place.rs`, D8, D961), and
+//! asks the account's actor to follow the room
 //! (`RoomInfoCommand::Open`), which reads its own store alone and sends
 //! again what changes, until no room info view shows the room.
 //!
@@ -28,7 +28,7 @@ use gpui::{
     Styled as _, Window, div,
 };
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
+    AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole, SidePlace,
 };
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::members::{Power, Role as MemberRole};
@@ -203,7 +203,7 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_beside(from, facts, SidePlace::Beside, window, cx);
     }
 
     /// Forgets the rooms of account `index`, which left the window.

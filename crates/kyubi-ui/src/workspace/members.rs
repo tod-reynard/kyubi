@@ -8,8 +8,8 @@
 //! and a member can be reported (`reporting::ReportUser`).
 //!
 //! `timeline::OpenMembers` (`space o m`) opens it from a timeline panel,
-//! where the layout core's `open(from, facts, OpenKind::Target)` places it
-//! (D8, D17), and asks the account's actor to follow the room's member list
+//! where the layout core places a view beside a room (`one_place.rs`, D8,
+//! D961), and asks the account's actor to follow the room's member list
 //! (`MembersCommand::Open`): the actor sends it when read and again
 //! whenever the room's members or power levels change, until no members
 //! view shows the room (`MembersCommand::Close`). `members::Refresh` reads
@@ -82,7 +82,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
+    AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole, SidePlace,
 };
 use kyubi_core::members::{MemberSeen, member_order};
 use kyubi_core::moderation::Act;
@@ -670,7 +670,7 @@ impl Workspace {
         if self.panel_kind(from) == PanelKind::View(crate::views::ViewKind::Navigator) {
             self.open_in_preview(facts, window, cx);
         } else {
-            self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+            self.open_beside(from, facts, SidePlace::Beside, window, cx);
         }
         self.follow_members(account, room, cx);
     }
