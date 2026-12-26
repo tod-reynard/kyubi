@@ -68041,9 +68041,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   NL-8 and NL-9, new, for [D454](architecture.md#decision-records):
   `space_row` in `kyubi-core::levels`, with its types. Proved: both. Not
   proved: none. NL-1 to NL-7 are unchanged. Frozen in the commit "Freeze
-  the spec of a space's row and its own messages", audited, and frozen
-  again in "Take a space's level and who wrote its message into the spec
-  of its row".
+  the spec of a space's row and its own messages", which holds the
+  specification as it was revised after the audit.
 
 - **Kind**: core (`kyubi-core`).
 
