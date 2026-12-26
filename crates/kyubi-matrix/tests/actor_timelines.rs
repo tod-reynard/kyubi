@@ -123,28 +123,39 @@ struct History;
 
 impl Respond for History {
     fn respond(&self, request: &Request) -> ResponseTemplate {
-        let mut top = 0_u64;
-        let mut limit = 10_u64;
-        for (name, value) in request.url.query_pairs() {
-            match &*name {
-                "from" => {
-                    top = value
-                        .strip_prefix('t')
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                }
-                "limit" => limit = value.parse().unwrap_or(10),
-                _ => {}
-            }
-        }
-        let bottom = top.saturating_sub(limit);
-        let chunk: Vec<Value> = (bottom + 1..=top).rev().map(message).collect();
-        let mut body = json!({ "start": format!("t{top}"), "chunk": chunk });
-        if bottom > 0 {
-            body["end"] = json!(format!("t{bottom}"));
-        }
-        ResponseTemplate::new(200).set_body_json(body)
+        let (top, limit) = asked_page(request);
+        ResponseTemplate::new(200).set_body_json(page_below(top, limit))
     }
+}
+
+/// The `k` of the token `t<k>` a request for a page names, and its limit.
+fn asked_page(request: &Request) -> (u64, u64) {
+    let mut top = 0_u64;
+    let mut limit = 10_u64;
+    for (name, value) in request.url.query_pairs() {
+        match &*name {
+            "from" => {
+                top = value
+                    .strip_prefix('t')
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+            }
+            "limit" => limit = value.parse().unwrap_or(10),
+            _ => {}
+        }
+    }
+    (top, limit)
+}
+
+/// The page of `limit` messages from message `top` down.
+fn page_below(top: u64, limit: u64) -> Value {
+    let bottom = top.saturating_sub(limit);
+    let chunk: Vec<Value> = (bottom + 1..=top).rev().map(message).collect();
+    let mut body = json!({ "start": format!("t{top}"), "chunk": chunk });
+    if bottom > 0 {
+        body["end"] = json!(format!("t{bottom}"));
+    }
+    body
 }
 
 /// The sliding-sync endpoint, which both of the SDK's connections share.
@@ -1825,6 +1836,73 @@ async fn a_start_deletes_the_counts_that_are_off() {
         assert_eq!(held.expect("readable").is_none(), most == Some(0), "{name}");
         account.stop().await;
     }
+}
+
+/// The room's `/messages` as [`History`] answers them, with every message
+/// above `last` a reply in the thread of the first one.
+struct Threaded {
+    last: u64,
+}
+
+/// `message`, the room's `n`th, as a reply in the thread of the first one.
+fn in_thread(mut message: Value) -> Value {
+    message["content"]["m.relates_to"] = json!({
+        "rel_type": "m.thread",
+        "event_id": "$m1:hs.test",
+        "is_falling_back": true,
+        "m.in_reply_to": { "event_id": "$m1:hs.test" },
+    });
+    message
+}
+
+impl Respond for Threaded {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let (from, limit) = asked_page(request);
+        let mut body = page_below(from, limit);
+        if let Some(chunk) = body["chunk"].as_array_mut() {
+            for (event, n) in chunk.iter_mut().zip((1..=from).rev()) {
+                if n > self.last {
+                    *event = in_thread(event.take());
+                }
+            }
+        }
+        ResponseTemplate::new(200).set_body_json(body)
+    }
+}
+
+/// B709: a room whose newest messages are all replies in a thread, more of
+/// them than a first screen loads, goes on loading until it has a message of
+/// its own to show, and asks for no more than that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
+    let mut first = first_sync(200, 5);
+    for event in first["rooms"][ROOM]["timeline"]
+        .as_array_mut()
+        .expect("events")
+    {
+        *event = in_thread(event.take());
+    }
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account =
+        Account::start_over("threaded", syncs, Options::default(), async |_| {}).await;
+    Mock::given(path_regex("/messages$"))
+        .respond_with(Threaded { last: 100 })
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    account.command(Command::Threads(ThreadCommand::HideThreaded { hide: true }));
+    account.open(TimelineClaims::none()).await;
+    account.until(|a| !a.shown().is_empty()).await;
+    account.settle().await;
+    let shown = account.shown();
+    assert_eq!(shown.last(), Some(&100), "the newest message of the room");
+    // 95 replies are left out by the sync, 30 are asked for at a time, and
+    // a page may be on its way when the message comes.
+    let asked = account.messages_requests().await;
+    assert!((4..=5).contains(&asked), "{asked} pages");
+    account.stop().await;
 }
 
 /// D340: the mutes are told before the account reports anything a sync

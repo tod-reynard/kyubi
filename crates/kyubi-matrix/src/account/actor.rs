@@ -4987,8 +4987,14 @@ impl Actor {
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
         let forward = task.abort_handle();
         self.tasks.push(task);
-        // Fill the first screen from the event cache or the server.
-        let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
+        // Fill the first screen from the event cache or the server. Where
+        // that brought nothing to show, more is loaded on a task of its own,
+        // so that no command waits for it.
+        if let Ok(false) = timeline.paginate_backwards(FIRST_SCREEN).await {
+            let empty = Arc::downgrade(&timeline);
+            self.tasks
+                .push(tokio::spawn(fill_while_empty(empty).in_current_span()));
+        }
         // Sliding sync leaves out the members it has no reason to send, and
         // a sender among them would show as a user ID. The SDK asks the
         // homeserver for a room's members once, and the rows come again
@@ -6195,6 +6201,36 @@ struct Forward {
 /// screen; the same fill runs again after the SDK resets the list.
 pub const FIRST_SCREEN: u16 = 30;
 
+/// How long a loaded page may take to reach the timeline, which the SDK
+/// brings it to on a task of its own.
+const PAGE_SHOWS: Duration = Duration::from_millis(250);
+
+/// Whether a message is among `items`, which hold day dividers too.
+fn show_a_message<'i>(items: impl IntoIterator<Item = &'i Arc<TimelineItem>>) -> bool {
+    items.into_iter().any(|item| item.as_event().is_some())
+}
+
+/// Loads further pages of `timeline` while it has no message to show and is
+/// not at its start. A page may hold nothing but events the timeline leaves
+/// out, such as the replies of a busy thread, and a panel without a row asks
+/// for no older ones (TL-11), so it would wait until somebody wrote
+/// something (B709). Ends when a page fails, or once the room is closed.
+async fn fill_while_empty(timeline: std::sync::Weak<Timeline>) {
+    while let Some(open) = timeline.upgrade() {
+        let (items, mut changes) = open.subscribe().await;
+        if show_a_message(&items) {
+            return;
+        }
+        let _changed = tokio::time::timeout(PAGE_SHOWS, changes.next()).await;
+        if show_a_message(&open.items().await) {
+            return;
+        }
+        if !matches!(open.paginate_backwards(FIRST_SCREEN).await, Ok(false)) {
+            return;
+        }
+    }
+}
+
 /// Whether a batch of the SDK's diffs replaces the whole list. matrix-sdk
 /// 0.20.0's event cache does this after a limited sync with a gap: it keeps
 /// only the last chunk of the room (`shrink_to_last_reloaded_chunk` in
@@ -6242,7 +6278,11 @@ impl Forward {
         while fills.try_join_next().is_some() {}
         fills.spawn(
             async move {
-                let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
+                if let Ok(false) = timeline.paginate_backwards(FIRST_SCREEN).await {
+                    let empty = Arc::downgrade(&timeline);
+                    drop(timeline);
+                    fill_while_empty(empty).await;
+                }
             }
             .in_current_span(),
         );
