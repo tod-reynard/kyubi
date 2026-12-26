@@ -152,7 +152,7 @@ fn held_row(row: &TimelineRow) -> HeldRow {
             | RowContent::Other
             | RowContent::Typed { .. }
             | RowContent::OtherMessageLike { .. }
-            | RowContent::OtherState { .. }
+            | RowContent::Change(_)
             | RowContent::UnknownMsgType { .. } => None,
         },
     }
@@ -172,7 +172,7 @@ fn carried_row(diff: usize, row: &TimelineRow) -> CarriedRow {
             RowContent::Virtual(_) => RowShows::Virtual,
             RowContent::Typed { .. } => RowShows::Typed,
             RowContent::OtherMessageLike { .. } => RowShows::OtherMessageLike,
-            RowContent::OtherState { .. } => RowShows::OtherState,
+            RowContent::Change(_) => RowShows::OtherState,
             RowContent::UnknownMsgType { .. } => RowShows::UnknownMsgType,
         },
         own: row.own,

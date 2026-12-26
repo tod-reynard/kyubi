@@ -59,7 +59,7 @@ impl Naming {
         self.text.push_str(words);
     }
 
-    fn id(&mut self, id: &str) {
+    pub(super) fn id(&mut self, id: &str) {
         let from = self.text.len();
         self.text.push_str(id);
         self.ids.push(from..self.text.len());

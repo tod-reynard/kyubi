@@ -25,10 +25,9 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use gpui_base::input::{Textarea, TextareaState};
+use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{NodeView, PanelId};
-use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
-use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
@@ -37,6 +36,7 @@ use kyubi_matrix::account::rows::{
 };
 
 use super::badges::Badged as _;
+use super::changes::{ChangeFrame, Stood};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
 use super::head_line::{self, HeadText};
@@ -354,7 +354,8 @@ impl Workspace {
         // (verification.md §36, reading 1), and draws each by its place.
         // The rows' places among those drawn, for the feed's set positions,
         // are counted once a frame.
-        let positions = Rc::new(self.drawn_positions(account, room, &modules, setting));
+        let stood = Rc::new(self.stood(account, room, &modules, setting, cx));
+        let positions = Rc::new(drawn_positions(&stood));
         let line = self.readers.line(p);
         // Which rows have a head is asked for the whole list once a frame,
         // and a row whose answer changed is measured again before the list
@@ -364,7 +365,7 @@ impl Workspace {
                 RowContent::Virtual(divider) => divider_text(divider).is_some(),
                 _ => positions.0.get(ix).copied().flatten().is_some(),
             });
-            self.lists.settle_runs(p, rows, &runs);
+            self.lists.settle_runs(p, rows, &runs, &stood);
             runs
         }));
         let rows = self.lists.list(p).cloned().map(|state| {
@@ -375,6 +376,7 @@ impl Workspace {
                         modules: &modules,
                         setting,
                         positions: &positions,
+                        stood: &stood,
                         runs: &runs,
                     };
                     let row = this.render_timeline_row(panel, account, room, ix, &drawn, cx);
@@ -1372,40 +1374,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The place among the rows the panel draws of each row of
-    /// (`account`, `room`), from 0, and how many it draws: the rows the
-    /// core's selection rests on (KS-35), a module's and the fallback's
-    /// included (D55).
-    pub(super) fn drawn_positions(
-        &self,
-        account: usize,
-        room: RoomKey,
-        modules: &Modules,
-        setting: UnsupportedEvents,
-    ) -> (Vec<Option<usize>>, usize) {
-        let dispatched = row_actions::Dispatched::Chosen {
-            modules,
-            resolutions: self.features.resolutions(account, Some(room)),
-            setting,
-        };
-        let mut drawn = 0;
-        let places = self
-            .accounts
-            .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .map_or_else(Vec::new, |rows| {
-                rows.iter()
-                    .map(|r| {
-                        row_actions::is_listed(r, dispatched).then(|| {
-                            drawn += 1;
-                            drawn - 1
-                        })
-                    })
-                    .collect()
-            });
-        (places, drawn)
-    }
-
     /// The row at place `ix` of a timeline panel's list: the mirror's row
     /// there as the panel draws it, or nothing for a row it does not draw.
     /// The key of row `ix` of (`account`, `room`).
@@ -1444,7 +1412,24 @@ impl Workspace {
         let p = panel.raw();
         let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(r.key);
         let shown = self.selection_shown(p) || self.readers.points_out(p);
-        let (mut label, body) = if r.content.is_dispatched() {
+        if let Some(place) = drawn_rows.stood.get(ix).and_then(|stood| stood.change) {
+            let frame = ChangeFrame {
+                view: "timeline",
+                id: format!("row-{p}"),
+                role: Role::Article,
+                panel: p,
+                place: (account, room),
+                at: Some((at, *loaded)),
+                selected,
+                shown,
+                readers: Some(row_readers::at_row(rows, places, ix)),
+                select: Box::new(accounts::SelectRow { row: r.key.0 }),
+            };
+            return self.render_change(frame, rows, ix, place);
+        }
+        let drawn_kind = drawn_rows.stood.get(ix).map(|stood| stood.kind);
+        let (mut label, body) = if r.content.is_dispatched() || drawn_kind == Some(RowKind::Module)
+        {
             let setting = drawn_rows.setting;
             let resolutions = self.features.resolutions(account, Some(room));
             let Some(choice) = drawn_rows.modules.choose(r, resolutions, setting) else {
@@ -2329,7 +2314,7 @@ fn selects(view: &str, row: u64) -> Box<dyn Action> {
 
 /// What a rule between rows says; `None` where nothing is drawn: for the read
 /// marker, and for a day this machine's calendar cannot name.
-fn divider_text(divider: Divider) -> Option<String> {
+pub(super) fn divider_text(divider: Divider) -> Option<String> {
     match divider {
         Divider::Day(ms) => labels::day(ms),
         Divider::ReadMarker => None,
@@ -2361,6 +2346,23 @@ fn people(ids: &[String]) -> (String, Vec<std::ops::Range<usize>>) {
         text = format!("{text} and {rest} more");
     }
     (text, at)
+}
+
+/// The place among the rows the panel draws of each row of a room, from 0,
+/// and how many it draws: the rows the core's selection rests on (KS-35), a
+/// module's and the fallback's included (D55).
+pub(super) fn drawn_positions(stood: &[Stood]) -> (Vec<Option<usize>>, usize) {
+    let mut drawn = 0;
+    let places = stood
+        .iter()
+        .map(|row| {
+            kyubi_core::key_pool::selectable(row.kind).then(|| {
+                drawn += 1;
+                drawn - 1
+            })
+        })
+        .collect();
+    (places, drawn)
 }
 
 /// A bar down the left edge of what it is put in, which is `relative`.

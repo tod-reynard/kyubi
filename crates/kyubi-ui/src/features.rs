@@ -22,7 +22,7 @@
 //! A module's flag in a room is a room-scope setting, resolved with the
 //! room's ID, condition facts and space graph, which only the account
 //! actor holds (D54). The watch of a room asks the actor for the room's
-//! values of every module flag, `timeline.unsupported_events` and
+//! values of every module flag, of the `timeline` settings and of
 //! `composer.markdown`; the actor resolves them through the settings store
 //! and reports them by `RoomKey` ([`AccountEvent::RoomSettings`]), now, when the room's inputs
 //! change and after a settings write. Until a room's values arrive the
@@ -52,6 +52,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Div, Global, KeyBinding, KeyBindingContextPredicate, Stateful, Window};
+use kyubi_core::changes::{Look, LookRead, look};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     Arrivals, FlagRead, GateScope, Resolution, ShownRoom, answer_kept, flag_value, gate_change,
@@ -63,6 +64,7 @@ use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::keys::BindingError;
 use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
+use kyubi_matrix::account::changes::Change;
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::read_only::READ_ONLY;
@@ -771,6 +773,18 @@ impl FeatureState {
         )
     }
 
+    /// How the room's timeline shows changes of the room (D1030): what
+    /// reading the two settings gave for the room, once its actor resolved
+    /// them, and for the account, since they govern only how a row looks.
+    pub(crate) fn looks(&self, index: usize, room: RoomKey, acct: &str, cx: &App) -> Looks {
+        let of_room = |key: &str| self.room_value(index, room, LookupFor::Room, key).cloned();
+        let of_account = |key: &str| account_value(acct, key, cx);
+        Looks {
+            room: LookValues::read(of_room),
+            account: LookValues::read(of_account),
+        }
+    }
+
     /// Whether `composer.markdown` is on for a room or its threads, so that its composer
     /// colours Markdown (D180). As for a module's flag, a value its actor has
     /// not resolved is off (GT-8): the actor reads the setting again at each
@@ -1037,6 +1051,93 @@ impl FeatureState {
 /// The room-scope setting that says how an unsupported event looks.
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
 
+/// The room-scope setting that says whether joins, leaves and the like are
+/// shown.
+const MEMBERSHIP: &str = "timeline.show_membership_events";
+
+/// The room-scope setting that gives a type of state event its look.
+const BY_TYPE: &str = "timeline.event_visibility";
+
+/// How a room's timeline shows changes of the room, as the settings say for
+/// the room and for the account.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Looks {
+    room: LookValues,
+    account: LookValues,
+}
+
+impl Looks {
+    /// The look of `change`: the core's `look` (RC-1, RC-2).
+    pub(crate) fn of(&self, change: &Change) -> Look {
+        look(
+            change.is_member(),
+            self.room.read_of(&change.event_type),
+            self.account.read_of(&change.event_type),
+        )
+    }
+}
+
+/// What reading the two settings gave at one place.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct LookValues {
+    /// `timeline.show_membership_events`, if it was read.
+    membership: Option<bool>,
+    /// `timeline.event_visibility`, if it was read: the types whose entry
+    /// names a look. An entry that names none counts as no entry.
+    by_type: Option<HashMap<String, Look>>,
+}
+
+impl LookValues {
+    fn read(of: impl Fn(&str) -> Option<serde_json::Value>) -> Self {
+        Self {
+            membership: of(MEMBERSHIP).and_then(|value| value.as_bool()),
+            by_type: of(BY_TYPE).and_then(|value| match value {
+                serde_json::Value::Object(types) => Some(
+                    types
+                        .into_iter()
+                        .filter_map(|(event_type, value)| Some((event_type, look_named(&value)?)))
+                        .collect(),
+                ),
+                _ => None,
+            }),
+        }
+    }
+
+    fn read_of(&self, event_type: &str) -> LookRead {
+        LookRead {
+            membership: self.membership,
+            look: self
+                .by_type
+                .as_ref()
+                .map(|types| types.get(event_type).copied()),
+        }
+    }
+}
+
+/// The look `value` names, if it names one.
+fn look_named(value: &serde_json::Value) -> Option<Look> {
+    match value.as_str()? {
+        "shown" => Some(Look::Shown),
+        "collapsed" => Some(Look::Collapsed),
+        "hidden" => Some(Look::Hidden),
+        _ => None,
+    }
+}
+
+/// The value of the setting `key` for account `acct`, at account scope.
+fn account_value(acct: &str, key: &str, cx: &App) -> Option<serde_json::Value> {
+    let settings = cx.try_global::<SettingsGlobal>()?;
+    settings
+        .0
+        .stack(&SettingsContext::Account {
+            account: acct,
+            place: Place::Account,
+        })
+        .and_then(|stack| stack.get(key))
+        .ok()
+        .map(|r| r.value)
+}
+
 /// The room-scope settings a room watch asks its actor to resolve: every
 /// module's flag, and the settings the workspace reads itself.
 fn room_setting_keys(modules: &Modules) -> Vec<String> {
@@ -1044,7 +1145,17 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .modules()
         .iter()
         .filter_map(|m| m.flag_key.clone())
-        .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
+        .chain(
+            [
+                UNSUPPORTED_EVENTS,
+                MEMBERSHIP,
+                BY_TYPE,
+                MARKDOWN,
+                READ_ONLY,
+                PASTE_CHECK,
+            ]
+            .map(str::to_owned),
+        )
         .collect()
 }
 
@@ -1087,18 +1198,8 @@ fn unsupported_read(value: Option<&str>) -> UnsupportedRead {
 /// What reading `timeline.unsupported_events` for account `acct` gave, at
 /// account scope.
 fn account_unsupported_read(acct: &str, cx: &App) -> UnsupportedRead {
-    let value = cx.try_global::<SettingsGlobal>().and_then(|settings| {
-        settings
-            .0
-            .stack(&SettingsContext::Account {
-                account: acct,
-                place: Place::Account,
-            })
-            .and_then(|stack| stack.get(UNSUPPORTED_EVENTS))
-            .ok()
-            .and_then(|r| r.value.as_str().map(str::to_owned))
-    });
-    unsupported_read(value.as_deref())
+    let value = account_value(acct, UNSUPPORTED_EVENTS, cx);
+    unsupported_read(value.as_ref().and_then(serde_json::Value::as_str))
 }
 
 /// The resolved `timeline.unsupported_events` for account `acct`, at

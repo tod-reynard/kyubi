@@ -19,6 +19,7 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
 use super::Workspace;
+use super::changes::actions::ToggleFold;
 use super::completion;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
@@ -445,6 +446,10 @@ impl Workspace {
         needs(
             self.find_details(&ToggleDetails::default()).is_ok(),
             &["timeline::ToggleDetails"],
+        );
+        needs(
+            self.find_fold(&ToggleFold::default(), cx).is_ok(),
+            &["timeline::ToggleFold"],
         );
         needs(
             self.selected_row()

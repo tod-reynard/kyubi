@@ -193,7 +193,11 @@ const SKIPPED: RowKind = RowKind::Virtual;
 fn may_rest(kind: RowKind) -> bool {
     matches!(
         kind,
-        RowKind::Message | RowKind::Undecryptable | RowKind::Module | RowKind::Fallback
+        RowKind::Message
+            | RowKind::Undecryptable
+            | RowKind::Change
+            | RowKind::Module
+            | RowKind::Fallback
     )
 }
 
@@ -268,6 +272,7 @@ fn tl4_to_tl7_a_move_goes_to_the_nearest_row_and_never_wraps() {
     let kinds = [
         RowKind::Message,
         RowKind::Undecryptable,
+        RowKind::Change,
         RowKind::Other,
         RowKind::Virtual,
         RowKind::Module,

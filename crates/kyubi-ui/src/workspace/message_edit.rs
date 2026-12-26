@@ -337,7 +337,7 @@ fn deletable(row: &TimelineRow) -> bool {
         | RowContent::Typed { .. }
         | RowContent::OtherMessageLike { .. }
         | RowContent::UnknownMsgType { .. } => true,
-        RowContent::Other | RowContent::Virtual(_) | RowContent::OtherState { .. } => false,
+        RowContent::Other | RowContent::Virtual(_) | RowContent::Change(_) => false,
     }
 }
 

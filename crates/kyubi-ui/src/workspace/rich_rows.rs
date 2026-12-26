@@ -2826,6 +2826,11 @@ impl Workspace {
         action: &actions::ToggleDetails,
         cx: &mut Context<'_, Self>,
     ) {
+        // The details of a run of changes that is closed are the changes.
+        if let Some(fold) = self.run_to_open(action, cx) {
+            self.toggle_run(&fold, cx);
+            return;
+        }
         match self.find_details(action) {
             Ok((found, count)) => {
                 let row = found.row;
@@ -2859,6 +2864,17 @@ impl Workspace {
     ) -> Result<(PanelRow, usize), &'static str> {
         const NONE: &str = "Refused: the message has no details to open";
         let found = self.message_row(action.panel, action.row)?;
+        if self
+            .row_at(found)
+            .is_some_and(|row| matches!(row.content, RowContent::Change(_)))
+        {
+            // What changed, which `None` opens and closes, and beside it all
+            // of its lines.
+            return match action.details {
+                Some(d) if d > super::changes::ALL_LINES => Err(NONE),
+                _ => Ok((found, 1)),
+            };
+        }
         let source = self.row_rich(found).ok_or(NONE)?;
         let count = prepared_now(&source, reading(&self.tokens)).map_or(0, |rich| rich.details);
         match action.details {

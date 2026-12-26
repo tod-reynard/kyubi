@@ -1,0 +1,665 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What a change of the room says (D1030, D1031): the line it is in a
+//! timeline, the line of a run of them, and the lines of its difference.
+//!
+//! Each text is made twice at once, by the same words: as it is drawn, with
+//! user IDs and addresses in it, and as a label or a snapshot says it, with
+//! none (D92). What differs and who is named in a run are the core's
+//! (`kyubi_core::changes`); this module puts its answers in words.
+
+use kyubi_core::changes::{Deed as Counted, told};
+use kyubi_matrix::account::changes::{Change, Deed, Difference, Levels, Swap, Was, What};
+use kyubi_matrix::account::members::{Power, Role as MemberRole};
+use kyubi_matrix::account::rows::{Person, TimelineRow};
+
+use super::acting::role_words;
+use super::id_draw::Drawn;
+use super::manage::{level_text, who_has};
+use super::people::{Naming, joint, label_of, plain_name};
+use crate::change_kinds::did;
+
+/// How many people of one deed a run's line names before it counts the
+/// rest.
+const NAMED: usize = 2;
+
+/// The most characters a line quotes of a name or a topic.
+const QUOTED: usize = 80;
+
+/// The most characters a difference draws of one value; the event's source
+/// has it whole.
+const VALUE: usize = 600;
+
+/// What a label says in place of an identifier.
+const HIDDEN: &str = "an identifier";
+
+/// A text as drawn and as a label says it.
+#[derive(Default)]
+pub(super) struct Said {
+    drawn: Naming,
+    /// Without a Matrix identifier.
+    pub(super) label: String,
+}
+
+impl Said {
+    fn say(&mut self, words: &str) -> &mut Self {
+        self.drawn.say(words);
+        self.label.push_str(words);
+        self
+    }
+
+    fn name(&mut self, person: &Person) -> &mut Self {
+        self.drawn.name(person);
+        self.label.push_str(&label_of(person));
+        self
+    }
+
+    /// An identifier, which `label` stands for in a label.
+    fn id(&mut self, id: &str, label: &str) -> &mut Self {
+        self.drawn.id(id);
+        self.label.push_str(label);
+        self
+    }
+
+    /// Words of somebody's, quoted, on one line and cut where they are long.
+    fn quote(&mut self, text: &str) -> &mut Self {
+        let text = plain_name(text);
+        let mut cut: String = text.chars().take(QUOTED).collect();
+        if cut.len() < text.len() {
+            cut.push('\u{2026}');
+        }
+        self.say(&format!("\u{201c}{cut}\u{201d}"))
+    }
+
+    /// The text to draw.
+    pub(super) fn drawn(&self) -> Drawn {
+        self.drawn.drawn()
+    }
+}
+
+/// Who sent the event of `row`.
+fn sender(row: &TimelineRow) -> Option<Person> {
+    Some(Person {
+        user: row.sender?,
+        name: row.sender_name.clone(),
+        id: row.sender_id.clone(),
+        face: row.face,
+    })
+}
+
+/// "1 message" or "3 messages".
+fn counted(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("a {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+/// The line of `change`, which `row` holds.
+pub(super) fn line(row: &TimelineRow, change: &Change) -> Said {
+    let mut said = Said::default();
+    let by = sender(row);
+    let by = by.as_ref();
+    let actor = |said: &mut Said| match by {
+        Some(by) => {
+            said.name(by).say(" ");
+        }
+        None => {
+            said.say("Somebody ");
+        }
+    };
+    match &change.what {
+        What::Member { who, deed, reason } => {
+            member(&mut said, by, who, *deed);
+            if let Some(reason) = reason {
+                said.say(": ").quote(reason);
+            }
+        }
+        What::Profile { who, name, picture } => profile(&mut said, who, name.as_ref(), *picture),
+        What::Value(swap) => {
+            actor(&mut said);
+            value(&mut said, &change.event_type, swap);
+        }
+        What::Picture(set) => {
+            actor(&mut said);
+            said.say(if *set {
+                "changed the picture"
+            } else {
+                "removed the picture"
+            });
+        }
+        What::Levels(levels) => {
+            actor(&mut said);
+            roles(&mut said, levels);
+        }
+        What::Pins(Some((pinned, unpinned))) if pinned + unpinned > 0 => {
+            actor(&mut said);
+            came_and_went(
+                &mut said,
+                ("pinned", *pinned),
+                ("unpinned", *unpinned),
+                ("message", "messages"),
+            );
+        }
+        What::Servers(Some((banned, unbanned))) if banned + unbanned > 0 => {
+            actor(&mut said);
+            came_and_went(
+                &mut said,
+                ("banned", *banned),
+                ("unbanned", *unbanned),
+                ("server", "servers"),
+            );
+        }
+        What::Link(set) => {
+            actor(&mut said);
+            said.say(match (&*change.event_type, set) {
+                ("m.space.child", true) => "put a room in the space",
+                ("m.space.child", false) => "took a room out of the space",
+                (_, true) => "put the room in a space",
+                (_, false) => "took the room out of a space",
+            });
+        }
+        What::Mail(Some(to)) => {
+            actor(&mut said);
+            said.say("invited ")
+                .id(&plain_name(to), "somebody")
+                .say(" by email");
+        }
+        What::Mail(None) => {
+            actor(&mut said);
+            said.say("took back an invitation by email");
+        }
+        What::Deleted => {
+            actor(&mut said);
+            said.say(&did(&change.event_type))
+                .say("; what it said was deleted");
+        }
+        What::Pins(_) | What::Servers(_) | What::Other => {
+            actor(&mut said);
+            said.say(&did(&change.event_type));
+        }
+    }
+    said
+}
+
+fn came_and_went(
+    said: &mut Said,
+    (came, new): (&str, usize),
+    (went, gone): (&str, usize),
+    (one, many): (&str, &str),
+) {
+    let part = |verb: &str, n: usize| format!("{verb} {}", counted(n, one, many));
+    said.say(&match (new, gone) {
+        (new, 0) => part(came, new),
+        (0, gone) => part(went, gone),
+        (new, gone) => format!("{} and {}", part(came, new), part(went, gone)),
+    });
+}
+
+/// What happened to `who`, and by whom where somebody else did it.
+fn member(said: &mut Said, by: Option<&Person>, who: &Person, deed: Deed) {
+    // What others do to somebody is told of them; somebody's own doing, and
+    // what no sender is known of, of the person alone.
+    let (before, after) = match deed {
+        Deed::Invited => ("invited ", ""),
+        Deed::Uninvited => ("took back the invitation of ", ""),
+        Deed::Removed => ("removed ", ""),
+        Deed::Banned => ("banned ", ""),
+        Deed::Unbanned => ("unbanned ", ""),
+        Deed::LetIn => ("let ", " in"),
+        Deed::TurnedAway => ("turned ", " away"),
+        Deed::Joined
+        | Deed::Left
+        | Deed::Declined
+        | Deed::Knocked
+        | Deed::Unknocked
+        | Deed::Unclear => ("", ""),
+    };
+    if let Some(by) = by
+        && !before.is_empty()
+    {
+        said.name(by).say(" ").say(before).name(who).say(after);
+    } else {
+        said.name(who).say(" ").say(member_deed(deed, false));
+    }
+}
+
+/// What one person or `many` did or had done to them.
+const fn member_deed(deed: Deed, many: bool) -> &'static str {
+    match (deed, many) {
+        (Deed::Joined, _) => "joined",
+        (Deed::Left, _) => "left",
+        (Deed::Invited, false) => "was invited",
+        (Deed::Invited, true) => "were invited",
+        (Deed::Declined, _) => "declined an invitation",
+        (Deed::Uninvited, false) => "is no longer invited",
+        (Deed::Uninvited, true) => "are no longer invited",
+        (Deed::Removed, false) => "was removed",
+        (Deed::Removed, true) => "were removed",
+        (Deed::Banned, false) => "was banned",
+        (Deed::Banned, true) => "were banned",
+        (Deed::Unbanned, false) => "was unbanned",
+        (Deed::Unbanned, true) => "were unbanned",
+        (Deed::Knocked, _) => "asked to join",
+        (Deed::Unknocked, false) => "no longer asks to join",
+        (Deed::Unknocked, true) => "no longer ask to join",
+        (Deed::LetIn, false) => "was let in",
+        (Deed::LetIn, true) => "were let in",
+        (Deed::TurnedAway, false) => "was turned away",
+        (Deed::TurnedAway, true) => "were turned away",
+        (Deed::Unclear, _) => "changed nothing of their membership",
+    }
+}
+
+fn profile(said: &mut Said, who: &Person, name: Option<&Swap>, picture: Option<bool>) {
+    match name {
+        Some(Swap {
+            before: Was::Set(old),
+            after: Some(new),
+        }) => {
+            said.quote(old).say(" is now called ").quote(new);
+        }
+        Some(Swap {
+            after: Some(new), ..
+        }) => {
+            said.name(who).say(" took the name ").quote(new);
+        }
+        Some(Swap {
+            before: Was::Set(old),
+            after: None,
+        }) => {
+            said.quote(old).say(" removed their name");
+        }
+        Some(Swap { after: None, .. }) => {
+            said.name(who).say(" removed their name");
+        }
+        None => {
+            said.name(who);
+        }
+    }
+    said.say(match (name.is_some(), picture) {
+        (true, Some(true)) => " and has a new picture",
+        (true, Some(false)) => " and removed their picture",
+        (true, None) => "",
+        (false, Some(true)) => " changed their picture",
+        (false, Some(false)) => " removed their picture",
+        (false, None) => " changed nothing of their profile",
+    });
+}
+
+/// What a value of the room is called, and one such value in words; `None`
+/// for a value in the words of whoever set it.
+fn value_words(event_type: &str, value: &str) -> Option<String> {
+    let words = match (event_type, value) {
+        ("m.room.join_rules", "public") => "anyone",
+        ("m.room.join_rules", "invite") => "people who are invited",
+        ("m.room.join_rules", "knock") => "people who are invited or ask",
+        ("m.room.join_rules", "restricted") => "members of chosen rooms",
+        ("m.room.join_rules", "knock_restricted") => "members of chosen rooms, or people who ask",
+        ("m.room.join_rules", "private") => "nobody new",
+        ("m.room.history_visibility", "world_readable") => "anyone, without joining",
+        ("m.room.history_visibility", "shared") => "members, from the beginning",
+        ("m.room.history_visibility", "invited") => "members, from when they were invited",
+        ("m.room.history_visibility", "joined") => "members, from when they joined",
+        ("m.room.guest_access", "can_join") => "yes",
+        ("m.room.guest_access", "forbidden") => "no",
+        ("m.room.join_rules" | "m.room.history_visibility" | "m.room.guest_access", other) => {
+            return Some(plain_name(other));
+        }
+        _ => return None,
+    };
+    Some(words.to_owned())
+}
+
+/// What is said after the sender's name of a change of one value.
+fn value(said: &mut Said, event_type: &str, swap: &Swap) {
+    let noun = match event_type {
+        "m.room.name" => "the name",
+        "m.room.topic" => "the topic",
+        "m.room.canonical_alias" => "the main address",
+        "m.room.join_rules" => "who can join",
+        "m.room.history_visibility" => "who can read earlier messages",
+        "m.room.guest_access" => "whether guests can join",
+        _ => "",
+    };
+    // The value is as it was: something beside it changed, or nothing.
+    let same = matches!((&swap.before, &swap.after), (Was::Set(old), Some(new)) if old == new)
+        || matches!((&swap.before, &swap.after), (Was::Unset, None));
+    if same || noun.is_empty() {
+        said.say(&did(event_type));
+        return;
+    }
+    let put = |said: &mut Said, value: &str| {
+        if event_type == "m.room.canonical_alias" {
+            said.id(&plain_name(value), "an address");
+        } else if let Some(words) = value_words(event_type, value) {
+            said.say(&words);
+        } else {
+            said.quote(value);
+        }
+    };
+    match (&swap.before, &swap.after) {
+        (before, None) => {
+            said.say("removed ").say(noun);
+            if let Was::Set(old) = before {
+                said.say(", which was ");
+                put(said, old);
+            }
+        }
+        // A topic is long: the difference has the old one.
+        (Was::Set(old), Some(new)) if event_type != "m.room.topic" => {
+            said.say("changed ").say(noun).say(" from ");
+            put(said, old);
+            said.say(" to ");
+            put(said, new);
+        }
+        (Was::Unset, Some(new)) => {
+            said.say("set ").say(noun).say(" to ");
+            put(said, new);
+        }
+        (_, Some(new)) => {
+            said.say("changed ").say(noun).say(" to ");
+            put(said, new);
+        }
+    }
+}
+
+/// What a power level is called.
+fn role(level: i64, everyone: i64) -> String {
+    role_words(MemberRole::User, Power::Level(level), everyone).short
+}
+
+fn roles(said: &mut Said, levels: &Levels) {
+    let actions = levels.actions.len();
+    match (levels.said, &*levels.people) {
+        (false, _) => {
+            said.say(&did("m.room.power_levels"));
+            return;
+        }
+        (true, [one]) => {
+            said.say("changed the role of ").name(&one.of);
+            if let (Some(before), Some(after)) = (one.before, one.after) {
+                said.say(&format!(
+                    " from {} to {}",
+                    role(before, levels.everyone.0),
+                    role(after, levels.everyone.1)
+                ));
+            }
+        }
+        (true, []) if actions == 0 => {
+            said.say(&did("m.room.power_levels"));
+            return;
+        }
+        (true, []) => {
+            if let [one] = &*levels.actions {
+                said.say(&format!("changed a permission: {}", level_text(&one.of)));
+                let everyone = levels.everyone;
+                if let (Some(before), Some(after)) = (one.before, one.after) {
+                    said.say(&format!(
+                        ", from {} to {}",
+                        lower(&who_has(before, everyone.0)),
+                        lower(&who_has(after, everyone.1))
+                    ));
+                }
+            } else {
+                said.say(&format!("changed {actions} permissions"));
+            }
+            return;
+        }
+        (true, people) => {
+            said.say(&format!("changed the roles of {} people", people.len()));
+        }
+    }
+    if actions > 0 {
+        said.say(" and ")
+            .say(&counted(actions, "permission", "permissions"));
+    }
+}
+
+/// `text` for the middle of a sentence.
+fn lower(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_lowercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// What a change is in a run's line: said of one person, of several, and
+/// whether of the person it is about and not of its sender.
+fn in_a_run(change: &Change) -> (String, String, Option<&Person>) {
+    match &change.what {
+        What::Member { who, deed, .. } => (
+            member_deed(*deed, false).to_owned(),
+            member_deed(*deed, true).to_owned(),
+            Some(who),
+        ),
+        What::Profile { who, name, .. } => {
+            let (one, many) = if name.is_some() {
+                ("changed their name", "changed their names")
+            } else {
+                ("changed their picture", "changed their pictures")
+            };
+            (one.to_owned(), many.to_owned(), Some(who))
+        }
+        _ => {
+            let did = did(&change.event_type);
+            (did.clone(), did, None)
+        }
+    }
+}
+
+/// The one line of a run of changes, oldest first: "Ann, Ben and 3 others
+/// joined · Cem left". The core says who is named and who counted.
+pub(super) fn run_line<'r>(
+    changes: impl IntoIterator<Item = (&'r TimelineRow, &'r Change)>,
+) -> Said {
+    let mut words: Vec<(String, String)> = Vec::new();
+    let mut people: Vec<Person> = Vec::new();
+    let deeds: Vec<Counted> = changes
+        .into_iter()
+        .map(|(row, change)| {
+            let (one, many, about) = in_a_run(change);
+            let deed = words
+                .iter()
+                .position(|known| known.0 == one)
+                .unwrap_or_else(|| {
+                    words.push((one, many));
+                    words.len() - 1
+                });
+            let who = about.cloned().or_else(|| sender(row));
+            let who = who.map(|who| {
+                let user = who.user.0;
+                if !people.iter().any(|known| known.user.0 == user) {
+                    people.push(who);
+                }
+                user
+            });
+            Counted {
+                deed: u64::try_from(deed).unwrap_or(u64::MAX),
+                who,
+            }
+        })
+        .collect();
+    let mut said = Said::default();
+    let mut last: Option<Vec<u64>> = None;
+    for one in told(&deeds, NAMED) {
+        let same = one.others == 0 && last.as_ref() == Some(&one.named);
+        if same {
+            // "Ann created the room, joined and …" of one and the same.
+            said.say(", ");
+        } else {
+            if last.is_some() {
+                said.say(" \u{b7} ");
+            }
+            let parts = one.named.len() + usize::from(one.others > 0);
+            for (at, user) in one.named.iter().enumerate() {
+                said.say(joint(at, parts));
+                if let Some(who) = people.iter().find(|who| who.user.0 == *user) {
+                    said.name(who);
+                }
+            }
+            if one.others > 0 {
+                said.say(&format!(" and {} others", one.others));
+            }
+            if parts == 0 {
+                said.say("Somebody");
+            }
+            said.say(" ");
+        }
+        let many = one.named.len() + one.others;
+        if let Some((single, several)) = usize::try_from(one.deed).ok().and_then(|at| words.get(at))
+        {
+            said.say(if many > 1 { several } else { single });
+        }
+        if one.times > many.max(1) {
+            said.say(&format!(" ({} times)", one.times));
+        }
+        last = (one.others == 0).then_some(one.named);
+    }
+    said
+}
+
+/// One line of a difference.
+pub(super) struct Differs {
+    /// What it is a value of.
+    pub(super) of: Said,
+    /// What it was; `None` where it was not there, or nobody said.
+    pub(super) before: Option<Said>,
+    /// What it is now; `None` where it is gone.
+    pub(super) after: Option<Said>,
+}
+
+/// The parts of `m.room.power_levels` that [`Levels`] holds in words.
+const IN_WORDS: [&str; 10] = [
+    "ban",
+    "events",
+    "events_default",
+    "invite",
+    "kick",
+    "notifications",
+    "redact",
+    "state_default",
+    "users",
+    "users_default",
+];
+
+/// The lines of a change's difference: roles and permissions in words, and
+/// every other value by where it stands in the content.
+pub(super) fn differs(change: &Change, difference: &Difference) -> Vec<Differs> {
+    let words = |text: String| {
+        let mut said = Said::default();
+        said.say(&text);
+        said
+    };
+    let mut out = Vec::new();
+    let levels = match &change.what {
+        What::Levels(levels) => Some(levels),
+        _ => None,
+    };
+    if let Some(levels) = levels {
+        let (was, is) = levels.everyone;
+        for person in &levels.people {
+            let mut of = Said::default();
+            of.name(&person.of);
+            let exact = |level: i64, everyone| {
+                words(role_words(MemberRole::User, Power::Level(level), everyone).exact)
+            };
+            out.push(Differs {
+                of,
+                before: person.before.map(|level| exact(level, was)),
+                after: person.after.map(|level| exact(level, is)),
+            });
+        }
+        for action in &levels.actions {
+            let who = |level: Option<i64>, everyone| {
+                words(level.map_or_else(
+                    || "the default".to_owned(),
+                    |level| format!("{} ({level})", who_has(level, everyone)),
+                ))
+            };
+            out.push(Differs {
+                of: words(level_text(&action.of)),
+                before: levels.said.then(|| who(action.before, was)),
+                after: Some(who(action.after, is)),
+            });
+        }
+    }
+    let servers = &*change.event_type == "m.room.server_acl";
+    out.extend(
+        difference
+            .lines
+            .iter()
+            .filter(|line| {
+                let first = line.path.first().map(|key| &**key);
+                levels.is_none() || first.is_none_or(|key| !IN_WORDS.contains(&key))
+            })
+            .map(|line| {
+                let mut of = Said::default();
+                for (at, key) in line.path.iter().enumerate() {
+                    if at > 0 {
+                        of.say(" \u{203a} ");
+                    }
+                    exact(&mut of, key, false);
+                }
+                let value = |text: &std::sync::Arc<str>| {
+                    let mut said = Said::default();
+                    exact(&mut said, text, servers);
+                    said
+                };
+                Differs {
+                    of,
+                    before: line.before.as_ref().map(value),
+                    after: line.after.as_ref().map(value),
+                }
+            }),
+    );
+    out
+}
+
+/// Whether `text` may hold a Matrix identifier or an address of media.
+fn holds_id(text: &str) -> bool {
+    text.contains("mxc:")
+        || text
+            .find(['@', '!', '$', '#'])
+            .is_some_and(|at| text.get(at + 1..).is_some_and(|rest| !rest.is_empty()))
+}
+
+/// Says `text` of an event as it is: its invisible characters that would
+/// reorder the line are written out, a long one is cut, and a label leaves
+/// out one that may hold an identifier or is a server's.
+fn exact(said: &mut Said, text: &str, server: bool) {
+    let mut shown = String::new();
+    for (at, c) in text.chars().enumerate() {
+        if at == VALUE {
+            shown.push_str(&format!(
+                "\u{2026} ({} characters; the source has them all)",
+                text.chars().count()
+            ));
+            break;
+        }
+        match c {
+            '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{2028}'
+            | '\u{2029}' => {
+                shown.push_str(&format!("\\u{{{:04x}}}", u32::from(c)));
+            }
+            c if c.is_control() => shown.push(' '),
+            c => shown.push(c),
+        }
+    }
+    said.drawn.say(&shown);
+    if server && text.starts_with('"') {
+        said.label.push_str("a server");
+    } else if holds_id(text) {
+        said.label.push_str(HIDDEN);
+    } else {
+        said.label.push_str(&shown);
+    }
+}

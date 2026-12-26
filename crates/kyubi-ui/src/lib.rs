@@ -21,6 +21,7 @@ mod broadcast_rules_tests;
 pub mod capture;
 #[cfg(test)]
 mod capture_notices_tests;
+mod change_kinds;
 pub mod clipboard;
 #[cfg(test)]
 mod command_rules_tests;

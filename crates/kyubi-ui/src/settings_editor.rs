@@ -63,7 +63,7 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use kyubi_settings::{Scope, SettingGroup, SettingMeta};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
@@ -611,6 +611,15 @@ impl RowView {
             Shape::Choice(choices) => choices.get(at).map(|c| c.value.clone()),
             _ => None,
         }
+    }
+
+    /// The entries of a table that the file a change goes to holds itself.
+    /// The scopes' tables are merged, so those of another one stay there.
+    pub fn own_entries(&self) -> Map<String, Value> {
+        self.here
+            .as_deref()
+            .and_then(|here| serde_json::from_str(here).ok())
+            .unwrap_or_default()
     }
 
     /// What the row says to `reader` under its widget, each a short phrase,
@@ -1541,6 +1550,13 @@ fn expected(shape: &Shape) -> String {
             )
         }
         Shape::Words => "Expected words with commas between them".to_owned(),
+        Shape::Table(choices) => {
+            let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
+            format!(
+                "Expected `name = value` with commas between them, where a value is one of {}",
+                values.join(", ")
+            )
+        }
         Shape::Json => "Expected JSON that fits this setting".to_owned(),
     }
 }
@@ -1633,12 +1649,20 @@ pub fn act(
                     state.mode = Mode::Choices(now.unwrap_or(0));
                 }
                 shape => {
-                    let text = shape.edit_text(&row.current);
+                    let table = matches!(shape, Shape::Table(_));
+                    let text = if table {
+                        shape.edit_text(&Value::Object(row.own_entries()))
+                    } else {
+                        shape.edit_text(&row.current)
+                    };
                     state.mode = Mode::Field;
                     state.opened += 1;
                     state.input.update(cx, |input, cx| {
                         input.set_value(text, window, cx);
-                        input.select_all(window, cx);
+                        // A table is added to, not typed anew.
+                        if !table {
+                            input.select_all(window, cx);
+                        }
                         input.focus(window, cx);
                     });
                     return in_field;

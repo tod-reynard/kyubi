@@ -35,6 +35,9 @@ use super::{PanelKind, Workspace};
 use crate::accounts::Reader;
 use crate::clipboard;
 
+/// Why a change of the room is not answered (D1031).
+pub(super) const NO_MESSAGE: &str = "Refused: that is a change of the room, not a message";
+
 /// A timeline panel's own state beside its composer.
 #[derive(Default)]
 pub(super) struct TimelineUi {
@@ -252,9 +255,24 @@ pub(super) fn row_kind(row: &TimelineRow, dispatched: Dispatched<'_>) -> RowKind
         RowContent::Undecryptable => RowKind::Undecryptable,
         RowContent::Other => RowKind::Other,
         RowContent::Virtual(_) => RowKind::Virtual,
+        // Where a change that no module draws stands is asked for the whole
+        // list, which a room's timeline does (`changes.rs`, D1030).
+        RowContent::Change(_) => match dispatched {
+            Dispatched::Chosen {
+                modules,
+                resolutions,
+                setting,
+            } if matches!(
+                modules.choose(row, resolutions, setting),
+                Some(Choice::Renderer { .. })
+            ) =>
+            {
+                RowKind::Module
+            }
+            _ => RowKind::Undrawn,
+        },
         RowContent::Typed { .. }
         | RowContent::OtherMessageLike { .. }
-        | RowContent::OtherState { .. }
         | RowContent::UnknownMsgType { .. } => match dispatched {
             Dispatched::NotDrawn => RowKind::Undrawn,
             Dispatched::Chosen {
@@ -354,6 +372,13 @@ impl Workspace {
             Act::Reply | Act::Quote | Act::React(_) | Act::Pin | Act::Unpin
         ) && self.refuse_read_only(self.layout.focused_panel(), cx)
         {
+            return;
+        }
+        // Nobody wrote it to be answered.
+        if matches!(row.content, RowContent::Change(_)) && !matches!(act, Act::Report { .. }) {
+            self.status = Some(NO_MESSAGE.into());
+            self.data_revision += 1;
+            cx.notify();
             return;
         }
         if self.asks_first(panel, &act, row) {

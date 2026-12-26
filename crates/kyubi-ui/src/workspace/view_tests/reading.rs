@@ -15,10 +15,11 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::inbox::removal::How;
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, PageAnswer};
+use kyubi_matrix::account::changes::What;
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
-    QuoteShown, QuoteText, ReplyPreview, RoomKey, RowContent, RowKey, TimelineRow,
+    QuoteShown, QuoteText, ReplyPreview, RoomKey, RowKey, TimelineRow,
 };
 use kyubi_matrix::account::unread::{ReadUpTo, ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
@@ -26,7 +27,7 @@ use tokio::sync::oneshot;
 
 use super::super::{PanelKind, Workspace};
 use super::inbox::put_out;
-use super::{feed, message_row, workspace};
+use super::{change, feed, message_row, workspace};
 use crate::a11y::Pressables;
 use crate::accounts;
 use crate::actions;
@@ -408,7 +409,7 @@ fn a_room_never_read_opens_at_its_end(cx: &mut TestAppContext) {
 fn own_messages_and_notices_are_not_new(cx: &mut TestAppContext) {
     let mut rows: Vec<_> = (1..=80).map(|k| message_row(k, false)).collect();
     rows[40].own = true;
-    rows[41].content = RowContent::Other;
+    rows[41].content = change("m.room.topic", What::Other);
     let (workspace, cx, _fake) = room_with(cx, rows, 1, Some(40));
     assert_eq!(look(&workspace, cx).line, Some(43));
 }
@@ -539,7 +540,7 @@ fn the_line_moves_only_when_something_is_new(cx: &mut TestAppContext) {
     away(&workspace, cx, &fake, 80, Vec::new());
     assert_eq!(look(&workspace, cx).line, Some(13));
     let mut joined = message_row(81, false);
-    joined.content = RowContent::Other;
+    joined.content = change("m.room.topic", What::Other);
     away(&workspace, cx, &fake, 80, vec![joined]);
     assert_eq!(look(&workspace, cx).line, Some(13));
     let new = vec![message_row(82, false), message_row(83, false)];

@@ -110,8 +110,8 @@ fn shape(content: &RowContent) -> Option<(RowShape, &str, &str, &str)> {
         RowContent::OtherMessageLike { event_type } => {
             (RowShape::OtherMessageLike, "", event_type.as_str(), "")
         }
-        RowContent::OtherState { event_type } => {
-            (RowShape::OtherState, "", event_type.as_str(), "")
+        RowContent::Change(change) if !change.known => {
+            (RowShape::OtherState, "", &*change.event_type, "")
         }
         RowContent::UnknownMsgType { msgtype, .. } => (
             RowShape::UnknownMsgType,
@@ -122,6 +122,7 @@ fn shape(content: &RowContent) -> Option<(RowShape, &str, &str, &str)> {
         RowContent::Message { .. }
         | RowContent::Undecryptable
         | RowContent::Other
+        | RowContent::Change(_)
         | RowContent::Virtual(_) => return None,
     })
 }
@@ -134,7 +135,7 @@ pub fn fallback_facts(row: &TimelineRow) -> FallbackFacts {
     let empty = FallbackText::default();
     let text = extracted.unwrap_or(&empty);
     FallbackFacts {
-        state: matches!(row.content, RowContent::OtherState { .. }),
+        state: matches!(row.content, RowContent::Change(_)),
         replaces: text.replaces,
         has_body: text.body.is_some() || matches!(row.content, RowContent::UnknownMsgType { .. }),
         text: text.text.iter().map(|(plain, _)| *plain).collect(),

@@ -27,8 +27,9 @@ use matrix_sdk_ui::timeline::{EventTimelineItem, TimelineItem};
 use tokio::sync::{broadcast, mpsc};
 use tracing::Instrument as _;
 
+use super::changes;
 use super::reactions::Reacted;
-use super::rows::{Keys, Person, RowReader, RowThread, TimelineRow};
+use super::rows::{Keys, Person, RowContent, RowReader, RowThread, TimelineRow};
 use super::threads::Roots;
 
 /// The readers of one open timeline's rows, the people who reacted to them,
@@ -60,7 +61,8 @@ impl ReadBy {
     }
 
     /// Everybody the rows made from `items` name beside their senders: their
-    /// readers, those who reacted, and the latest to reply in their threads.
+    /// readers, those who reacted, the latest to reply in their threads, and
+    /// whom a change of the room is about.
     fn people_at<'a>(
         &self,
         items: impl IntoIterator<Item = &'a Arc<TimelineItem>>,
@@ -73,6 +75,7 @@ impl ReadBy {
                     .chain(reacted(item))
                     .cloned()
                     .chain(self.replier(item))
+                    .chain(changes::unnamed(item))
             })
             .collect()
     }
@@ -101,6 +104,9 @@ impl ReadBy {
                     .filter_map(|user| people.get(user).cloned())
                     .collect();
             }
+        }
+        if let RowContent::Change(change) = &mut row.content {
+            Arc::make_mut(change).name(|id| people.get(<&UserId>::try_from(id).ok()?).cloned());
         }
         if let Some(RowThread::Root(summary)) = &mut row.thread
             && let Some(person) = self.replier(item).and_then(|user| people.get(&user))

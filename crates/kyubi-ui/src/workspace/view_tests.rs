@@ -610,6 +610,22 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
     }
 }
 
+/// A change of the room by a state event of `event_type`.
+pub(super) fn change(
+    event_type: &str,
+    what: kyubi_matrix::account::changes::What,
+) -> kyubi_matrix::account::rows::RowContent {
+    kyubi_matrix::account::rows::RowContent::Change(Arc::new(
+        kyubi_matrix::account::changes::Change {
+            event_type: event_type.into(),
+            known: crate::change_kinds::CHANGE_KINDS
+                .iter()
+                .any(|kind| kind.event_type == event_type),
+            what,
+        },
+    ))
+}
+
 /// The resolution of a module that is active.
 fn active() -> kyubi_core::gate::Resolution {
     use kyubi_core::gate::{GateReason, Resolution, ServerTier};

@@ -35,6 +35,7 @@ use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::render::{RenderCx, Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ItemName, ModuleId, ModuleInfo, feature_flag};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
+use kyubi_matrix::account::changes::{Change, What};
 use kyubi_matrix::account::facts::{RoomFactsData, SendType, ServerFactsData};
 use kyubi_matrix::account::rows::{
     FallbackText, RoomKey, RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
@@ -1213,12 +1214,15 @@ fn the_selection_reaches_module_and_fallback_rows() {
     assert!(!is_listed(&unknown, chosen(&off, UnsupportedEvents::Hide)));
     // The thread panel draws no dispatched row.
     assert!(!is_listed(&row, Dispatched::NotDrawn));
-    // An unknown state event is a stub whatever the setting says (RN-4).
+    // Where a change of the room stands is asked for the whole list
+    // (`workspace/changes.rs`): no view draws one by itself.
     let mut state = row.clone();
-    state.content = RowContent::OtherState {
-        event_type: "org.example.unknown".to_owned(),
-    };
-    assert!(is_listed(&state, chosen(&off, UnsupportedEvents::Hide)));
+    state.content = RowContent::Change(Arc::new(Change {
+        event_type: "org.example.unknown".into(),
+        known: false,
+        what: What::Other,
+    }));
+    assert!(!is_listed(&state, chosen(&off, UnsupportedEvents::Show)));
     // The rows the core timeline draws are as before.
     let mut message = row.clone();
     message.content = RowContent::Message {

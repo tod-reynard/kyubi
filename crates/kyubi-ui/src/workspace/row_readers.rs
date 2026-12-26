@@ -236,7 +236,8 @@ impl Workspace {
             cx,
         );
         let rows = model.timelines.get(&room)?;
-        let (places, _) = self.drawn_positions(account, room, &modules, setting);
+        let stood = self.stood(account, room, &modules, setting, cx);
+        let (places, _) = super::timeline_view::drawn_positions(&stood);
         let at = rows.iter().position(|r| r.key == key)?;
         at_row(rows, &places, at).said()
     }

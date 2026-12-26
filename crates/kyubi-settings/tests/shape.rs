@@ -25,7 +25,11 @@ fn a_setting_has_the_form_of_its_type() {
     assert_eq!(shape("log.filter"), Shape::Text);
     assert_eq!(shape("accounts.marker_tag"), Shape::Text);
     assert_eq!(shape("composer.spellcheck.languages"), Shape::Words);
-    assert_eq!(shape("timeline.event_visibility"), Shape::Json);
+    let Shape::Table(looks) = shape("timeline.event_visibility") else {
+        panic!("a table");
+    };
+    let labels: Vec<_> = looks.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, ["Shown", "Collapsed", "Hidden"]);
     let Shape::Set(days) = shape("notifications.quiet_days") else {
         panic!("a set");
     };
@@ -58,6 +62,27 @@ fn a_choice_lists_every_value_with_what_it_does() {
             ),
         ]
     );
+}
+
+/// A table is typed as `name = value`, and what a field shows of one reads
+/// back as it was. One that cannot be shown so is shown as JSON.
+#[test]
+fn a_table_reads_back() {
+    let table = shape("timeline.event_visibility");
+    let value = serde_json::json!({"com.example.a": "hidden", "m.room.topic": "shown"});
+    let text = table.edit_text(&value);
+    assert_eq!(text, "com.example.a = hidden, m.room.topic = shown");
+    let read = |text: &str| serde_json::from_str::<serde_json::Value>(&table.typed(text));
+    assert_eq!(read(&text).ok(), Some(value));
+    assert_eq!(read(" ").ok(), Some(serde_json::json!({})));
+    assert_eq!(read("a=b,").ok(), Some(serde_json::json!({"a": "b"})));
+    for odd in ["a, b", "a = b", "{a", ""] {
+        let value = serde_json::json!({odd: "shown"});
+        assert_eq!(read(&table.edit_text(&value)).ok(), Some(value), "{odd}");
+    }
+    // Not a table: it stays as typed, and the setting refuses it.
+    assert_eq!(table.typed("m.room.topic"), "m.room.topic");
+    assert_eq!(table.typed("= shown"), "= shown");
 }
 
 /// Sets of names stand by name, after the default, which is no set like the
