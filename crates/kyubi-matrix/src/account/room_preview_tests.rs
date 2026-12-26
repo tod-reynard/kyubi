@@ -510,6 +510,9 @@ async fn a_quote_says_what_kind_of_message_it_answers() {
         .map(|quote| (quote.shown, quote.text.clone()))
         .collect();
     assert_eq!(quotes.len(), 2);
-    assert!(quotes[0] == (QuoteShown::Own, Some(QuoteText::Said("Tea?".to_owned()))));
-    assert!(quotes[1] == (QuoteShown::Undecryptable, None));
+    assert_eq!(
+        quotes[0],
+        (QuoteShown::Own, Some(QuoteText::Said("Tea?".to_owned())))
+    );
+    assert_eq!(quotes[1], (QuoteShown::Undecryptable, None));
 }
