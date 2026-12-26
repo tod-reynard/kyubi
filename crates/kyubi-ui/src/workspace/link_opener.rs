@@ -248,6 +248,16 @@ pub(super) fn facts(href: &str) -> LinkFacts {
     }
 }
 
+/// Whether `href` is for a browser, so that there is one to choose: not a
+/// link that opens in Kyubi, nor one for another program.
+pub(super) fn is_web(href: &str) -> bool {
+    let link = facts(href);
+    let web = ["http", "https"]
+        .iter()
+        .any(|scheme| link.scheme.eq_ignore_ascii_case(scheme));
+    web && !link.matrix
+}
+
 /// Hands `href` to the operating system's browser: the one call that does
 /// (rust.md, Sanctioned sites; privacy-and-security.md, inventory row 9).
 /// It asks the core's `link_action_for` with `policy`, the panel's policy

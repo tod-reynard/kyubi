@@ -900,7 +900,8 @@ impl Workspace {
             link: Self::link_under(panel, key, window, cx),
             ask: true,
         };
-        if self.find_link(&link).is_ok() {
+        let found = self.find_link(&link);
+        if found.is_ok_and(|found| super::link_opener::is_web(&found.href)) {
             items.on_chosen("open_link_with", "Open link with\u{2026}", link);
             items.line();
         }

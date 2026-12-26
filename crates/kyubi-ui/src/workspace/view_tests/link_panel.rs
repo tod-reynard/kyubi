@@ -22,6 +22,7 @@ use kyubi_settings::write::{Edit, Target};
 use serde_json::{Value, json};
 
 use super::super::Workspace;
+use super::super::context_menu_tests::{drawn, entries, right_click};
 use super::super::link_browsers::{Fake, Known, LinkBrowsers, Program};
 use super::super::link_opener::{LINK_WAITS, actions as link};
 use super::super::link_panel::settings::{BROWSERS, LEAVE_UNASKED, OPEN_WITH};
@@ -886,7 +887,11 @@ fn no_tooltip_lies_over_the_panel(cx: &mut TestAppContext) {
         let (none, keys) = (None::<gpui::MouseButton>, gpui::Modifiers::default());
         t.cx.simulate_mouse_move(gpui::point(gpui::px(2.), gpui::px(2.)), none, keys);
         t.settle();
-        t.cx.simulate_mouse_move(at, none, keys);
+        // A real pointer moves more than once over what it stops at.
+        for _ in 0..2 {
+            t.cx.simulate_mouse_move(at, none, keys);
+            t.settle();
+        }
         if clicked {
             t.cx.simulate_click(at, keys);
         }
@@ -897,4 +902,30 @@ fn no_tooltip_lies_over_the_panel(cx: &mut TestAppContext) {
     };
     assert_eq!(rests(false), (false, true));
     assert_eq!(rests(true), (true, false));
+}
+
+/// A message's menu offers to choose a browser only for a link that one
+/// opens.
+#[gpui::test]
+fn the_menu_offers_browsers_for_web_links_alone(cx: &mut TestAppContext) {
+    let mut t = test(cx, "menu", NetworkPolicy::Direct, HREF);
+    let matrix = "https://matrix.to/#/!hall:example.org";
+    for (href, offered) in [(HREF, true), (matrix, false), ("magnet:?xt=0", false)] {
+        super::feed(
+            &t.workspace,
+            t.cx,
+            vec![eyeball_im::VectorDiff::Set {
+                index: 0,
+                value: linked_row(5, href),
+            }],
+        );
+        t.settle();
+        let link = drawn(t.cx, "kyubi.panel.timeline", ".row.5.link.0");
+        right_click(t.cx, link);
+        t.settle();
+        let entries = entries(&t.workspace, t.cx);
+        assert!(!entries.is_empty(), "the menu is open");
+        assert_eq!(entries.contains(&"open_link_with"), offered, "{href}");
+        t.keys("escape");
+    }
 }
