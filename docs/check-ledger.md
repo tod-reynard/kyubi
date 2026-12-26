@@ -7865,6 +7865,19 @@ Backfilled on 2026-12-19 (issue 2).
   that the keys are bound.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, a public item's documentation links to a private one, slip
+
+- **Check**: `cargo doc` with warnings denied, run by hand before asking
+  for a landing.
+- **Change under test**: the presets of the keymap (D565, D566).
+- **What failed**: `kyubi-ui`, twice: the head of `keymap.rs` linked to
+  `Rows`, and `keymap::user::install` to `rebind`.
+- **Cause**: a link from public documentation to an item the crate keeps
+  to itself. Clippy does not look at links.
+- **Bug**: none.
+- **Follow-up**: both names are in code font without a link.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, a test takes a count for an answer under load, wrong test
 
 - **Check**: `kyubi-matrix`'s tests, run whole in another thread, on a

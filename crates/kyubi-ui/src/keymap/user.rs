@@ -617,7 +617,7 @@ impl UserKeymap {
 /// Takes the bindings made so far as the built-in ones, and binds the
 /// entries of the keymap file of `config` after them. To call once every
 /// built-in binding is made, before a window opens. When the built-in ones
-/// are made anew later, [`rebind`] is.
+/// are made anew later, `rebind` is.
 pub fn install(config: Option<PathBuf>, cx: &mut App) {
     let built_in = cx.key_bindings().borrow().bindings().cloned().collect();
     cx.set_global(UserKeymap {
