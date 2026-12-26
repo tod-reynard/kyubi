@@ -6535,7 +6535,7 @@ documents is the message in it, the text an action leaves.
 | A message to several rooms, while it is sent or when rooms were not reached | how far it is, or the rooms ([Sending to several rooms](#sending-to-several-rooms)) | its buttons: stop, try again, dismiss | `broadcast::Stop`, `RetryFailed`, `DismissFailed` |
 | Privacy, while a finding of high severity is open | how many are | opens [the privacy dashboard](#the-privacy-dashboard) | `privacy::OpenDashboard` |
 | Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
-| Log | a scroll | shows the [log viewer](#logviewer), or hides its dock while it is shown | `workspace::ToggleLog` |
+| Log | a scroll, and how many warnings and errors nobody has seen yet ([D814](architecture.md#decision-records)), in the danger colour behind an exclamation mark with an error among them | shows the [log viewer](#logviewer), or hides its dock while it is shown | `workspace::ToggleLog` |
 | Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | shows the inbox, or hides its dock while it is shown | `notifications::ToggleInbox` |
 | Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
 
@@ -6565,6 +6565,9 @@ documents is the message in it, the text an action leaves.
   one that hides itself is left instead. In the centre a press only goes
   to the view. The tooltip has the key that does the same: the toggle's,
   or while the view is not shown the one that opens it (D813).
+- **The log's count** goes on from the start of the run and ends when a
+  log panel is on screen, in any window. The button's name and tooltip
+  say it in words: "Log, 2 errors and 3 warnings not seen yet".
 - **A right click** on the bar offers to hide the keys, the log's
   button, the accounts or the bar, and to keep messages until they are
   dismissed. The same are palette entries (`status_bar::Toggle`) and

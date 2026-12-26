@@ -177,6 +177,25 @@ pub(super) fn count_text(count: u64) -> String {
     }
 }
 
+/// A count's words on a ground of their own.
+pub(super) fn pill(words: String, back: Hsla, ink: Hsla) -> Div {
+    div()
+        .flex_none()
+        .min_w(scaled(MARK))
+        .h(scaled(16.))
+        .px(scaled(4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(scaled(4.))
+        .bg(back)
+        .text_color(ink)
+        .font_family(MONO)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(scaled(10.))
+        .child(words)
+}
+
 /// Whether the rooms of `tab` have come for `account`, however few they
 /// are: before its first sync an account has not said which it has, and the
 /// list follows the choice of a tab a moment later.
@@ -492,21 +511,7 @@ impl Workspace {
         } else {
             (t.unread_badge, t.text)
         };
-        div()
-            .flex_none()
-            .min_w(scaled(MARK))
-            .h(scaled(16.))
-            .px(scaled(4.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(4.))
-            .bg(back)
-            .text_color(ink)
-            .font_family(MONO)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(scaled(10.))
-            .child(count_text(count))
+        pill(count_text(count), back, ink)
     }
 
     /// A word at the end of a row, for a room the account is not in.

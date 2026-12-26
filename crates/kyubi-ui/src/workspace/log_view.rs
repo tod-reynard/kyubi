@@ -56,6 +56,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{DOCK_MIN_LINES, Dest, OpenKind, Region};
+use kyubi_core::log_badge::{LogBadge, log_badge};
 use kyubi_core::log_filter::{self, Level, Query};
 use kyubi_core::log_order::{self, Column, LogRow, Sort};
 use kyubi_core::log_select::{self, Act, Row, Selection};
@@ -68,8 +69,8 @@ use super::{PanelKind, Workspace, dividers, id_draw, labels};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO};
 use crate::logs::{
-    FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, Record, details_text, level_of,
-    to_json, to_json_clear,
+    FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, LogTally, Record, details_text,
+    level_of, to_json, to_json_clear,
 };
 use crate::scroll::{past_inset, scroll_bar, scrolled};
 use crate::secret_clipboard;
@@ -83,6 +84,11 @@ const LOG_FILTER: &str = "log.filter";
 
 /// How often an open log panel looks at the ring's counter.
 const POLL: Duration = Duration::from_millis(250);
+
+/// How long the log's button waits before it draws what the log counted
+/// (D814). A window that shows the log draws at once, so its look reaches
+/// the others within this time and none of them shows a badge for it.
+const WAKE: Duration = Duration::from_millis(250);
 
 /// What the table says when its filter leaves no record.
 const NO_RECORD: &str = "No record matches the filter";
@@ -602,6 +608,10 @@ pub(super) struct LogUi {
     poll: Option<Task<()>>,
     /// How many polls since the last full pass, for `age:` terms.
     ticks: u32,
+    /// What the log's button said in the last frame (D814).
+    badge: Option<LogBadge>,
+    /// The task that draws the button again when that changed.
+    wake: Option<Task<()>>,
 }
 
 impl LogUi {
@@ -750,6 +760,7 @@ impl Workspace {
             );
             self.rescan_log(*panel, cx);
         }
+        self.look_at_log(cx);
         if open.is_empty() {
             self.log.poll = None;
         } else if self.log.poll.is_none() && !cfg!(test) {
@@ -765,6 +776,87 @@ impl Workspace {
                 }
             }));
         }
+    }
+
+    /// Whether a log panel is on screen in this window.
+    fn log_on_screen(&self) -> bool {
+        self.layout
+            .panels()
+            .into_iter()
+            .any(|p| self.panel_kind(p) == PanelKind::View(ViewKind::Log) && self.on_screen(p))
+    }
+
+    /// What this frame shows of the log's warnings and errors (D814): a log
+    /// panel on screen reads those it has not read, which are then seen, and
+    /// the button gets its badge.
+    fn look_at_log(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(ring) = log_ring(cx) else {
+            return;
+        };
+        // Follows the counts before it reads them, so that no change falls
+        // between the two.
+        if self.log.wake.is_none() {
+            self.log.wake = Some(Self::follow_log(&ring, cx));
+        }
+        let on_screen = self.log_on_screen();
+        if on_screen {
+            // Counted before the panels read, so that a record stored
+            // meanwhile is not taken for seen.
+            let LogTally { all, seen } = ring.tally();
+            if all != seen {
+                self.refresh_log_panels(cx);
+                ring.look(all);
+            }
+        }
+        let LogTally { all, seen } = ring.tally();
+        self.log.badge = log_badge(all, seen, on_screen);
+    }
+
+    /// Draws the window again when the log counted something that its last
+    /// frame does not show.
+    fn follow_log(ring: &LogRing, cx: &Context<'_, Self>) -> Task<()> {
+        let mut changes = ring.tally_changes();
+        cx.spawn(async move |this, cx| {
+            while changes.changed().await.is_ok() {
+                let shown = this.update(cx, |ws, cx| {
+                    if ws.log_on_screen() {
+                        ws.draw_log_tally(cx);
+                    }
+                });
+                if shown.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(WAKE).await;
+                let drawn = this.update(cx, |ws, cx| {
+                    // A window that shows the log has drawn already, and
+                    // what came since wakes the task at once.
+                    if !ws.log_on_screen() {
+                        // What changes from here on wakes the task again.
+                        changes.mark_unchanged();
+                        ws.draw_log_tally(cx);
+                    }
+                });
+                if drawn.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    /// Asks for a frame if the last one is behind the log's counts.
+    fn draw_log_tally(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(LogTally { all, seen }) = log_ring(cx).map(|ring| ring.tally()) else {
+            return;
+        };
+        let on_screen = self.log_on_screen();
+        if self.log.badge != log_badge(all, seen, on_screen) || (on_screen && all != seen) {
+            cx.notify();
+        }
+    }
+
+    /// The badge of the log's button, as of this frame.
+    pub(super) fn log_badge(&self) -> Option<LogBadge> {
+        self.log.badge
     }
 
     /// Makes a text field of log panel `panel`: its query line, or with
