@@ -28,13 +28,18 @@
 //! `https://matrix.to/#/` link (ID-9, ID-12) becomes a Matrix link, which
 //! the shell shows as a mention or opens in the app, and no other link does
 //! (HS-3): a `matrix:` target the parser refuses is no link at all, and a
-//! `matrix.to` target it refuses is an ordinary `https` link.
+//! `matrix.to` target it refuses is an ordinary `https` link. A target that
+//! component 141 reads as an app link, `kyubi://` and what follows, becomes an
+//! app link (D710), which the shell shows in Kyubi and never hands to a
+//! browser: such a target has none of the schemes of the other links.
 //!
 //! Text inside a spoiler is never kept outside one (HS-9): the last level
 //! the nesting limit allows is kept for a spoiler, so a spoiler nested as
 //! deep as the limit is still a spoiler. A result with nothing to draw (no
 //! text but white space, no image, no rule) says so, and the shell then
 //! shows `body` (HS-8).
+#[cfg(verus_only)]
+use crate::app_link::{spec_opens_kyubi, spec_parse};
 use crate::ids::{MatrixUri, MxcUri};
 #[cfg(verus_only)]
 use crate::ids::{mxc_uri_ok, spec_parse_link};
@@ -780,7 +785,7 @@ pub closed spec fn spec_starts_with(text: Seq<u8>, prefix: Seq<u8>) -> bool {
 /// HS-2. Whether a link's target has one of the schemes a link may keep:
 /// `https`, `http`, `ftp`, `mailto` or `magnet`, the scheme and its colon
 /// at the very start, in any ASCII case. A `matrix:` target has none of
-/// them (HS-3).
+/// them (HS-3), and neither has an app link.
 pub closed spec fn spec_link_ok(href: Seq<char>) -> bool {
     let bytes = vstd::utf8::encode_utf8(href);
     ||| spec_starts_with(bytes, vstd::utf8::encode_utf8("https:"@))
@@ -794,6 +799,13 @@ pub closed spec fn spec_link_ok(href: Seq<char>) -> bool {
 /// `https://matrix.to/#/` link that component 4's parser accepts.
 pub closed spec fn spec_matrix_link(href: Seq<char>) -> bool {
     spec_parse_link(vstd::utf8::encode_utf8(href)) is Some
+}
+
+/// HS-3. Whether a link's target is an app link: a `kyubi://` address that
+/// component 141's parser accepts, whether this version knows what it opens
+/// or not. It is one as a whole, with nothing trimmed from it.
+pub closed spec fn spec_app_target(href: Seq<char>) -> bool {
+    spec_parse(href) is Some
 }
 
 /// The value of a hexadecimal digit, in either case.
@@ -1022,6 +1034,12 @@ pub ghost enum KindModel {
         /// The target, which component 4's parser accepts.
         href: Seq<char>,
     },
+    /// An app link (`a`): its target names a place in Kyubi, or nothing that
+    /// this version knows (component 141).
+    AppLink {
+        /// The target, which component 141's parser accepts.
+        href: Seq<char>,
+    },
     /// Coloured text (`span` with `data-mx-color`).
     Colour {
         /// The text's colour, adjusted to be readable on the theme's
@@ -1069,6 +1087,7 @@ pub closed spec fn spec_is_inline(kind: KindModel) -> bool {
         | KindModel::Subscript
         | KindModel::Link { .. }
         | KindModel::MatrixLink { .. }
+        | KindModel::AppLink { .. }
         | KindModel::Colour { .. }
         | KindModel::Spoiler { .. } => true,
         _ => false,
@@ -1091,13 +1110,16 @@ pub closed spec fn spec_image(attrs: Seq<HtmlAttr>) -> ClassModel {
 
 /// HS-2, HS-3. What an `a` element becomes: a Matrix link when component
 /// 4's parser accepts its `href` as one, else a link when its `href` has an
-/// allowed scheme, and otherwise its content alone.
+/// allowed scheme, else an app link when component 141's parser accepts it,
+/// and otherwise its content alone.
 pub closed spec fn spec_link(attrs: Seq<HtmlAttr>) -> ClassModel {
     match spec_attr(attrs, "href"@) {
         Some(href) => if spec_matrix_link(href) {
             ClassModel::Element(KindModel::MatrixLink { href })
         } else if spec_link_ok(href) {
             ClassModel::Element(KindModel::Link { href })
+        } else if spec_app_target(href) {
+            ClassModel::Element(KindModel::AppLink { href })
         } else {
             ClassModel::Transparent
         },
@@ -1823,6 +1845,25 @@ pub closed spec fn spec_nothing_to_draw(
     forall|k: int| 0 <= k < tokens.len() ==> !spec_draws(input, #[trigger] tokens[k])
 }
 
+/// HS-3, a second time, in literal terms and of an output alone: the target of
+/// every app link opens with `kyubi://` and holds only printable ASCII
+/// (`spec_opens_kyubi`), so it is no address of the web, of mail or of a file;
+/// and the target of every other link starts with no `k`, so whoever hands the
+/// targets of `Link` nodes to a browser hands it no app link.
+pub closed spec fn spec_app_links_apart(tokens: Seq<RichTokenModel>) -> bool {
+    forall|k: int|
+        0 <= k < tokens.len() ==> match #[trigger] tokens[k] {
+            RichTokenModel::Open { kind: KindModel::AppLink { href }, .. } => spec_opens_kyubi(
+                href,
+            ),
+            RichTokenModel::Open { kind: KindModel::Link { href }, .. } => href.len() > 0 && href[0]
+                != 'k' && href[0] != 'K',
+            RichTokenModel::Open { kind: KindModel::MatrixLink { href }, .. } => href.len() > 0
+                && href[0] != 'k' && href[0] != 'K',
+            _ => true,
+        }
+}
+
 /// HS-1 to HS-7, HS-9. What holds of a sanitizer's answer, given its input:
 ///
 /// - every token comes from the input token its `source` names, which the
@@ -2022,6 +2063,15 @@ pub enum Kind {
         /// The target.
         href: String,
     },
+    /// An app link (`a`): a `kyubi://` address that names a place in Kyubi, and
+    /// is shown there or nowhere (D710). It is never handed to a browser. Its
+    /// target is one [`parse`] accepts, and that function says what it names.
+    ///
+    /// [`parse`]: crate::app_link::parse
+    AppLink {
+        /// The target.
+        href: String,
+    },
     /// Coloured text (`span` with `data-mx-color`).
     Colour {
         /// The text's colour, adjusted to be readable on the theme's
@@ -2062,6 +2112,7 @@ impl View for Kind {
             Kind::Subscript => KindModel::Subscript,
             Kind::Link { href } => KindModel::Link { href: href@ },
             Kind::MatrixLink { href } => KindModel::MatrixLink { href: href@ },
+            Kind::AppLink { href } => KindModel::AppLink { href: href@ },
             Kind::Colour { colour } => KindModel::Colour { colour },
             Kind::Spoiler { reason } => KindModel::Spoiler { reason: spec_text_of(reason) },
         }
@@ -3207,6 +3258,7 @@ fn is_inline(kind: &Kind) -> (inline: bool)
             | Kind::Subscript
             | Kind::Link { .. }
             | Kind::MatrixLink { .. }
+            | Kind::AppLink { .. }
             | Kind::Colour { .. }
             | Kind::Spoiler { .. }
     )
@@ -3318,6 +3370,8 @@ fn link_to(href: &str) -> (class: Class)
             ClassModel::Element(KindModel::MatrixLink { href: href@ })
         } else if spec_link_ok(href@) {
             ClassModel::Element(KindModel::Link { href: href@ })
+        } else if spec_app_target(href@) {
+            ClassModel::Element(KindModel::AppLink { href: href@ })
         } else {
             ClassModel::Transparent
         }),
@@ -3536,7 +3590,9 @@ fn cut(bytes: &[u8], at: usize) -> (keep: usize)
 /// - HS-2: a link keeps its target only with an allowed scheme, an image
 ///   only an `mxc://` source, a colour only as `#RRGGBB`.
 /// - HS-3: a link is a Matrix link exactly when component 4's parser accepts
-///   its target.
+///   its target, and an app link exactly when component 141's does; the target
+///   of an app link is no address for a browser, and no other link has one that
+///   opens like it.
 /// - HS-4: no node is deeper than `limits.max_depth`, and every node is
 ///   closed; the last level is kept for a spoiler.
 /// - HS-5: at most `limits.max_spans` spans and `limits.max_text` bytes of
@@ -3554,6 +3610,8 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
         (rich.models(), rich.cut_short()) == spec_sanitize(input@, limits, theme),
         spec_sanitized_ok(input@, limits, theme, rich.models(), rich.cut_short()),
         rich.nothing_to_draw() == spec_nothing_to_draw(input@, rich.models()),
+        // HS-3, in literal terms, of the answer itself.
+        spec_app_links_apart(rich.models()),
 {
     proof {
         lemma_hs_the_answer_is_sanitized(input@, limits, theme);
@@ -5065,8 +5123,8 @@ proof fn lemma_ascii_bytes(text: Seq<char>)
 /// `a` whose `href` component 4's parser accepts as a `matrix:` URI or an
 /// `https://matrix.to/#/` link, and its target is then that `href`,
 /// unchanged. An `a` whose `href` the parser accepts is a Matrix link, and
-/// one whose `href` it refuses is an ordinary link under HS-2 or its content
-/// alone.
+/// one whose `href` it refuses is an ordinary link under HS-2, an app link or
+/// its content alone.
 pub proof fn lemma_hs3_matrix_links_come_from_the_parser(
     tag: Seq<char>,
     attrs: Seq<HtmlAttr>,
@@ -5080,6 +5138,8 @@ pub proof fn lemma_hs3_matrix_links_come_from_the_parser(
                 ClassModel::Element(KindModel::MatrixLink { href })
             } else if spec_link_ok(href) {
                 ClassModel::Element(KindModel::Link { href })
+            } else if spec_app_target(href) {
+                ClassModel::Element(KindModel::AppLink { href })
             } else {
                 ClassModel::Transparent
             }),
@@ -5136,6 +5196,99 @@ pub proof fn lemma_hs3_a_matrix_uri_is_no_link(href: Seq<char>)
     if spec_starts_with(bytes, magnet) {
         assert(spec_fold(bytes[2]) == spec_fold(magnet[2]));
     }
+}
+
+/// HS-3. App links: an element becomes an app link exactly when it is an `a`
+/// whose `href` component 141's parser accepts, and its target is then that
+/// `href`, unchanged. The order in which the three kinds of links are asked for
+/// does not matter: no target is of two kinds.
+pub proof fn lemma_hs3_app_links_come_from_the_parser(
+    tag: Seq<char>,
+    attrs: Seq<HtmlAttr>,
+    theme: Theme,
+)
+    ensures
+        spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::AppLink { href })
+            ==> tag == "a"@ && spec_attr(attrs, "href"@) == Some(href) && spec_app_target(href)
+            && !spec_link_ok(href) && !spec_matrix_link(href),
+        tag == "a"@ ==> (spec_attr(attrs, "href"@) matches Some(href) ==> (spec_app_target(href)
+            ==> spec_classify(tag, attrs, theme) == ClassModel::Element(
+            KindModel::AppLink { href },
+        ))),
+        spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::Link { href })
+            ==> !spec_app_target(href),
+        spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::MatrixLink { href })
+            ==> !spec_app_target(href),
+{
+}
+
+/// HS-3. App links: the target of one opens with `kyubi://` in literal terms, has
+/// none of the schemes that a link to the outside may keep (HS-2), and is no
+/// Matrix link. So nothing that reads an app link can hand it to a browser as an
+/// address of the web, of mail, of a file or of a torrent, and nothing that reads
+/// it can take it for the name of a user or a room.
+pub proof fn lemma_hs3_an_app_link_is_no_other_address(href: Seq<char>)
+    requires
+        spec_app_target(href),
+    ensures
+        spec_opens_kyubi(href),
+        !spec_link_ok(href),
+        !spec_matrix_link(href),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("http"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("mailto:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("magnet:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("matrix:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("file:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("ftp:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("data:"@)),
+        !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("javascript:"@)),
+{
+}
+
+/// HS-2, HS-3, in values: what an `a` becomes whose one attribute is an `href`.
+/// D710's example is an app link, in capital letters too, and so is one that this
+/// version does not know. One with a space before or a line break behind it, one
+/// without the two slashes and a scheme that is not listed leave the content
+/// alone, and a web address that holds an app link is a web address.
+pub proof fn lemma_hs3_app_links_in_values(attrs: Seq<HtmlAttr>, theme: Theme)
+    requires
+        attrs.len() == 1,
+        attrs[0].name@ == "href"@,
+    ensures
+        attrs[0].value@ == "kyubi://settings/appearance.theme"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) == ClassModel::Element(KindModel::AppLink { href: attrs[0].value@ }),
+        attrs[0].value@ == "KYUBI://settings/appearance.theme"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) == ClassModel::Element(KindModel::AppLink { href: attrs[0].value@ }),
+        attrs[0].value@ == "kyubi://panel/x"@ ==> spec_classify("a"@, attrs, theme)
+            == ClassModel::Element(KindModel::AppLink { href: attrs[0].value@ }),
+        attrs[0].value@ == "https://example.org/kyubi://settings/a"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) == ClassModel::Element(KindModel::Link { href: attrs[0].value@ }),
+        attrs[0].value@ == " kyubi://settings/a"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) is Transparent,
+        attrs[0].value@ == "kyubi://settings/a\n"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) is Transparent,
+        attrs[0].value@ == "kyubi:settings/a"@ ==> spec_classify("a"@, attrs, theme) is Transparent,
+        attrs[0].value@ == "vscode://settings/a"@ ==> spec_classify(
+            "a"@,
+            attrs,
+            theme,
+        ) is Transparent,
+{
 }
 
 /// HS-7. Colour contrast: a colour is kept only under a theme that is not
