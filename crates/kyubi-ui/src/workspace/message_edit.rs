@@ -40,6 +40,7 @@ use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SendState, TimelineRow, may_hold_spoiler,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
@@ -173,8 +174,21 @@ pub(super) struct Carried {
 pub(super) struct EditsUi {
     edits: HashMap<u64, Open>,
     asked: HashMap<u64, Asked>,
+    /// The edits of panels that made way for another, by the room or the
+    /// thread they are in: the next panel of it goes on with one (D960).
+    aside: HashMap<Of, Aside>,
     /// The number of the edit sent last.
     sent: u64,
+}
+
+/// Whose messages an edit is among: an account's index, a room, and in it
+/// the room's own or a thread's.
+pub(super) type Of = (usize, RoomKey, Option<ThreadKey>);
+
+/// An edit no panel shows, with the composer that holds its text.
+struct Aside {
+    open: Open,
+    composer: Entity<TextareaState>,
 }
 
 impl EditsUi {
@@ -200,6 +214,36 @@ impl EditsUi {
             }
             self.asked.insert(panel.raw(), asked);
         }
+    }
+
+    /// Keeps the edit in panel `panel`, which made way for another panel,
+    /// with `composer`, which holds its text.
+    pub(super) fn set_aside(&mut self, panel: u64, composer: Entity<TextareaState>) {
+        if let Some(open) = self.edits.remove(&panel) {
+            let of = (open.at.account, open.at.room, open.at.thread);
+            self.aside.insert(of, Aside { open, composer });
+        }
+    }
+
+    /// Gives `panel`, one that shows the messages of `of`, the edit that was
+    /// set aside there, and answers the composer that holds its text.
+    pub(super) fn bring_back(&mut self, of: Of, panel: PanelId) -> Option<Entity<TextareaState>> {
+        let Aside { mut open, composer } = self.aside.remove(&of)?;
+        open.at.panel = panel;
+        self.edits.insert(panel.raw(), open);
+        Some(composer)
+    }
+
+    /// Whether an edit of a message in (`account`, `room`) itself is set
+    /// aside.
+    #[cfg(test)]
+    pub(super) fn waits_in(&self, account: usize, room: RoomKey) -> bool {
+        self.aside.contains_key(&(account, room, None))
+    }
+
+    /// Drops the edits set aside in `account`'s rooms.
+    pub(super) fn forget_account(&mut self, account: usize) {
+        self.aside.retain(|(of, ..), _| *of != account);
     }
 
     /// The panels with an open edit.
@@ -270,7 +314,11 @@ impl EditsUi {
                 *key = RowKey(*to);
             }
         };
-        for open in self.edits.values_mut().filter(|open| here(open.at)) {
+        let aside = self.aside.values_mut().map(|aside| &mut aside.open);
+        for open in self.edits.values_mut().chain(aside) {
+            if !here(open.at) {
+                continue;
+            }
             if let Mode::Edit { row, held } = &mut open.mode {
                 if let Some(to) = carried.get(row) {
                     *row = *to;
@@ -512,7 +560,7 @@ impl Workspace {
         );
         self.put_draft(&composer, at.account, &start, window, cx);
         // An edit keeps the panel, as a draft does (D99).
-        self.keep_preview(panel, cx);
+        self.keep_used(panel, cx);
         self.focus_composer_at(at, window, cx);
         self.vim_writes(at.panel, window, cx);
         self.status = None;
@@ -789,7 +837,7 @@ impl Workspace {
             number = Some(self.edits.sent);
             open.sending = Some((self.edits.sent, text.clone()));
         }
-        self.keep_preview(panel, cx);
+        self.keep_used(panel, cx);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(SendError::Gone));
             let _updated = this.in_place(cx, |this, window, cx| match change {
@@ -817,11 +865,26 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let is_it =
+            |open: &Open| number.is_some() && open.sending.as_ref().map(|(n, _)| *n) == number;
+        // One set aside is done with once it is queued as it stands.
+        if outcome.is_ok()
+            && let Some((place, aside)) = self.edits.aside.iter().find(|(_, a)| is_it(&a.open))
+        {
+            let now = self.draft_in(&aside.composer, place.0, cx);
+            let sent = aside.open.sending.as_ref().map(|(_, text)| text);
+            if sent == Some(&now) {
+                let place = *place;
+                self.edits.aside.remove(&place);
+            }
+        }
+        let aside = self.edits.aside.values_mut().map(|aside| &mut aside.open);
         let open = self
             .edits
             .edits
             .values_mut()
-            .find(|open| open.sending.as_ref().map(|(n, _)| *n) == number && number.is_some());
+            .chain(aside)
+            .find(|open| is_it(open));
         let sent = open.and_then(|open| {
             let Mode::Edit { row, .. } = open.mode else {
                 return None;
@@ -870,6 +933,11 @@ impl Workspace {
             // An edit of the message that is gone has nothing left to edit.
             Ok(()) => {
                 let panel = at.panel.raw();
+                let gone =
+                    |open: &Open| matches!(open.mode, Mode::Edit { row: of, .. } if of == row.0);
+                self.edits.aside.retain(|(of, room, _), a| {
+                    (*of, *room) != (at.account, at.room) || !gone(&a.open)
+                });
                 if self.messages_at(at.panel) == Some(at) && self.edits.editing(panel) == Some(row)
                 {
                     self.end_edit(panel, window, cx);

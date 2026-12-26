@@ -7486,6 +7486,71 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the wake takes the counts over, and a frame draws what
   it left, in this entry's commit.
 
+### 2026-12-26, `kyubi-core` without Verus after its proof, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, type check and
+  lint, in a cloud container, right after the whole crate had verified.
+- **Change under test**: the bodies and the proof of one view beside a
+  room (LT-61 to LT-64, D961), before they were committed.
+- **What failed**: "cannot find type `NodeId` in this scope" in
+  `layout/side.rs`; and, once it was imported, `collapsible_if` twice.
+- **Cause**: `NodeId` came in only by a `use super::*` under
+  `cfg(verus_only)`, which is enough for Verus and not for rustc. The
+  nested `if`s were written so.
+- **Bug**: none.
+- **Follow-up**: the import and two bodies changed before the commit
+  that adds this entry, and the crate verified again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the tests of the interface with the button for hidden tabs, code bug
+
+- **Check**: the unit tests of `kyubi-ui`, in a cloud container.
+- **Change under test**: the button that says how many tabs are out of
+  view, and pinned tabs (D962, D963), before landing.
+- **What failed**: 1 of 1,780 that should have passed.
+  `the_shown_tab_is_in_view` found the shown tab wider than its bar in a
+  split 211 px wide.
+- **Cause**: the button took 88 px of every bar, and a tab kept its
+  width where the bar had less than that left.
+- **Bug**: none that landed.
+- **Follow-up**: the button is a short one in a row narrower than 320
+  px, and no tab is wider than what shows it, in this entry's commit;
+  `a_narrow_group_has_a_short_button` tests the first.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, end-to-end test of threads as tabs, code bug
+
+- **Check**: the `gui` tier on GitHub's Linux machine, asked for on the
+  branch before landing.
+- **Change under test**: one view beside a room (D961).
+- **What failed**: 1 of 11.
+  `with_the_threads_module_threads_open_as_tabs_and_next_unread_moves`
+  found two thread tabs where the second thread takes the first's.
+- **Cause**: asking to keep a view beside a room came to end a thread's
+  mark too, and what the user does in a panel asked the same way. So a
+  reply in a thread made its tab one of its own, also without the
+  setting. `kyubi-ui`'s tests opened threads and wrote in none.
+- **Bug**: none that landed.
+- **Follow-up**: using a panel keeps previews alone, in this entry's
+  commit; `a_used_thread_makes_way_for_the_next` failed before.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `the_selection_shows_only_while_the_list_has_the_keys`, wrong check
+
+- **Check**: a view test of `kyubi-ui` (`view_tests/timeline_look.rs`),
+  in a cloud container.
+- **Change under test**: another tab gets the keys where the one before
+  had them (D964).
+- **What failed**: "back again": after the navigator, the room's row was
+  not drawn as selected.
+- **Cause**: the test came back to the room by its tab. From the
+  navigator that now gives the keys to the composer, as a click on the
+  room does (D200).
+- **Bug**: none.
+- **Follow-up**: the test goes back with `ToggleDockFocus`, which leaves
+  the keys on the messages.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, all tests beside each other in a small container, environment
 
 - **Check**: the tests of `kyubi-matrix` and `kyubi-ui`, both at once,

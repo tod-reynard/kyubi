@@ -556,11 +556,10 @@ fn panel_file() -> impl Strategy<Value = PanelFile> {
         proptest::option::of(panel_path()),
         proptest::option::of(panel_path()),
         proptest::option::of("[a-z]{1,6}"),
-        any::<bool>(),
-        any::<bool>(),
+        [any::<bool>(), any::<bool>(), any::<bool>()],
     )
         .prop_map(
-            |(view, account, room, opened_by, preview_of, extra, members, threads)| {
+            |(view, account, room, opened_by, preview_of, extra, [members, threads, pinned])| {
                 let mut rest = Extra::default();
                 if let Some(key) = extra {
                     rest.0
@@ -577,6 +576,7 @@ fn panel_file() -> impl Strategy<Value = PanelFile> {
                     preview_of,
                     members,
                     threads,
+                    pinned,
                     rest,
                 }
             },

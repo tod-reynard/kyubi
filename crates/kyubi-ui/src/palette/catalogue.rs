@@ -171,6 +171,7 @@ pub(crate) const VIM_NAMES: &[(&str, &[&str])] = &[
     ("tab_group::SplitDown", &["sp", "split", "new"]),
     ("tab_group::CloseOthers", &["on", "only"]),
     ("tab_group::CloseOtherTabs", &["tabo", "tabonly"]),
+    ("tab_group::ListTabs", &["tabs"]),
     ("workspace::NewTab", &["tabnew", "tabe", "tabedit"]),
     (
         "switcher::Open",
@@ -1573,8 +1574,20 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         LAYOUT,
         ANYWHERE,
+        "tab_group::ListTabs",
+        "List the tabs of this group",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
         "panel::KeepOpen",
         "Keep this preview open",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "panel::TogglePin",
+        "Pin or unpin this tab",
     ),
     one(LAYOUT, ANYWHERE, "workspace::JumpBack", "Go back"),
     one(LAYOUT, ANYWHERE, "workspace::JumpForward", "Go forward"),

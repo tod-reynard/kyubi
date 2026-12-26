@@ -708,6 +708,9 @@ pub(crate) struct PanelFile {
     /// (D610). The members win in a file that says both.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) threads: bool,
+    /// Whether it is a pinned tab (D963).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) pinned: bool,
     /// The fields this build does not read, written back as they were.
     #[serde(flatten)]
     pub(crate) rest: Extra,

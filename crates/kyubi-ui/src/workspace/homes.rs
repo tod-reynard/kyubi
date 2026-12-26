@@ -20,16 +20,18 @@ use crate::views::ViewKind;
 impl Workspace {
     /// Runs `close`, the edit that closes what `what` names, after sending
     /// home the panels that the core says go back to their dock (D780), or
-    /// only sends them home when nothing else would close. Every action by
+    /// only sends them home when nothing else would close. A pinned tab is
+    /// among them only where the user `asked` for that very one (D963). Every action by
     /// which the user closes panels comes through here.
     pub(super) fn close_or_send_home(
         &mut self,
         what: Closing,
+        asked: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
         close: impl FnOnce(&mut Self, &mut Window, &mut Context<'_, Self>),
     ) {
-        let ClosePlan { back, closes } = self.layout.close_plan(what, &ViewKind::homes(), &[]);
+        let ClosePlan { back, closes } = self.close_plan(what, asked);
         // Asked before the focus moves to a panel no frame has drawn yet.
         let keys = back.first().and_then(|b| dock_keys(b.dock, window, cx));
         for goes in &back {
@@ -38,7 +40,7 @@ impl Workspace {
             }
         }
         if closes {
-            close(self, window, cx);
+            self.changing_tab(window, cx, close);
         }
         if let Some(first) = back.first()
             && self.status.is_none()

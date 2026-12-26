@@ -175,7 +175,7 @@ fn letters(label: &[u32]) -> String {
 }
 
 /// Whole pixels, as the core takes bounds.
-fn whole(value: Pixels) -> i64 {
+pub(super) fn whole(value: Pixels) -> i64 {
     // Rounded and clamped first, so the cast keeps the value: a window is
     // far smaller than the clamp.
     #[expect(

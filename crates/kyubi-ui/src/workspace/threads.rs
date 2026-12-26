@@ -29,7 +29,7 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region,
+    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, SidePlace,
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::room_sidebar::SidebarList;
@@ -723,6 +723,11 @@ impl ThreadsUi {
         self.composers.get(&panel)
     }
 
+    /// Takes the composer of thread panel `panel` out, with its text.
+    pub(super) fn take_composer(&mut self, panel: u64) -> Option<Entity<TextareaState>> {
+        self.composers.remove(&panel)
+    }
+
     /// Whether a send waits for the user in thread panel `panel`.
     pub(super) fn waits(&self, panel: u64) -> bool {
         self.panels
@@ -1205,7 +1210,10 @@ impl Workspace {
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         self.threads.composers.entry(panel.raw())
                     {
-                        slot.insert(cx.new(|cx| new_composer(window, cx)));
+                        // One that edits goes on with an edit set aside.
+                        let of = (account, room, Some(thread));
+                        let edits = self.edits.bring_back(of, panel);
+                        slot.insert(edits.unwrap_or_else(|| cx.new(|cx| new_composer(window, cx))));
                     }
                     if let (Some(state), Some(model)) = (
                         self.threads.composers.get(&panel.raw()),
@@ -2182,7 +2190,7 @@ impl Workspace {
         clippy::too_many_arguments,
         reason = "where to open, from which panel, and the thread's context, each needed once"
     )]
-    fn open_thread_in(
+    pub(super) fn open_thread_in(
         &mut self,
         in_tab: bool,
         from: PanelId,
@@ -2202,29 +2210,45 @@ impl Workspace {
         self.activate_sidebar(from.raw(), false);
         let share = self.thread_share(from.raw());
         let groups = self.layout.reading_order(Region::Centre).len();
+        let replaces = tab_replaces(&profile, cx);
+        // The room whose tab a thread is, where only asking makes a tab and
+        // `threads.tab_replaces` asks for one for each thread.
+        let asked = self.tabs_only_when_asked(cx);
+        let navigator = self.layout.find(ViewKind::Navigator.key());
+        let tabs_of = (asked && in_tab && !replaces)
+            .then(|| self.layout.side_opener(from, navigator))
+            .flatten();
         match (from_timeline, in_tab) {
+            _ if let Some(room) = tabs_of => {
+                self.edit(window, cx, |l| l.open_thread_tab(room, facts, false));
+            }
+            // The one place beside the room (D961).
+            _ if asked => {
+                let place = if in_tab {
+                    SidePlace::OwnGroup
+                } else {
+                    SidePlace::Beside
+                };
+                self.open_beside(from, facts, place, window, cx);
+            }
             // `tab` (D60): a tab of the timeline's own group, in place of
             // its earlier thread tab when `threads.tab_replaces` is on
             // (LT-43).
             (true, true) => {
-                let replaces = tab_replaces(&profile, cx);
                 self.edit(window, cx, |l| l.open_thread_tab(from, facts, replaces));
             }
             // `split`: the timeline's thread place, which the core makes
             // with the first thread (LT-30). It never makes the navigator's
             // sidebar one (D94), so nothing is asked of it here.
-            (true, false) => {
-                self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread));
-                // A split made for it leaves the list beside the room's
-                // messages where it can (D613); one that was there keeps the
-                // widths it has.
-                if let Some(share) =
-                    share.filter(|_| self.layout.reading_order(Region::Centre).len() > groups)
-                {
-                    self.share_width(from, self.layout.focused_panel(), share, cx);
-                }
-            }
+            (true, false) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread)),
             (false, _) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target)),
+        }
+        // A split made for it leaves the list beside the room's messages
+        // where it can (D613); one that was there keeps the widths it has.
+        if let Some(share) = share.filter(|_| {
+            from_timeline && !in_tab && self.layout.reading_order(Region::Centre).len() > groups
+        }) {
+            self.share_width(from, self.layout.focused_panel(), share, cx);
         }
         if let Some(model) = self.accounts.get(account) {
             let _sent = model
@@ -2310,7 +2334,7 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.replace_context(panel, facts));
+        self.edited_in_place(panel, window, cx, |l| l.replace_context(panel, facts));
         if let Some(model) = self.accounts.get(account) {
             let _sent = model
                 .handle
@@ -2331,7 +2355,7 @@ impl Workspace {
         let Some(facts) = self.thread_list_facts(account, room) else {
             return;
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_beside(from, facts, SidePlace::Beside, window, cx);
         self.ask_thread_list(account, room);
     }
 
@@ -2355,7 +2379,7 @@ impl Workspace {
             per_room: true,
         };
         let from = self.layout.focused_panel();
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_like_a_room(from, facts, window, cx);
     }
 
     /// Subscribes to or unsubscribes from a thread, where the core offers it

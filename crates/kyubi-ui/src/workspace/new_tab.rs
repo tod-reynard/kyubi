@@ -330,7 +330,7 @@ impl Workspace {
             }
             Offer::View(kind) => kind.facts(),
         };
-        let made = self.edited(window, cx, |l| l.open_in_place(panel, facts));
+        let made = self.edited_in_place(panel, window, cx, |l| l.open_in_place(panel, facts));
         if made.is_some() {
             if let Offer::Room(account, room) = offer {
                 self.ask_timeline(account, room, cx);

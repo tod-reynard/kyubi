@@ -121,7 +121,7 @@ What a change to the interface is asked, before it is done:
 
 | What someone with a mouse expects | State on 2026-12-23 |
 |---|---|
-| A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99) |
+| A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99), unless `tabs.keep_previews` says that only asking makes one (D960), beside a room too (D961) |
 | Typing after a click on a room writes in its composer | built (D205) |
 | Settings and accounts open in that same place | built (D205): each is a preview, and a view alone in the centre has a header, not a tab bar. After a room that was written in, it is a second tab, as another room is |
 | A right click opens a menu of what can be done | built (D161, [the table of gestures](#mouse-gestures-and-their-keyboard-equivalents)) |
@@ -441,7 +441,10 @@ open (D15):
 2. **Explicit target.** If the opening panel has a target link to a live
    group, the open lands there, in a dock too.
 3. **Default target.** Otherwise it lands in the default target above,
-   which is always a centre group.
+   which is always a centre group. With
+   `tabs.keep_previews = "when-asked"` a view that belongs beside a room
+   goes to the one place there instead, before rule 2 too
+   ([Preview panels](#preview-panels)).
 4. **A preview replaces a preview.** If the opening panel already has a
    preview open, a new preview takes its place, in its group and at its
    tab index, and the old one closes. A navigation panel has at most one
@@ -498,9 +501,9 @@ replaces it, and so does a closed room that back or forward leads to
 
 - the user double-clicks the room in the navigator, or the tab;
 - `navigator::OpenTab` (`shift-enter`) opens the room, or
-  `panel::KeepOpen` (`shift-p`, the pin in a lone preview's header)
+  `panel::KeepOpen` (`shift-p`, "Keep open" in a lone preview's header)
   keeps the panel;
-- it is moved or dragged;
+- it is moved or dragged, or pinned ([Pinned tabs](#pinned-tabs));
 - it is a verification panel and something is done in it, a request
   arrives, or it shows a recovery key (D811);
 - a draft is typed in it or quoted into it, or a message is sent from
@@ -512,6 +515,29 @@ replaces it, and so does a closed room that back or forward leads to
 Focusing it, scrolling it and selecting a message in it do not keep it.
 Until 2026-12-17 focus did, so reading one room after another left a tab
 for each.
+
+**Only when asked** ([D960](architecture.md#decision-records), built
+2026-12-25). With `tabs.keep_previews = "when-asked"` nothing done in a
+preview keeps it: of the list above only the double click, `shift-enter`
+and `shift-p` or "Keep open", pinning, a move and a changed target link
+do. A room that a link, a notification, a search or the inbox leads to
+takes the preview's place too. What was written waits: a draft in its
+room, an unsent edit and unsaved changes of a room's settings for the
+next panel of the room, a shown recovery key for the account's next
+verification panel. Closing the panel ends the last three, as it does a
+tab's.
+
+**One view beside a room** ([D961](architecture.md#decision-records),
+built 2026-12-26). With `when-asked` a room's info, search, members, a
+person, its thread list, a message's source and a thread share one place
+beside the room, the one the next section gives to threads. Each that is
+opened takes the place of the one before it, from whichever of the two
+panels it is opened. Its title is in italics too, and `shift-p`, a
+double click on its tab, "Keep open" in the tab's menu or a move keeps
+it. From the navigator, and with no room on screen, such a view is the
+navigator's preview. When its room goes, it becomes the preview if there
+is none, and otherwise closes with the room, in one step to undo. Back
+and forward bring it back beside the room.
 
 Previews open only on a click or a key, never as the selection moves,
 because each opened room starts that account's room subscription. A
@@ -671,6 +697,71 @@ holds no context of its own, and the next open into its group replaces
 it (rule 5 above). It lives only in centre groups, so it never keeps a
 dock alive (invariant 9). The centre is never an empty tree
 ([D29](architecture.md#decision-records)).
+
+### When tabs don't fit
+
+[D962](architecture.md#decision-records), built 2026-12-26. What the
+tabs of a group do when there are more than fit is `tabs.overflow`:
+
+| Value | One row or more | A tab's width |
+|---|---|---|
+| `scroll`, the default | one row that scrolls sideways, by the wheel too | as its name needs, up to a limit |
+| `shrink` | one row, which scrolls once the tabs are at their narrowest | the shown tab keeps its name; the others get narrower together, down to their avatar and a few letters, with their X only under the pointer |
+| `wrap` | up to three rows, which then scroll | as its name needs |
+
+Whichever it is:
+
+- **The shown tab is in view.** It is scrolled to when another tab is
+  shown, one opens or closes, or the window changes its width. The wheel
+  may move it out again, and nothing brings it back until then.
+- **A button at the end says how many tabs are out of view**, such as "6
+  more", with what is unread in them: the number of mentions, or the
+  dot. A tab that is cut counts, but not the one shown. The button is
+  there only while there is something out of view.
+- **It lists every tab**, those in view too, each with its avatar, its
+  name and its mark, and the shown one chosen. `tab_group::ListTabs`
+  opens the same list by key, also where every tab fits.
+
+Which tabs are out of view, and whether the button is needed, is the
+core's to say
+([verification.md, 169](verification.md#169-tabs-that-dont-fit-and-pinned-tabs)).
+The button has the same width whatever it says, a shorter one with the
+number or the mark alone in a narrow group, and with `wrap` its room is
+kept free, so its coming and going never moves a tab to another row.
+
+### Pinned tabs
+
+[D963](architecture.md#decision-records), built 2026-12-26. A tab of the
+centre can be pinned, from its menu ("Pin tab"), by key or from the
+palette (`panel::TogglePin`). A pinned tab:
+
+- **Stands before the others** of its group, in the order the user
+  pinned or dragged them. One dropped among the others goes back.
+- **Shows its avatar only**, or the icon of its view where it has none,
+  with its unread mark. Its name is its tooltip. With
+  `tabs.pinned_names` it shows its name, and a small pin in place of the
+  X. It has its tab bar also when it is the only tab.
+- **Does not close easily.** The close key and a middle click leave it
+  and say so in the status bar, and it has no X. "Close other tabs",
+  "Close other groups" and "Close group" leave it and say how many
+  stayed. "Close" in its own menu closes it. A room that was left closes
+  as before.
+- **Is kept open.** Pinning a preview ends that it gives way, so the
+  next room opens beside it.
+- **Is still pinned** after a move to another group and after a restart,
+  and in a layout saved with its rooms. While it is in a dock, where
+  panels stay anyway, it is drawn as any other, and it is pinned again
+  when it comes back. What opens in its place, such as the room chosen
+  in a pinned new-tab panel, is pinned too. Closed and opened again it
+  is an ordinary tab.
+
+While tabs don't fit, the pinned ones stay in view and the others scroll
+beside them. Only when the others are down to a width of about one tab
+do the pinned ones scroll as well. With `wrap` they are the first tabs
+of the rows.
+
+"Pin" means this, and a pinned message; what makes a preview an ordinary
+tab is "Keep open" everywhere.
 
 ### Layout presets and saved layouts
 
@@ -1047,7 +1138,7 @@ each row:
 | `focus_dock(dock)`, `toggle_dock_focus()` | `focus_dock` focuses the dock's first group in `mru`, else its first group in reading order, showing the dock if hidden. It fails with `EmptyDock` on a dock with no panels. The toggle goes from the centre to the dock whose group comes first in `mru`; with none in `mru`, to the first non-empty dock in the order left, right, bottom; with every dock empty it fails with `NoDock`. From a dock it goes back to the centre's first group in `mru`, else the centre's first in reading order. |
 | `set_dock_visibility(dock, visibility)`, `resize_dock(dock, delta)` | Change a dock's visibility, or its size clamped to between its minimum and `DOCK_MAX`. Neither touches any tree. Hiding the dock that holds focus moves focus to the centre's most recent group. |
 | `link(link)`, `unlink(link)`, `clear_links(panel)`, `clear_incoming(group)` | Edit the link graph. A `Target` link replaces its source's previous one and fails with `NotNavigation` unless the source is a navigation panel or a timeline (whose target is its thread place), and with `SelfTarget` when `to` is the group that holds the source. Changing a navigation panel's target ends its preview. A `Filter` link fails with `Cycle` when it would close a cycle and with `Incompatible` for a pair the views do not support, an account-list link to a one-account panel included. `space l f` on an existing filter link calls `unlink`. `clear_incoming` removes the target links that name `group` (`space l shift-c`). |
-| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message, something done in a verification panel (D811) or a changed target link ends a preview (D99). |
+| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message, something done in a verification panel (D811) or a changed target link ends a preview (D99); with `tabs.keep_previews = "when-asked"` only a move and a changed target link do (D960), and the mark is on each view beside a room, not on threads alone (D961). |
 | `reopen_closed()` | Takes the front of `closed` and opens it again: open-existing first, else as a tab at its old index in its old group if that group is still live, else in the default target. Fails with `NothingClosed` when the list is empty. |
 | `jump(back)`, `jump(forward)` | Walks `jumps`, which records each room, thread or space panel that receives focus, dropping the entries after `jump_at` as vim's jump list does. Back goes to the current entry when no tab group has it in front, and otherwise to the one before it; forward goes to the one after it. The entry's panel is focused when it is open. Otherwise a new panel takes the place of a preview, the first preview tab of the most recently focused centre group that holds one, and is the same navigation panel's preview; with no such preview it opens in the centre's most recent group (D205, both rules for back proposed). |
 | `undo()`, `redo()` | Restore the arrangement on top of `undo` (or `redo`) and push the current one onto the other stack. Every restored node gets a generation higher than any its slot has had, so a `NodeId` the shell held before the restore never resolves to a restored node, and `next_panel` keeps its current value, so no `PanelId` is reused. Panels the restored arrangement lacks are closed; panels it brings back are re-created by `kyubi-ui` from the specs it keeps for every key an undo entry names. |
@@ -1321,21 +1412,21 @@ differs from the above:
   `"role"` (`start`, `navigation`, `timeline` or `other`), `"account"`
   (an `acct-id`), `"room"`, `"thread"` (the root's event ID), its mark
   as `"opened_by"` or `"preview_of"`, and for a timeline whose member
-  list is shown at its side, `"members": true`. The member list and the
-  navigator are view state, not the layout tree's, so they stay out of
-  the core's description and the file carries them beside the panel or
-  account they belong to. The role lets a build that lacks the view
-  still load the panel with the role its marks and links need; a file
-  without it takes the role from the marks and links that name the
-  panel. A navigation panel's account set is not written: the built
-  navigator spans every account, and `"accounts": "all"` is not read.
-  The fields this build does not read of every panel it restores,
-  whether made as it is, kept as a placeholder or shown again after its
-  account answered, are written back unchanged, and so is every other
-  profile's entry. Fields it does not read above panel level (of a
-  window entry, a navigator entry, a region, a group of tabs, a split or
-  a split's child) are not kept: a save writes those entries from what
-  this build knows.
+  list is shown at its side, `"members": true`, and for a pinned tab
+  `"pinned": true` (D963). The member list and the navigator are view
+  state, not the layout tree's, so they stay out of the core's
+  description and the file carries them beside the panel or account they
+  belong to. The role lets a build that lacks the view still load the
+  panel with the role its marks and links need; a file without it takes
+  the role from the marks and links that name the panel. A navigation
+  panel's account set is not written: the built navigator spans every
+  account, and `"accounts": "all"` is not read. The fields this build
+  does not read of every panel it restores, whether made as it is, kept
+  as a placeholder or shown again after its account answered, are
+  written back unchanged, and so is every other profile's entry. Fields
+  it does not read above panel level (of a window entry, a navigator
+  entry, a region, a group of tabs, a split or a split's child) are not
+  kept: a save writes those entries from what this build knows.
 - **Per profile** (D118). A window reads the entry of its own profile,
   the one whose `"profile"` names it, or names none for the default
   profile, and a save writes over that entry alone, in its place; every
@@ -2463,6 +2554,8 @@ in text.
 | `ctrl-tab` / `ctrl-shift-tab`, `secondary-pagedown` / `secondary-pageup` | next / previous tab; from the navigator, of the group its rooms open in (D860) | `activate` | |
 | `g t` / `g shift-t` | next / previous tab | `activate` | yes |
 | `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9` in `kyubi` and `ctrl-alt-1` … `ctrl-alt-9` in `standard` | activate tab n (`tab_group::ActivateTab {tab}`); from the navigator, of the group its rooms open in (built 2026-12-23, D860) | `activate` | |
+| `space t l` | list every tab of the group (`tab_group::ListTabs`, D962); Vim keys only | | yes |
+| `space t p` | pin the tab or unpin it (`panel::TogglePin`, D963); Vim keys only | `settle_pins` | yes |
 | `ctrl-shift-pageup` / `ctrl-shift-pagedown` | move the tab left / right within its group | `move` | |
 | `cmd-w` (macOS only) | close the active panel | `close` | |
 
@@ -4188,6 +4281,8 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `P-shift-` arrows | everywhere, text too, over the input's own `alt-shift` arrows | move the whole group that way (`tab_group::MoveGroup {direction}`), past the group there (D102) |
 | `P-v` / `P-s` | everywhere, text too | split right / down; the new group shows a new-tab panel (D105) |
 | `P-n` / `P-r` / `P-b` | everywhere, text too | show or hide the navigator (the left dock), the right dock, the bottom dock (`workspace::ToggleDock {side}`) |
+| `P-t` | everywhere, text too | list every tab of the focused group, from the shown one on (`tab_group::ListTabs`, [D962](architecture.md#decision-records)); from the navigator, of the group its rooms open in |
+| `P-p` | everywhere, text too | pin the focused tab, or unpin it (`panel::TogglePin`, [D963](architecture.md#decision-records)) |
 | `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
 | `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`, [D860](architecture.md#decision-records)); from the navigator, of the group its rooms open in |
 | `alt-shift-1` … `alt-shift-9`; on macOS `ctrl-alt-1` … `ctrl-alt-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
@@ -4646,8 +4741,10 @@ mouse must reach by itself, is in
 | Press the X in a filter field, or *Clear the filter* where nothing matches | `escape` in the field |
 | *Mark all* under the members once one is marked | `secondary-a` in the member list |
 | Press the X of a tab, or of a lone room's header | `secondary-w` in the `kyubi` preset; `ctrl-w q` |
-| Middle-click a tab, a dock's too | the same in the centre; in a dock, *Close* in the panel's menu |
-| Double-click a tab, or press the pin in a lone preview's header | `shift-p` |
+| Middle-click a tab, a dock's too; a pinned tab stays, by the key too | the same in the centre; in a dock, *Close* in the panel's menu |
+| Double-click a tab, or press "Keep open" in a lone preview's header | `shift-p` |
+| "Pin tab" and "Unpin tab" in a tab's menu ([D963](architecture.md#decision-records)) | `P-p` in the `kyubi` preset; `space t p` with Vim keys |
+| Press the button that says how many tabs are out of view, or turn the wheel over the tabs ([D962](architecture.md#decision-records)) | `P-t` in the `kyubi` preset; `space t l` with Vim keys; a tab chosen by any key comes into view |
 | Drag a tab into a dock or out of one | `space m l`/`j`/`c`; `space m shift-l`/`j`/`c` for the whole group |
 | Drag a tab out of the window | `ctrl-w shift-t`, `space m w` |
 | Drag a dock's inner edge (built 2026-12-21, D161) | `space d <`/`>`/`-`/`+` from anywhere outside text; `ctrl-w <`/`>` in a side dock, `ctrl-w -`/`+` in the bottom dock |
@@ -4707,7 +4804,7 @@ names the subject by its per-process key and `at` a place in the window.
 | The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
 | An account of the rail | show its rooms, verification and recovery, settings, mute or take the mute off, manage accounts, move to another profile |
 | The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
-| A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
+| A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); pin or unpin the tab; for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the log button, the accounts; keep messages; hide the bar |
@@ -4956,6 +5053,14 @@ selected in the navigator.
 - **Closing** a panel moves focus as the `close` edit defines (the most
   recent live group of its region in `mru`, or the most recent group
   when a dock empties).
+- **Another tab** has the keys where the one before had them: composer
+  to composer, messages to messages, the list of members or threads to
+  that list. Where nothing of a conversation had them, or the tab has no
+  such list, its composer gets them, and its messages where nobody may
+  write. This holds for a click on a tab, the keys that step or go by a
+  number, the list of places, and the tab that a close shows. With Vim's
+  keys Insert and Replace become Insert and any other mode Normal
+  ([D964](architecture.md#decision-records), built 2026-12-26).
 - **After a click** on a room in the navigator the keyboard is in that
   room's composer ([D200](architecture.md#decision-records)). After a
   click on a message it is on the timeline's rows, where bare keys act
@@ -7344,7 +7449,7 @@ NVDA and Orca and not yet with VoiceOver):
 |---|---|
 | Window body | `Main` for the centre; each shown dock a `Group` labelled "Left dock", "Right dock" or "Bottom dock"; every navigation panel `Navigation` |
 | Split | `Group`; each divider `Splitter` with `aria_numeric_value` (the weight as a percentage), increment and decrement actions mapped to `resize` |
-| Tab group | `TabList` of `Tab`s (`aria_selected` on the active one), the content `TabPanel`; a preview tab's label ends in "preview"; a collapsed group is its `TabList` with `aria_expanded` false while it is drawn as a strip |
+| Tab group | `TabList` of `Tab`s (`aria_selected` on the active one), the content `TabPanel`; a preview tab's label ends in "preview" and a pinned tab's in "pinned"; tabs out of view stay in the list, and the button beside it is a `Button` that says how many they are and what is unread in them; a collapsed group is its `TabList` with `aria_expanded` false while it is drawn as a strip |
 | Room list | `ListBox` of `ListBoxOption`s with `aria_selected`, `aria_position_in_set` and `aria_size_of_set`; the label includes the account label and unread count; each item is a room-list entry |
 | Timeline | `Feed` of `Article`s. Each loaded event carries `aria_position_in_set` (its index among loaded events) and `aria_size_of_set` (the loaded count); the label is "sender, time, text". ARIA defines a feed as a list of articles "where scrolling may cause articles to be added to or removed from either end" ([WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/#feed)), which is what virtualization produces. |
 | Composer | `MultilineTextInput`, labelled "Message to <room> as <account>". `gpui-component`'s styled `Textarea` defaults to that role (`src/input/input.rs`, `accessibility_role`); `gpui-base`'s unstyled one takes its role from `InputAccessibility`, so kyubi sets it there explicitly, together with the `accessibility_id` |
