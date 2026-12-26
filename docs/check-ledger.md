@@ -7681,6 +7681,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a name without a link, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the list of build scripts with the font cleaner, slip
+
+- **Check**: `cargo-deny check`, run in a cloud container before
+  landing.
+- **Change under test**: the cleaner of a theme's font files (D1005).
+- **What failed**: `fontsan` 0.8.0 and `wuff-capi` 0.2.0 have a build
+  script, and `deny.toml` did not allow them.
+- **Cause**: a dependency was added without running the program, which a
+  cloud container does not have by itself.
+- **Bug**: none.
+- **Follow-up**: both scripts were read and allowed. The first compiles
+  the C++ sources it ships, the second names the directory of its
+  headers.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, the list of permitted system calls with the themes' folder, slip
 
 - **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, run

@@ -3469,7 +3469,7 @@ What M6 built is under Done. What is left of the rules in
       was updated and should be started again. Done when a view test
       sees that with a stand-in of another version.
 
-- [ ] The tests of the decoding process's decisions (DC-1 to DC-10,
+- [ ] The tests of the decoding process's decisions (DC-1 to DC-13,
       component 153;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
@@ -3480,8 +3480,9 @@ What M6 built is under Done. What is left of the rules in
       What they cover is in the row "The decoding process": each
       decision over every input or at its edges, and that every size
       `kyubi-media` makes for the sides kyubi asks for is a size the
-      core accepts. Done when they fail on bodies that refuse everything
-      and pass on the proved ones.
+      core accepts; since 2026-12-26 also the files it may answer with
+      (DC-11 to DC-13). Done when they fail on bodies that refuse
+      everything and pass on the proved ones.
 
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
@@ -3564,6 +3565,20 @@ What M6 built is under Done. What is left of the rules in
       entries plan. Done when the test fails on the stubs of `d484f439`
       and `a92921d7` and passes on the proved bodies, and each surviving
       mutant is fixed or explained.
+
+- [ ] The property test of the fonts a theme brings, component 173 (FT-1
+      to FT-6;
+      [verification.md §173](docs/verification.md#173-fonts-a-theme-brings),
+      [D1006](docs/architecture.md#decision-records)). The component is
+      verified since 2026-12-26. Left: the test that its row of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, in `kyubi-ui`, by neither Verus role and by somebody
+      who has not read the specification functions (D77): every answer
+      against every state of the cleaning, which font is meant for every
+      combination, files of random sizes against a sum that cannot
+      overflow, and random runs of yes, no and an answer taken back.
+      Done when it fails on the stubs of the frozen spec and passes on
+      the proved bodies.
 
 - [ ] The property test of strengthened colour schemes, component 172
       (HC-1 to HC-7;
