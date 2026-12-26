@@ -10815,13 +10815,19 @@ in and does not put it back later.
   only signing in again gives the device none. Only the answer to that
   question sends anything.
 - **No name where the server has a way to it.** Kyubi reads the device,
-  and sends nothing if it has no name or an empty one. (A name of white
-  space alone is a name, and is taken away like any other.) Else it
-  sends a rename without a name, reads again, and only if the name still
-  stands sends the empty one, and reads a last time. It then says which
-  it is: no name, a blank one, or the old one still there. Each request
-  goes out once at most. The first request is for servers like
-  continuwuity (**proposed**; one request more on the others).
+  and sends nothing if it has no name, or an empty one (**proposed**: on
+  a server like continuwuity a request would turn the empty one into
+  none). A name of white space alone is a name, and is taken away like
+  any other. Else it sends a rename without a name, reads again, and
+  only if the name still stands sends the empty one, and reads a last
+  time. It then says which it is: no name, a blank one, or the old one
+  still there. Each request goes out once at most. The first request is
+  for servers like continuwuity (**proposed**; one request more on the
+  others). So the empty name is sent only when the server answered that
+  first request, by doing it or by refusing it. One that was lost on the
+  way, or that the server or a proxy before it could not take just then,
+  says nothing of what the server would do: kyubi then says that the
+  name still stands, and the user can try again.
 - **The rest stays refused.** A name of white space alone would look
   like none and still be one. The refusal says to leave the field empty
   instead (**proposed**).
