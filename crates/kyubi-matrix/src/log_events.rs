@@ -1013,6 +1013,11 @@ pub const EVENTS: &[EventDecl] = &[
         ],
     },
     EventDecl {
+        name: ACCOUNT_RECEIPT_KEPT,
+        level: "debug",
+        fields: &[("thread", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_RECEIPT_NOT_NEEDED,
         level: "debug",
         fields: &[("kind", "string"), ("thread", "boolean")],
@@ -1026,11 +1031,6 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_MARK_FAILED,
         level: "warn",
         fields: &[("reason", "string")],
-    },
-    EventDecl {
-        name: ACCOUNT_RECEIPT_KEPT,
-        level: "debug",
-        fields: &[("thread", "boolean")],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,
