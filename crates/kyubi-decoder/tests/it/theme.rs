@@ -41,6 +41,11 @@ fn draw(palette: &Palette, file: &str) -> Drawing {
     kyubi_decoder::draw(40, palette, file.as_bytes()).expect("it is drawn")
 }
 
+#[expect(clippy::disallowed_methods, reason = "the test made the file")]
+fn draw_large(palette: &Palette, file: &str) -> Drawing {
+    kyubi_decoder::draw(600, palette, file.as_bytes()).expect("it is drawn")
+}
+
 /// A square that is filled by what `inside` says of the shape in it.
 fn svg(root: &str, inside: &str) -> String {
     format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" {root}>{inside}</svg>")
@@ -254,6 +259,33 @@ fn the_process_says_what_the_file_says_of_its_size_and_text() {
     assert_eq!(says(&svg("", &instead)), named(10, false));
     let empty = "<foreignObject width=\"9\" height=\"9\"> </foreignObject>";
     assert_eq!(says(&svg("", empty)), named(10, false));
+}
+
+/// What Mermaid 12.4.1 writes of a small flowchart, as
+/// docs/for-bot-authors.md advises it: with its labels as text, and the dark
+/// theme's style sheet added for readers with a dark theme.
+#[test]
+fn a_flowchart_of_mermaid_is_read_in_either_theme() {
+    let file = include_str!("../samples/mermaid-flowchart.svg");
+    let [light, dark] = [&LIGHT, &DARK].map(|palette| draw_large(palette, file));
+    let says = |drawing: &Drawing| (drawing.says.follows_theme, drawing.says.missing_text);
+    assert_eq!([says(&light), says(&dark)], [(true, false); 2]);
+    // Its boxes are filled light or dark, and the words in them stand out.
+    for (drawing, fill) in [(&light, [236, 236, 255]), (&dark, [31, 32, 32])] {
+        let pixels = || drawing.image.pixels().map(|pixel| pixel.0);
+        let [red, green, blue] = fill;
+        assert!(pixels().filter(|p| *p == [red, green, blue, 255]).count() > 5000);
+        let bright = |[red, ..]: [u8; 4]| red > 128;
+        let apart = pixels().filter(|p| p[3] == 255 && bright(*p) != (red > 128));
+        assert!(apart.count() > 300);
+    }
+}
+
+/// By default Mermaid writes labels as web pages, which are not drawn.
+#[test]
+fn a_flowchart_with_labels_as_pages_says_that_text_is_missing() {
+    let file = include_str!("../samples/mermaid-flowchart-html-labels.svg");
+    assert!(draw_large(&LIGHT, file).says.missing_text);
 }
 
 /// Text that no rule fits is left alone, and none of it takes long.

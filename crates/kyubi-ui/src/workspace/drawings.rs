@@ -188,7 +188,7 @@ impl Workspace {
             .bg(t.surface_raised)
             .text_size(scaled(12.))
             .text_color(t.text_muted)
-            .child(div().truncate().child("Goes on below. Open it to see all"))
+            .child(div().truncate().child("Goes on. Open to see it all"))
     }
 
     /// What is said beside a drawing whose text may not all be drawn.
@@ -253,7 +253,13 @@ impl Workspace {
             .gap(scaled(4.))
             .min_w_0()
             .child(match shown.stands {
-                Stands::Drawing => self.render_drawing(at, place, drawing.nth),
+                // A column, across which it is stretched.
+                Stands::Drawing => div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(self.render_drawing(at, place, drawing.nth))
+                    .into_any_element(),
                 // As wide as it would be without the control under it.
                 Stands::Code => div().w_full().min_w_0().child(code()).into_any_element(),
             })
@@ -291,11 +297,12 @@ impl Workspace {
             .debug_selector(move || name)
             .role(Role::Image)
             .relative()
-            .w(scaled(size.0))
-            // In a narrower message it shrinks on both sides alike.
-            .max_w_full()
-            .aspect_ratio(size.0 / size.1)
+            // As wide as its message, up to its place, and as high as that
+            // makes it. A width of its own would keep its height where a
+            // narrower message shrinks it (B961).
+            .max_w(scaled(size.0))
             .flex_none()
+            .aspect_ratio(size.0 / size.1)
             .rounded(RADIUS_CONTROL);
         let (Some(picture), Some(drawn)) = (picture, drawn) else {
             return frame

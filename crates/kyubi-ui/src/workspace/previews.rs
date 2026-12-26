@@ -597,7 +597,16 @@ impl Workspace {
             .items_start()
             .gap(scaled(4.))
             .min_w_0()
-            .child(self.render_preview(p, row.key, image, (shown, drawn), asks))
+            .child(
+                // Across which it is stretched.
+                div().w_full().flex().flex_col().child(self.render_preview(
+                    p,
+                    row.key,
+                    image,
+                    (shown, drawn),
+                    asks,
+                )),
+            )
             .when(misses, |d| d.child(self.drawing_misses_text()))
             .when(texted, |d| d.child(div().w_full().min_w_0().child(text)))
             .into_any_element()
@@ -639,8 +648,10 @@ impl Workspace {
             div()
                 .id(SharedString::from(format!("preview-{p}-{}", key.0)))
                 .debug_selector(|| format!("preview-{p}-{}", key.0))
-                .w(scaled(width))
-                .max_w_full()
+                // As wide as the message, up to its own width, and as high as
+                // that makes it. A width of its own would keep its height
+                // where a narrower message shrinks it (B961).
+                .max_w(scaled(width))
                 .aspect_ratio(width / height)
                 .flex_none()
         };

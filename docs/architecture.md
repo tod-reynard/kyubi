@@ -14570,8 +14570,14 @@ readable, such as the Mermaid source, in `body`.
   it. This goes for the SVG of an image message too.
 - **As plain text** a message is its `body`: in a notification, the
   navigator, the inbox, a list of pins and for a screen reader. There a
-  fence tagged `svg` reads "Drawing" and not as markup. What is copied
-  or quoted keeps all of it.
+  fence tagged `svg` reads "Drawing" and not as markup, as it does in
+  the quote over a reply and in a thread's summary. What is copied or
+  sent on keeps all of it, and a message without a formatted body shows
+  all of its text.
+- **A drawing goes with its message.** One from a message that another
+  account's key opened ([D46](#decision-records)) is dropped as soon as
+  that message is.
+- **A block in closed `details`** is not drawn before they are opened.
 - **Markdown files keep the code** (**proposed**): a file opened in the
   viewer ([D571](#decision-records)) may have any number of blocks.
 
@@ -14598,13 +14604,17 @@ among them `light-dark()`, which draw.io offers for its diagrams.
 - **The decoding process fills them in**, since that means reading the
   file: in the attributes and style sheets that hold colours, never in
   text. Kyubi hands over the theme's colours with the file.
+- **`currentColor` counts only where the file sets no `color`** of its
+  own above it, since it is the file's own colour there. The ground a
+  file gives its root (`background`, `background-color`) is drawn, which
+  resvg leaves out.
 - **A drawing that uses none of them stands on white in a dark theme**
   (**proposed**), since most are made for white paper and draw black
   lines on nothing. The process says whether it met one. On a light
   theme there is no ground.
 - **A change of theme draws again** what was drawn, and the old drawing
-  stands until the new one is there. One that failed is not tried again
-  for it ([D930](#decision-records)).
+  stands until the new one is there, in the viewer too. One that failed
+  is not tried again for it ([D930](#decision-records)).
 - **The SVG of an image message** follows the theme in the same way. A
   person's picture in the viewer does too.
 

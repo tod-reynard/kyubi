@@ -6275,6 +6275,18 @@ to a verified rule begins with the verus-specifier.
       `downloads.rs`; and the fuzz target `drawing`. An SVG larger than
       1 MiB keeps its tile and can be saved.
 
+- [x] Draw code blocks tagged `svg`, in the reader's colours
+      ([D932, D933](docs/architecture.md#decision-records)). Done
+      2026-12-26: a formatted message's block is drawn in its place, at
+      most 600 by 400 pixels, with its code behind `g k` or a click, and
+      opens in the viewer; colours named by the theme follow it.
+      Evidence: component 161's DS-8 to DS-13 (proved), `kyubi-ui`'s
+      `view_tests/drawings.rs`, `kyubi-decoder`'s `tests/it/theme.rs`,
+      which draws a flowchart as Mermaid writes it in both themes,
+      `kyubi-matrix`'s `tests/previews.rs`, and a look in the running
+      app. [docs/for-bot-authors.md](docs/for-bot-authors.md) tells what
+      a bot sends.
+
 - [x] The tests of received drawings (DS-1 to DS-7, component 161, and
       PI-10 of component 82). Done 2026-12-26 by the shell's author, who
       had read the contracts and none of the specification functions:

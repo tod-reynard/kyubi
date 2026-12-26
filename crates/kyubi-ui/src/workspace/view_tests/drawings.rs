@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size};
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::decoding::code_block::DrawingPlace;
 use kyubi_decoder::Palette;
@@ -98,6 +98,26 @@ fn fenced(blocks: &[&str]) -> String {
 /// A message of the drawings `blocks`, with `body` as its plain text.
 fn message(key: u64, body: &str, blocks: &[&str]) -> TimelineRow {
     html_row(key, body, &fenced(blocks))
+}
+
+/// The preview of every image message here.
+const PREVIEW: PreviewKey = PreviewKey(7);
+
+/// An image message whose file is an SVG of `size`.
+fn svg_image(key: u64, size: (u32, u32)) -> TimelineRow {
+    let mut row = html_row(key, "fox.svg", "");
+    if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
+        source.html = None;
+        source.image = Some(RowImage {
+            preview: PREVIEW,
+            size: Some(size),
+            bytes: None,
+            captioned: false,
+            sticker: false,
+            drawing: true,
+        });
+    }
+    row
 }
 
 /// `rows` with row 5 selected and the keys at them.
@@ -222,6 +242,12 @@ impl Room<'_> {
         let name = format!("{name}-{}-5-{nth}", self.panel);
         let bounds = self.cx.debug_bounds(name.leak())?;
         Some((bounds.size.width.into(), bounds.size.height.into()))
+    }
+
+    /// Where `name` of the first drawing of row `key` is.
+    fn bounds(&mut self, name: &str, key: u64) -> Option<Bounds<Pixels>> {
+        let name = format!("{name}-{}-{key}-0", self.panel);
+        self.cx.debug_bounds(name.leak())
     }
 
     fn click(&mut self, name: &str, nth: usize) {
@@ -541,20 +567,7 @@ fn the_same_drawing_is_asked_for_once(cx: &mut TestAppContext) {
 /// the reader's (D932, D933).
 #[gpui::test]
 fn the_svg_of_an_image_message_is_shown_as_a_drawing(cx: &mut TestAppContext) {
-    const PREVIEW: PreviewKey = PreviewKey(7);
-    let mut row = html_row(5, "fox.svg", "");
-    if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
-        source.html = None;
-        source.image = Some(RowImage {
-            preview: PREVIEW,
-            size: Some((1200, 400)),
-            bytes: None,
-            captioned: false,
-            sticker: false,
-            drawing: true,
-        });
-    }
-    let mut room = room(cx, vec![row]);
+    let mut room = room(cx, vec![svg_image(5, (1200, 400))]);
     let name = format!("preview-{}-5", room.panel).leak();
     let ratio = |room: &mut Room<'_>| {
         let size = room.cx.debug_bounds(name).expect("the image").size;
@@ -612,4 +625,36 @@ fn a_pooled_drawing_goes_with_its_message(cx: &mut TestAppContext) {
     });
     room.settle();
     assert!(!kept(&mut room));
+}
+
+/// In a message narrower than the drawing's place it shrinks on both sides
+/// alike, and what follows moves up with it.
+#[gpui::test]
+fn a_drawing_shrinks_with_its_message(cx: &mut TestAppContext) {
+    let rows = vec![
+        message(5, "wide", &[FOX]),
+        message(6, "next", &[LAKE]),
+        svg_image(7, (600, 400)),
+        message(8, "last", &[LAKE]),
+    ];
+    let mut room = room(cx, rows);
+    room.answer_code(FOX, drawn(drawing(600, 400)));
+    room.answer_code(LAKE, drawn(drawing(60, 40)));
+    for width in [1400., 700., 560.] {
+        room.cx.simulate_resize(size(px(width), px(1600.)));
+        room.settle();
+        let (wide, high) = room.size("drawing", 0).expect("the drawing");
+        assert!((wide / high - 1.5).abs() < 0.02, "{wide} by {high}");
+        let bottom = room
+            .bounds("drawing-code", 5)
+            .expect("its control")
+            .bottom();
+        let next = room.bounds("drawing", 6).expect("the next").top();
+        let apart: f32 = (next - bottom).into();
+        assert!(
+            (0. ..40.).contains(&apart),
+            "{apart} at {width}, {wide} wide"
+        );
+        eprintln!("{width}: {wide}x{high}, {apart}");
+    }
 }
