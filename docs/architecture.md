@@ -13000,6 +13000,40 @@ unseen. Making it an ordinary tab from the start would put a tab bar
 before everybody who only looked. The shell has no rule of its own about
 what still runs: the core says it (KV-1, IR-10).
 
+### D796. An audio file keeps only what a player needs (proposed)
+
+`lofty` removed the tags it knows from an audio file and then also
+judged the result, so a part it does not know was sent without a word: a
+recorder's `bext` chunk with its serial number and the time, or the time
+of a recording in an M4A file (B807).
+
+- **Keep lists, as for images.** For WAV, FLAC and M4A the core names
+  what stays (AT-47 to AT-53), and everything else goes. An MP3 keeps
+  its frames, an Ogg file its one stream.
+- **What cleans does not judge alone.** kyubi's own walk removes the
+  parts, and the result is clean when the walk and `lofty` both find
+  nothing. Only an Ogg file's comments are still `lofty`'s to remove.
+- **What cannot be read is asked about**: samples a cut-off recording
+  does not count, bytes behind a FLAC file's last frame, a second Ogg
+  stream, a track of chapter titles or pictures, a format the lists do
+  not know. kyubi leaves those as they are, since a wrong cut would lose
+  sound.
+- **What is not played is asked about**: more than a second that an edit
+  list hides in an M4A file, as when a recording was cut in an editor,
+  and bytes among the samples that no sample names. In a file of
+  fragments the second is not looked for.
+- **Nothing in an M4A file moves.** What goes is written over with
+  zeros, so a cover's bytes are still sent as zeros. Removing them with
+  `lofty` 0.25.5 broke the sound of a file in fragments.
+- **The sound itself is not touched.** Many MP3 and AAC encoders write
+  their name into a frame, and how a file was encoded can tell which
+  encoder made it. An M4A file's `ftyp` names a family of programs too.
+  Only encoding it again would change that, at the cost of its quality.
+
+Reason: a sound can say who recorded it, when and with which device as
+well as a photo can, and D16 lets nothing be sent that kyubi found and
+did not say.
+
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
 M6 asked for every *Verified core* item to be closed. Each new feature

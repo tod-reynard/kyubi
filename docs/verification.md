@@ -13812,13 +13812,14 @@ that the user approved ([D51](architecture.md#decision-records)).
   account's policy is neither `tor` nor `tor-external`: ffmpeg is a
   network client of its own, and
   [Q107](open-questions.md#settled-by-a-test-or-prototype) is open.
-  Audio is stripped of its tags. Nothing is stripped by kyubi's own code
-  whose parse failed, since a strip works on the parts the parse found.
-  Every other item is left as it is: WebM video, documents, archives,
-  plain text, a type without an entry, an image or a video that would
-  need an ffmpeg that may not run, and every item while the setting is
-  off. `lemma_at9_the_action_of_each_type` says this for each of the 17
-  types and for none by name, with no word of the class it falls in
+  Audio is stripped, since 2026-12-25 by the keep lists of AT-47 to
+  AT-53. Nothing is stripped by kyubi's own code whose parse failed,
+  since a strip works on the parts the parse found. Every other item is
+  left as it is: WebM video, documents, archives, plain text, a type
+  without an entry, an image or a video that would need an ffmpeg that
+  may not run, and every item while the setting is off.
+  `lemma_at9_the_action_of_each_type` says this for each of the 17 types
+  and for none by name, with no word of the class it falls in
   (2026-12-22).
 - AT-10. An item left as it is gets the permit's answer. Its inventory
   is the one the permit will read, so the action says now what AT-6 will
@@ -14508,6 +14509,93 @@ Readings made for AT-40:
   space or like nothing stay, as the dialog keeps them; the control
   characters among them, U+0085 and the tab, become `_` (AT-27).
 
+**What stays of a sound (added 2026-12-25, D796).** `lofty` took the
+tags it knows out of an audio file and then said whether the file was
+clean, so a part it does not know passed as nothing (B807). Now each
+format has a keep list, as images have. `kyubi-media` walks the file,
+gives each part's name to the core and carries out the answer. The
+numbers AT-42 to AT-46 are another change's.
+
+```rust
+pub fn wav_verdict(code: u32, again: bool) -> (r: Verdict);
+pub fn flac_verdict(kind: u8, again: bool) -> (r: Verdict);
+pub enum BoxVerdict { Enter, Keep, Times, Movie, Media, Handler, References,
+                      Blocks, Samples, Empty, Drop }
+pub fn box_verdict(code: u32, others: bool) -> (r: BoxVerdict);
+pub fn entry_verdict(code: u32) -> (r: BoxVerdict);
+pub fn format_known(code: u32) -> (r: bool);
+pub fn flac_in_box_verdict(kind: u8, again: bool) -> (r: BoxVerdict);
+pub fn other_track(handler: Option<u32>) -> (r: bool);
+pub fn hidden_sound(media: u64, scale: u32, first: u64, shown: u64, movie: u32)
+    -> (r: bool);
+pub fn unnamed_bytes(held: u64, named: u64) -> (r: bool);
+```
+
+A name is its four bytes read as one big-endian number.
+
+- AT-47. The WAV keep list. The chunks `fmt `, `fact` and `data` are
+  kept, each only the first time it comes. Every other chunk is dropped:
+  `LIST`, `bext`, `iXML`, `cue` and any name the list does not hold.
+- AT-48. The FLAC keep list. The metadata blocks of type 0 (the stream's
+  facts) and 3 (the seek table) are kept, each only the first time.
+  Every other type is dropped, padding too, which can still hold what
+  was written there before.
+- AT-49. The boxes of an MP4 file that holds a sound. Eleven boxes hold
+  boxes and each of those is judged by itself; `ftyp`, `mdat`, the
+  tables of a track's samples and the boxes of a fragment are kept. Kept
+  without what they say of the person are `mvhd` (the times and the
+  place where an editor stood), `tkhd` (the times), `mdhd` (the times
+  and the language), `hdlr` (the names) and `dref` (which other file
+  holds the samples). `free` and `skip` are kept empty, and `stsd` is
+  judged by AT-50. `tref` is kept only beside a track that is no sound.
+  Every other box is dropped: `udta`, `meta`, `uuid`, `prft` and any
+  name no list holds.
+- AT-50. A sample description. An entry of a format that is not `mp4a`,
+  `alac`, `fLaC`, `Opus`, `ac-3` or `ec-3` is left whole and asked
+  about, since it can need a box no list holds. In the others `wave`
+  holds boxes again; what sets up a decoder, the channels and the rates
+  are kept; `dfLa` holds a FLAC file's metadata blocks, of which AT-48's
+  two stay and the others become empty padding; every other box is
+  dropped. A bought song can name its buyer in `pinf` and in `sinf`.
+- AT-51. A track that is no sound: its handler names another kind than
+  `soun`, or it has none. Its samples lie among the sound's, so the
+  shell leaves the whole track as it is and reports a finding of kind
+  `Unknown`.
+- AT-52. Sound that is not played. An editor can cut a recording by an
+  edit list alone, and what was cut away is still in the file. That is
+  asked about where the first edit begins more than a second into the
+  sound, or the edits together are more than a second shorter than it.
+  An encoder's own silence is shorter. An edit without a length says
+  nothing of the end.
+- AT-53. Bytes that no sample names. Where the `mdat` boxes hold more
+  than all samples together, the file is asked about: an editor that
+  takes a track away can leave its samples.
+
+Each list is stated once as a specification function over numbers, and
+again in values from the names' bytes, with the names that must go, in
+`lemma_at53_names_in_values`. No precondition, no panic (AT-8).
+
+What the shell does with them (`kyubi-media`'s `audio_parts`, tested):
+
+- One walk gives the cleaned file and what it changed or could not read,
+  and the inventory of a file is what a walk over it would change. So a
+  file is clean exactly when a walk finds nothing, and `lofty`, which
+  removed nothing but an Ogg file's comments, finds nothing either.
+- Nothing in an MP4 file moves: a dropped box becomes an empty `free` of
+  the same length, since the file counts its samples' places from its
+  beginning.
+- AT-53 is not asked of a file in fragments, whose samples are listed in
+  each fragment.
+- An MP3 has no named parts and so no list and no function here: whole
+  frames one behind another are kept. What lies between two runs of
+  frames is left and reported, as either side may be the sound.
+- Nor has an Ogg file: its one list of comments goes, and the name of
+  the software that wrote it is written over with spaces.
+- A FLAC file must end where a frame ends, by the frame's checksum.
+- What the walk cannot read stays and is a finding of kind `Unknown`.
+- Which kind a finding has is the shell's (Q187): a dropped part is
+  `Embedded`, whatever it says.
+
 **No percent sign in a saved name (added 2026-12-22).** The audit of
 AT-40 raised the percent sign. Windows' save dialog expands environment
 variables: it puts the value of a variable in the place of its name
@@ -14954,18 +15042,22 @@ the user gave it and again of what the step produced: it lists the
 file's parts in order, asks the format's verdict for each, asks
 `jpeg_benign` for each segment of a JPEG and passes no flag for another
 format, and reports a finding for each place `found_places` answers,
-beside the kinds of the EXIF fields it reads. After a re-encode it
-writes the parts `kept_places` names of the encoder's output, and
-re-parses that. Both are functions of one parse, so no answer is stale;
-a parse that failed has no parts and is not asked about. Walked by hand:
-a JPEG with stripping off whose only dropped part is its JFIF header has
-no finding and is sent as it is (AT-9, AT-10); the same file with a
-comment is asked about for the comment alone; `image`'s output is the
-start of image, a JFIF header and coding segments, of which the keep
-list drops the header, so what is uploaded holds none. What the shell
-reports for a place (the finding's kind and ID, and whether each part or
-each kind is listed once) stays the shell's, and is the part of Q187
-that is still open.
+beside the kinds of the EXIF fields it reads. The one exception is a
+part that holds one of the eight blocks kyubi writes itself, as
+`orientation_of_block` recognises it (AT-17): the shell leaves its place
+out after `found_places` answered, since it says the orientation and
+nothing else (settled 2026-12-25; audit batch AT, finding AT-6). After a
+re-encode it writes the parts `kept_places` names of the encoder's
+output, and re-parses that. Both are functions of one parse, so no
+answer is stale; a parse that failed has no parts and is not asked
+about. Walked by hand: a JPEG with stripping off whose only dropped part
+is its JFIF header has no finding and is sent as it is (AT-9, AT-10);
+the same file with a comment is asked about for the comment alone;
+`image`'s output is the start of image, a JFIF header and coding
+segments, of which the keep list drops the header, so what is uploaded
+holds none. What the shell reports for a place (the finding's kind and
+ID, and whether each part or each kind is listed once) stays the
+shell's, and is the part of Q187 that is still open.
 
 Readings made on 2026-12-12 for AT-24 and AT-25 where the answer was
 silent, for the owner to confirm

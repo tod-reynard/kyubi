@@ -64572,3 +64572,70 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   room. The loop, `lemma_one_room` (TB-1, one room counts once) and
   `lemma_without` (what counts nothing adds nothing) use it an entry at
   a time.
+
+### 2026-12-25, Attachment decisions (what stays of a sound), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  AT-47 to AT-53, new for D796, in `kyubi-core::attachment::audio`. The
+  other properties are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8), in the session that wrote D796 and the shell. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, body and proof.
+
+- **Size**: about 900 lines of `attachment/audio.rs`, most of them the
+  names in values.
+
+- **Effort**: two attempts. The first was audited and given up. The
+  second is the one that stands: 17 verified, 0 errors in the module,
+  after one run that Verus refused for a match arm with both `|` and a
+  guard.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: `lemma_at53_names_in_values`, each name from
+  its bytes with its verdict, and the edit lists of a three-second
+  sound.
+
+- **Mutants**: none run. Planned for the independent mutation pass
+  (D84): (1) a second `data` chunk stays; (2) FLAC padding stays; (3)
+  `dfLa` is kept whole; (4) a track without a handler is a sound; (5)
+  the end that an edit list hides is not looked at.
+
+- **Second check**: the tests of `kyubi-media`'s `audio_parts` and
+  `pipeline.rs`, by the author of the spec. One by neither Verus role is
+  owed (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: a match arm with an or-pattern and a
+  guard.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-25, on
+  the first attempt with its callers. It found that `dfLa` was kept
+  whole with a FLAC file's tags and cover; that a chapter track was
+  damaged though it was said to stay; that sound hidden by an edit list,
+  samples no track names and a track without a handler passed as clean;
+  that an entry of an unknown format lost the box it needs; that the
+  name of another file stayed; and that an editor's state in `mvhd`
+  stayed. The second attempt answers each. It was not audited again. The
+  owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: how a file is taken apart into its parts, and
+  every rule for MP3 and Ogg, which have no named parts. Tried on 30
+  files that ffmpeg wrote: the sound decodes to the same samples before
+  and after, but for those kyubi asks about or refuses.
+
+- **Notes**: none.

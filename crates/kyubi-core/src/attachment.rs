@@ -55,6 +55,7 @@ use crate::key_pool::AcctId;
 use vstd::prelude::*;
 
 mod action;
+mod audio;
 mod encode;
 mod found;
 mod keep;
@@ -63,6 +64,10 @@ mod saved;
 mod written;
 
 pub use action::{Action, ActionFacts, Class, attachment_action};
+pub use audio::{
+    BoxVerdict, box_verdict, entry_verdict, flac_in_box_verdict, flac_verdict, format_known,
+    hidden_sound, other_track, unnamed_bytes, wav_verdict,
+};
 pub use encode::{Encoding, Pixels, ScaleRefusal, encoded_as, image_encoding, scaled_size};
 pub use found::{found_places, jpeg_benign};
 pub use keep::{
