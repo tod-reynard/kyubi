@@ -107,8 +107,7 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
-Text files (component 124) are `text_file`'s, and the theme lookup
-(component 156) is `theme_lookup`'s.
+Text files (component 124) are `text_file`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -257,6 +256,12 @@ From
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`TK-`** is the prefix of the theme lookup (component 156, module
+  `theme_lookup`).
+- **`TW-`** is the prefix of see-through surfaces (component 171, module
+  `see_through`).
+- **`HC-`** is the prefix of strengthened colour schemes (component 172,
+  module `strong_scheme`).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
@@ -274,7 +279,6 @@ From
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
-- **`TK-`** is the prefix of the theme lookup (component 156).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
