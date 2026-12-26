@@ -309,6 +309,7 @@ mod start;
 mod status;
 pub(crate) mod status_bar;
 mod stickers;
+mod sums;
 pub(crate) mod switcher;
 mod tab_focus;
 #[cfg(test)]
@@ -630,6 +631,8 @@ pub struct Workspace {
     drafts: drafts::DraftsUi,
     /// The composers' completion menu (D410).
     completion: completion::CompletionUi,
+    /// `/calculate` and `/convert`.
+    sums: sums::Sums,
     vim: vim::VimUi,
     /// The question before rooms are joined or left, and what `/msg`
     /// carries to a chat (`room_commands.rs`).
@@ -960,6 +963,7 @@ impl Workspace {
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
             completion: completion::CompletionUi::default(),
+            sums: sums::Sums::default(),
             vim: vim::VimUi::default(),
             room_commands: room_commands::RoomCommandsUi::default(),
             people_commands: people_commands::PeopleCommandsUi::default(),
