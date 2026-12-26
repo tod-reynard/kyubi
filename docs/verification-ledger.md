@@ -67324,6 +67324,206 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_without` (what counts nothing adds nothing) use it an entry at
   a time.
 
+### 2026-12-26, The badge of the log's button, not verified
+
+- **Component and properties**:
+  [151. The badge of the log's button](verification.md#151-the-badge-of-the-logs-button),
+  a new component, LU-1 to LU-5, in a new module,
+  `kyubi-core::log_badge` (`LogCounts::none`, `LogCounts::counted`,
+  `log_badge`, `seen_after`), for
+  [D814](architecture.md#decision-records). Specified and frozen with
+  stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the badge
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model. The audit (D89), the verus-auditor, another
+  subagent of that session. The amendment after it, `claude-opus-5-6`,
+  as the verus-specifier, at the same setting.
+
+- **Size**: six specification functions, three lemmas and four exec
+  functions, three of them stubs (`none` has its body, which is the
+  start value).
+
+- **Effort**: one session, with Verus in its own container. The module
+  in the crate: 7 verified, 4 errors, all postconditions, of the three
+  stubs and of `lemma_lu5_the_badge_counts_what_came_since`, whose body
+  is empty. Each stub fails the clause on its specification function and
+  a literal one, so a function that never counts, never shows a badge or
+  never sees anything does not pass. The other two lemmas verify with
+  empty bodies. Before the freeze the statements were tried against a
+  throwaway implementation and proof outside the repository, with the
+  standalone `verus`: all of it verified on the first run (13 verified),
+  so every clause and lemma is provable. The throwaway text is not in
+  the repository.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: LU-1: the last five clauses of `counted` and
+  `lemma_lu4_a_look_clears_the_badge`. LU-2: the clause of `log_badge`
+  on `None` and `lemma_lu3_badges_in_values`. LU-3: the other clauses of
+  `log_badge` and the same lemma. LU-4: the last two clauses of
+  `seen_after` and `lemma_lu4_a_look_clears_the_badge`. LU-5: the
+  literal clauses of the three functions.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - LU-1. Misreadings: `info` counts as a warning; an error counts as a
+    warning too, for "warnings and above". Slips: a count that wraps;
+    the two levels exchanged.
+  - LU-2. Misreadings: a badge also while the log is on screen; one for
+    errors alone. Slip: none as soon as one of the two is 0.
+  - LU-3. Misreadings: loud for any error of the run, also a seen one;
+    the errors alone as the number of a loud badge; the warnings of the
+    whole run. Slip: loud from the second error on.
+  - LU-4. Misreadings: a log that is not on screen clears too; a look
+    clears the errors alone. Slip: the two cases exchanged.
+  - LU-5. The misreadings of the others: it, or the induction behind it,
+    has to fail under each.
+
+  All fourteen were tried on the throwaway text, to see whether the
+  statements suffice. Verus rejected each slip in its function, and each
+  misreading by a literal clause and by a lemma. The independent pass
+  (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the log button's badge").
+
+- **Human help**: the owner's request behind D814; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D814 by its author, with the log's ring and
+  the status bar's section of ui-and-keyboard.md read for the planned
+  callers. The readings are in section 151. The component is not on the
+  high-stakes list: it leaves nothing off the machine and holds two
+  numbers.
+
+  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor,
+  whose definition names Claude Fable 5.2 at `high`, on `1a94f2302`. The
+  session that started it passed the findings on; this entry's author
+  has not seen the report itself. No clause was to change. The findings,
+  and the answers:
+
+  1. A record the full ring dropped still counts, against D814's words
+     "that the log keeps". *Kept*: D814 was made clearer in `9d61c4173`
+     and says so now (proposed there). It is no reading of section 151
+     any more.
+  2. `seen_after` marks as seen whatever `all` it is given, and nothing
+     said which one that is. *Kept*, now an assumption: the `all` read
+     before the panels read the ring, in the same frame on the UI
+     thread, which is never behind the `seen` it replaces.
+  3. `on_screen` was described as "in any window", but a window knows
+     only its own layout. The prose *changed*, in the module and the
+     section: it is the calling window's, another's look comes through
+     `seen`, and a window that is not drawn clears nothing. The reading
+     on what is in front of the user has a word on minimized windows.
+  4. Nothing said how a change reaches a window that is at rest. The
+     section *changed*: the callers and the watch they wait on, and the
+     wakes under *Not proved*.
+
+  The amendment was held against the callers in `kyubi-ui` as they stood
+  in the working tree, not committed yet. It changes comments and prose
+  alone: no specification function, `requires`, `ensures`, lemma or
+  signature, so Verus was not run again. It was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 151's *Not proved*
+  lists.
+
+- **Notes**: for the prover: LU-5 follows from one induction over the
+  run, by which each count of `all` is that of `seen` and what
+  `spec_stored_since` says of the level, and both counts of `all`
+  together are at most the run's length.
+
+### 2026-12-26, The badge of the log's button, verified
+
+- **Component and properties**:
+  [151. The badge of the log's button](verification.md#151-the-badge-of-the-logs-button),
+  LU-1 to LU-5, in `kyubi-core::log_badge`, against the spec frozen in
+  `1a94f2302`, whose prose `5b89fb5a1` amended after the audit. Proved:
+  all five, that is the whole contracts of `LogCounts::counted`,
+  `log_badge` and `seen_after`, whose bodies were stubs, and
+  `lemma_lu5_the_badge_counts_what_came_since`, which failed with its
+  empty body. `LogCounts::none`, `lemma_lu3_badges_in_values` and
+  `lemma_lu4_a_look_clears_the_badge` verified before and are unchanged.
+  Not proved: none. The entry of the specification is
+  ["The badge of the log's button, not verified"](#2026-12-26-the-badge-of-the-logs-button-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the badge (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `log_badge.rs` has 225 lines without blank and comment
+  lines, 30 more than the frozen spec: the three bodies, one private
+  lemma and the call of it.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  bodies and the proof went through on the first run, so no run failed.
+  - The release's `verus` binary on a crate root of `log_badge.rs` and a
+    copy of `log_filter`'s `Level`: 13 verified, 0 errors, in 1.4 s.
+  - The module in the crate,
+    `cargo verus focus -p kyubi-core --locked -- --verify-module log_badge`:
+    12 verified, 0 errors, in 2 min 50 s, nearly all of it the build.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    9,472 verified, 0 errors, in 9 min 50 s.
+  - `scripts/verus-api-check.py`: 0 findings in 863 files.
+    `cargo fmt --all --check` passed.
+  - Not run: clippy and the plain build, for want of disk space, so CI
+    is the first to run them on these bodies; and `just` and verusfmt,
+    which are not installed there, so the layout is by hand and may
+    change once.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The property test of the log button's badge" stays open. It is to be
+  written by neither Verus role (D77), so not by the prover.
+
+- **Human help**: none. The induction is the specifier's note in the
+  entry above.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable, and no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 151 lists under *Not proved*.
+
+- **Notes**: `lemma_run_counts_since_the_last_look` is the induction.
+  Its third clause, that both counts together are at most the run's
+  length, is what keeps the saturating sums from ever being held within
+  the lemma's bound. The solver needs nothing but the step to the run
+  without its last moment.
+
 ### 2026-12-26, The inbox, removed and banned, not verified
 
 - **Component and properties**:
@@ -67982,124 +68182,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   thread was asked from, and that the split it finds keeps its widths;
   tested in `view_tests/room_sidebar.rs`.
 - **Notes**: none.
-
-### 2026-12-26, The badge of the log's button, not verified
-
-- **Component and properties**:
-  [151. The badge of the log's button](verification.md#151-the-badge-of-the-logs-button),
-  a new component, LU-1 to LU-5, in a new module,
-  `kyubi-core::log_badge` (`LogCounts::none`, `LogCounts::counted`,
-  `log_badge`, `seen_after`), for
-  [D814](architecture.md#decision-records). Specified and frozen with
-  stub bodies; not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds the badge
-  (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model. The audit (D89), the verus-auditor, another
-  subagent of that session. The amendment after it, `claude-opus-5-6`,
-  as the verus-specifier, at the same setting.
-
-- **Size**: six specification functions, three lemmas and four exec
-  functions, three of them stubs (`none` has its body, which is the
-  start value).
-
-- **Effort**: one session, with Verus in its own container. The module
-  in the crate: 7 verified, 4 errors, all postconditions, of the three
-  stubs and of `lemma_lu5_the_badge_counts_what_came_since`, whose body
-  is empty. Each stub fails the clause on its specification function and
-  a literal one, so a function that never counts, never shows a badge or
-  never sees anything does not pass. The other two lemmas verify with
-  empty bodies. Before the freeze the statements were tried against a
-  throwaway implementation and proof outside the repository, with the
-  standalone `verus`: all of it verified on the first run (13 verified),
-  so every clause and lemma is provable. The throwaway text is not in
-  the repository.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: LU-1: the last five clauses of `counted` and
-  `lemma_lu4_a_look_clears_the_badge`. LU-2: the clause of `log_badge`
-  on `None` and `lemma_lu3_badges_in_values`. LU-3: the other clauses of
-  `log_badge` and the same lemma. LU-4: the last two clauses of
-  `seen_after` and `lemma_lu4_a_look_clears_the_badge`. LU-5: the
-  literal clauses of the three functions.
-
-- **Mutants** (planned; a misreading goes into the body and the
-  specification function together):
-  - LU-1. Misreadings: `info` counts as a warning; an error counts as a
-    warning too, for "warnings and above". Slips: a count that wraps;
-    the two levels exchanged.
-  - LU-2. Misreadings: a badge also while the log is on screen; one for
-    errors alone. Slip: none as soon as one of the two is 0.
-  - LU-3. Misreadings: loud for any error of the run, also a seen one;
-    the errors alone as the number of a loud badge; the warnings of the
-    whole run. Slip: loud from the second error on.
-  - LU-4. Misreadings: a log that is not on screen clears too; a look
-    clears the errors alone. Slip: the two cases exchanged.
-  - LU-5. The misreadings of the others: it, or the induction behind it,
-    has to fail under each.
-
-  All fourteen were tried on the throwaway text, to see whether the
-  statements suffice. Verus rejected each slip in its function, and each
-  misreading by a literal clause and by a lemma. The independent pass
-  (D84) is still to come.
-
-- **Second check**: missing: an open item of `TODO.md` ("The property
-  test of the log button's badge").
-
-- **Human help**: the owner's request behind D814; none with the
-  specification.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: against D814 by its author, with the log's ring and
-  the status bar's section of ui-and-keyboard.md read for the planned
-  callers. The readings are in section 151. The component is not on the
-  high-stakes list: it leaves nothing off the machine and holds two
-  numbers.
-
-  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor,
-  whose definition names Claude Fable 5.2 at `high`, on `1a94f2302`. The
-  session that started it passed the findings on; this entry's author
-  has not seen the report itself. No clause was to change. The findings,
-  and the answers:
-
-  1. A record the full ring dropped still counts, against D814's words
-     "that the log keeps". *Kept*: D814 was made clearer in `9d61c4173`
-     and says so now (proposed there). It is no reading of section 151
-     any more.
-  2. `seen_after` marks as seen whatever `all` it is given, and nothing
-     said which one that is. *Kept*, now an assumption: the `all` read
-     before the panels read the ring, in the same frame on the UI
-     thread, which is never behind the `seen` it replaces.
-  3. `on_screen` was described as "in any window", but a window knows
-     only its own layout. The prose *changed*, in the module and the
-     section: it is the calling window's, another's look comes through
-     `seen`, and a window that is not drawn clears nothing. The reading
-     on what is in front of the user has a word on minimized windows.
-  4. Nothing said how a change reaches a window that is at rest. The
-     section *changed*: the callers and the watch they wait on, and the
-     wakes under *Not proved*.
-
-  The amendment was held against the callers in `kyubi-ui` as they stood
-  in the working tree, not committed yet. It changes comments and prose
-  alone: no specification function, `requires`, `ensures`, lemma or
-  signature, so Verus was not run again. It was not audited again.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: everything; and what section 151's *Not proved*
-  lists.
-
-- **Notes**: for the prover: LU-5 follows from one induction over the
-  run, by which each count of `all` is that of `seen` and what
-  `spec_stored_since` says of the level, and both counts of `all`
-  together are at most the run's length.

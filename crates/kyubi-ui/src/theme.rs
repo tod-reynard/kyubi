@@ -727,6 +727,7 @@ mod tests {
                 ("selection", t.text, t.selection),
                 ("code", t.text, t.code_background),
                 ("danger", t.danger, t.surface),
+                ("on danger", t.background, t.danger),
                 ("warning", t.warning, t.surface),
                 ("success", t.success, t.surface),
             ] {
