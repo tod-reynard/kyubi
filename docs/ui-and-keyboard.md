@@ -3045,8 +3045,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
 | `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
-| `shift-o`; `shift-enter` in the standard preset | open the message's first link and ask which browser does, whatever is set (`timeline::OpenLink` with `ask`, D900; [Links and mentions](#rich-text-formatted_body-to-kyubis-span-model)) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
+| `shift-o`; `shift-enter` in the standard preset | open the message's first link and ask which browser does, whatever is set (`timeline::OpenLink` with `ask`, D900; [Links and mentions](#rich-text-formatted_body-to-kyubis-span-model)) | yes |
 | `shift-v`; `v` too with Vim keys | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it. With Vim keys it opens in Normal mode, with every motion, object and yank (D563) | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
