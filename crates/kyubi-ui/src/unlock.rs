@@ -876,10 +876,14 @@ fn masked_field(
 
 /// The colours the settings ask for, applied to the window with its zoom.
 fn look(window: &mut Window, cx: &mut App) -> Tokens {
-    let (wanted, _) = Wanted::with_theme(kyubi_core::settings::DEFAULT_PROFILE, cx);
+    let (wanted, _) = Wanted::with_theme(
+        kyubi_core::settings::DEFAULT_PROFILE,
+        &crate::theme::draft::Draft::default(),
+        cx,
+    );
     crate::theme::shape::set(&wanted.shape);
     crate::theme::fonts::set(&wanted.fonts, cx);
-    let (look, tokens, _) = wanted.colours(window, cx);
+    let (look, tokens, _) = wanted.colours(false, window, cx);
     crate::theme::apply_to_components(&tokens, look.mode, wanted.appearance.zoom, window, cx);
     tokens
 }

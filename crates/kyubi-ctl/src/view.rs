@@ -1246,6 +1246,37 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel
         }
+        PanelModel::ThemeEditor {
+            theme,
+            own,
+            tab,
+            slider,
+            open,
+            pointing,
+            unsaved,
+            rows,
+        } => {
+            let mut list = Node::new("listbox", "the theme's values");
+            for row in rows {
+                list = list.child(
+                    Node::new("option", row.title.clone())
+                        .flag("selected", row.selected)
+                        .attr("value", row.name.clone())
+                        .attr("is", row.value.clone())
+                        .flag("changed", row.changed)
+                        .flag("hard_to_read", row.hard_to_read),
+                );
+            }
+            panel
+                .attr("theme", theme.clone())
+                .flag("own", *own)
+                .attr("tab", tab.clone())
+                .attr("slider", slider.clone())
+                .attr_opt("open", open.clone())
+                .flag("pointing", *pointing)
+                .attr("unsaved", unsaved.to_string())
+                .child(list)
+        }
         PanelModel::Privacy {
             severity,
             account,

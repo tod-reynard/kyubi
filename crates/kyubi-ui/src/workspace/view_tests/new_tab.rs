@@ -117,6 +117,7 @@ fn a_new_tab_lists_what_opens_and_opens_a_room_in_its_place(cx: &mut TestAppCont
             ("settings", None, None, "Settings"),
             ("account_manager", None, None, "Accounts"),
             ("privacy_dashboard", None, None, "Privacy"),
+            ("theme_editor", None, None, "Theme"),
             ("log", None, None, "Log"),
             ("features", None, None, "Features"),
         ],

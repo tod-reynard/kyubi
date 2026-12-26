@@ -42,8 +42,8 @@ use kyubi_automation_proto::{
     RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
     RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
-    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
-    VimSnapshot,
+    SwitcherSnapshot, TabSnapshot, ThemeRowSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
+    ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -2384,6 +2384,27 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             selected: inbox.selected,
             asking: inbox.asking,
+        },
+        ModelSnap::ThemeEditor(editor) => PanelModel::ThemeEditor {
+            theme: editor.theme.clone(),
+            own: editor.own,
+            tab: editor.tab.to_owned(),
+            slider: editor.slider.to_owned(),
+            open: editor.open.map(str::to_owned),
+            pointing: editor.pointing,
+            unsaved: editor.unsaved,
+            rows: editor
+                .rows
+                .iter()
+                .map(|row| ThemeRowSnapshot {
+                    name: row.name.to_owned(),
+                    title: row.title.clone(),
+                    value: row.value.clone(),
+                    changed: row.changed,
+                    hard_to_read: row.hard_to_read,
+                    selected: row.selected,
+                })
+                .collect(),
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),

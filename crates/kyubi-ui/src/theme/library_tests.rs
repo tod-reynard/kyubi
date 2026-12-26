@@ -140,6 +140,7 @@ fn a_value_comes_from_the_first_that_has_it() {
         theme: "one",
         from: [None, Some("other")],
         custom: Some(&custom),
+        draft: None,
     };
     assert_eq!(dark(&mixed, Token::Hover), 0x04_0404);
     assert_eq!(dark(&mixed, Token::Link), 0x03_0303);

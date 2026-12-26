@@ -46,6 +46,7 @@ use super::id_words::id_halves;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_tip;
+use super::pointing::Shows as _;
 use super::questions::{Answer, module_action};
 use super::rich_rows::as_said;
 use super::room_sidebar::{self, keeps_keys};
@@ -68,6 +69,7 @@ use crate::theme::{
     Mark, OUTLINE, PILL, RADIUS_CONTROL, RADIUS_SMALL, TEXT, scaled, shape::Depth as _, spaced,
     tinted,
 };
+use kyubi_settings::theme::Token;
 use row_notes::MARK_GAP;
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
@@ -1222,6 +1224,7 @@ impl Workspace {
                     .pl(scaled(8.))
                     .border_l_2()
                     .border_color(t.link)
+                    .shows(Token::Link)
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(styled)
@@ -1285,6 +1288,7 @@ impl Workspace {
                     .border(OUTLINE)
                     .border_color(t.divider)
                     .bg(t.surface_raised)
+                    .shows(Token::SurfaceRaised)
                     .child(
                         account_edge(self.account_colour(Element::ComposerAccent, account), 3.5)
                             .debug_selector(|| format!("composer-{p}-accent")),
@@ -1871,6 +1875,7 @@ impl Workspace {
                 .justify_end()
                 .font_family(MONO)
                 .text_color(t.text_muted)
+                .shows(Token::TextMuted)
                 .line_height(scaled(TEXT * BODY_LINE))
                 .text_size(scaled(size))
                 .when(!marked, |d| {
@@ -1891,12 +1896,12 @@ impl Workspace {
         } else {
             None
         };
-        let back: Option<Hsla> = if marked {
-            Some(t.selection)
+        let back = if marked {
+            Some(Token::Selection)
         } else if r.mention {
-            Some(t.mention_highlight)
+            Some(Token::MentionHighlight)
         } else if r.own {
-            Some(t.own_message)
+            Some(Token::OwnMessage)
         } else {
             None
         };
@@ -1939,7 +1944,7 @@ impl Workspace {
                     .gap(scaled(10.))
                     .when(run.head, |d| d.rounded_t(RADIUS_CONTROL))
                     .when(!run.goes_on, |d| d.rounded_b(RADIUS_CONTROL))
-                    .when_some(back, gpui::Styled::bg)
+                    .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))
                     // Every row but one drawn as selected, an own or a
                     // mention row too.
                     .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
@@ -2020,6 +2025,7 @@ impl Workspace {
             .border_color(t.border)
             .rounded_r(scaled(3.))
             .bg(t.code_background)
+            .shows(Token::CodeBackground)
             .text_size(scaled(11.8))
     }
 
@@ -2095,10 +2101,13 @@ impl Workspace {
             .line_height(relative(REACTION_LINE))
             .map(|d| {
                 if *own {
-                    d.border_color(t.accent).bg(t.mention_highlight)
+                    d.border_color(t.accent)
+                        .bg(t.mention_highlight)
+                        .shows(Token::MentionHighlight)
                 } else {
                     d.border_color(t.divider)
                         .bg(t.surface_raised)
+                        .shows(Token::SurfaceRaised)
                         .text_color(t.text_muted)
                         .hover(|d| d.border_color(t.border))
                 }
@@ -2230,6 +2239,7 @@ impl Workspace {
                         .border(OUTLINE)
                         .border_color(t.divider)
                         .bg(t.overlay)
+                        .shows(Token::Overlay)
                         .p(scaled(2.))
                         .shadow_sm()
                         .child(crate::paint::overlay_mark())
@@ -2342,8 +2352,9 @@ impl Workspace {
             .font_family(MONO)
             .text_size(scaled(11.))
             .text_color(t.text_muted)
+            .shows(Token::Divider)
             .child(rule())
-            .child(text)
+            .child(div().shows(Token::TextMuted).child(text))
             .child(rule())
             .into_any_element()
     }

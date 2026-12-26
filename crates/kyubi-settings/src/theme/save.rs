@@ -4,7 +4,7 @@
 //! Writing what the theme editor changed into a theme's own file (D889):
 //! the lines of the values changed, and nothing else in the file.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -13,7 +13,10 @@ use super::{
 };
 use crate::edit::{EditError, EditOp, plan_at};
 use crate::schema::{FileFormat, SCHEMAS_DIR, THEME_SCHEMA};
-use crate::write::{WriteError, read_text, write_atomic};
+use crate::write::{WriteError, io, read_text, write_atomic};
+
+/// Where [`set_aside`] puts a theme. No theme can have this name.
+const ASIDE_DIR: &str = ".aside";
 
 /// One value of a theme, given another or, with `None`, left out.
 #[derive(Debug, Clone, PartialEq)]
@@ -174,12 +177,35 @@ pub fn save_theme(
             continue;
         }
         if old.is_none() {
-            std::fs::create_dir_all(&dir).map_err(crate::write::io("directory creation"))?;
+            std::fs::create_dir_all(&dir).map_err(io("directory creation"))?;
         }
         write_atomic(&path, &text)?;
         return Ok(read_theme(&text, format));
     }
     Err(SaveError::Conflict)
+}
+
+/// Moves the user's own theme `id` out of the way, into a directory beside
+/// the themes that none is read from, and says where it is now.
+///
+/// # Errors
+///
+/// There is no such theme, or its directory can't be moved.
+pub fn set_aside(config: &Path, id: &str) -> Result<PathBuf, SaveError> {
+    if !valid_theme_id(id) {
+        return Err(SaveError::Id);
+    }
+    let themes = config.join(THEMES_DIR);
+    let aside = themes.join(ASIDE_DIR);
+    std::fs::create_dir_all(&aside).map_err(io("directory creation"))?;
+    let numbered = (2_u32..).map(|n| format!("{id}-{n}"));
+    let free = std::iter::once(id.to_owned())
+        .chain(numbered)
+        .map(|name| aside.join(name))
+        .find(|dir| !dir.exists())
+        .ok_or(SaveError::Id)?;
+    std::fs::rename(themes.join(id), &free).map_err(io("move"))?;
+    Ok(free)
 }
 
 /// An id for a theme called `name` that is not among `taken`: the letters

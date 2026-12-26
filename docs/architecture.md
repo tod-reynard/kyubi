@@ -13415,3 +13415,39 @@ locked-down one (D841).
 Reason: a font by name is one the user installed, so it needs no new
 trust, and it covers most of what is asked of a theme or a reader with
 dyslexia.
+
+### D889. The theme editor draws a draft, and saving writes the user's own theme (accepted; the choices listed as proposed are proposed)
+
+- **A change is a draft.** It is drawn at once in the whole window, over
+  the user's own values too, and is in no file until it is saved. It
+  outlives the panel, and not the window. It stays while another theme
+  is chosen, and is marked as changed there.
+- **Saving writes into the theme that the part comes from.** For a theme
+  that comes with Kyubi this makes the user's own one of the same name,
+  which extends it, holds only what was changed and is used in its place
+  (D880). For the user's own it changes those lines alone and leaves the
+  comments and the order of the file. "Save as a new theme" extends
+  instead, and uses the new theme.
+- **The user's own setting for a saved value goes**, in the
+  application's and the profile's file: it would win over the theme
+  (D880) and hide what was just saved. Others stay. A value that the
+  machine's policy or the environment holds can't be changed in the
+  editor.
+- **What no theme can say is saved at once**, as everywhere else: which
+  theme is chosen, light or dark, the contrast, and which theme a part
+  comes from.
+- **Putting a copy aside** moves its folder to `themes/.aside`. Nothing
+  the user made is deleted.
+- **The editor stays readable.** It draws its own text and edges in
+  colours made readable on its surfaces (D883), whatever is chosen.
+- **A colour has three sliders** (**proposed**): lightness,
+  colourfulness and hue in OKLCH, in which a step looks alike in every
+  colour. A colour that the screen can't show becomes the nearest it
+  can.
+- **It opens in the right dock** (**proposed**), beside what it changes.
+- **Pointing at a colour** (**proposed**) frames what is drawn in it and
+  names it. The click reaches nothing else in the window.
+
+Reason: a theme is judged by looking at one's own rooms, so changes have
+to show at once, and trying must cost nothing. A copy that holds the
+changes alone takes what Kyubi later mends in the original.

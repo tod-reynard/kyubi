@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 72;
+pub const PROTOCOL_VERSION: u32 = 73;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1290,6 +1290,25 @@ pub enum PanelModel {
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
     },
+    /// The theme editor (D889).
+    ThemeEditor {
+        /// The id of the theme that the tab's part comes from.
+        theme: String,
+        /// Whether that is the user's own.
+        own: bool,
+        /// `colours`, `shape`, `text` or `icons`.
+        tab: String,
+        /// The slider the keys move: `lightness`, `colourfulness` or `hue`.
+        slider: String,
+        /// `field`, `choices` or `name`, while one is open.
+        open: Option<String>,
+        /// Whether a click in the window selects the colour drawn there.
+        pointing: bool,
+        /// How many changes are not saved.
+        unsaved: usize,
+        /// The values of the tab, in order.
+        rows: Vec<ThemeRowSnapshot>,
+    },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
     Privacy {
@@ -1438,6 +1457,23 @@ pub struct NewTabEntrySnapshot {
     pub room: Option<String>,
     /// A room's name, or a length marker; a view's title.
     pub name: String,
+}
+
+/// One value of the theme editor.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ThemeRowSnapshot {
+    /// What `theme_editor::Select` takes.
+    pub name: String,
+    /// What it is called.
+    pub title: String,
+    /// Its value as text.
+    pub value: String,
+    /// Whether it is changed and not saved.
+    pub changed: bool,
+    /// Whether it is a colour that is hard to read.
+    pub hard_to_read: bool,
+    /// Whether it is selected.
+    pub selected: bool,
 }
 
 /// One account of the privacy dashboard's table.

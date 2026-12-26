@@ -15,7 +15,9 @@ use kyubi_core::layout::{
 };
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::RowThread;
+use kyubi_settings::Setting as _;
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::groups::AppearanceFrom;
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
 use super::Workspace;
@@ -38,13 +40,6 @@ use crate::views::ViewKind;
 const MODE_KEY: &str = "appearance.mode";
 /// The setting [`Workspace::select_theme`] writes.
 const THEME_KEY: &str = "appearance.theme";
-/// The settings that take a part of the look from another theme.
-const FROM_KEYS: [&str; 4] = [
-    "appearance.from.light_colours",
-    "appearance.from.dark_colours",
-    "appearance.from.shape",
-    "appearance.from.icons",
-];
 /// The settings that hold the user's own colours.
 const CUSTOM_KEYS: [&str; 4] = [
     "appearance.custom.light",
@@ -326,6 +321,17 @@ impl Workspace {
             &["privacy::Fix", "privacy::Dismiss"],
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
+        needs(self.theme_can_fix(), &["theme_editor::Fix"]);
+        needs(self.theme_can_reset(cx), &["theme_editor::Reset"]);
+        needs(
+            self.theme_unsaved() > 0,
+            &[
+                "theme_editor::UndoAll",
+                "theme_editor::Save",
+                "theme_editor::SaveAsNew",
+            ],
+        );
+        needs(self.theme_shown_own(cx), &["theme_editor::PutAside"]);
         needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
@@ -630,7 +636,7 @@ impl Workspace {
             "Using Kyubi's own theme"
         };
         let mut look = vec![(THEME_KEY, Some(KYUBI))];
-        look.extend(FROM_KEYS.map(|key| (key, None)));
+        look.extend(AppearanceFrom::GROUP.metas.iter().map(|m| (m.key, None)));
         self.save_look(&look, said, window, cx);
     }
 
@@ -726,7 +732,7 @@ impl Workspace {
     /// profile, each its new value or `None` to take it out, unless something
     /// above the files holds one, and draws in them; the status line says
     /// `said`, or why it was not saved. Returns whether it was.
-    fn save_look(
+    pub(super) fn save_look(
         &mut self,
         look: &[(&str, Option<&str>)],
         said: impl Into<StatusLine>,

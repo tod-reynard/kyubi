@@ -11,8 +11,8 @@ use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Context, Options, Settings};
 use kyubi_settings::theme::{
     Change, Colour, ColourError, Given, NewTheme, Part, ReadTheme, SaveError, Scheme, SchemeKind,
-    Token, changed, free_theme_id, own_themes, read_icon, read_theme, save_theme, theme_schema,
-    valid_theme_id,
+    Token, changed, free_theme_id, own_themes, read_icon, read_theme, save_theme, set_aside,
+    theme_schema, valid_theme_id,
 };
 use serde_json::{Value, json};
 
@@ -31,6 +31,22 @@ fn mistakes(read: &ReadTheme) -> Vec<(usize, Severity, &'static str)> {
 fn scheme(read: &ReadTheme, kind: SchemeKind) -> &Scheme {
     let theme = read.theme.as_ref().expect("the file is read");
     theme.schemes.get(&kind).expect("the scheme is there")
+}
+
+/// The editor's sliders take a colour apart and put it together again.
+#[test]
+fn a_colour_survives_being_taken_apart() {
+    for red in (0..=255).step_by(15) {
+        for green in (0..=255).step_by(15) {
+            for blue in (0..=255).step_by(15) {
+                let colour = Colour([red, green, blue]);
+                assert_eq!(Colour::from_oklch(colour.oklch()), colour);
+            }
+        }
+    }
+    let [lightness, chroma, hue] = Colour([128; 3]).oklch();
+    assert!((lightness - 0.6).abs() < 0.001);
+    assert_eq!((chroma, hue), (0., 0.));
 }
 
 #[test]
@@ -623,6 +639,12 @@ fn a_theme_is_saved_in_its_directory() {
         let change = Change::Colour(SchemeKind::Dark, Token::Accent, Some(accent));
         let read = save_theme(&config, "nord", new, &[change]).expect("saved");
         let themes = own_themes(&config).expect("read");
+        // Set aside it is no theme any more, and its file is still there.
+        let aside = set_aside(&config, "nord").expect("moved");
+        assert!(aside.join(format!("theme.{}", format.name())).is_file());
+        assert!(own_themes(&config).expect("read").is_empty());
+        save_theme(&config, "nord", new, &corners(4)).expect("saved");
+        assert_ne!(set_aside(&config, "nord").expect("moved"), aside);
         std::fs::remove_dir_all(&config).expect("removed");
         let theme = themes.first().and_then(|t| t.read.theme.clone());
         assert_eq!(theme, read.theme);

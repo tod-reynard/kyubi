@@ -19,17 +19,22 @@ use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::theme::ThemeColours;
 use kyubi_core::theme_lookup::{Contrast, mark_colour, readable};
+use kyubi_settings::Setting;
 use kyubi_settings::groups::{self, Zoom};
-use kyubi_settings::theme::Token;
+use kyubi_settings::store::ContextStack;
+use kyubi_settings::theme::{Colour, Token};
 
 use crate::assets::{Icon, MONO, icon};
 use crate::os_contrast;
 use crate::settings::SettingsGlobal;
 
+pub mod draft;
 pub(crate) mod fonts;
 pub mod library;
 pub mod shape;
+pub mod verdict;
 
+use draft::Draft;
 use library::{Colours, Fault, KYUBI, Wish};
 pub(crate) use shape::{
     OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, row_height, spaced,
@@ -107,31 +112,40 @@ pub(crate) struct Wanted {
     pub(crate) shape: groups::AppearanceShape,
     /// `appearance.fonts.*`.
     pub(crate) fonts: groups::AppearanceFonts,
+    /// What the theme editor changed, which is in all of the above but the
+    /// colours (D889).
+    draft: Draft,
 }
 
 impl Wanted {
     /// The settings of the window that shows `profile`, each group its
     /// default where it cannot be read.
     pub(crate) fn of(profile: &str, cx: &App) -> Self {
+        Self::drawn(profile, &Draft::default(), cx)
+    }
+
+    /// As [`Wanted::of`], with what the theme editor changed over them.
+    pub(crate) fn drawn(profile: &str, draft: &Draft, cx: &App) -> Self {
         let context = kyubi_settings::store::Context::Window { profile };
         let settings = cx.try_global::<SettingsGlobal>();
         let Some(stack) = settings.and_then(|s| s.0.stack(&context).ok()) else {
             return Self::default();
         };
         Self {
-            appearance: stack.group().unwrap_or_default(),
+            appearance: changed(&stack, draft),
             from: stack.group().unwrap_or_default(),
             custom: stack.group().unwrap_or_default(),
-            shape: stack.group().unwrap_or_default(),
-            fonts: stack.group().unwrap_or_default(),
+            shape: changed(&stack, draft),
+            fonts: changed(&stack, draft),
+            draft: draft.clone(),
         }
     }
 
-    /// As [`Wanted::of`], after the settings the profile's themes give took
-    /// the place of the defaults (D886), and what is wrong with those
+    /// As [`Wanted::drawn`], after the settings the profile's themes give
+    /// took the place of the defaults (D886), and what is wrong with those
     /// themes.
-    pub(crate) fn with_theme(profile: &str, cx: &mut App) -> (Self, Vec<Fault>) {
-        let wanted = Self::of(profile, cx);
+    pub(crate) fn with_theme(profile: &str, draft: &Draft, cx: &mut App) -> (Self, Vec<Fault>) {
+        let wanted = Self::drawn(profile, draft, cx);
         if !cx.has_global::<SettingsGlobal>() {
             return (wanted, Vec::new());
         }
@@ -148,23 +162,80 @@ impl Wanted {
             cx.global_mut::<SettingsGlobal>()
                 .0
                 .set_theme_values(profile, values);
-            return (Self::of(profile, cx), faults);
+            return (Self::drawn(profile, draft, cx), faults);
         }
         (wanted, faults)
     }
 
     /// The look they ask for in `window`, its colours, and what is wrong with
     /// the themes they name (D880, D881). The user's own themes are read the
-    /// first time.
-    pub(crate) fn colours(&self, window: &Window, cx: &App) -> (Look, Tokens, Vec<Fault>) {
+    /// first time. While a colour is `moving`, the identity palette is not
+    /// grown again.
+    pub(crate) fn colours(
+        &self,
+        moving: bool,
+        window: &Window,
+        cx: &App,
+    ) -> (Look, Tokens, Vec<Fault>) {
         let look = Look::wanted(&self.appearance, window, cx);
         let library = cx
             .try_global::<SettingsGlobal>()
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
-        let wish = Wish::of(&self.appearance, &self.from, &self.custom);
+        let wish = Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft);
         let (colours, faults) = library.colours(&wish, look);
-        let tokens = Tokens::of(&colours, look, self.appearance.expand_palette);
+        let growing = match self.appearance.expand_palette {
+            true if moving => Growing::Later,
+            expand => expand.into(),
+        };
+        let tokens = Tokens::of(&colours, look, growing);
         (look, tokens, faults)
+    }
+
+    /// The colour of `token` in `look`.
+    pub(crate) fn colour(&self, look: Look, token: Token, cx: &App) -> Colour {
+        let library = cx
+            .try_global::<SettingsGlobal>()
+            .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
+        let wish = Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft);
+        library.colours(&wish, look).0.of(token).into()
+    }
+
+    /// The settings that take a part from a theme by name, with that name.
+    fn parts(&self) -> [(&'static str, Option<&str>); 5] {
+        [
+            (
+                "appearance.from.light_colours",
+                self.from.light_colours.theme(),
+            ),
+            (
+                "appearance.from.dark_colours",
+                self.from.dark_colours.theme(),
+            ),
+            ("appearance.from.shape", self.from.shape.theme()),
+            ("appearance.from.fonts", self.from.fonts.theme()),
+            ("appearance.from.icons", self.from.icons.theme()),
+        ]
+    }
+
+    /// The theme that the part of the setting `key` comes from: the one it
+    /// names, or the chosen one.
+    pub(crate) fn theme_of(&self, key: &str) -> &str {
+        let from = self.parts().into_iter().find(|(part, _)| *part == key);
+        from.and_then(|(_, theme)| theme)
+            .unwrap_or(self.appearance.theme.as_str())
+    }
+
+    /// Whether the setting `key` names a theme.
+    pub(crate) fn takes_from_another(&self, key: &str) -> bool {
+        self.parts()
+            .into_iter()
+            .any(|(part, theme)| part == key && theme.is_some())
+    }
+
+    /// The settings that take a part from the theme `id`.
+    pub(crate) fn taken_from(&self, id: &str) -> impl Iterator<Item = &'static str> {
+        let parts = self.parts().into_iter();
+        parts.filter_map(move |(key, theme)| (theme == Some(id)).then_some(key))
     }
 
     /// Whether the user has colours of their own.
@@ -176,6 +247,18 @@ impl Wanted {
     pub(crate) fn is_kyubis(&self) -> bool {
         self.appearance.theme.as_str() == KYUBI && self.from == groups::AppearanceFrom::default()
     }
+}
+
+/// A group of settings with what the theme editor changed in it.
+fn changed<T: Setting>(stack: &ContextStack<'_>, draft: &Draft) -> T {
+    if !draft.has_settings() {
+        return stack.group().unwrap_or_default();
+    }
+    T::from_values(&mut |key| {
+        let changed = draft.setting(key).cloned();
+        changed.or_else(|| Some(stack.get(key).ok()?.value))
+    })
+    .unwrap_or_default()
 }
 
 /// The theme of ordinary contrast.
@@ -299,8 +382,8 @@ impl Tokens {
     }
 
     /// `colours` as the interface draws them, with the identity palette grown
-    /// from its anchors when `expand` is on and the theme allows it.
-    pub(crate) fn of(colours: &Colours, look: Look, expand: bool) -> Self {
+    /// from its anchors as `growing` says, where the theme allows it.
+    pub(crate) fn of(colours: &Colours, look: Look, growing: impl Into<Growing>) -> Self {
         let of = |token| drawn(colours.of(token));
         let mut tokens = Self {
             high_contrast: look.high_contrast,
@@ -333,8 +416,40 @@ impl Tokens {
             identity: Arc::new(IdentityPalette::of(Vec::new())),
             marks: colours.marks.map(Rgb::from),
         };
-        tokens.identity = grown(colours, expand, &tokens.contrast_colours());
+        tokens.identity = grown(colours, growing.into(), &tokens.contrast_colours());
         tokens
+    }
+
+    /// The colour a theme file names `token`.
+    pub const fn colour(&self, token: Token) -> Hsla {
+        match token {
+            Token::Background => self.background,
+            Token::Surface => self.surface,
+            Token::SurfaceRaised => self.surface_raised,
+            Token::Overlay => self.overlay,
+            Token::Border => self.border,
+            Token::Divider => self.divider,
+            Token::Text => self.text,
+            Token::TextMuted => self.text_muted,
+            Token::TextDisabled => self.text_disabled,
+            Token::Link => self.link,
+            Token::CodeBackground => self.code_background,
+            Token::Accent => self.accent,
+            Token::OnAccent => self.on_accent,
+            Token::FocusRing => self.focus_ring,
+            Token::Selection => self.selection,
+            Token::Hover => self.hover,
+            Token::Danger => self.danger,
+            Token::Warning => self.warning,
+            Token::Success => self.success,
+            Token::MentionHighlight => self.mention_highlight,
+            Token::UnreadBadge => self.unread_badge,
+            Token::HighlightBadge => self.highlight_badge,
+            Token::OwnMessage => self.own_message,
+            Token::Spoiler => self.spoiler,
+            Token::HintLabelBackground => self.hint_label_background,
+            Token::HintLabelText => self.hint_label_text,
+        }
     }
 
     /// The colour of a security mark drawn on `on`, which is opaque: Kyubi's
@@ -449,23 +564,66 @@ impl IdentityPalette {
     }
 }
 
+/// Whether the identity palette is grown from its anchors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Growing {
+    /// It stays the anchors.
+    No,
+    /// It is grown.
+    Now,
+    /// It is grown later, because the surfaces are being changed: until then
+    /// the palette of before is drawn. Growing takes about 60 ms, measured
+    /// 2026-12-26 in a release build, too long for each step of a slider.
+    Later,
+}
+
+impl From<bool> for Growing {
+    fn from(expand: bool) -> Self {
+        if expand { Self::Now } else { Self::No }
+    }
+}
+
 /// The most identity palettes that are kept: a few themes, each light and
 /// dark.
 const KEPT_PALETTES: usize = 16;
 
+/// What an identity palette is grown from.
+#[derive(Clone, PartialEq, Eq)]
+struct Soil {
+    anchors: Vec<Colour>,
+    bounds: Option<[u32; 3]>,
+    surfaces: [[u8; 3]; 4],
+}
+
 /// The identity palette the core grows from a theme's anchors on its
-/// surfaces, within the theme's bounds, when `expand` is on (PX-1 to PX-8).
-/// The growth walks the sRGB grid, so the last few palettes are kept: a
-/// change between light and dark or a new view does not pay for it again.
-fn grown(colours: &Colours, expand: bool, theme: &ThemeColours) -> Arc<IdentityPalette> {
-    type Kept = Vec<(Colours, bool, Arc<IdentityPalette>)>;
-    static KEPT: Mutex<Kept> = Mutex::new(Vec::new());
-    let find = |kept: &Kept| {
-        let same = kept.iter().find(|(c, e, _)| c == colours && *e == expand);
-        same.map(|(_, _, palette)| Arc::clone(palette))
+/// surfaces, within the theme's bounds, when `growing` says so (PX-1 to
+/// PX-8). The growth walks the sRGB grid, so the last few palettes are kept:
+/// a change between light and dark or a new view does not pay for it again.
+fn grown(colours: &Colours, growing: Growing, theme: &ThemeColours) -> Arc<IdentityPalette> {
+    static KEPT: Mutex<Vec<(Soil, Arc<IdentityPalette>)>> = Mutex::new(Vec::new());
+    let expand = growing != Growing::No;
+    let surfaces = [
+        &theme.background,
+        &theme.surface,
+        &theme.surface_raised,
+        &theme.overlay,
+    ];
+    let soil = Soil {
+        anchors: colours.identity.clone(),
+        bounds: (colours.grow && expand).then_some(colours.bounds),
+        surfaces: surfaces.map(|c| [c.red, c.green, c.blue]),
     };
-    if let Some(palette) = find(&KEPT.lock().unwrap_or_else(PoisonError::into_inner)) {
-        return palette;
+    {
+        let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = kept.iter().position(|(from, _)| *from == soil);
+        let last = (growing == Growing::Later).then(|| kept.len().checked_sub(1));
+        if let Some(at) = same.or(last.flatten()) {
+            // The one drawn last is the last to go.
+            let found = kept.remove(at);
+            let palette = Arc::clone(&found.1);
+            kept.push(found);
+            return palette;
+        }
     }
     let [lightness_band, chroma_band, gap] = colours.bounds;
     let bounds = Expansion {
@@ -483,7 +641,7 @@ fn grown(colours: &Colours, expand: bool, theme: &ThemeColours) -> Arc<IdentityP
     if kept.len() >= KEPT_PALETTES {
         kept.remove(0);
     }
-    kept.push((colours.clone(), expand, Arc::clone(&palette)));
+    kept.push((soil, Arc::clone(&palette)));
     palette
 }
 
@@ -511,7 +669,7 @@ pub(crate) fn mark_icon(
 }
 
 /// A colour of the core as it is drawn.
-fn drawn(colour: Rgb) -> Hsla {
+pub(crate) fn drawn(colour: Rgb) -> Hsla {
     Hsla::from(rgb(rgb_hex(colour)))
 }
 

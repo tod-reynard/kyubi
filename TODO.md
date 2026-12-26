@@ -5299,7 +5299,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and a11y tests pin `en`.
 
 - [ ] Themes ([plan](docs/plans/runtime-theming.md),
-      [D880 to D888](docs/architecture.md#decision-records)). *Problem:*
+      [D880 to D889](docs/architecture.md#decision-records)). *Problem:*
       Kyubi has one look, its four colour schemes are constants, and
       corners, spacing and fonts are too. *Intended outcome:* theme
       directories with colours, shape, fonts, icons and a window
@@ -5319,6 +5319,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Built 2026-12-26:* shape, icons and fonts by name (D886 to D888).
       Left of the second step: font files that a theme brings, once the
       locked-down process (D850) is there to clean them.
+      *Built 2026-12-26:* the theme editor (D889). Left of the third
+      step: `.shows(..)` on more of what is drawn, so that pointing
+      finds every colour (links in messages, names of buttons, the focus
+      ring).
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),

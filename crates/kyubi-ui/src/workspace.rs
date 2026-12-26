@@ -40,9 +40,11 @@ use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
+use kyubi_settings::theme::Token;
 
 use self::context_menu::HasMenu as _;
 use self::context_menu::actions::Subject;
+use self::pointing::Shows as _;
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
 use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
@@ -206,6 +208,7 @@ mod people;
 mod person;
 mod pins;
 mod pointed;
+mod pointing;
 mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
@@ -217,6 +220,8 @@ mod privacy_words;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
 pub use privacy::actions as privacy_actions;
 pub use privacy::{PrivacyAccountSnap, PrivacyFindingSnap, PrivacySnap};
+pub use theme_editor::actions as theme_editor_actions;
+pub use theme_editor::{ThemeEditorSnap, ThemeRowSnap};
 mod questions;
 mod quotes;
 pub use poll_dialog::PollDraftSnap;
@@ -290,6 +295,10 @@ mod text_line;
 mod text_page;
 mod text_select;
 mod texts;
+mod theme_editor;
+#[cfg(test)]
+mod theme_editor_tests;
+mod theme_editor_view;
 mod thread_reactions;
 mod thread_rows;
 mod threads;
@@ -751,6 +760,8 @@ pub struct Workspace {
     inbox: inbox::InboxUi,
     /// The privacy dashboard (`privacy.rs`, D590).
     privacy: privacy::PrivacyUi,
+    /// The theme editor (`theme_editor.rs`, D889).
+    theme_editor: theme_editor::ThemeEditorUi,
     /// The window title last set, from the badge total (`notifier.rs`).
     title: Option<String>,
     /// The window, which a notification's tag names.
@@ -980,6 +991,7 @@ impl Workspace {
             notifier: notifier::Notifier::default(),
             inbox: inbox::InboxUi::default(),
             privacy: privacy::PrivacyUi::new(cx),
+            theme_editor: theme_editor::ThemeEditorUi::default(),
             title: None,
             window: window.window_handle().window_id(),
             session,
@@ -1180,7 +1192,10 @@ impl Workspace {
         if !self.shown {
             return;
         }
-        let (wanted, mut shape_faults) = Wanted::with_theme(self.window_profile(), cx);
+        let (wanted, mut shape_faults) = {
+            let draft = &self.theme_editor.draft;
+            Wanted::with_theme(self.window_profile(), draft, cx)
+        };
         let (identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
@@ -1214,7 +1229,7 @@ impl Workspace {
         let zoom = setting.zoom;
         let (refaced, mut missing) = crate::theme::fonts::set(&wanted.fonts, cx);
         let reshaped = shape::set(&wanted.shape) || refaced;
-        let (look, tokens, mut faults) = wanted.colours(window, cx);
+        let (look, tokens, mut faults) = wanted.colours(self.theme_editor.moving, window, cx);
         faults.append(&mut shape_faults);
         faults.append(&mut missing);
         faults.dedup();
@@ -2227,6 +2242,7 @@ impl Workspace {
                     let state = cx.new(|cx| composer_marks::new_composer(window, cx));
                     self.composers.insert(panel.raw(), state);
                 }
+                PanelKind::View(ViewKind::ThemeEditor) => self.make_theme_field(window, cx),
                 PanelKind::Settings(of) if !self.editors.contains_key(&panel.raw()) => {
                     self.make_editor(panel.raw(), of, window, cx);
                 }
@@ -2351,6 +2367,7 @@ impl Workspace {
                     .get(&panel.raw())
                     .and_then(|editor| editor.field_handle(cx))
             })
+            .or_else(|| self.theme_field_handle(panel, cx))
             .or_else(|| self.edits.keys_in_reason(panel.raw(), cx));
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
@@ -3042,6 +3059,9 @@ impl Workspace {
             PanelKind::View(ViewKind::PrivacyDashboard) => {
                 Some(ModelSnap::Privacy(self.privacy_snap()))
             }
+            PanelKind::View(ViewKind::ThemeEditor) => {
+                Some(ModelSnap::ThemeEditor(self.theme_editor_snap(cx)))
+            }
             PanelKind::View(_) | PanelKind::Kept(_) => None,
         }
     }
@@ -3292,6 +3312,7 @@ impl Workspace {
                     "Navigation NavigatorDialog"
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
+                PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
@@ -3391,6 +3412,7 @@ impl Workspace {
                             ViewKind::Navigator
                                 | ViewKind::Notifications
                                 | ViewKind::PrivacyDashboard
+                                | ViewKind::ThemeEditor
                         ) | PanelKind::Timeline(..)
                             | PanelKind::Thread(..)
                             | PanelKind::ThreadList(..)
@@ -3408,6 +3430,7 @@ impl Workspace {
                 .min_h_0()
                 .min_w_0()
                 .bg(t.surface)
+                .shows(Token::Surface)
                 .text_color(t.text)
                 // A press anywhere in a panel focuses it, as `ctrl-w` and a
                 // direction do; what is under the pointer then acts.
@@ -3519,6 +3542,9 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::PrivacyDashboard) => {
                     body.child(self.render_privacy(panel))
+                }
+                PanelKind::View(ViewKind::ThemeEditor) => {
+                    body.child(self.render_theme_editor(panel, cx))
                 }
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
                     body.child(self.render_features(panel, cx))
@@ -3956,6 +3982,8 @@ impl Render for Workspace {
         rich_rows::forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
+        self.theme_editor.window = window.viewport_size();
+        self.begin_pointing();
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
         self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(window.rem_size()).into());
         self.settle_drag(cx);
@@ -4042,6 +4070,8 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .bg(t.background)
+            .children(self.hear_pointing(cx))
+            .shows(Token::Background)
             .text_color(t.text)
             .font_family(crate::theme::fonts::interface())
             .emoji_faces()
@@ -4957,6 +4987,7 @@ impl Render for Workspace {
             )
             .map(|root| inbox::on_actions(root, cx))
             .map(|root| privacy::on_actions(root, cx))
+            .map(|root| theme_editor::on_actions(root, cx))
             .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
                 this.mute(a, w, cx);
             }))
@@ -5888,6 +5919,7 @@ impl Render for Workspace {
             .children(self.viewer.clone())
             // Over the viewer, whose elements it labels too.
             .children(self.render_hints(cx))
+            .children(self.render_pointing())
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())

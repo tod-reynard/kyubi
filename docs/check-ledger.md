@@ -6947,3 +6947,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the site is listed, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the accessibility contract and the list of actions with the theme editor, slip
+
+- **Check**: the accessibility contract in the editor's view tests, and
+  `every_kyubi_action_is_documented_buildable_and_reachable`.
+- **Change under test**: the theme editor (D889).
+- **What failed**: while its field had the keys, nothing said which
+  value is being typed. The second slider of a colour could not be
+  reached by key with the `standard` preset, which takes no bare
+  letters, and two actions of the mouse named no keys that do the same.
+- **Cause**: slips. The view is new and had not landed.
+- **Bug**: none.
+- **Follow-up**: the field names its value and a live region says it,
+  `shift-down` and `shift-up` go through the sliders, and the two
+  actions are listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

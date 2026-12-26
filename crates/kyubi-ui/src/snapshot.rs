@@ -706,6 +706,8 @@ pub enum ModelSnap {
     Inbox(crate::workspace::InboxSnap),
     /// The privacy dashboard (D590).
     Privacy(crate::workspace::PrivacySnap),
+    /// The theme editor.
+    ThemeEditor(crate::workspace::ThemeEditorSnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.

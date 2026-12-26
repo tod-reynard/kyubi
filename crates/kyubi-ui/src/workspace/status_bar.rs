@@ -44,6 +44,7 @@ use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::{id_text, id_tip};
+use super::pointing::Shows as _;
 use super::questions::module_action;
 use super::status::{Serial, StatusLine};
 use super::zoom::held_by;
@@ -55,6 +56,7 @@ use crate::assets::{Icon, MONO, icon};
 use crate::settings::SettingsGlobal;
 use crate::theme::{OUTLINE, RADIUS_SMALL, scaled, spaced};
 use crate::views::ViewKind;
+use kyubi_settings::theme::Token;
 
 /// The bar's height.
 const HEIGHT: f32 = 25.;
@@ -564,6 +566,7 @@ impl Workspace {
                 .py(spaced(1.))
                 .rounded(RADIUS_SMALL)
                 .bg(t.accent)
+                .shows(Token::Accent)
                 .text_color(t.on_accent)
                 .font_family(MONO)
                 .font_weight(FontWeight::SEMIBOLD)

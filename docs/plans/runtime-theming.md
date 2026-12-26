@@ -1,7 +1,7 @@
 # Plan: themes
 
 Status: **decided** in outline
-([D880 to D885](../architecture.md#decision-records)), approved by the
+([D880 to D889](../architecture.md#decision-records)), approved by the
 owner on 2026-12-25, and being built in the five steps below. Researched
 2026-12-08 and 2026-12-25. The first version of this plan, with one file
 for one mode, is in this file's history. Tracked in
@@ -163,8 +163,8 @@ on Linux, where a value out of range means that none is set.
 A panel in the right dock beside the live interface, so that each change
 shows at once in the user's own rooms.
 
-- **Pick and mix.** The tabs are Colours, Shape, Text, Icons and Window.
-  Each can take its part from another theme.
+- **Pick and mix.** The tabs are Colours, Shape, Text and Icons, and
+  Window with step 4. Each can take its part from another theme.
 - **Point at a colour.** A click in the interface opens the colour that
   the element is drawn with.
 - **Contrast in place.** A colour that is hard to read says so and
@@ -172,11 +172,12 @@ shows at once in the user's own rooms.
 - **The editor stays readable.** It corrects its own text, so that a bad
   choice can always be taken back.
 - **Saving** a bundled theme writes the user's own copy, which is used
-  in its place. Deleting the copy brings the original back. "Save as
-  new" makes a separate theme.
-- **The file is equal.** "Open the file" shows the theme as text, and
-  Kyubi reads it again when it is saved there. A file with a mistake
-  keeps the last good version on screen and names the line.
+  in its place. Putting the copy aside brings the original back. "Save
+  as a new theme" makes a separate one.
+- **The file is equal.** "Open the folder" shows the theme's files, and
+  Kyubi reads one again when it is saved (with D530; until then "Read
+  your themes again" does it). A file with a mistake keeps the last good
+  version on screen and names the line.
 - **By keyboard and by mouse.** Every control is a named action (D25).
   "Use Kyubi's own theme" always works, whatever is on screen.
 
@@ -233,7 +234,8 @@ notice kept, before it goes in.
    fonts by the name of an installed one. Left: font files that a theme
    brings, which are cleaned in the locked-down process before the
    system reads them ([above](#fonts-from-a-theme)).
-3. **The editor.**
+3. **The editor.** *Built 2026-12-26* (D889,
+   [how it works](../ui-and-keyboard.md#the-theme-editor)).
 4. **See-through windows, accent colour, grain and images.**
 5. **The other themes**, and high-contrast schemes made from the others.
 

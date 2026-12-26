@@ -28,6 +28,7 @@ use kyubi_settings::theme::{
 };
 use serde_json::Value;
 
+use super::draft::Draft;
 use super::{Look, Tokens};
 use crate::assets::Icon;
 
@@ -121,6 +122,8 @@ pub struct Wish<'a> {
     pub from: [Option<&'a str>; 2],
     /// The user's own colours.
     pub custom: Option<&'a AppearanceCustom>,
+    /// What the theme editor changed, over all of them (D889).
+    pub draft: Option<&'a Draft>,
 }
 
 impl<'a> Wish<'a> {
@@ -134,6 +137,16 @@ impl<'a> Wish<'a> {
             theme: appearance.theme.as_str(),
             from: [from.light_colours.theme(), from.dark_colours.theme()],
             custom: Some(custom),
+            draft: None,
+        }
+    }
+
+    /// The same with what the theme editor changed.
+    #[must_use]
+    pub const fn with_draft(self, draft: &'a Draft) -> Self {
+        Self {
+            draft: Some(draft),
+            ..self
         }
     }
 
@@ -143,12 +156,13 @@ impl<'a> Wish<'a> {
             theme: id,
             from: [None; 2],
             custom: None,
+            draft: None,
         }
     }
 }
 
 /// The scheme of a look.
-const fn scheme_of(look: Look) -> SchemeKind {
+pub const fn scheme_of(look: Look) -> SchemeKind {
     use kyubi_core::appearance::ThemeMode::{Dark, Light};
     match (look.mode, look.high_contrast) {
         (Light, false) => SchemeKind::Light,
@@ -268,7 +282,9 @@ impl Library {
             SchemeKind::DarkHighContrast => &c.dark_high_contrast,
         });
         let themes = order.places.iter().filter_map(|at| self.themes.get(*at));
-        let rows: Vec<Vec<Option<Paint<'_>>>> = std::iter::once(row(custom, None))
+        let draft = wish.draft.and_then(|draft| draft.scheme(kind));
+        let rows: Vec<Vec<Option<Paint<'_>>>> = [row(draft, None), row(custom, None)]
+            .into_iter()
             .chain(themes.map(|t| row(t.theme.schemes.get(&kind), Some(&t.theme))))
             .collect();
         let rows: Vec<&[Option<Paint<'_>>]> = rows.iter().map(Vec::as_slice).collect();

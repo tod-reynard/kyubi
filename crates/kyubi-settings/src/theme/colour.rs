@@ -25,6 +25,46 @@ impl From<Rgb> for Colour {
     }
 }
 
+impl Colour {
+    /// The colour of a lightness from 0 to 1, a chroma and a hue in degrees,
+    /// with as much of the chroma as sRGB has there.
+    #[must_use]
+    pub fn from_oklch([lightness, chroma, hue]: [f64; 3]) -> Self {
+        Self(oklch(lightness, chroma, hue))
+    }
+
+    /// Its lightness, chroma and hue in degrees, from 0 up to 360. A grey has
+    /// hue 0.
+    #[must_use]
+    pub fn oklch(self) -> [f64; 3] {
+        let [r, g, b] = self.0.map(|channel| {
+            let c = f64::from(channel) / 255.;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        let mix = |[x, y, z]: [f64; 3], [r, g, b]: [f64; 3]| z.mul_add(b, x.mul_add(r, y * g));
+        // The matrices of `linear_srgb`'s source, the other way.
+        let cones = [
+            [0.412_221_470_8, 0.536_332_536_3, 0.051_445_992_9],
+            [0.211_903_498_2, 0.680_699_545_1, 0.107_396_956_6],
+            [0.088_302_461_9, 0.281_718_837_6, 0.629_978_700_5],
+        ]
+        .map(|row| mix(row, [r, g, b]).cbrt());
+        let lightness = mix([0.210_454_255_3, 0.793_617_785, -0.004_072_046_8], cones);
+        let a = mix([1.977_998_495_1, -2.428_592_205, 0.450_593_709_9], cones);
+        let b = mix([0.025_904_037_1, 0.782_771_766_2, -0.808_675_766], cones);
+        let chroma = a.hypot(b);
+        // What is left of a grey's chroma after rounding has no hue.
+        if chroma < 1e-4 {
+            return [lightness, 0., 0.];
+        }
+        [lightness, chroma, b.atan2(a).to_degrees().rem_euclid(360.)]
+    }
+}
+
 impl fmt::Display for Colour {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [r, g, b] = self.0;

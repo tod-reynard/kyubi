@@ -72,6 +72,7 @@ use crate::palette::fold;
 use crate::settings::SettingsGlobal;
 use crate::workspace::move_in;
 
+pub(crate) mod choices;
 mod render;
 
 pub use render::{Asked, Drawing, TabView, render};
@@ -461,10 +462,10 @@ fn searched(text: &str) -> Vec<u32> {
 }
 
 /// The most values a list shows without a field to find one by typing.
-const SHORT: usize = 12;
+pub(crate) const SHORT: usize = 12;
 
 /// The places in `choices` of those that fit `sought`, the best first (D551).
-fn fitting(choices: &[Choice], sought: &str) -> Vec<usize> {
+pub(crate) fn fitting(choices: &[Choice], sought: &str) -> Vec<usize> {
     let sought = searched(sought);
     if sought.is_empty() {
         return (0..choices.len()).collect();

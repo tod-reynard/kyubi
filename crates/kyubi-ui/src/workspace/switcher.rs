@@ -425,6 +425,7 @@ impl Workspace {
                     | ViewKind::PrivacyDashboard => {
                         self.open_in_preview(kind.facts(), window, cx);
                     }
+                    ViewKind::ThemeEditor => self.open_theme_editor(window, cx),
                     _ => self.open_view(kind, window, cx),
                 }
                 self.reconcile_composers(window, cx);

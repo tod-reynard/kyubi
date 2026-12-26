@@ -38,6 +38,7 @@ use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::nav_style::LatestLine;
 use super::navigator::{NavRow, OpenRoom};
+use super::pointing::Shows as _;
 use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
@@ -47,6 +48,7 @@ use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
 use crate::theme::{Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, row_height, scaled, spaced};
 use crate::views::ViewKind;
+use kyubi_settings::theme::Token;
 
 /// The height of a row of the tree, in design pixels.
 fn high() -> f32 {
@@ -410,7 +412,9 @@ impl Workspace {
             .p(scaled(3.5))
             .rounded(RADIUS_ACCOUNT)
             .debug_selector(|| format!("rail-{p}-{}", i + 1))
-            .when(selected, |d| d.bg(t.surface_raised))
+            .when(selected, |d| {
+                d.bg(t.surface_raised).shows(Token::SurfaceRaised)
+            })
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
             .when(!syncing, |d| d.child(edge))
             .child(
@@ -478,6 +482,7 @@ impl Workspace {
                     .justify_center()
                     .rounded_full()
                     .bg(t.highlight_badge)
+                    .shows(Token::HighlightBadge)
                     .text_color(t.on_accent)
                     .font_family(MONO)
                     .font_weight(FontWeight::SEMIBOLD)
@@ -524,6 +529,7 @@ impl Workspace {
             .items_center()
             .rounded(crate::theme::shape::Corner::Small(4.))
             .bg(t.unread_badge)
+            .shows(Token::UnreadBadge)
             .text_color(t.text)
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(scaled(10.))
@@ -723,7 +729,7 @@ impl Workspace {
                     .id("tile")
                     .p(scaled(2.))
                     .rounded(RADIUS_ACCOUNT)
-                    .when(selected, |d| d.bg(t.selection))
+                    .when(selected, |d| d.bg(t.selection).shows(Token::Selection))
                     .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
                     .debug_selector(|| format!("navtab-{p}-{key}-tile"))
                     .child(face),
@@ -1320,8 +1326,8 @@ impl Workspace {
                 transparent_black()
             })
             .map(|d| match (open_here, selected) {
-                (true, _) => d.bg(t.selection),
-                (false, true) => d.bg(t.hover),
+                (true, _) => d.bg(t.selection).shows(Token::Selection),
+                (false, true) => d.bg(t.hover).shows(Token::Hover),
                 (false, false) => d.hover(|d| d.bg(t.hover)),
             })
             .child(fold)

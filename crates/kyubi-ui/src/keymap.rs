@@ -1790,6 +1790,61 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("[", privacy::PrevFilter, IN),
         ]);
     }
+    // The theme editor (D889).
+    {
+        use crate::workspace::theme_editor_actions as theme;
+        const IN: &str = "ThemeEditor && !Input";
+        const ROWS: &str = "ThemeEditor && !Input && !choosing";
+        const CHOICES: &str = "ThemeEditor && choosing && !Input";
+        const POINTING: &str = "ThemeEditor && pointing && !Input";
+        const TYPED: &str = "ThemeField > Input";
+        const FIND: &str = "ThemeFind > Input";
+        let by = |by| theme::Adjust { by };
+        rows.extend([
+            vim("space o t", theme::Open, WS),
+            bare("j", theme::SelectNext, IN),
+            all("down", theme::SelectNext, IN),
+            bare("k", theme::SelectPrev, IN),
+            all("up", theme::SelectPrev, IN),
+            bare("g g", theme::SelectFirst, IN),
+            all("home", theme::SelectFirst, IN),
+            bare("shift-g", theme::SelectLast, IN),
+            all("end", theme::SelectLast, IN),
+            bare("h", by(-1), ROWS),
+            all("left", by(-1), ROWS),
+            bare("l", by(1), ROWS),
+            all("right", by(1), ROWS),
+            bare("shift-h", by(-10), ROWS),
+            all("shift-left", by(-10), ROWS),
+            bare("shift-l", by(10), ROWS),
+            all("shift-right", by(10), ROWS),
+            bare("s", theme::NextSlider, ROWS),
+            all("shift-down", theme::NextSlider, ROWS),
+            bare("shift-s", theme::PrevSlider, ROWS),
+            all("shift-up", theme::PrevSlider, ROWS),
+            bare("]", theme::NextTab, ROWS),
+            all("pagedown", theme::NextTab, ROWS),
+            bare("[", theme::PrevTab, ROWS),
+            all("pageup", theme::PrevTab, ROWS),
+            all("enter", theme::Edit, ROWS),
+            bare("e", theme::Edit, ROWS),
+            bare("x", theme::Reset, ROWS),
+            all("delete", theme::Reset, ROWS),
+            bare("f", theme::Fix, ROWS),
+            bare("u", theme::UndoAll, ROWS),
+            bare("p", theme::PointAt, ROWS),
+            all("secondary-s", theme::Save, ROWS),
+            all("escape", theme::Cancel, POINTING),
+            all("enter", theme::Apply, CHOICES),
+            all("escape", theme::Cancel, CHOICES),
+            all("enter", theme::Apply, TYPED),
+            all("escape", theme::Cancel, TYPED),
+            all("down", theme::SelectNext, FIND),
+            all("up", theme::SelectPrev, FIND),
+            all("enter", theme::Apply, FIND),
+            all("escape", theme::Cancel, FIND),
+        ]);
+    }
     // Timed mutes, and why something notified (D340, D342), with the
     // dialog of both.
     {

@@ -10154,3 +10154,22 @@ found is answered under I or V, which would have come before it.
   `the_bars_field_covers_nothing_in_a_narrow_window` at 640 pixels, with
   the new button.
 - **Fixed by**: this entry's commit: the shadow is taken off first.
+
+### B910. 2026-12-26, "Use Kyubi's own theme" leaves another theme's fonts
+
+- **Found by**: reading the command while the theme editor was built
+  (D889). It had not landed.
+- **Where**: `kyubi-ui`'s `workspace/commands.rs`, `UseKyubiTheme`,
+  unverified shell.
+- **What goes wrong**: the command clears the settings that take a part
+  from another theme, by a list written by hand. `appearance.from.fonts`
+  came later and was not on it, so the fonts of the other theme stayed.
+- **Since**: the setting (D888), one commit earlier on the same branch.
+- **Would have caught it first**: no list by hand of a settings group's
+  keys: they are taken from the group's own description. A test that
+  sets every setting of a group and runs the command that clears it
+  finds the same.
+- **Regression test**: none of its own; the command goes through
+  `AppearanceFrom::GROUP.metas` now, so a new key is cleared with the
+  others.
+- **Fixed by**: this entry's commit.

@@ -70,6 +70,7 @@ const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
 const PRIVACY: &str = "Privacy";
+const THEME: &str = "Theme";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
@@ -90,6 +91,7 @@ const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_PRIVACY: &str = "PrivacyDashboard";
+const IN_THEME: &str = "ThemeEditor";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
@@ -399,6 +401,62 @@ pub(crate) const ROWS: &[Row] = &[
         "privacy::OpenDashboard",
         "Open the privacy dashboard",
         "security audit exposure findings sessions address",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "theme_editor::Open",
+        "Edit the theme",
+        "editor colours colors fonts icons corners shape appearance",
+    ),
+    each(THEME, IN_THEME, "theme_editor::ShowTab", theme_tabs),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Edit",
+        "Type or choose the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Fix",
+        "Make the selected colour readable",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::PointAt",
+        "Point at a colour in the window",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Reset",
+        "Take back the change of the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::UndoAll",
+        "Take back every change that is not saved",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Save",
+        "Save the changes in your own theme",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::SaveAsNew",
+        "Save the changes as a new theme",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::PutAside",
+        "Put your own copy of the theme aside",
     ),
     each(PRIVACY, IN_PRIVACY, "privacy::Fix", fix_findings),
     one(
@@ -1660,6 +1718,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
+    ("theme_editor::SelectFirst", "Go to the first value"),
     ("source::ScrollToTop", "Go to the top"),
     ("media_viewer::Top", "Go to the top"),
     ("tab_group::FocusDown", "Go to the group below"),
@@ -1924,6 +1983,19 @@ fn fix_findings(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(way, title)| filled(Fix { finding: None, way }, title))
+    .collect()
+}
+
+fn theme_tabs(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::theme_editor_actions::{ShowTab, TabArg};
+    [
+        (TabArg::Colours, "Show the theme's colours"),
+        (TabArg::Shape, "Show the theme's shape"),
+        (TabArg::Text, "Show the theme's fonts"),
+        (TabArg::Icons, "Show the theme's icons"),
+    ]
+    .into_iter()
+    .map(|(tab, title)| filled(ShowTab { tab }, title))
     .collect()
 }
 

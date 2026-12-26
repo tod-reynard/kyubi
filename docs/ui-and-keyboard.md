@@ -1680,6 +1680,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` (built 2026-12-22) | yes; opens the room at the event |
 | Privacy dashboard, titled "Privacy" | `PrivacyDashboard` | none; the accounts of the window's profile | the settings store, the account registry, the room lists, each account's own store of devices, and what its homeserver answered when the user asked ([The privacy dashboard](#the-privacy-dashboard), D590) | `kyubi-ui` (built 2026-12-23) | |
+| Theme editor, titled "Theme" | `ThemeEditor` | none | the themes that were read, the settings store and the draft ([The theme editor](#the-theme-editor), D889) | `kyubi-ui` (built 2026-12-26) | |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 | New tab (the new-tab panel) | `NewTab`, its filter under `Palette mode=new_tab` | none | every account's room list in the window's profile, and the views that open in a tab; what is chosen opens in its place (`open_in_place`, [D112](architecture.md#decision-records)) | `kyubi-ui` | no: it opens nothing elsewhere |
 
@@ -2061,6 +2062,39 @@ comes from `kyubi-matrix`'s `account/exposure.rs` and
 drawn and in no label or snapshot. The findings themselves are the
 core's ([verification.md §126](verification.md#126-the-privacy-audit)).
 
+### The theme editor
+
+The view `ThemeEditor`, titled "Theme"
+([D889](architecture.md#decision-records)). It changes the colours, the
+shape, the fonts and the icons of the theme in use, and stands in the
+right dock beside what it changes. "Edit the theme" in the palette and
+beside the theme in the settings, the new-tab panel and, with Vim keys,
+`space o t` open it.
+
+- **The head** has every theme with four of its colours, "Light", "Dark"
+  and "High contrast", and "Point at a colour". Choosing there is saved
+  at once.
+- **Four tabs** hold the values: Colours, Shape, Text and Icons. The
+  first line of each says which theme the part comes from.
+- **A colour** opens into three sliders, for lightness, colourfulness
+  and hue, and a field for its text. Below stands its lowest contrast
+  and the one it needs. "Fix it" makes it readable with the least change
+  (D883).
+- **Every change is drawn at once** and is in no file. The foot counts
+  the changes and says where saving puts them: in a copy of the user's
+  own for a theme that comes with Kyubi. "Undo all" drops them.
+- **Point at a colour** frames what the pointer is on and names its
+  colour. A click selects that colour and does nothing else. `escape` or
+  the button ends it.
+- **"Put your copy aside"** goes back to the theme that comes with Kyubi
+  and keeps the files in `themes/.aside`.
+
+*Built (2026-12-26)* in `workspace/theme_editor.rs`,
+`theme_editor_view.rs` and `pointing.rs`; what is written is
+`kyubi_settings::theme::save_theme`'s. An element says which colour it
+is drawn in with `.shows(Token::…)` (`pointing.rs`); the large surfaces,
+the rows, marks and badges do, and the rest is found in the list.
+
 ## The keyboard model
 
 ### Decision: focus is the mode
@@ -2301,6 +2335,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-,` | `workspace::OpenSettings`, the window's settings ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `secondary-shift-y`, with Vim keys `space o y` too | open the privacy dashboard, or focus it where it is (`privacy::OpenDashboard`, D590, D598); the chord works in text too | yes |
+| `space o t`, with Vim keys; the palette | open the theme editor in the right dock, or focus it where it is (`theme_editor::Open`, D889) | yes |
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
@@ -2975,6 +3010,26 @@ account as an argument too, for the palette and `kyubi-ctl`.
 | `v` | show or hide the addresses (`privacy::ToggleAddresses`) |
 | `d` | show or hide the dismissed findings (`privacy::ToggleDismissed`) |
 | `]` / `[` | the next or previous severity (`privacy::NextFilter`, `PrevFilter`; `privacy::SetFilter {severity}`, `privacy::ShowAccount {account}`) |
+
+#### ThemeEditor
+
+The theme editor ([The theme editor](#the-theme-editor), D889).
+
+| Keys | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | select the next or previous value (`theme_editor::SelectNext`, `SelectPrev`; `theme_editor::Select {row}`) |
+| `g g` / `shift-g`, `home` / `end` | select the first or last value (`theme_editor::SelectFirst`, `SelectLast`) |
+| `h` / `l`, `left` / `right` | one step down or up: the slider, a number, a switch, or the choice before or after (`theme_editor::Adjust {by}`; `theme_editor::Slide {to, slider}`) |
+| `shift-h` / `shift-l`, `shift-left` / `shift-right` | ten steps |
+| `s` / `shift-s`, `shift-down` / `shift-up` | the next or previous slider of the colour (`theme_editor::NextSlider`, `PrevSlider`) |
+| `]` / `[`, `pagedown` / `pageup` | the next or previous tab (`theme_editor::NextTab`, `PrevTab`; `theme_editor::ShowTab {tab}`) |
+| `enter`, `e` | type the value, or choose it from its list; in the field or list, `enter` takes it and `escape` doesn't (`theme_editor::Edit`, `Apply`, `Cancel`; `theme_editor::Set {row, value}`) |
+| `f` | make the colour readable (`theme_editor::Fix`) |
+| `x`, `delete` | take back the change of the value (`theme_editor::Reset`) |
+| `u` | take back every change that is not saved (`theme_editor::UndoAll`) |
+| `p` | point at a colour in the window; `escape` ends it (`theme_editor::PointAt`) |
+| `secondary-s` | save (`theme_editor::Save`) |
+| none; the palette | save as a new theme, or put the user's own copy aside (`theme_editor::SaveAsNew`, `PutAside`) |
 
 #### RoomList
 
@@ -6692,7 +6747,7 @@ first pair that has too little and how many more there are. The check
 ([verification.md, component 37](verification.md#37-theme-contrast))
 uses an integer table and no floating point. Whether it holds a user's
 theme to the right pairs of tokens is
-[Q177](open-questions.md#for-the-user). The editor will show each
+[Q177](open-questions.md#for-the-user). The theme editor shows each
 finding beside its colour.
 
 **Bundled:** Kyubi, Catppuccin (Latte and Mocha), Gruvbox, Nord and
@@ -6705,6 +6760,7 @@ Solarized set most of their text below 4.5:1.
 | Choose a theme | "Theme: …" in the palette, or `appearance.theme` in the settings, which lists every theme found |
 | Go back to Kyubi's | "Use Kyubi's own theme"; own colours stay |
 | Drop own colours | "Remove your own colours" |
+| Change one and see it at once | "Edit the theme" ([The theme editor](#the-theme-editor)) |
 | Make or change one by hand | "Open the folder of your themes", which also writes `schemas/theme.schema.json` for completion in an editor |
 | See an edit | "Read your themes again" (reading a theme when its file is saved is open in `TODO.md`) |
 

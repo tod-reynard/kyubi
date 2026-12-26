@@ -27,7 +27,7 @@ use serde_json::Value;
 pub use colour::{Colour, ColourError};
 pub use icon::{ThemeIcon, ThemeIcons, read_icon};
 pub use parts::{Given, Part};
-pub use save::{Change, NewTheme, SaveError, changed, free_theme_id, save_theme};
+pub use save::{Change, NewTheme, SaveError, changed, free_theme_id, save_theme, set_aside};
 pub(crate) use schema::THEME_ID;
 pub use schema::theme_schema;
 

@@ -27,6 +27,7 @@ use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
+use super::pointing::Shows as _;
 use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
@@ -38,6 +39,7 @@ use crate::assets::{Icon, icon};
 use crate::scroll::strip;
 use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, shape, spaced};
 use crate::views::ViewKind;
+use kyubi_settings::theme::Token;
 
 /// The height of the window bar.
 const WINDOW_BAR: f32 = 36.;
@@ -114,7 +116,8 @@ impl gpui::RenderOnce for ElsewhereDot {
                     .right(scaled(-2.))
                     .size(scaled(7.))
                     .rounded_full()
-                    .bg(self.tokens.highlight_badge),
+                    .bg(self.tokens.highlight_badge)
+                    .shows(Token::HighlightBadge),
             )
         })
     }
@@ -164,7 +167,7 @@ impl Workspace {
             .justify_center()
             .rounded(RADIUS_CONTROL)
             .text_color(if on { t.text } else { t.text_muted })
-            .when(on, |d| d.bg(t.selection))
+            .when(on, |d| d.bg(t.selection).shows(Token::Selection))
             .when(!on, |d| d.hover(|d| d.bg(t.hover)))
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
     }
@@ -928,6 +931,7 @@ impl Workspace {
                 .map(|d| {
                     if shown {
                         d.bg(t.surface)
+                            .shows(Token::Surface)
                             .text_color(t.text)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(
