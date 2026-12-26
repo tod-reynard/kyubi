@@ -6891,6 +6891,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; run these tests one to a process.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, nobody types in a room the account left, flake
+
+- **Check**: the tests of four crates on a trial merge of the rails with
+  the commit on `ci/landing`, in the cloud container, four at a time.
+- **Change under test**: the rails (D940, D941), which the test does not
+  touch.
+- **What failed**: `readers::nobody_types_in_a_room_the_account_left`,
+  once: "waited for Bob typing" for 30 seconds and got no typing event.
+  Eight runs of eight passed right after.
+- **Cause**: not found. The test queues the typing notice as soon as the
+  timeline is there; a sync that brings it before the actor listens for
+  typing notices would lose it.
+- **Bug**: not known. If that is the cause, the app loses a notice in
+  the same way, until the next one.
+- **Follow-up**: open, for whoever sees it again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, two features take `space n p`, slip
 
 - **Check**: the tests of `kyubi-ui`, `kyubi-matrix`, `kyubi-settings`
