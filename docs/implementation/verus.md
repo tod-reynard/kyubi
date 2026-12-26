@@ -366,6 +366,9 @@ effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
+`RemovalPermit` is one more: it takes the name of an account's device
+away, and its `RemovalRequest`s are the two renames that do it.
+
 **The Rust subset** is
 [Rust subset inside `verus!{}`](../verification.md#rust-subset-inside-verus)
 (**proposed**). The kyubi-specific points:
@@ -1889,10 +1892,10 @@ it, and MX-9, which kind a tag is.
 
 MX-12 and MX-14 of component 125 are on it as well: what a check that
 the user starts may download, whether a download for a look alone may
-start, and what is kept of one that has ended.
-
-Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
-account's settings count as unread.
+start, and what is kept of one that has ended. Component 5 (device
+names) is on it with DN-17 too, and with DN-18 to DN-21, taking a name
+away. Component 129 (sealed settings) is on it too: SD-1 to SD-3, when
+an account's settings count as unread.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.

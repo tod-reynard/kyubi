@@ -890,7 +890,7 @@ message metadata. Names and shapes are safe to read, values are not.
 Separating the two lets an agent work alone on most problems and ask
 before it reads anything private.
 
-### D23. Nothing on the wire names kyubi (accepted; the key exchange amended by D720 on 2026-12-23)
+### D23. Nothing on the wire names kyubi (accepted; the key exchange amended by D720 on 2026-12-23, the empty device name by D545 on 2026-12-26)
 
 Supersedes D7. The owner chose, on 2026-11-29, to be as
 unfingerprintable as possible (Q69): anything that names kyubi to a
@@ -912,7 +912,7 @@ matrix-rust-sdk clients wherever the protocol allows.
   set only when the user types one, after the spec's warning that device
   names are public. The verified generator remains for users who want a
   neutral one. Kyubi never sends an empty name, which would itself be
-  distinctive.
+  distinctive. (Since 2026-12-26 the user may ask for one: D545.)
 - **OAuth client metadata.** Dynamic registration necessarily describes
   the client to the authorization server. Kyubi sends the minimum the
   server accepts. It never sends a `logo_uri`, and sends a `policy_uri`
@@ -11941,6 +11941,60 @@ one after the other (**proposed**).
   D543.
 - **Only in the account manager** and, while it has the focus, in the
   palette (D540).
+
+### D545. The user may take a device's name away (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-26: they cleared the name of a device
+in the rename dialog and were refused with "the name is empty", though
+kyubi gives its own devices no name. It amends D23, which never sent an
+empty name. Kyubi still sends none by itself.
+
+What servers do, tried live on 2026-12-26 with Synapse 1.167.1 and
+tuwunel 2.1.0: `PUT /devices/{deviceId}` with no `display_name`, or with
+`null`, leaves the name as it was, as the
+[spec](https://spec.matrix.org/v1.19/client-server-api/#put_matrixclientv3devicesdeviceid)
+says. With `""` the old name is gone and an empty one is kept: the
+device list and the key queries of other users of that server then hold
+`"device_display_name": ""`, where a device that never had a name has no
+such field. Read in the source the same day and not tried: Synapse
+leaves an empty name out of what it tells other servers
+([`devices.py`](https://github.com/element-hq/synapse/blob/develop/synapse/storage/databases/main/devices.py));
+continuwuity, against the spec, drops the name when the request holds
+none
+([`device.rs`](https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/src/api/client/device.rs));
+and an authorization server (MAS) gives a device its name when it logs
+in and does not put it back later.
+
+- **Only on purpose.** The rename dialog's button "Remove the name", and
+  "Rename" with nothing in the field, ask first, past the warning that
+  names are public. The question says that the homeserver will probably
+  keep a blank name, which people on it can tell from no name, and that
+  only signing in again gives the device none. Only the answer to that
+  question sends anything.
+- **No name where the server has a way to it.** Kyubi reads the device,
+  and sends nothing if it has no name, or an empty one (**proposed**: on
+  a server like continuwuity a request would turn the empty one into
+  none). A name of white space alone is a name, and is taken away like
+  any other. Else it sends a rename without a name, reads again, and
+  only if the name still stands sends the empty one, and reads a last
+  time. It then says which it is: no name, a blank one, or the old one
+  still there. Each request goes out once at most. The first request is
+  for servers like continuwuity (**proposed**; one request more on the
+  others). So the empty name is sent only when the server answered that
+  first request, by doing it or by refusing it. One that was lost on the
+  way, or that the server or a proxy before it could not take just then,
+  says nothing of what the server would do: kyubi then says that the
+  name still stands, and the user can try again.
+- **The rest stays refused.** A name of white space alone would look
+  like none and still be one. The refusal says to leave the field empty
+  instead (**proposed**).
+- **The core decides** all of it (component 5, DN-18 to DN-21), and
+  since this change also what it had proved and nothing asked: whether a
+  typed name is sent (DN-9 to DN-17).
+
+Reason: a blank name tells other people less than an old one, such as a
+computer's name, and the user is the one to weigh that against standing
+out. A refusal without a way on left them with neither.
 
 ### D550. The palette finds commands by words, and lists scattered letters only when no word fits (accepted as a feature; the choices listed as proposed are proposed)
 

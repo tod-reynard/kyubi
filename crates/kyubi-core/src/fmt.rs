@@ -3892,7 +3892,7 @@ impl fmt::Debug for crate::device_name::Verdict {
     }
 }
 
-// A typed name (DN-9 to DN-16): a flag names a position of the avoid list,
+// A typed name (DN-9 to DN-18): a flag names a position of the avoid list,
 // an ask and a permit print the length of their name, never the name, and
 // none prints the account.
 impl fmt::Debug for crate::device_name::NameRefusal {
@@ -3931,6 +3931,8 @@ impl fmt::Debug for crate::device_name::DialogStage {
             Self::Naming => f.write_str("Naming"),
             Self::Flagged(entry) => f.debug_tuple("Flagged").field(entry).finish(),
             Self::Sending => f.write_str("Sending"),
+            Self::Question => f.write_str("Question"),
+            Self::Removing => f.write_str("Removing"),
         }
     }
 }
@@ -3948,6 +3950,69 @@ impl fmt::Debug for crate::device_name::NamePermit {
         f.debug_struct("NamePermit")
             .field("name_len", &self.name().len())
             .finish()
+    }
+}
+
+// Taking a name away (DN-19 to DN-21). No name enters these types: they say
+// whether one was found. An ask and a permit print no account.
+debug_variants!(crate::device_name::NameFound {
+    Absent,
+    Empty,
+    Named,
+});
+debug_variants!(crate::device_name::RequestEnd {
+    Answered,
+    Unanswered,
+});
+
+impl fmt::Debug for crate::device_name::RemovalOutcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoName { already } => f.debug_struct("NoName").field("already", already).finish(),
+            Self::EmptyName { already } => f
+                .debug_struct("EmptyName")
+                .field("already", already)
+                .finish(),
+            Self::StillNamed => f.write_str("StillNamed"),
+            Self::NotSent => f.write_str("NotSent"),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::device_name::RemovalAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemovalAsk").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::RemovalPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemovalPermit").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::RemovalRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemovalRead").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::device_name::RemovalRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemovalRequest")
+            .field("empty", &self.display_name().is_some())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::device_name::RemovalStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(read) => f.debug_tuple("Read").field(read).finish(),
+            Self::Send(request) => f.debug_tuple("Send").field(request).finish(),
+            Self::End(outcome) => f.debug_tuple("End").field(outcome).finish(),
+        }
     }
 }
 
