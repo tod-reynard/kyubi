@@ -39,9 +39,15 @@ pub enum Purpose {
     ThreadMemory,
     /// The account's drafts, another such custom value (D412).
     Drafts,
+    /// How often the account sent each reaction, another such custom value
+    /// (D516).
+    ReactionUses,
     /// The timed mutes of the account and its rooms (D340), a custom value
     /// in the account's SDK state store, under the account's store key.
     Mutes,
+    /// The rooms the account was put out of (D438), another such custom
+    /// value.
+    PutOut,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
     /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
@@ -58,7 +64,9 @@ impl Purpose {
             Self::Session => b"kyubi session.enc v1",
             Self::ThreadMemory => b"kyubi thread memory v1",
             Self::Drafts => b"kyubi drafts v1",
+            Self::ReactionUses => b"kyubi reaction uses v1",
             Self::Mutes => b"kyubi mutes v1",
+            Self::PutOut => b"kyubi put out v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
             Self::AccountSettings(acct) => {
                 return format!("kyubi settings.enc v1 {acct}").into_bytes().into();

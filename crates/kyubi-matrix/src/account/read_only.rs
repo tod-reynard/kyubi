@@ -28,6 +28,7 @@ use super::broadcast::{BroadcastCommand, BroadcastError, BroadcastRoom, Broadcas
 use super::crypto::CryptoError;
 use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
+use super::knocking::{KnockCommand, KnockError};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
@@ -162,7 +163,10 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::CreateRoom(_) | Command::Members(MembersCommand::StartChat { .. }) => {
             Asks::Account(Act::NewRoom)
         }
-        Command::Join { .. } | Command::JoinChild { .. } => Asks::Account(Act::Join),
+        Command::Join { .. }
+        | Command::JoinChild { .. }
+        | Command::Rejoin { .. }
+        | Command::Knock(KnockCommand::Ask { .. }) => Asks::Account(Act::Join),
         Command::LeaveSpace { .. } => Asks::Account(Act::Leave),
         Command::ChangeMembership(change) => Asks::Account(match change.ask {
             MembershipAsk::Accept => Act::Join,
@@ -181,10 +185,17 @@ fn asks(command: &Command) -> Asks<'_> {
         // thread and for rooms that are marked read. Where a message is,
         // is read from the account's own store.
         Command::Links(
-            LinkCommand::Open { .. } | LinkCommand::Permalink { .. } | LinkCommand::Locate { .. },
+            LinkCommand::Open { .. }
+            | LinkCommand::Join { .. }
+            | LinkCommand::Permalink { .. }
+            | LinkCommand::Locate { .. }
+            | LinkCommand::Replied { .. },
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
+        // Reads older events and sends nothing.
+        | Command::LookFurther(_)
+        | Command::Reach(_)
         // The account's own data, keys and session: nothing in a room.
         // Others can look up a device's name and keys, and D350 leaves
         // both to the user.
@@ -210,7 +221,10 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ViewText { .. }
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
+        | Command::OlderPhotos(_)
+        | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
+        | Command::HeldImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }
@@ -239,6 +253,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::SpaceEditor { .. }
         | Command::SpaceParentEditor { .. }
         | Command::ReadInvitation { .. }
+        | Command::Knock(KnockCommand::Look { .. })
         | Command::Polls(PollCommand::Room { .. })
         | Command::Threads(
             ThreadCommand::Find { .. }
@@ -248,6 +263,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | ThreadCommand::RoomActive { .. }
             | ThreadCommand::Open { .. }
             | ThreadCommand::Close { .. }
+            | ThreadCommand::Page { .. }
             | ThreadCommand::OpenList { .. }
             | ThreadCommand::Paginate { .. }
             | ThreadCommand::CloseList { .. }
@@ -263,7 +279,11 @@ fn asks(command: &Command) -> Asks<'_> {
             | PersonCommand::Close { .. }
             | PersonCommand::Look { .. }
             | PersonCommand::LookAsk { .. }
-            | PersonCommand::EndLook { .. },
+            | PersonCommand::EndLook { .. }
+            // The user's own trust, on this computer alone.
+            | PersonCommand::Block { .. }
+            | PersonCommand::BlockTurn { .. }
+            | PersonCommand::EndBlock { .. },
         )
         | Command::Search(
             SearchCommand::Open { .. }
@@ -285,12 +305,19 @@ fn asks(command: &Command) -> Asks<'_> {
             | ModerationCommand::Follow { .. }
             | ModerationCommand::Unfollow { .. },
         )
+        // What the user has seen of it is kept on this machine.
+        | Command::PutOutSeen(_)
         // A mute is kept on this machine; the other two only read.
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
         )
-        // The rooms a message could go to, and which of them ask first.
-        | Command::Broadcast(BroadcastCommand::Rooms { .. } | BroadcastCommand::Quiet { .. })
+        // The rooms a message could go to, which of them ask first, and
+        // whom it mentions.
+        | Command::Broadcast(
+            BroadcastCommand::Rooms { .. }
+            | BroadcastCommand::Quiet { .. }
+            | BroadcastCommand::Carry { .. },
+        )
         | Command::Focus(_)
         | Command::Members(
             MembersCommand::Open { .. }
@@ -307,6 +334,8 @@ fn asks(command: &Command) -> Asks<'_> {
             | DraftCommand::Settle { .. }
             | DraftCommand::FindReply { .. },
         )
+        // How often each reaction was sent is kept here too (D516).
+        | Command::LookAtReactionUses
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
         | Command::Shutdown
@@ -384,6 +413,13 @@ impl ReadOnly {
             let values = lookups.ask(account, &inputs, &keys).await;
             listed.read_only = act_check(Act::Message, read(values)) != ActAnswer::Allowed;
         }
+    }
+
+    /// Whether the user keeps `room` read-only, so that nobody's request to
+    /// join can be answered there. A setting that could not be read counts
+    /// as the core answers it.
+    pub(super) async fn holds(&self, room: &Room) -> bool {
+        self.in_room(Act::Invite, room, LookupFor::Room).await != ActAnswer::Allowed
     }
 
     /// Refuses `act` where it has no room, as the core answers.
@@ -561,6 +597,9 @@ fn refuse(command: Command, why: HeldBack) {
             done.send(Err(SpaceEditError::HeldBack(why))).is_ok()
         }
         Command::CreateRoom(command) => command.done.send(Err(CreateError::HeldBack(why))).is_ok(),
+        Command::Knock(KnockCommand::Ask { done, .. }) => {
+            done.send(Err(KnockError::HeldBack(why))).is_ok()
+        }
         Command::Members(MembersCommand::StartChat { done, .. }) => {
             done.send(Err(ChatError::HeldBack(why))).is_ok()
         }

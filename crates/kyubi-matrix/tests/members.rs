@@ -385,7 +385,8 @@ async fn an_open_list_follows_a_member_who_joins() {
             ),
         )
         .await;
-    let quiet = tokio::time::timeout(Duration::from_millis(500), received.recv()).await;
+    // Longer than a followed list waits after a change (`SETTLE`).
+    let quiet = tokio::time::timeout(Duration::from_millis(1500), received.recv()).await;
     assert!(
         !matches!(quiet, Ok(Some(AccountEvent::Members(_)))),
         "a closed list is not sent again"

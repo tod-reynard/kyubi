@@ -20,7 +20,8 @@
 //!   refused request waits as told and then asks for a new turn.
 //!
 //! The accounts a person view looks through take their turns here too (D442,
-//! `shared_rooms.rs`).
+//! `shared_rooms.rs`), and those that ask for a device to block it (D444,
+//! `device_blocks.rs`).
 //!
 //! A request whose watch is gone when its turn comes (the timeline closed,
 //! or built again) is dropped.
@@ -102,6 +103,7 @@ impl Workspace {
     /// once and noted, so that the other accounts' keep their distance.
     pub(super) fn ask_at_press(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
         let Some(name) = self.turn_name(ask.account()) else {
+            self.reader_unasked(&ask, cx);
             ask.fail();
             return;
         };
@@ -135,8 +137,20 @@ impl Workspace {
                 }
                 self.person_turn(account, whom, cause, cx);
             }
+            Ask::Thread {
+                account,
+                room,
+                thread,
+                watch,
+            } => self.paginate_thread((account, room, thread), watch, cx),
             Ask::Quotes { account, .. } => self.quotes_turn(account, cx),
             Ask::Pressed { account, quote } => self.quote_pressed(account, quote, cx),
+            Ask::Block {
+                account,
+                of,
+                id,
+                parts,
+            } => self.block_turn(account, (*of, id), &parts, cx),
         }
     }
 
@@ -148,10 +162,12 @@ impl Workspace {
         let now = cx.background_executor().now();
         for ask in asks {
             let Some(name) = self.turn_name(ask.account()) else {
+                self.reader_unasked(&ask, cx);
                 ask.fail();
                 continue;
             };
             let Ok(seed) = (self.page_turns.seed)() else {
+                self.reader_unasked(&ask, cx);
                 ask.fail();
                 self.status = Some(StatusLine::failed(
                     "No randomness to space the accounts' requests for older messages",

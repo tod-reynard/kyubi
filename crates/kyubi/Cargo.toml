@@ -5,6 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
+# `cargo run` at the root starts the app; kyubi-decoder has programs too.
+default-run = "kyubi"
 description = "Kyubi, a Matrix client for mouse and keyboard alike: the application binary"
 
 [lints]
@@ -42,6 +44,7 @@ gpui_tokio.workspace = true
 jiff.workspace = true
 kyubi-automation = { workspace = true, optional = true }
 kyubi-core.workspace = true
+kyubi-decoder.workspace = true
 kyubi-feature-api.workspace = true
 kyubi-feature-broadcast = { workspace = true, optional = true }
 kyubi-feature-pins = { workspace = true, optional = true }
@@ -67,7 +70,8 @@ zeroize.workspace = true
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 ashpd.workspace = true
 futures-util.workspace = true
-# logind, for the screen's lock and sleep (D636).
+# logind, for the screen's lock and sleep (D636), and the signal that gives
+# the taskbar's icon its badge (D832).
 zbus.workspace = true
 
 [build-dependencies]

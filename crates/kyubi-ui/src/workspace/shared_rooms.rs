@@ -55,7 +55,7 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 /// The side of an account's badge, in design pixels.
 const BADGE: f32 = 18.;
 /// How many badges stand in a line; the others are counted.
-const BADGES: usize = 5;
+pub(super) const BADGES: usize = 5;
 /// What a room is called that has no name.
 const UNNAMED_ROOM: &str = "A room without a name";
 
@@ -120,6 +120,8 @@ pub(super) struct SharedWith {
     pub spaces: Vec<Shared>,
     /// The account the devices' names came through.
     names: Option<usize>,
+    /// Which accounts are in which rooms, as the core is told of it.
+    pub entries: Vec<In>,
 }
 
 /// One act of the user, for which other accounts take turns.
@@ -200,7 +202,8 @@ impl ThroughUi {
         number
     }
 
-    fn seen(&self, account: usize, who: &PersonRef) -> Option<&Seen> {
+    /// What `account` knows of a person, once it said.
+    pub(super) fn seen(&self, account: usize, who: &PersonRef) -> Option<&Seen> {
         self.looks.get(&(account, who.clone()))?.as_deref()
     }
 }
@@ -212,7 +215,7 @@ fn unnamed(details: &PersonDetails) -> bool {
 
 impl Workspace {
     /// The accounts of the profile, as the core is told of them.
-    fn locals(&self, who: &PersonRef) -> Vec<Local> {
+    pub(super) fn locals(&self, who: &PersonRef) -> Vec<Local> {
         self.accounts
             .iter()
             .enumerate()
@@ -364,7 +367,7 @@ impl Workspace {
         // Names that came stay when their account goes offline.
         let gives = |account: &usize| {
             let seen = self.through.seen(*account, &details.who);
-            seen.is_some_and(|seen| !seen.names.is_empty())
+            seen.is_some_and(|seen| !seen.names.called.is_empty())
                 && locals.get(*account).is_some_and(|local| !local.gone)
         };
         let before = self.through.shared.get(&whom).and_then(|with| with.names);
@@ -411,6 +414,7 @@ impl Workspace {
         for list in [&mut with.rooms, &mut with.spaces] {
             list.sort_by_cached_key(|shared| (shared.name().to_lowercase(), shared.number));
         }
+        with.entries = entries;
         self.through.shared.insert(whom, with);
         self.data_revision += 1;
     }
@@ -502,15 +506,29 @@ impl Workspace {
         let _stopped = self.tell_person(account, PersonCommand::LookAsk { who, cause, turn });
     }
 
+    /// Whom account `index` is looked through for.
+    pub(super) fn looked_at_through(&self, index: usize) -> Vec<PersonRef> {
+        let looks = self.through.looks.keys();
+        let through = looks.filter(|(account, _)| *account == index);
+        through.map(|(_, who)| who.clone()).collect()
+    }
+
     /// Whether the profile has more than one account, so that it says which
     /// one something is about.
     pub(super) fn several_accounts(&self) -> bool {
         self.live_accounts().len() > 1
     }
 
-    /// How far asking for the shared rooms got, over all the accounts looked
-    /// through, in words; none where there is nothing to say.
-    pub(super) fn shared_note(&self, whom: Whom, details: &PersonDetails) -> Option<String> {
+    /// Whether the user had anybody asked for the rooms shared with `whom`.
+    pub(super) fn shared_asked(&self, whom: Whom, details: &PersonDetails) -> bool {
+        let acts = self.through.acts.get(&whom);
+        details.mutual_asked != Asked::No || acts.is_some_and(|acts| acts.asked.is_some())
+    }
+
+    /// Why there may be more shared rooms than those listed, over all the
+    /// accounts looked through, in words: one is asking, one could not ask,
+    /// or one has not said what its store has.
+    pub(super) fn shared_may_miss(&self, whom: Whom, details: &PersonDetails) -> Option<String> {
         let through = self.looked_through(whom, details);
         let seen: Vec<&Seen> = through
             .rooms
@@ -533,38 +551,56 @@ impl Workspace {
             .filter_map(|account| self.accounts.get(*account))
             .filter(|model| model.state != AccountState::Syncing)
             .count();
-        let none = self
-            .shared_with(whom)
-            .is_none_or(|with| with.rooms.is_empty() && with.spaces.is_empty());
-        let alone = through.rooms.is_empty();
-        let text = if waits || says(Asked::Running) {
-            "Asking for rooms this device has not read".to_owned()
+        // A paused account does not run, and says nothing of its store.
+        let unread = through.rooms.len() - seen.len();
+        let of_yours = |count: usize, one: &str, many: &str| {
+            if count == 1 {
+                format!("One of your accounts {one}")
+            } else {
+                format!("{count} of your accounts {many}")
+            }
+        };
+        if waits || says(Asked::Running) {
+            Some("Asking for rooms this device has not read".to_owned())
         } else if stuck || says(Asked::Failed) {
-            if alone {
+            Some(if through.rooms.is_empty() {
                 "The homeserver did not say which others there are".to_owned()
             } else {
                 "Not every homeserver said which others there are".to_owned()
-            }
+            })
         } else if offline > 0 && act.is_some() {
-            let whose = if offline == 1 {
-                "One of your accounts is".to_owned()
+            let whose = of_yours(offline, "is", "are");
+            Some(format!("{whose} offline, so there may be more"))
+        } else if unread > 0 {
+            let whose = of_yours(unread, "has", "have");
+            Some(format!("{whose} not been read, so there may be more"))
+        } else {
+            None
+        }
+    }
+
+    /// How far asking for the shared rooms got, or that there is none, in
+    /// words; none where there is nothing to say.
+    pub(super) fn shared_note(&self, whom: Whom, details: &PersonDetails) -> Option<String> {
+        if let Some(why) = self.shared_may_miss(whom, details) {
+            return Some(why);
+        }
+        let none = self
+            .shared_with(whom)
+            .is_none_or(|with| with.rooms.is_empty() && with.spaces.is_empty());
+        let text = if none {
+            if self.looked_through(whom, details).rooms.is_empty() {
+                "No room that this account knows of"
             } else {
-                format!("{offline} of your accounts are")
-            };
-            format!("{whose} offline, so there may be more")
-        } else if none {
-            if alone {
-                "No room that this account knows of".to_owned()
-            } else {
-                "No room that your accounts know of".to_owned()
+                "No room that your accounts know of"
             }
         } else if details.mutual_asked == Asked::No {
             // A restored view shows what the stores have read so far (D441).
-            "Those this device has read; there may be more".to_owned()
+            "Those this device has read; there may be more"
         } else {
             return None;
         };
-        Some(text)
+        Some(text.to_owned())
     }
 
     /// The name of a device of `whom`: the one the view's account has, or else
@@ -579,6 +615,7 @@ impl Workspace {
         let account = self.shared_with(whom)?.names?;
         let seen = self.through.seen(account, &details.who)?;
         seen.names
+            .called
             .get(&device.id)
             .map(|name| (one_line(name), true))
     }
@@ -749,26 +786,32 @@ impl Workspace {
                     .tooltip(self.key_tip_for(Words::say(role.exact), Some(p), |_| Vec::new()))
                     .child(role.short)
             }))
-            .children(
-                several.then(|| self.shared_badges(&id, (view, p), shared, as_account, &open)),
-            )
+            .children(several.then(|| {
+                let mark = format!("{view}-{p}-room-{number}");
+                self.account_badges((p, mark), &id, &shared.accounts(), as_account, |account| {
+                    open(Some(account))
+                })
+            }))
             .into_any_element()
     }
 
-    /// The badges of the accounts in a shared room, each of which opens it as
-    /// that account. The one a press on the room takes is outlined.
-    fn shared_badges(
+    /// The badges of `accounts`, each of which has or knows what a row of
+    /// panel `p` is about and opens it as that account, by the action `open`
+    /// gives for its position. The one a press on the row takes, `as_account`,
+    /// is outlined. `id` is the row's accessibility ID, and `mark` begins the
+    /// badges' element IDs.
+    pub(super) fn account_badges(
         &self,
+        (p, mark): (u64, String),
         id: &str,
-        (view, p): (&str, u64),
-        shared: &Shared,
+        accounts: &[usize],
         as_account: usize,
-        open: &impl Fn(Option<usize>) -> Box<dyn Action>,
+        open: impl Fn(usize) -> Box<dyn Action>,
     ) -> gpui::Div {
         let t = &self.tokens;
-        let more = shared.ways.len().saturating_sub(BADGES);
+        let more = accounts.len().saturating_sub(BADGES);
         // The account it opens as is never among those only counted.
-        let mut drawn: Vec<usize> = shared.accounts().into_iter().take(BADGES).collect();
+        let mut drawn: Vec<usize> = accounts.iter().copied().take(BADGES).collect();
         if !drawn.contains(&as_account)
             && let Some(last) = drawn.last_mut()
         {
@@ -784,8 +827,8 @@ impl Workspace {
                 let model = self.accounts.get(account)?;
                 let words = Text::new(|reader| format!("Open as {}", model.name(reader)));
                 let ids: Vec<&str> = model.drawn_id().into_iter().collect();
-                let mark = format!("{view}-{p}-room-{}-as-{}", shared.number, account + 1);
-                let action = open(Some(account + 1));
+                let mark = format!("{mark}-as-{}", account + 1);
+                let action = open(account + 1);
                 let press = crate::a11y::click_handler(Some(p), action.boxed_clone());
                 Some(
                     div()
@@ -816,7 +859,9 @@ impl Workspace {
                             gpui::transparent_black()
                         })
                         .hover(|d| d.border_color(t.text_muted))
-                        .child(self.account_avatar(account, BADGE, Element::TabAccountAvatar)),
+                        // One that is not here yet is not asked for: the row
+                        // may stand for what the user looked for (D892).
+                        .child(self.held_account_avatar(account, BADGE, Element::TabAccountAvatar)),
                 )
             }))
             .children((more > 0).then(|| {

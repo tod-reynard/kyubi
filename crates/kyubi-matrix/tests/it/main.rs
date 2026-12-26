@@ -33,6 +33,8 @@ mod cross_verify;
 mod custom_reactions;
 #[path = "../databases.rs"]
 mod databases;
+#[path = "../device_block.rs"]
+mod device_block;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]
@@ -57,6 +59,8 @@ mod filter;
 mod focused;
 #[path = "../held_by.rs"]
 mod held_by;
+#[path = "../identity_reset_props.rs"]
+mod identity_reset_props;
 #[path = "../image_packs.rs"]
 mod image_packs;
 #[path = "../latest_names.rs"]
@@ -65,6 +69,10 @@ mod latest_names;
 mod links;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../long_messages.rs"]
+mod long_messages;
+#[path = "../looks.rs"]
+mod looks;
 #[path = "../mark_read.rs"]
 mod mark_read;
 #[path = "../matrix_to.rs"]
@@ -79,6 +87,8 @@ mod media_on_disk;
 mod members;
 #[path = "../membership.rs"]
 mod membership;
+#[path = "../membership_props.rs"]
+mod membership_props;
 #[path = "../message_edits.rs"]
 mod message_edits;
 #[path = "../message_search_rules.rs"]
@@ -89,12 +99,16 @@ mod message_text;
 mod mock_server;
 #[path = "../moderation.rs"]
 mod moderation;
+#[path = "../moderation_props.rs"]
+mod moderation_props;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../passphrase_props.rs"]
+mod passphrase_props;
 #[path = "../pausing.rs"]
 mod pausing;
 #[path = "../permalink.rs"]
@@ -119,6 +133,8 @@ mod pool_own_answer;
 mod preview_rules;
 #[path = "../previews.rs"]
 mod previews;
+#[path = "../put_out.rs"]
+mod put_out;
 #[path = "../quiet.rs"]
 mod quiet;
 #[path = "../quotes.rs"]
@@ -177,6 +193,8 @@ mod timeline;
 mod timeline_list;
 #[path = "../typed_name.rs"]
 mod typed_name;
+#[path = "../unread.rs"]
+mod unread;
 #[path = "../uri_differential.rs"]
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]

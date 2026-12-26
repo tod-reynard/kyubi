@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     App, AppContext as _, BorrowAppContext as _, Context, Entity, FocusHandle, Global,
     InteractiveElement as _, IntoElement, MouseDownEvent, MouseMoveEvent, ParentElement as _,
-    QuitMode, Render, ScrollEvent, SharedString, Styled as _, Window, canvas, div,
+    QuitMode, Render, ScrollEvent, SharedString, Styled as _, Subscription, Window, canvas, div,
 };
 use kyubi_core::connect_when::apart::{AskStep, Connections};
 use kyubi_core::egress::NetworkPolicy;
@@ -37,6 +37,7 @@ use kyubi_core::profiles::{
     self, Exit, Launch, MoveStep, Phase, ProfileDraw, Profiles, Start, UnloadStep, Wanted,
 };
 use kyubi_core::settings::DEFAULT_PROFILE;
+use kyubi_core::taskbar::ProfileUnread;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::manager::{ClientSettings, Listing, RestoreInputs, Seeds, WindowsRead};
 use kyubi_matrix::storage::AcctId;
@@ -53,6 +54,7 @@ use crate::at_rest::actions as passphrase;
 use crate::at_rest::{Again, IdleWatch};
 use crate::capture;
 use crate::settings::SettingsGlobal;
+use crate::taskbar;
 use crate::theme::scaled;
 use crate::workspace::{LastShown, Seat, Windows, Workspace};
 
@@ -317,6 +319,13 @@ pub struct Stage {
     names: Names,
     /// The workspace of each profile that is active or stopping.
     seats: BTreeMap<u32, Entity<Workspace>>,
+    /// Counts again when a workspace of [`Self::seats`] changes.
+    counting: BTreeMap<u32, Subscription>,
+    /// Counts again when the settings change, and tells the taskbar when the
+    /// window becomes the active one.
+    _watching: [Subscription; 2],
+    /// The window's title, once it was set.
+    title: Option<String>,
     resting: Entity<Workspace>,
     /// The windows' file as this process holds it, shared by every
     /// workspace.
@@ -400,11 +409,29 @@ impl Stage {
             this.watch_idle(window, cx);
         })
         .detach();
+        taskbar::active(window.is_window_active(), cx);
+        let shown_in = own.window_id();
+        // Not the stage's to drop: it may go before its window is told gone.
+        cx.on_window_closed(move |cx, closed| {
+            if closed == shown_in {
+                taskbar::closed(cx);
+            }
+        })
+        .detach();
+        let watching = [
+            cx.observe_global_in::<SettingsGlobal>(window, Self::count_unread),
+            cx.observe_window_activation(window, |_, window, cx| {
+                taskbar::active(window.is_window_active(), cx);
+            }),
+        ];
         let mut this = Self {
             connections: Connections::new(apart::groups(&names, cx)),
             apart: apart::Apart::default(),
             names,
             seats: BTreeMap::new(),
+            counting: BTreeMap::new(),
+            _watching: watching,
+            title: None,
             resting,
             windows,
             read,
@@ -426,7 +453,48 @@ impl Stage {
             .detach();
         this.ask(Asking::Which, window, cx);
         this.watch_idle(window, cx);
+        this.count_unread(window, cx);
         this
+    }
+
+    /// Gives profile `p` its workspace, whose unread messages count from now
+    /// on.
+    fn seat(
+        &mut self,
+        p: ProfileRef,
+        workspace: &Entity<Workspace>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let counting = cx.observe_in(workspace, window, |this, _, window, cx| {
+            this.count_unread(window, cx);
+        });
+        self.counting.insert(p.raw(), counting);
+        self.seats.insert(p.raw(), workspace.clone());
+    }
+
+    /// Counts the unread messages that notify in every profile whose
+    /// accounts run, for the taskbar's icon and the window's title (D830).
+    /// The title is set here and not when a frame is drawn: a minimized
+    /// window draws none.
+    fn count_unread(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let shown = self.table().shown();
+        let profiles: Vec<ProfileUnread> = self
+            .table()
+            .active()
+            .into_iter()
+            .filter_map(|p| {
+                Some(ProfileUnread {
+                    shown: shown == Some(p),
+                    total: self.seats.get(&p.raw())?.read(cx).unread_total(),
+                })
+            })
+            .collect();
+        let title = taskbar::title(taskbar::count(&profiles, window, cx));
+        if self.title.as_deref() != Some(title.as_str()) {
+            window.set_window_title(&title);
+            self.title = Some(title);
+        }
     }
 
     /// A stage around `workspace`, the default profile's, for the tests of
@@ -441,7 +509,7 @@ impl Stage {
             stage.switcher = None;
             let default = ProfileRef::new(0);
             let _started = stage.connections.connect_now(default);
-            stage.seats.insert(default.raw(), workspace.clone());
+            stage.seat(default, workspace, window, cx);
             stage
         })
     }
@@ -800,7 +868,7 @@ impl Stage {
             windows: Rc::clone(&self.windows),
         };
         let workspace = cx.new(|cx| Workspace::seated(seat, window, cx));
-        self.seats.insert(p.raw(), workspace.clone());
+        self.seat(p, &workspace, window, cx);
         if let Some(leaving) = leaving {
             self.change(leaving, window, cx);
         }
@@ -923,7 +991,6 @@ impl Stage {
     }
 
     /// Whether the window is hidden from capture for a switch.
-    #[cfg(test)]
     pub(crate) const fn hides(&self) -> bool {
         self.hidden_since.is_some()
     }
@@ -1007,6 +1074,7 @@ impl Stage {
         if shown_changes {
             self.change(&leaving, window, cx);
         }
+        self.count_unread(window, cx);
         let accounts = workspace.update(cx, Workspace::retire);
         let ended = if let Some(manager) = cx.try_global::<AccountsGlobal>() {
             manager
@@ -1034,6 +1102,7 @@ impl Stage {
         if !self.connections.stopped(p, now) {
             return;
         }
+        self.counting.remove(&p.raw());
         if let Some(workspace) = self.seats.remove(&p.raw()) {
             let ws = workspace.read(cx);
             self.gone.revision += ws.revision();
@@ -1428,7 +1497,10 @@ impl Stage {
         shown.update(cx, |ws, cx| ws.see_window(window, cx));
         let mut saves = Vec::new();
         for ws in self.seats.values() {
-            saves.extend(ws.update(cx, |ws, cx| ws.save_now(cx)));
+            saves.extend(ws.update(cx, |ws, cx| {
+                ws.cut_tasks(cx);
+                ws.save_now(cx)
+            }));
             saves.extend(ws.update(cx, Workspace::save_drafts_now));
         }
         if self.seats.len() <= 1 {

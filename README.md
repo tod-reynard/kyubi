@@ -147,9 +147,12 @@ change.
 - **Three formats (`kyubi-settings`).** JSONC, TOML, and YAML files with
   lossless UI editing, JSON Schema validation, file watching, and
   security-ordered tightening rules enforced by `kyubi-core::settings`.
+- **One configuration for every system.** A block such as
+  `"[os=windows]"` holds settings for one system, and `os=macos` in
+  `when` does the same for an entry of your keyboard shortcuts file.
 - **CLI inspection.** `kyubi config check`, `path`, `defaults`,
-  `schema`, and `get <key> [--explain] [--profile <name>]` read and
-  validate settings without starting the GUI or network.
+  `schema`, `convert` and `get <key> [--explain] [--profile <name>]`
+  read and validate settings without starting the GUI or network.
 
 ### Modular features and MSCs
 
@@ -267,7 +270,7 @@ local/CI workflow and `just ctl-fetch`.
 
 | Path | What it is |
 |---|---|
-| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
+| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-decoder`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
 | `tor/` | Separate Cargo workspace for `kyubi-tor` (`arti-client`) and `kyubi-socks` (Verus-verified SOCKS5 parser) |
 | `fuzz/` | Nightly `cargo-fuzz` targets |
 | `lint-canary/` | Standalone crate checking that disallowed-method lints reject unauthorized network/sleep calls |

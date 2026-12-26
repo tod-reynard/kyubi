@@ -21,7 +21,7 @@
 //! - [`decode`] decodes the four image formats kyubi accepts, each through
 //!   the decoder kyubi names, and encodes at the size and in the format it is
 //!   told, which for an attachment the core decides;
-//! - [`avatar_png()`] makes a small PNG of an avatar the homeserver sent;
+//! - [`mod@avatar`] makes an avatar the homeserver sent small, and a PNG of it;
 //! - [`sized`] makes pictures the exact size the interface draws them at
 //!   (D143), and decodes a module's thumbnail for it;
 //! - [`ffmpeg`] runs the user's ffmpeg for HEIC, AVIF and video, with the
@@ -81,7 +81,7 @@ pub use avatar::avatar_png;
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, dimensions, encode, prepare};
 pub use ffmpeg::Ffmpeg;
 pub use inventory::inventory;
-pub use item::{Done, Prepared};
+pub use item::{Done, Prepared, TextType};
 pub use process::{Examined, Outcome, Settings, examine, process};
 pub use sniff::{mime_type, sniff};
 pub use traces::{Trace, Traces, traces};

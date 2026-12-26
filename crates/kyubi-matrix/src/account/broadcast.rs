@@ -34,6 +34,7 @@ use kyubi_core::gate::{
 };
 use kyubi_core::send::SendPermit;
 use kyubi_media::Prepared;
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{OwnedTransactionId, TransactionId};
 use matrix_sdk::send_queue::{
@@ -86,6 +87,14 @@ pub enum BroadcastCommand {
         places: Vec<(RoomKey, LookupFor)>,
         /// Answered with those that do not ask.
         done: oneshot::Sender<Vec<(RoomKey, LookupFor)>>,
+    },
+    /// The message as every account can send it: whom it mentions by this
+    /// account's keys, as links (D236). Nothing is sent or requested.
+    Carry {
+        /// The message, as this account's composer holds it.
+        draft: DraftText,
+        /// Answered with it.
+        done: oneshot::Sender<DraftText>,
     },
     /// Send one message to one room or open thread, under the send-as
     /// check, and answer when the server has it or it failed.
@@ -167,6 +176,9 @@ pub struct BroadcastRoom {
     pub upgraded: bool,
     /// Whether the store says it is encrypted.
     pub encrypted: bool,
+    /// Whether the store says it is not, so that neither says that the store
+    /// does not know.
+    pub clear: bool,
     /// Whether the account may send `m.room.message`.
     pub may_send_message: bool,
     /// Whether the account may send `m.room.encrypted`.
@@ -254,6 +266,7 @@ pub async fn rooms(client: &Client, keys: &Keys) -> Vec<BroadcastRoom> {
             space: room.is_space(),
             upgraded: room.is_tombstoned(),
             encrypted: state.is_encrypted(),
+            clear: !state.is_encrypted() && !state.is_unknown(),
             may_send_message,
             may_send_encrypted,
             may_notify,
@@ -336,7 +349,7 @@ pub async fn queue_file(
     again: bool,
 ) -> Result<Queued, BroadcastError> {
     let ready = Ready::of(room, again).await?;
-    let handle = attachments::upload(room, None, send, permit, item).await?;
+    let handle = attachments::upload(room, None, send, permit, item, Mentions::new()).await?;
     Ok(ready.queued(handle))
 }
 

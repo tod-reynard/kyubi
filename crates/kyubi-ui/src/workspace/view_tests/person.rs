@@ -11,10 +11,12 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Context, Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{NodeView, OpenKind, PanelId, Region};
+use kyubi_core::membership::JoinRule;
 use kyubi_core::person::{Cause, DeviceReads};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::device_blocks::act_name;
 use kyubi_matrix::account::downloads::FileKey;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, Power, Role};
 use kyubi_matrix::account::person::{
@@ -74,6 +76,17 @@ impl AccountHandle for Knowing {
             Command::Person(PersonCommand::Close { person }) => format!("close {}", person.user.0),
             Command::Person(PersonCommand::Look { .. }) => "look".to_owned(),
             Command::Person(PersonCommand::EndLook { .. }) => "end look".to_owned(),
+            Command::Person(PersonCommand::Block {
+                act, id, online, ..
+            }) => {
+                let online = if online { "" } else { " offline" };
+                format!("{} {id}{online}", act_name(act))
+            }
+            Command::Person(PersonCommand::BlockTurn { id, online, .. }) => {
+                let online = if online { "" } else { " offline" };
+                format!("block turn {id}{online}")
+            }
+            Command::Person(PersonCommand::EndBlock { .. }) => "end block".to_owned(),
             Command::Person(PersonCommand::LookAsk { cause, turn, .. }) => {
                 let mut said = format!("turn {}", why(cause));
                 for (on, what) in [
@@ -147,7 +160,7 @@ pub(super) fn text(text: &str) -> CutText {
 
 /// Room `!<id>:example.org` as an account sees it that calls it `room`, with
 /// the person in it.
-pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
+pub(in crate::workspace) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
     let keys = Keys::default();
     let full = format!("!{id}:example.org");
     let interned = keys.room(full.as_str().try_into().expect("a room ID"));
@@ -157,6 +170,7 @@ pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
         name: name.to_owned(),
         face: Face::default(),
         space: false,
+        rule: JoinRule::Invite,
         person: true,
         nick: None,
         role: Some(RoleThere {
@@ -167,7 +181,7 @@ pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
     }
 }
 
-pub(super) fn details() -> PersonDetails {
+pub(in crate::workspace) fn details() -> PersonDetails {
     let mut profile = ProfileFields::default();
     profile.name = Some(text("Hana on tour"));
     profile.status = Some(text("Out for tea"));
@@ -183,6 +197,7 @@ pub(super) fn details() -> PersonDetails {
         id: id.to_owned(),
         reads,
         this: false,
+        facts: super::device_blocks::facts(kyubi_core::person::Trust::Unset),
     };
     PersonDetails {
         who: PersonRef::of("@hana:example.org").expect("a user ID"),

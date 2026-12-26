@@ -99,17 +99,21 @@ program often names its author, their folders and the program.
 ## Handling a received SVG
 
 [D841](../architecture.md#decision-records) applies: the file is
-hostile, whoever set it.
+hostile, whoever set it. D930 draws SVG pictures in messages without a
+list of allowed elements and leaves avatars to a record of their own,
+with a strict profile, because an avatar is drawn unasked and in many
+places. This is that profile.
 
-- It is parsed and drawn only in the confined picture process, which
-  hands back pixels. It never reaches GPUI's own SVG renderer, which
-  runs in the main process.
+- It is parsed and drawn only in the decoding process of D850, a new one
+  for each file, which hands back pixels. It never reaches GPUI's own
+  SVG renderer, which runs in the main process.
 - That process checks the size and the profile before `usvg` sees the
   file, and passes on only the elements and attributes of the profile.
   It also counts the path segments after parsing.
 - Kyubi chooses the size of the picture, never the file.
-- `resvg` is built without text, and its image resolver is replaced by
-  one that refuses everything: the default one opens local paths.
+- The image resolver of `resvg` is replaced by one that refuses
+  everything: the default one opens local paths. The profile has no
+  text, so no fonts are needed.
 - The main process keeps the shape without colour and fills it when it
   draws, so a change of theme needs no new decoding. A filled copy is
   only ever cached under a key that holds its colours.
@@ -146,9 +150,10 @@ kept for this is 159.
 
 1. **The rule** for which picture is shown, and the limits, in the core.
 2. **Drawing.** Received SVG avatars in their own colours, Sable's among
-   them. This needs the confined picture process of D841, which was not
-   on `master` on 2026-12-25. Kyubi asks the homeserver for a thumbnail
-   of every avatar today, so an SVG needs a request for the file itself.
+   them. This needs the decoding process of D850, which landed on
+   2026-12-26, to draw SVG (D930). Kyubi asks the homeserver for a
+   thumbnail of every avatar today, so an SVG needs a request for the
+   file itself.
 3. **Filling** with the room's colour, and the three settings.
 4. **Setting one.** Kyubi cannot change a room's avatar at all yet (see
    [TODO.md](../../TODO.md)), so this begins with setting a normal
@@ -167,8 +172,10 @@ a working implementation before it accepts one.
   out while few clients write it. Both join the inventory in
   [privacy-and-security.md](../privacy-and-security.md).
 - **D16** (review of what leaves). Step 4 sends two new files.
-- **D841** (received media). SVG is a new format, so it waits for the
-  confined process.
+- **D841** (received media). SVG is read only in the decoding process of
+  D850.
+- **D930** (SVG pictures in messages). It leaves avatars out; this plan
+  is stricter.
 - **D910** is the number kept for the record, once Q1200 is answered.
 
 ## Choices that shape it

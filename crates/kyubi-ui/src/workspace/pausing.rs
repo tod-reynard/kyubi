@@ -31,6 +31,7 @@ use kyubi_core::connect_when::{self, Cause, IdleFacts, IdleStep, StartMode};
 use kyubi_core::layout::{PanelId, Region};
 use kyubi_core::profiles::Phase;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::storage::StoreError;
 use kyubi_matrix::storage::keys::random_seed;
 use kyubi_settings::groups;
 use kyubi_settings::store::{Context as Scope, Place, Settings};
@@ -86,6 +87,18 @@ pub(super) struct Rests {
     /// What the account manager was asked for, which no view test has.
     #[cfg(test)]
     pub(super) asked: Vec<(usize, For)>,
+    /// What the random waits are drawn from.
+    pub(super) draw: Draw,
+}
+
+/// Draws the seed of a random wait: from the system's random numbers, and in
+/// a test from where it says.
+pub(super) struct Draw(pub(super) fn() -> Result<u64, StoreError>);
+
+impl Default for Draw {
+    fn default() -> Self {
+        Self(random_seed)
+    }
 }
 
 /// The last use of an account.
@@ -323,7 +336,7 @@ impl Workspace {
         if again || !runs {
             return self.replace_actor(index, For::Pause, cx);
         }
-        if model.handle.busy() > 0 {
+        if model.handle.busy() > 0 || self.tasks.go_on_at(index) {
             self.rests.warned = Some((index, now));
             return Err(held_back(0));
         }
@@ -376,7 +389,7 @@ impl Workspace {
     /// may stay unused. Without a seed it is not paused by itself.
     fn note_use(&mut self, index: usize, cx: &Context<'_, Self>) {
         let last = self.now_ms(cx);
-        match random_seed() {
+        match (self.rests.draw.0)() {
             Ok(seed) => self.rests.uses.insert(index, Use { last, seed }),
             Err(_) => self.rests.uses.remove(&index),
         };
@@ -416,7 +429,7 @@ impl Workspace {
         match self.rests.looks.get(&index).map(|look| look.asked(now)) {
             Some(Asked::Waits) => return,
             Some(Asked::HeldUp) => {
-                if let Ok(seed) = random_seed() {
+                if let Ok(seed) = (self.rests.draw.0)() {
                     return self.look_in(index, after_waking(seed), true, cx);
                 }
             }
@@ -464,6 +477,7 @@ impl Workspace {
         };
         let busy = sends
             || handle.busy() > 0
+            || self.tasks.go_on_at(index)
             || self.account_changes(index)
             || self.recoveries.get(&index) == Some(&"recovering")
             || self.verification.under_way(index);

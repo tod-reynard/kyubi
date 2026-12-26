@@ -582,6 +582,7 @@ impl Workspace {
         model.spaces.clear();
         model.strip.clear();
         model.tab_rooms.clear();
+        model.out.clear();
         model.tab_rooms_for = None;
         model.space_children.clear();
         model.own_profile = None;
@@ -591,6 +592,9 @@ impl Workspace {
         self.forget_verification_account(index);
         self.forget_manager_account(index);
         self.acting.forget_account(index);
+        self.knocking.forget_account(index);
+        self.requests.forget_account(index);
+        self.put_out.forget_account(index);
         self.avatars.forget_account(index);
         self.previews.forget_account(index);
         self.texts.forget_account(index);
@@ -605,10 +609,13 @@ impl Workspace {
         self.forwards.forget_account(index);
         self.forget_review_account(index);
         self.membership.forget_account(index);
+        self.forget_landing_of(index, cx);
         self.inbox.forget_account(index);
         self.privacy.forget_account(index);
         self.privacy_changed(cx);
         self.forget_broadcast_account(index);
+        self.tasks.forget_account(index);
+        self.keep_tasks(cx);
         self.source.forget_account(index);
         self.forget_focused_account(index);
         self.forget_closed_browsers(index);
@@ -616,7 +623,7 @@ impl Workspace {
         self.forget_search_account(index);
         self.forget_room_info_account(index);
         self.forget_person_account(index);
-        self.unread.forget_account(index);
+        self.readers.forget_account(index);
         self.reroutes.forget_account(index);
         self.rests.forget_account(index);
         self.tor_told.remove(&acct);

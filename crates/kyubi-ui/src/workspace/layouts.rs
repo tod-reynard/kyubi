@@ -307,13 +307,16 @@ impl Workspace {
         self.new_tabs.forget_panels();
         self.editors.clear();
         self.lists.forget_panels();
+        self.readers.forget_panels();
         self.threads.forget_panels();
         self.members.forget_panels();
         self.sidebars.forget_panels();
         self.manage.forget_panels();
         self.acting.keep(&none);
+        self.knocking.keep(&none);
         self.file_facts.keep(&none);
         self.end_searches(|_| false);
+        self.end_landing(cx);
         self.receipts.forget_panels();
         self.keep_pinned(&none);
         self.keep_reports(&none);

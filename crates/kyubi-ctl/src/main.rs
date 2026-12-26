@@ -821,6 +821,34 @@ fn target_dir() -> PathBuf {
     kyubi_e2e_peer::workspace_root().join("target")
 }
 
+/// Copies a built program to where an instance runs it. A copy that already
+/// holds this build is used as it is: Windows keeps a just-exited process's
+/// executable locked for a moment, and a relaunch of the same build
+/// (`fixture reset`, then a replayed `launch`) has nothing to copy. Otherwise
+/// the copy is retried for a few seconds.
+fn copy_program(from: &Path, to: &Path) -> Result<(), Failure> {
+    let failed =
+        |e: std::io::Error| Failure::new(1, "Failed", format!("could not copy the binary: {e}"));
+    let bytes = std::fs::read(from).map_err(failed)?;
+    if std::fs::read(to).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    drop(bytes);
+    let mut copied = std::fs::copy(from, to);
+    for _ in 0..50 {
+        if copied.is_ok() {
+            break;
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "kyubi-ctl is a blocking CLI process with no executor"
+        )]
+        std::thread::sleep(Duration::from_millis(200));
+        copied = std::fs::copy(from, to);
+    }
+    copied.map(drop).map_err(failed)
+}
+
 fn launch(
     root: &Path,
     fixture_file: Option<&Path>,
@@ -921,29 +949,15 @@ fn launch(
         "kyubi-{fixture}-{instance}{}",
         std::env::consts::EXE_SUFFIX
     ));
-    // A shadow that already holds this build is used as it is: Windows keeps
-    // a just-exited process's executable locked for a moment, and a relaunch
-    // of the same build (`fixture reset`, then a replayed `launch`) has
-    // nothing to copy. Otherwise the copy is retried for a few seconds.
-    let current = std::fs::read(&shadow).is_ok_and(|old| old == bytes);
     drop(bytes);
-    let mut copied = if current {
-        Ok(0)
-    } else {
-        std::fs::copy(&exe, &shadow)
-    };
-    for _ in 0..50 {
-        if copied.is_ok() {
-            break;
-        }
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "kyubi-ctl is a blocking CLI process with no executor"
-        )]
-        std::thread::sleep(Duration::from_millis(200));
-        copied = std::fs::copy(&exe, &shadow);
+    copy_program(&exe, &shadow)?;
+    // The app starts it from its own directory, under this name (D850). A
+    // build made before there was one has none.
+    let decoder = format!("kyubi-decoder{}", std::env::consts::EXE_SUFFIX);
+    let built = exe.with_file_name(&decoder);
+    if built.exists() {
+        copy_program(&built, &run_dir.join(&decoder))?;
     }
-    copied.map_err(|e| Failure::new(1, "Failed", format!("could not copy the binary: {e}")))?;
 
     let stderr_path = root.join(DISCOVERY_DIR).join("launch-stderr.log");
     let stderr = std::fs::File::create(&stderr_path)
