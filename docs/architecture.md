@@ -11387,10 +11387,10 @@ built; the sections are dropped.
   with a mistake is left out and the rest applies.
 - **Order.** The file's entries come after the preset's and the
   modules', in file order, so at one depth the later one wins.
-- **When it is read** (**proposed**). At the start and by
-  `keymap::Reload`. A file that stops parsing leaves the keys of its
-  last good read. `keymap::OpenFile` makes the file if there is none and
-  opens it in the user's editor.
+- **When it is read** (**proposed**). At the start, when it is saved
+  ([D533](#decision-records)) and by `keymap::Reload`. A file that stops
+  parsing leaves the keys of its last good read. `keymap::OpenFile`
+  makes the file if there is none and opens it in the user's editor.
 
 Reason: with a list, two keys for one action and one key with two
 conditions are each one entry, and `when` is the word VS Code's users
@@ -11421,6 +11421,41 @@ should have a button that opens the file.
 Reason: TOML has comments, no commas to forget and one way to write a
 section. A text editor completes the keys and marks a mistake only where
 the schema is there.
+
+### D533. Saved files are in force at once, and a mistake keeps what was (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 whether kyubi reloads an edited
+configuration while it runs. It did not. It does now, for the settings
+files and the keymap file
+([configuration.md](configuration.md#watching-files)).
+
+- **A mistake loosens nothing and breaks nothing** (**proposed**). As
+  D147 says for a file that stops parsing, what was in force stays. That
+  now holds for each way a whole file cannot be read, a second file for
+  one scope among them, and for a scope that had no file. A single value
+  that cannot be read is the safest one where D147 names one, so
+  `network.require_tor = "yes"` requires Tor and disconnects what is not
+  on it. A setting without a safety order keeps the value it had.
+- **A deleted file is believed at the second look** (**proposed**), one
+  second later, since many editors replace the file they save.
+- **The accounts' settings are not looked at.** They are sealed (D620).
+- **It is said** (**proposed**): in which file, line and setting a
+  mistake is, without a word of the file, or that the settings were read
+  again and which of the changed ones wait for a start.
+- **Each file stands alone** (**proposed**). One that cannot be opened,
+  and a directory that cannot be watched, hold up none of the others: a
+  `network.require_tor` saved in one profile's file must not wait for a
+  broken file of another.
+- **The watcher's own log records are dropped**, at every `log.filter`:
+  `notify` writes paths into them.
+- **No debouncer.** `notify-debouncer-full` pairs renames and follows
+  each file. A look reads every file, so 100 ms of quiet is enough.
+  Nothing uses the crate any more; it leaves the manifests in a change
+  of its own.
+
+Reason: a user who edits the file sees at once whether it says what they
+meant. The files are few and small, so reading all of them is cheaper
+than being wrong about which one changed.
 
 ### D540. The account manager has a page for each account (accepted as a feature; the choices listed as proposed are proposed)
 

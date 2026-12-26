@@ -306,6 +306,118 @@ pub enum Settled {
     BesideArrow,
 }
 
+/// What the system alone makes of a condition, the condition left aside.
+enum Verdict {
+    /// It always holds.
+    Always,
+    /// It never holds.
+    Never,
+    /// Its leaves decide.
+    Open,
+    /// A side of a `>` in it always holds.
+    BesideArrow,
+}
+
+/// Whether two systems are the same one.
+fn same_system(a: System, b: System) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    matches!(
+        (a, b),
+        (System::Linux, System::Linux) | (System::MacOs, System::MacOs) | (System::Windows, System::Windows)
+    )
+}
+
+/// What the system `os` alone makes of a condition: which answer
+/// [`settled_on`] would give, with nothing built.
+fn verdict(cond: &When, os: System) -> (found: Verdict)
+    ensures
+        found is Always <==> spec_settled_on(*cond, os) is Always,
+        found is Never <==> spec_settled_on(*cond, os) is Never,
+        found is Open <==> spec_settled_on(*cond, os) is When,
+        found is BesideArrow <==> spec_settled_on(*cond, os) is BesideArrow,
+    decreases cond,
+{
+    match cond {
+        When::Os { system, is } => if same_system(*system, os) == *is {
+            Verdict::Always
+        } else {
+            Verdict::Never
+        },
+        When::Atom(_) => Verdict::Open,
+        When::Not(inner) => match verdict(inner, os) {
+            Verdict::Always => Verdict::Never,
+            Verdict::Never => Verdict::Always,
+            other => other,
+        },
+        When::And(left, right) => match (verdict(left, os), verdict(right, os)) {
+            (Verdict::BesideArrow, _) | (_, Verdict::BesideArrow) => Verdict::BesideArrow,
+            (Verdict::Never, _) | (_, Verdict::Never) => Verdict::Never,
+            (Verdict::Always, Verdict::Always) => Verdict::Always,
+            _ => Verdict::Open,
+        },
+        When::Or(left, right) => match (verdict(left, os), verdict(right, os)) {
+            (Verdict::BesideArrow, _) | (_, Verdict::BesideArrow) => Verdict::BesideArrow,
+            (Verdict::Always, _) | (_, Verdict::Always) => Verdict::Always,
+            (Verdict::Never, Verdict::Never) => Verdict::Never,
+            _ => Verdict::Open,
+        },
+        When::Under(parent, child) => match (verdict(parent, os), verdict(child, os)) {
+            (Verdict::BesideArrow | Verdict::Always, _)
+            | (_, Verdict::BesideArrow | Verdict::Always) => Verdict::BesideArrow,
+            (Verdict::Never, _) | (_, Verdict::Never) => Verdict::Never,
+            _ => Verdict::Open,
+        },
+    }
+}
+
+/// What a condition comes to on the system `os`, that system alone looked at.
+fn settled_on(cond: When, os: System) -> (settled: Settled)
+    ensures
+        settled == spec_settled_on(cond, os),
+    decreases cond,
+{
+    match cond {
+        When::Os { system, is } => if same_system(system, os) == is {
+            Settled::Always
+        } else {
+            Settled::Never
+        },
+        When::Atom(at) => Settled::When(When::Atom(at)),
+        When::Not(inner) => match settled_on(*inner, os) {
+            Settled::Always => Settled::Never,
+            Settled::Never => Settled::Always,
+            Settled::When(left) => Settled::When(When::Not(Box::new(left))),
+            Settled::BesideArrow => Settled::BesideArrow,
+        },
+        When::And(left, right) => match (settled_on(*left, os), settled_on(*right, os)) {
+            (Settled::BesideArrow, _) | (_, Settled::BesideArrow) => Settled::BesideArrow,
+            (Settled::Never, _) | (_, Settled::Never) => Settled::Never,
+            (Settled::Always, other) | (other, Settled::Always) => other,
+            (Settled::When(l), Settled::When(r)) => Settled::When(
+                When::And(Box::new(l), Box::new(r)),
+            ),
+        },
+        When::Or(left, right) => match (settled_on(*left, os), settled_on(*right, os)) {
+            (Settled::BesideArrow, _) | (_, Settled::BesideArrow) => Settled::BesideArrow,
+            (Settled::Always, _) | (_, Settled::Always) => Settled::Always,
+            (Settled::Never, other) | (other, Settled::Never) => other,
+            (Settled::When(l), Settled::When(r)) => Settled::When(
+                When::Or(Box::new(l), Box::new(r)),
+            ),
+        },
+        When::Under(parent, child) => match (settled_on(*parent, os), settled_on(*child, os)) {
+            (Settled::BesideArrow | Settled::Always, _)
+            | (_, Settled::BesideArrow | Settled::Always) => Settled::BesideArrow,
+            (Settled::Never, _) | (_, Settled::Never) => Settled::Never,
+            (Settled::When(p), Settled::When(c)) => Settled::When(
+                When::Under(Box::new(p), Box::new(c)),
+            ),
+        },
+    }
+}
+
 /// Settles what a condition says of the operating system.
 ///
 /// - KW-1: what is left holds at every depth of every stack exactly where
@@ -334,14 +446,42 @@ pub fn settle(cond: When, os: System) -> (settled: Settled)
         settled matches Settled::When(left) ==> forall|at: usize| #[trigger]
             spec_has_leaf(left, at) ==> spec_has_leaf(cond, at),
 {
-    // A stub of the frozen specification: every condition is refused but one
-    // leaf.
-    let _ = os;
-    if matches!(cond, When::Atom(_)) {
-        Settled::When(cond)
-    } else {
-        Settled::BesideArrow
+    proof {
+        lemma_settled_by_the_parts(cond, System::Linux);
+        lemma_settled_by_the_parts(cond, System::MacOs);
+        lemma_settled_by_the_parts(cond, System::Windows);
+        if let Settled::When(left) = spec_settled_on(cond, os) {
+            assert forall|at: usize| #[trigger] spec_has_leaf(left, at) implies spec_has_leaf(
+                cond,
+                at,
+            ) by {
+                lemma_leaves_are_the_conditions(cond, os, at);
+            }
+        }
     }
+    let refused = matches!(verdict(&cond, System::Linux), Verdict::BesideArrow)
+        || matches!(
+        verdict(&cond, System::MacOs),
+        Verdict::BesideArrow
+    )
+        || matches!(verdict(&cond, System::Windows), Verdict::BesideArrow);
+    if refused {
+        Settled::BesideArrow
+    } else {
+        settled_on(cond, os)
+    }
+}
+
+/// Whether the `=` at a place stands alone.
+fn is_lone(text: &[char], at: usize) -> (lone: bool)
+    requires
+        at < text@.len(),
+    ensures
+        lone == spec_lone(text@, at as int),
+        lone ==> text@[at as int] == '=',
+{
+    text[at] == '=' && (at == 0 || (text[at - 1] != '=' && text[at - 1] != '!')) && (at + 1
+        == text.len() || text[at + 1] != '=')
 }
 
 /// Makes `=` mean `==` in the text of a condition (D531), for GPUI's parser.
@@ -364,9 +504,264 @@ pub fn double_equals(text: &[char]) -> (doubled: Vec<char>)
                 &&& spec_lone(text@, i) ==> to + 1 < doubled@.len() && doubled@[to + 1] == '='
             },
 {
-    // A stub of the frozen specification: no text comes back.
-    let _ = text;
-    Vec::new()
+    // What a lone `=` is speaks of the characters beside it, for which the
+    // clause by places would be asked again, and so on.
+    hide(spec_lone);
+    let mut doubled: Vec<char> = Vec::with_capacity(text.len());
+    let mut at = 0;
+    while at < text.len()
+        invariant
+            at <= text@.len(),
+            doubled@ == spec_doubled(text@, at as int),
+        decreases text@.len() - at,
+    {
+        doubled.push(text[at]);
+        if is_lone(text, at) {
+            doubled.push('=');
+        }
+        at += 1;
+    }
+    proof {
+        let n = text@.len() as int;
+        lemma_doubled_shape(text@, n);
+        assert forall|i: int| 0 <= i < n implies {
+            let to = i + #[trigger] spec_lones(text@, i);
+            &&& 0 <= to < doubled@.len()
+            &&& doubled@[to] == text@[i]
+            &&& spec_lone(text@, i) ==> to + 1 < doubled@.len() && doubled@[to + 1] == '='
+        } by {
+            lemma_doubled_by_places(text@, n, i);
+        }
+    }
+    doubled
+}
+
+/// KW-2, KW-3, KW-4. What a condition comes to on one system, in terms of its
+/// parts.
+proof fn lemma_settled_by_the_parts(cond: When, os: System)
+    ensures
+        ({
+            let settled = spec_settled_on(cond, os);
+            &&& settled is BesideArrow <==> spec_beside_arrow(cond, os)
+            &&& !(settled is BesideArrow) ==> (settled is Always <==> spec_decided(cond, os, true))
+            &&& !(settled is BesideArrow) ==> (settled is Never <==> spec_decided(cond, os, false))
+            &&& settled matches Settled::When(left) ==> !spec_asks_system(left)
+            &&& !spec_asks_system(cond) ==> settled == Settled::When(cond)
+        }),
+    decreases cond,
+{
+    match cond {
+        When::Os { .. } | When::Atom(_) => {},
+        When::Not(inner) => lemma_settled_by_the_parts(*inner, os),
+        When::And(left, right) | When::Or(left, right) | When::Under(left, right) => {
+            lemma_settled_by_the_parts(*left, os);
+            lemma_settled_by_the_parts(*right, os);
+        },
+    }
+}
+
+/// KW-2. A leaf of what is left is a leaf of the condition.
+proof fn lemma_leaves_are_the_conditions(cond: When, os: System, at: usize)
+    ensures
+        spec_settled_on(cond, os) matches Settled::When(left) ==> (spec_has_leaf(left, at)
+            ==> spec_has_leaf(cond, at)),
+    decreases cond,
+{
+    match cond {
+        When::Os { .. } | When::Atom(_) => {},
+        When::Not(inner) => lemma_leaves_are_the_conditions(*inner, os, at),
+        When::And(left, right) | When::Or(left, right) | When::Under(left, right) => {
+            lemma_leaves_are_the_conditions(*left, os, at);
+            lemma_leaves_are_the_conditions(*right, os, at);
+        },
+    }
+}
+
+/// KW-3. What is left of a condition has a leaf, and it is the condition's.
+proof fn lemma_what_is_left_has_a_leaf(cond: When, os: System) -> (at: usize)
+    requires
+        spec_settled_on(cond, os) is When,
+    ensures
+        spec_has_leaf(cond, at),
+    decreases cond,
+{
+    match cond {
+        When::Os { .. } => 0,
+        When::Atom(at) => at,
+        When::Not(inner) => lemma_what_is_left_has_a_leaf(*inner, os),
+        When::And(left, right) | When::Or(left, right) | When::Under(left, right) => {
+            if spec_settled_on(*left, os) is When {
+                lemma_what_is_left_has_a_leaf(*left, os)
+            } else {
+                lemma_what_is_left_has_a_leaf(*right, os)
+            }
+        },
+    }
+}
+
+/// Whether what a condition comes to on `os` answers as the condition does
+/// about one part of a stack, `any` system asked of what is left.
+spec fn answers_alike(
+    cond: When,
+    os: System,
+    any: System,
+    contexts: Seq<Set<usize>>,
+    all: Seq<Set<usize>>,
+) -> bool {
+    match spec_settled_on(cond, os) {
+        Settled::When(left) => spec_holds(left, any, contexts, all) == spec_holds(
+            cond,
+            os,
+            contexts,
+            all,
+        ),
+        Settled::Always => spec_holds(cond, os, contexts, all) <==> contexts.len() > 0,
+        Settled::Never => !spec_holds(cond, os, contexts, all),
+        Settled::BesideArrow => true,
+    }
+}
+
+/// KW-1. The induction over a condition: `!` asks about every beginning of
+/// the whole stack, and `>` about every beginning and every end of the part.
+proof fn lemma_answers_alike(
+    cond: When,
+    os: System,
+    any: System,
+    contexts: Seq<Set<usize>>,
+    all: Seq<Set<usize>>,
+)
+    requires
+        contexts.len() > 0 ==> all.len() > 0,
+    ensures
+        answers_alike(cond, os, any, contexts, all),
+    decreases cond,
+{
+    match cond {
+        When::Os { .. } | When::Atom(_) => {},
+        When::Not(inner) => {
+            assert forall|i: int| 0 <= i < all.len() implies answers_alike(
+                *inner,
+                os,
+                any,
+                #[trigger] all.take(i + 1),
+                all,
+            ) by {
+                lemma_answers_alike(*inner, os, any, all.take(i + 1), all);
+            }
+            if all.len() > 0 {
+                assert(all.take(0int + 1).len() == 1);
+            }
+        },
+        When::And(left, right) | When::Or(left, right) => {
+            lemma_answers_alike(*left, os, any, contexts, all);
+            lemma_answers_alike(*right, os, any, contexts, all);
+        },
+        When::Under(parent, child) => {
+            assert forall|i: int| 0 <= i < contexts.len() implies answers_alike(
+                *parent,
+                os,
+                any,
+                #[trigger] contexts.take(i + 1),
+                all,
+            ) by {
+                lemma_answers_alike(*parent, os, any, contexts.take(i + 1), all);
+            }
+            assert forall|i: int| 0 <= i < contexts.len() implies answers_alike(
+                *child,
+                os,
+                any,
+                #[trigger] contexts.skip(i + 1),
+                contexts.skip(i + 1),
+            ) by {
+                let inside = contexts.skip(i + 1);
+                lemma_answers_alike(*child, os, any, inside, inside);
+            }
+        },
+    }
+}
+
+/// KW-1. The deepest place at which a condition holds, from a depth down.
+proof fn lemma_depths_alike(cond: When, os: System, stack: Seq<Set<usize>>, depth: int)
+    requires
+        depth <= stack.len(),
+    ensures
+        match spec_settle(cond, os) {
+            Settled::When(left) => spec_depth(cond, os, stack, depth) == spec_depth(
+                left,
+                os,
+                stack,
+                depth,
+            ),
+            Settled::Always => depth > 0 ==> spec_depth(cond, os, stack, depth) == Some(depth),
+            Settled::Never => spec_depth(cond, os, stack, depth) is None,
+            Settled::BesideArrow => true,
+        },
+    decreases depth + 1,
+{
+    if depth >= 0 {
+        lemma_answers_alike(cond, os, os, stack.take(depth), stack);
+        lemma_depths_alike(cond, os, stack, depth - 1);
+    }
+}
+
+/// KW-5. The doubled beginning of a text, up to `upto`: its length, its last
+/// character, and that each `=` in it has what keeps it from being lone,
+/// which may be the character that comes next.
+proof fn lemma_doubled_shape(text: Seq<char>, upto: int)
+    requires
+        0 <= upto <= text.len(),
+    ensures
+        ({
+            let doubled = spec_doubled(text, upto);
+            &&& spec_lones(text, upto) >= 0
+            &&& doubled.len() == upto + spec_lones(text, upto)
+            &&& upto > 0 ==> doubled.len() > 0 && doubled.last() == text[upto - 1]
+            &&& forall|k: int|
+                0 <= k < doubled.len() && #[trigger] doubled[k] == '=' ==> {
+                    ||| k > 0 && (doubled[k - 1] == '=' || doubled[k - 1] == '!')
+                    ||| k + 1 < doubled.len() && doubled[k + 1] == '='
+                    ||| k + 1 == doubled.len() && upto < text.len() && text[upto] == '='
+                }
+        }),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_doubled_shape(text, upto - 1);
+    }
+}
+
+/// KW-5. Where a character of a text stands in the doubled text.
+proof fn lemma_doubled_by_places(text: Seq<char>, upto: int, i: int)
+    requires
+        0 <= i < upto <= text.len(),
+    ensures
+        ({
+            let doubled = spec_doubled(text, upto);
+            let to = i + spec_lones(text, i);
+            &&& 0 <= to < doubled.len()
+            &&& doubled[to] == text[i]
+            &&& spec_lone(text, i) ==> to + 1 < doubled.len() && doubled[to + 1] == '='
+        }),
+    decreases upto,
+{
+    lemma_doubled_shape(text, upto - 1);
+    if i < upto - 1 {
+        lemma_doubled_by_places(text, upto - 1, i);
+    }
+}
+
+/// KW-5. A text without a lone `=` stays as it is.
+proof fn lemma_nothing_to_double(text: Seq<char>, upto: int)
+    requires
+        0 <= upto <= text.len(),
+        forall|k: int| !spec_lone(text, k),
+    ensures
+        spec_doubled(text, upto) =~= text.take(upto),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_nothing_to_double(text, upto - 1);
+    }
 }
 
 /// KW-1. What is left after [`settle`] answers as the condition does,
@@ -396,6 +791,17 @@ pub proof fn lemma_kw1_what_is_left_answers_alike(
             Settled::BesideArrow => true,
         },
 {
+    let contexts = stack.take(depth);
+    assert forall|any: System| #[trigger] answers_alike(cond, os, any, contexts, stack) by {
+        lemma_answers_alike(cond, os, any, contexts, stack);
+    }
+    assert(answers_alike(cond, os, os, contexts, stack));
+    if let Settled::When(left) = spec_settle(cond, os) {
+        assert forall|any: System| #[trigger]
+            spec_holds(left, any, contexts, stack) == spec_holds(cond, os, contexts, stack) by {
+            assert(answers_alike(cond, os, any, contexts, stack));
+        }
+    }
 }
 
 /// KW-1. So a binding keeps its place among the others: the depth GPUI ranks
@@ -415,6 +821,7 @@ pub proof fn lemma_kw1_the_depth_is_the_same(cond: When, os: System, stack: Seq<
             }
         }),
 {
+    lemma_depths_alike(cond, os, stack, stack.len() as int);
 }
 
 /// KW-1, in values. The model answers as GPUI 0.3 does in the tests of its
@@ -468,6 +875,21 @@ pub proof fn lemma_kw1_the_model_is_gpuis(os: System)
             &&& !on(When::Under(Box::new(When::Atom(0)), Box::new(not)), seq![a, a, b])
         }),
 {
+    reveal_with_fuel(spec_holds, 5);
+    let a = set![0usize];
+    let b = set![1usize];
+    let c = set![2usize];
+    // The part of a stack `>` asks its left side about ends in a `parent` (or
+    // a `child`), and what is inside it is the stack the examples say.
+    assert(seq![a].take(0int + 1) =~= seq![a]);
+    assert(seq![a, b].take(0int + 1).last() == a);
+    assert(seq![a, b].take(1int + 1) =~= seq![a, b]);
+    assert(seq![b, b].take(0int + 1).last() == b);
+    assert(seq![b, a].take(1int + 1).last() == a);
+    assert(seq![c, a, b].take(1int + 1).last() == a);
+    assert(seq![a, c, b].take(0int + 1).last() == a);
+    assert(seq![a, a, b].take(0int + 1).last() == a);
+    assert(seq![a, a, b].skip(0int + 1) =~= seq![a, b]);
 }
 
 /// KW-2. A condition without a term about the system comes back as it was,
@@ -478,6 +900,9 @@ pub proof fn lemma_kw2_nothing_about_the_system_changes_nothing(cond: When, os: 
     ensures
         spec_settle(cond, os) == Settled::When(cond),
 {
+    lemma_settled_by_the_parts(cond, System::Linux);
+    lemma_settled_by_the_parts(cond, System::MacOs);
+    lemma_settled_by_the_parts(cond, System::Windows);
 }
 
 /// KW-3. A condition that speaks of nothing but the system, and refuses no
@@ -488,6 +913,9 @@ pub proof fn lemma_kw3_the_system_alone_leaves_nothing(cond: When, os: System)
     ensures
         !(spec_settle(cond, os) is When),
 {
+    if spec_settle(cond, os) is When {
+        lemma_what_is_left_has_a_leaf(cond, os);
+    }
 }
 
 /// KW-4. A file accepted on one system is accepted on all: the refusal does
@@ -585,6 +1013,7 @@ pub proof fn lemma_kw3_the_examples_of_the_design(os: System)
             ) is Never
         }),
 {
+    reveal_with_fuel(spec_settled_on, 5);
 }
 
 /// KW-5. No lone `=` is left, so doubling again changes nothing.
@@ -596,6 +1025,9 @@ pub proof fn lemma_kw5_once_is_enough(text: Seq<char>, at: int)
             &&& spec_doubled(doubled, doubled.len() as int) == doubled
         }),
 {
+    let doubled = spec_doubled(text, text.len() as int);
+    lemma_doubled_shape(text, text.len() as int);
+    lemma_nothing_to_double(doubled, doubled.len() as int);
 }
 
 /// KW-5, in values: `o=m`, `o==m`, `o!=m`, `o = m`, `=`, `===` and
@@ -614,6 +1046,7 @@ pub proof fn lemma_kw5_by_example()
             &&& of(seq!['T', '>', 'I']) == seq!['T', '>', 'I']
         }),
 {
+    reveal_with_fuel(spec_doubled, 6);
 }
 
 } // verus!

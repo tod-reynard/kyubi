@@ -775,22 +775,44 @@ fn bit_of(flag: bool) -> (r: u32)
     }
 }
 
+/// The number of a block's conditions.
+fn cond_count_of(c: CondSet) -> (count: u32)
+    ensures
+        count == cond_count(c),
+        count <= 10,
+{
+    bit_of(c.dm) + bit_of(c.encrypted) + bit_of(c.favourite) + bit_of(c.invite) + bit_of(
+        c.low_priority,
+    ) + bit_of(c.linux) + bit_of(c.macos) + bit_of(c.windows) + bit_of(c.public) + bit_of(c.thread)
+}
+
+/// The number that orders blocks of one size.
+fn cond_tail_of(c: CondSet) -> (tail: u32)
+    ensures
+        tail == cond_tail(c),
+        tail <= 1023,
+{
+    512 * bit_of(!c.dm) + 256 * bit_of(!c.encrypted) + 128 * bit_of(!c.favourite) + 64 * bit_of(
+        !c.invite,
+    ) + 32 * bit_of(!c.low_priority) + 16 * bit_of(!c.linux) + 8 * bit_of(!c.macos) + 4 * bit_of(
+        !c.windows,
+    ) + 2 * bit_of(!c.public) + bit_of(!c.thread)
+}
+
 /// The rank of a layer within its file section.
 fn cond_rank_of(condition: Option<CondSet>) -> (rank: u32)
     ensures
         rank == cond_rank(condition),
         rank <= 10241,
 {
+    hide(cond_count);
+    hide(cond_tail);
+    proof {
+        lemma_cond_rank_bounds(condition);
+    }
     match condition {
         None => 0,
-        Some(c) => {
-            let count = bit_of(c.dm) + bit_of(c.encrypted) + bit_of(c.favourite) + bit_of(c.invite)
-                + bit_of(c.low_priority) + bit_of(c.public) + bit_of(c.thread);
-            let tail = 64 * bit_of(!c.dm) + 32 * bit_of(!c.encrypted) + 16 * bit_of(!c.favourite)
-                + 8 * bit_of(!c.invite) + 4 * bit_of(!c.low_priority) + 2 * bit_of(!c.public)
-                + bit_of(!c.thread);
-            1 + 128 * count + tail
-        },
+        Some(c) => 1 + 1024 * cond_count_of(c) + cond_tail_of(c),
     }
 }
 
@@ -807,7 +829,7 @@ pub(crate) fn key_rank_of(key: &LayerKey) -> (rank: u32)
     } else {
         u32::from(key.depth)
     };
-    ((scope_rank_of(key.scope) * 256 + depth) * 8 + source_rank_of(key.source)) * 2048
+    ((scope_rank_of(key.scope) * 256 + depth) * 8 + source_rank_of(key.source)) * 16384
         + cond_rank_of(key.condition)
 }
 
@@ -856,11 +878,9 @@ pub fn block_applies(conditions: CondSet, facts: Facts) -> (holds: bool)
         Membership::Invite
     )) && (
     !conditions.low_priority || facts.low_priority) && (!conditions.public || public) && (
-    !conditions.thread
-        || facts.thread)
-    // A stub of the frozen specification: a block that asks for the
-    // operating system never applies.
-     && !conditions.linux && !conditions.macos && !conditions.windows
+    !conditions.thread || facts.thread) && (!conditions.linux || matches!(facts.os, System::Linux))
+        && (!conditions.macos || matches!(facts.os, System::MacOs)) && (!conditions.windows
+        || matches!(facts.os, System::Windows))
 }
 
 /// SR-18. Decides whether a block holds in no context at all, because it
@@ -872,9 +892,34 @@ pub fn block_never_holds(conditions: CondSet) -> (never: bool)
         never == spec_never_holds(conditions),
         never <==> forall|facts: Facts| !#[trigger] cond_holds(conditions, facts),
 {
-    // A stub of the frozen specification: no block is reported.
-    let _ = conditions;
-    false
+    let never =
+        matches!(
+        (conditions.linux, conditions.macos, conditions.windows),
+        (true, true, _) | (true, _, true) | (_, true, true)
+    );
+    proof {
+        if !never {
+            // A context in which every condition but the system's holds.
+            let facts = Facts {
+                direct: true,
+                encrypted: true,
+                join_rule: JoinRule::Public,
+                membership: Membership::Invite,
+                low_priority: true,
+                favourite: true,
+                thread: true,
+                os: if conditions.linux {
+                    System::Linux
+                } else if conditions.macos {
+                    System::MacOs
+                } else {
+                    System::Windows
+                },
+            };
+            assert(cond_holds(conditions, facts));
+        }
+    }
+    never
 }
 
 /// SR-18. Whether a layer applies in a context: plain values always, and a
@@ -930,7 +975,12 @@ pub fn permits(meta: &SettingMeta, layer: &LayerKey) -> (permit: Permit)
     } else {
         Permit::EmptyOnly
     };
-    if layer.condition.is_some() && !matches!(meta.max_scope, Scope::Room) {
+    let room_only = match layer.condition {
+        None => false,
+        Some(c) => c.dm || c.encrypted || c.favourite || c.invite || c.low_priority || c.public
+            || c.thread || !(c.linux || c.macos || c.windows),
+    };
+    if room_only && !matches!(meta.max_scope, Scope::Room) {
         Permit::Never(Ignored::BlockContent)
     } else if matches!(layer.scope, Scope::Default | Scope::Policy) {
         by_size
@@ -1019,6 +1069,16 @@ proof fn lemma_radix(base: int, a: int, c: int, b: int, d: int)
     vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(a * base + c, base, b, d);
 }
 
+/// Of two blocks, the one that has the lesser name where their sorted lists
+/// first differ has the lower tail number.
+proof fn lemma_names_before_lowers_the_tail(a: CondSet, b: CondSet)
+    requires
+        names_before(a, b),
+    ensures
+        cond_tail(a) < cond_tail(b),
+{
+}
+
 /// Two condition sets with the same tail number are the same set.
 proof fn lemma_cond_tail_is_injective(x: CondSet, y: CondSet)
     requires
@@ -1026,30 +1086,14 @@ proof fn lemma_cond_tail_is_injective(x: CondSet, y: CondSet)
     ensures
         x == y,
 {
-    let x1 = 32 * bit(!x.encrypted) + 16 * bit(!x.favourite) + 8 * bit(!x.invite) + 4 * bit(
-        !x.low_priority,
-    ) + 2 * bit(!x.public) + bit(!x.thread);
-    let y1 = 32 * bit(!y.encrypted) + 16 * bit(!y.favourite) + 8 * bit(!y.invite) + 4 * bit(
-        !y.low_priority,
-    ) + 2 * bit(!y.public) + bit(!y.thread);
-    lemma_radix(64, bit(!x.dm), x1, bit(!y.dm), y1);
-    let x2 = 16 * bit(!x.favourite) + 8 * bit(!x.invite) + 4 * bit(!x.low_priority) + 2 * bit(
-        !x.public,
-    ) + bit(!x.thread);
-    let y2 = 16 * bit(!y.favourite) + 8 * bit(!y.invite) + 4 * bit(!y.low_priority) + 2 * bit(
-        !y.public,
-    ) + bit(!y.thread);
-    lemma_radix(32, bit(!x.encrypted), x2, bit(!y.encrypted), y2);
-    let x3 = 8 * bit(!x.invite) + 4 * bit(!x.low_priority) + 2 * bit(!x.public) + bit(!x.thread);
-    let y3 = 8 * bit(!y.invite) + 4 * bit(!y.low_priority) + 2 * bit(!y.public) + bit(!y.thread);
-    lemma_radix(16, bit(!x.favourite), x3, bit(!y.favourite), y3);
-    let x4 = 4 * bit(!x.low_priority) + 2 * bit(!x.public) + bit(!x.thread);
-    let y4 = 4 * bit(!y.low_priority) + 2 * bit(!y.public) + bit(!y.thread);
-    lemma_radix(8, bit(!x.invite), x4, bit(!y.invite), y4);
-    let x5 = 2 * bit(!x.public) + bit(!x.thread);
-    let y5 = 2 * bit(!y.public) + bit(!y.thread);
-    lemma_radix(4, bit(!x.low_priority), x5, bit(!y.low_priority), y5);
-    lemma_radix(2, bit(!x.public), bit(!x.thread), bit(!y.public), bit(!y.thread));
+    hide(cond_tail);
+    if x != y {
+        if names_before(x, y) {
+            lemma_names_before_lowers_the_tail(x, y);
+        } else {
+            lemma_names_before_lowers_the_tail(y, x);
+        }
+    }
 }
 
 /// The bounds of a layer's rank within its file section.
@@ -1166,15 +1210,13 @@ pub proof fn lemma_sr7_plain_then_blocks_fewest_first(a: LayerKey, b: LayerKey)
             b.condition->0,
         ) && names_before(a.condition->0, b.condition->0) ==> key_rank(a) < key_rank(b),
 {
+    hide(cond_count);
+    hide(cond_tail);
     reveal(key_rank);
-    if a.condition is Some && b.condition is Some {
-        let x = a.condition->0;
-        let y = b.condition->0;
-        assert(0 <= cond_tail(x) <= 1023);
-        assert(0 <= cond_tail(y) <= 1023);
-        if names_before(x, y) {
-            assert(cond_tail(x) < cond_tail(y));
-        }
+    lemma_cond_rank_bounds(a.condition);
+    lemma_cond_rank_bounds(b.condition);
+    if a.condition is Some && b.condition is Some && names_before(a.condition->0, b.condition->0) {
+        lemma_names_before_lowers_the_tail(a.condition->0, b.condition->0);
     }
 }
 
@@ -1409,6 +1451,7 @@ pub proof fn lemma_sr7_systems_in_the_order_of_names(place: LayerKey, none: Cond
             )
         }),
 {
+    reveal(key_rank);
 }
 
 /// The sorted names from a position on start at that position or later.
@@ -1419,7 +1462,7 @@ proof fn lemma_sorted_names_start_late(conditions: CondSet, from: int)
         sorted_names(conditions, from).len() > 0 ==> sorted_names(conditions, from)[0] >= from,
     decreases 10 - from,
 {
-    if from < 7 && !holds_at(conditions, from) {
+    if from < 10 && !holds_at(conditions, from) {
         lemma_sorted_names_start_late(conditions, from + 1);
     }
 }
@@ -1434,7 +1477,7 @@ proof fn lemma_names_compare_from(a: CondSet, b: CondSet, from: int)
         list_before(sorted_names(a, from), sorted_names(b, from)) == names_before_from(a, b, from),
     decreases 10 - from,
 {
-    if from < 7 {
+    if from < 10 {
         let la = sorted_names(a, from);
         let lb = sorted_names(b, from);
         let ta = sorted_names(a, from + 1);
@@ -1463,9 +1506,12 @@ proof fn lemma_count_is_the_list_length(conditions: CondSet)
         cond_count(conditions) == sorted_names(conditions, 0).len(),
 {
     let c = conditions;
-    assert(sorted_names(c, 7).len() == 0);
-    assert(sorted_names(c, 6).len() == bit(c.thread) + sorted_names(c, 7).len());
-    assert(sorted_names(c, 5).len() == bit(c.public) + sorted_names(c, 6).len());
+    assert(sorted_names(c, 10).len() == 0);
+    assert(sorted_names(c, 9).len() == bit(c.thread) + sorted_names(c, 10).len());
+    assert(sorted_names(c, 8).len() == bit(c.public) + sorted_names(c, 9).len());
+    assert(sorted_names(c, 7).len() == bit(c.windows) + sorted_names(c, 8).len());
+    assert(sorted_names(c, 6).len() == bit(c.macos) + sorted_names(c, 7).len());
+    assert(sorted_names(c, 5).len() == bit(c.linux) + sorted_names(c, 6).len());
     assert(sorted_names(c, 4).len() == bit(c.low_priority) + sorted_names(c, 5).len());
     assert(sorted_names(c, 3).len() == bit(c.invite) + sorted_names(c, 4).len());
     assert(sorted_names(c, 2).len() == bit(c.favourite) + sorted_names(c, 3).len());
@@ -1478,14 +1524,28 @@ proof fn lemma_names_before_from_the_start(a: CondSet, b: CondSet)
     ensures
         names_before(a, b) == names_before_from(a, b, 0),
 {
-    assert(!names_before_from(a, b, 7));
-    assert(names_before_from(a, b, 6) == if a.thread != b.thread {
+    assert(names_before_from(a, b, 9) == if a.thread != b.thread {
         a.thread
+    } else {
+        names_before_from(a, b, 10)
+    });
+    assert(names_before_from(a, b, 8) == if a.public != b.public {
+        a.public
+    } else {
+        names_before_from(a, b, 9)
+    });
+    assert(names_before_from(a, b, 7) == if a.windows != b.windows {
+        a.windows
+    } else {
+        names_before_from(a, b, 8)
+    });
+    assert(names_before_from(a, b, 6) == if a.macos != b.macos {
+        a.macos
     } else {
         names_before_from(a, b, 7)
     });
-    assert(names_before_from(a, b, 5) == if a.public != b.public {
-        a.public
+    assert(names_before_from(a, b, 5) == if a.linux != b.linux {
+        a.linux
     } else {
         names_before_from(a, b, 6)
     });
@@ -1508,11 +1568,6 @@ proof fn lemma_names_before_from_the_start(a: CondSet, b: CondSet)
         a.encrypted
     } else {
         names_before_from(a, b, 2)
-    });
-    assert(names_before_from(a, b, 0) == if a.dm != b.dm {
-        a.dm
-    } else {
-        names_before_from(a, b, 1)
     });
 }
 

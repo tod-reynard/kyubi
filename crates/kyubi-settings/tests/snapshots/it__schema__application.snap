@@ -6171,7 +6171,18 @@ expression: s
     }
   },
   "patternProperties": {
-    "^(\\[[a-z_]+\\])+$": {
+    "^(\\[os=(linux|macos|windows)\\])+$": {
+      "type": "object",
+      "properties": {
+        "(as in the section)": {
+          "without": [
+            "$schema"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
       "type": "object",
       "properties": {
         "composer.confirm_send": {

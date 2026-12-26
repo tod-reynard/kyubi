@@ -315,7 +315,12 @@ mod verification;
 pub use verification::{FlowSnap, ResetSnap, VerificationSnap};
 #[cfg(test)]
 mod contract_tests;
+#[cfg(test)]
+mod live_files_tests;
 mod unsent;
+mod user_files;
+#[cfg(test)]
+mod user_files_tests;
 #[cfg(test)]
 mod verification_tests;
 mod view_place;
@@ -382,6 +387,7 @@ use status::{Serial, StatusLine};
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use unsent::actions as unsent_actions;
+pub use user_files::actions as user_files_actions;
 pub use verification::actions as verification_actions;
 pub use vim::actions as vim_actions;
 pub(crate) use vim::{Everywhere as VimEverywhere, Modes as VimModes};
@@ -868,6 +874,8 @@ impl Workspace {
             this.privacy_changed(cx);
             this.look_at_uses(cx);
         });
+        let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
+        let files = cx.observe_global_in::<crate::live_files::FilesRead>(window, Self::files_read);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -998,12 +1006,13 @@ impl Workspace {
             covered: false,
             _subscriptions: vec![
                 appearance, activation, contrast, dnd_end, tor, keystrokes, counted, quit, moved,
-                settings,
+                settings, keymap, files,
             ],
         };
         this.listen_for_badges(window, cx);
         this.say_unread_settings(cx);
         this.say_lost(cx);
+        this.say_keymap_problems(cx);
         this
     }
 
@@ -2273,11 +2282,19 @@ impl Workspace {
                 let _gone = stage.update(cx, |stage, cx| stage.settings_written(&this, cx));
             });
         }
-        self.refresh_markers(cx);
-        self.notifications_settings_changed(cx);
-        self.refresh_features(cx);
+        self.read_settings_again(window, cx);
+    }
+
+    /// Reads again what the window takes from the settings.
+    fn read_settings_again(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.settings_written_elsewhere(cx);
         self.apply_appearance(window, cx);
-        self.apply_capture(window, cx);
+        // The window stays hidden for a switch between profiles until the
+        // stage lets go of it, which asks again.
+        let stage = self.stage.as_ref().and_then(WeakEntity::upgrade);
+        if !stage.is_some_and(|stage| stage.read(cx).hides()) {
+            self.apply_capture(window, cx);
+        }
     }
 
     fn handle_for(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
@@ -4361,6 +4378,17 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
                 this.open_settings(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &settings_editor::OpenFile, _, cx| {
+                this.open_settings_file(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &user_files::actions::OpenFile, _, cx| {
+                    this.open_keymap_file(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &user_files::actions::Reload, _, cx| this.reload_keymap(cx)),
+            )
             .on_action(
                 cx.listener(|this, a: &settings::actions::OpenSettings, w, cx| {
                     this.open_account_settings(a.account, w, cx);

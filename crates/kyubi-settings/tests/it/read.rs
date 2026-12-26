@@ -258,7 +258,7 @@ fn new_files_reference_their_schema_relative_to_themselves() {
     );
     assert_eq!(
         new_file(SchemaFile::Profile, FileFormat::Toml),
-        "#:schema ../../schemas/profile.schema.json\n"
+        "#:schema ../../schemas/profile.schema.json\n\n"
     );
     assert_eq!(
         new_file(SchemaFile::Account, FileFormat::Yaml),
@@ -292,7 +292,7 @@ fn new_files_reference_their_schema_relative_to_themselves() {
     let edited =
         kyubi_settings::toml::edit(&toml, FileKind::Account, &registry(), &edit).expect("edits");
     assert!(
-        edited.starts_with("#:schema ../../schemas/account.schema.json\n"),
+        edited.starts_with("#:schema ../../schemas/account.schema.json\n\n"),
         "{edited}"
     );
 }
