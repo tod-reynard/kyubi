@@ -57,7 +57,7 @@ use super::{PanelKind, Workspace, trust_mark};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::clipboard;
-use crate::scroll::scrolled;
+use crate::scroll::{past_inset, scrolled};
 use crate::snapshot::ModelSnap;
 use crate::syntax::{Syntax, pretty_json};
 use crate::theme::scaled;
@@ -642,7 +642,7 @@ impl Workspace {
             Some(source) => (encryption_text(source), sections(source, sent)),
             None => (NOT_HELD.to_owned(), Vec::new()),
         };
-        div()
+        past_inset(div())
             .flex()
             .flex_col()
             .flex_1()
@@ -714,7 +714,7 @@ impl Workspace {
                                     )),
                             )
                     }));
-                let json = scrolled(format!("source-json-{p}-scroll"), frame, json);
+                let json = scrolled(format!("source-json-{p}-scroll"), frame, json).past_inset();
                 d.child(match self.source.scroll_of(p, context) {
                     Some(handle) => json.track(handle),
                     None => json,

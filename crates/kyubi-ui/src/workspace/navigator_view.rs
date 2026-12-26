@@ -295,14 +295,18 @@ impl Workspace {
                 Box::new(add_account::Add),
             ))
             .child(div().flex_1())
-            .child(self.icon_button(
-                format!("kyubi.panel.navigator.{p}.reveal"),
-                Icon::Crosshair,
-                "Show the open room here",
-                false,
-                None,
-                Box::new(navigator::RevealFocused),
-            ))
+            .child(
+                div()
+                    .menu_of(Subject::OpenRoom { panel: p })
+                    .child(self.icon_button(
+                        format!("kyubi.panel.navigator.{p}.reveal"),
+                        Icon::Crosshair,
+                        "Show the open room here",
+                        self.nav_style().follow_open_room,
+                        None,
+                        Box::new(navigator::RevealFocused),
+                    )),
+            )
             .into_any_element()
     }
 
@@ -984,6 +988,8 @@ impl Workspace {
             count,
             cx.processor(move |this: &mut Self, range: Range<usize>, _window, cx| {
                 let me = cx.weak_entity();
+                // The last call of a frame is for the rows in sight.
+                this.navigator.drawn = range.clone();
                 range
                     .filter_map(|i| Some((i, rows.get(i)?)))
                     .map(|(i, row)| {

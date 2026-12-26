@@ -107,6 +107,11 @@ pub mod actions {
             /// The navigator's panel number.
             panel: u64,
         },
+        /// The navigator's button that shows the open room.
+        OpenRoom {
+            /// The navigator's panel number.
+            panel: u64,
+        },
         /// An account of the navigator's rail.
         Account {
             /// Its position on the rail, from 1.
@@ -147,6 +152,14 @@ pub mod actions {
             /// The message's number, as in its `.message.<n>` ID.
             #[serde(default)]
             message: Option<u64>,
+        },
+        /// A row of the background tasks: a task's, or one of its steps'.
+        Task {
+            /// The task's number, as in its `.task.<n>` ID.
+            task: u64,
+            /// The step's place, from 0, as in its `.step.<n>` ID.
+            #[serde(default)]
+            step: Option<usize>,
         },
         /// The composer of a timeline or a thread panel.
         Composer {
@@ -431,6 +444,7 @@ impl Workspace {
                 | Subject::Member { .. }
                 | Subject::Thread { .. }
                 | Subject::Inbox { .. }
+                | Subject::Task { .. }
         );
         if selects && !self.choose(&subject, window, cx) {
             return;
@@ -519,6 +533,14 @@ impl Workspace {
         match self.panel_kind(focused) {
             PanelKind::View(ViewKind::Navigator) => self.selected_place().unwrap_or(panel),
             PanelKind::View(ViewKind::Notifications) => self.selected_in_inbox().unwrap_or(panel),
+            PanelKind::View(ViewKind::Tasks) => {
+                self.tasks
+                    .selected_row()
+                    .map_or(panel, |row| Subject::Task {
+                        task: row.task,
+                        step: row.step,
+                    })
+            }
             PanelKind::Timeline(..) if self.active_list(p) == Some(SidebarList::Members) => {
                 member().unwrap_or(panel)
             }
@@ -640,6 +662,12 @@ impl Workspace {
                     self.select_inbox_row(*room, *message, None, cx);
                 }
             }
+            Subject::Task { task, step } => {
+                self.focus_view(ViewKind::Tasks, window, cx);
+                if self.status.is_none() {
+                    self.select_task_row(*task, *step, cx);
+                }
+            }
             Subject::Composer { panel } => {
                 self.activate_panel(*panel, window, cx);
                 if self.status.is_none() {
@@ -656,6 +684,7 @@ impl Workspace {
             }
             // Their actions name them.
             Subject::RoomOrder { .. }
+            | Subject::OpenRoom { .. }
             | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
@@ -738,6 +767,18 @@ impl Workspace {
                 self.order_items(&mut items);
                 "Room order"
             }
+            Subject::OpenRoom { .. } => {
+                items.named("show", "Show the open room", navigator::RevealFocused);
+                if self.browses_an_account() {
+                    let label = if self.nav_style().follow_open_room {
+                        "Stop always showing the open room"
+                    } else {
+                        "Always show the open room"
+                    };
+                    items.named("follow", label, navigator::ToggleFollow);
+                }
+                "Open room"
+            }
             Subject::Account { account } => {
                 self.account_items(&mut items, *account);
                 "Account"
@@ -793,6 +834,10 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.inbox_items(&mut items, *room, *message);
                 if message.is_some() { "Message" } else { "Room" }
+            }
+            Subject::Task { task, step } => {
+                self.task_items(&mut items, *task, *step);
+                if step.is_some() { "Step" } else { "Task" }
             }
             Subject::Composer { panel } => {
                 let emoji = accounts::composer::PickEmoji;
@@ -1163,6 +1208,45 @@ impl Workspace {
         }
     }
 
+    /// The entries of a row of the background tasks.
+    fn task_items(&self, items: &mut Items, id: u64, step: Option<usize>) {
+        use super::tasks::actions::{Cancel, Clear, Fold, OpenSelected, TogglePause, TryAgain};
+        let (Some(task), Some((offers, clears))) =
+            (self.tasks.task(id), self.task_offers(Some(id)))
+        else {
+            return;
+        };
+        if step.is_none() && task.folds() {
+            let label = if task.is_open() {
+                "Hide the steps"
+            } else {
+                "Show the steps"
+            };
+            items.on_chosen("open", label, OpenSelected);
+        } else if self.task_room(task, step).is_some() {
+            items.on_chosen("open", "Open the room", OpenSelected);
+        }
+        if step.is_some() {
+            items.on_chosen("fold", "Hide the steps", Fold);
+        }
+        items.line();
+        if offers.hold {
+            items.on_chosen("pause", "Pause", TogglePause::default());
+        }
+        if offers.go_on {
+            items.on_chosen("go_on", "Go on", TogglePause::default());
+        }
+        if offers.again {
+            items.on_chosen("try_again", self.again_words(id), TryAgain::default());
+        }
+        if offers.end {
+            items.on_chosen("cancel", "Cancel", Cancel::default());
+        }
+        if clears {
+            items.on_chosen("clear", "Take off the list", Clear::default());
+        }
+    }
+
     /// The entries for the own settings of the chosen room or subspace, or
     /// of the space whose `tab` was chosen (D146).
     fn settings_items(items: &mut Items, tab: bool) {
@@ -1494,8 +1578,12 @@ impl Workspace {
                 items.push(id, label, action, false);
             }
         };
-        let everywhere = super::search::actions::InAccount;
-        offer(items, "search", "Search your rooms", Box::new(everywhere));
+        let everywhere: Box<dyn Action> = if self.several_accounts() {
+            Box::new(super::search::actions::InAllAccounts)
+        } else {
+            Box::new(super::search::actions::InAccount)
+        };
+        offer(items, "search", "Search your rooms", everywhere);
         offer(items, "new_tab", "New tab", Box::new(ws::NewTab));
         offer(
             items,
@@ -1640,6 +1728,7 @@ impl Workspace {
             }
             Subject::Space { tab, .. } => (NAVIGATOR, format!(".tab.{tab}")),
             Subject::RoomOrder { panel } => (NAVIGATOR, format!(".{panel}.sort")),
+            Subject::OpenRoom { panel } => (NAVIGATOR, format!(".{panel}.reveal")),
             Subject::Account { account } => (NAVIGATOR, format!(".account.{account}")),
             Subject::Panel { panel } => {
                 of(*panel);
@@ -1668,6 +1757,10 @@ impl Workspace {
                     (None, None) => String::new(),
                 };
                 ("kyubi.panel.notifications.", end)
+            }
+            Subject::Task { task, step } => {
+                let step = step.map_or_else(String::new, |at| format!(".step.{at}"));
+                ("kyubi.panel.tasks.", format!(".task.{task}{step}"))
             }
             Subject::Composer { panel } => {
                 of(*panel);

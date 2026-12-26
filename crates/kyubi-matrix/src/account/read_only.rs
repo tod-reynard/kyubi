@@ -182,6 +182,7 @@ fn asks(command: &Command) -> Asks<'_> {
         // is read from the account's own store.
         Command::Links(
             LinkCommand::Open { .. }
+            | LinkCommand::Join { .. }
             | LinkCommand::Permalink { .. }
             | LinkCommand::Locate { .. }
             | LinkCommand::Replied { .. },
@@ -216,6 +217,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ViewText { .. }
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
+        | Command::OlderPhotos(_)
+        | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
@@ -254,6 +257,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | ThreadCommand::RoomActive { .. }
             | ThreadCommand::Open { .. }
             | ThreadCommand::Close { .. }
+            | ThreadCommand::Page { .. }
             | ThreadCommand::OpenList { .. }
             | ThreadCommand::Paginate { .. }
             | ThreadCommand::CloseList { .. }
@@ -297,8 +301,13 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
         )
-        // The rooms a message could go to, and which of them ask first.
-        | Command::Broadcast(BroadcastCommand::Rooms { .. } | BroadcastCommand::Quiet { .. })
+        // The rooms a message could go to, which of them ask first, and
+        // whom it mentions.
+        | Command::Broadcast(
+            BroadcastCommand::Rooms { .. }
+            | BroadcastCommand::Quiet { .. }
+            | BroadcastCommand::Carry { .. },
+        )
         | Command::Focus(_)
         | Command::Members(
             MembersCommand::Open { .. }

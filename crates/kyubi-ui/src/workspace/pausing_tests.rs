@@ -20,6 +20,7 @@ use serde_json::json;
 use super::Workspace;
 use super::account_page::actions as account;
 use super::account_page_tests::{Sent, keeping, run, shows, status, take};
+use super::pausing::Draw;
 use super::reroute::For;
 use super::view_tests::navigator::settings;
 use super::view_tests::workspace_of;
@@ -308,14 +309,23 @@ fn after_a_sleep_an_account_waits_a_time_of_its_own(cx: &mut TestAppContext) {
     open(&workspace, 1, cx);
     let counts = |a: &Sent| a.lock().unwrap().iter().filter(|c| is_count(c)).count();
     assert_eq!(counts(&a), 0);
+    // The system's draw can be no wait at all, once in 5,001.
+    workspace.update(cx, |ws, _| ws.rests.draw = Draw(|| Ok(3_000)));
     crate::waking::sleep_through(cx, Duration::from_secs(3600));
     workspace.update(cx, |ws, cx| {
         ws.look_at_uses(cx);
         ws.look_whether_unused(0, cx);
     });
     cx.run_until_parked();
-    assert_eq!(counts(&a), 0, "not at the moment it wakes");
-    wait_for_count(&a, 1, cx);
+    for _ in 0..29 {
+        assert_eq!(counts(&a), 0, "not at the moment it wakes");
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    assert_eq!(counts(&a), 0, "not before the time that was drawn");
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(counts(&a), 1, "at that time");
 }
 
 /// How the last recovery went is no work under way: only one that runs
@@ -336,6 +346,48 @@ fn a_recovery_that_ended_holds_no_pause_back(cx: &mut TestAppContext) {
     }
     assert!(a.lock().unwrap().iter().all(|c| !is_count(c)), "it runs");
     workspace.update(cx, |ws, _| ws.recoveries.insert(0, "failed"));
+    wait_for_count(&a, 2, cx);
+}
+
+/// A command that has something left to do, be it paused, keeps its account
+/// connected: a pause of the account would cut it off (D682). The user's own
+/// pause says so first.
+#[gpui::test]
+fn a_background_task_holds_a_pause_back(cx: &mut TestAppContext) {
+    use kyubi_core::tasks::Item;
+
+    use super::room_commands::{Act, Which};
+    use super::tasks::{About, What, actions::TogglePause};
+
+    let set = [
+        (ON_DEMAND.0, json!(ON_DEMAND.1)),
+        ("accounts.idle_pause_minutes", json!(8)),
+    ];
+    let (workspace, [a, _], cx) = two(cx, AccountState::Syncing, &set);
+    open(&workspace, 0, cx);
+    open(&workspace, 1, cx);
+    let task = workspace.update(cx, |ws, cx| {
+        let what = What::Rooms {
+            act: Act::Leave,
+            reason: None,
+        };
+        let rooms = [1, 2].map(|room| About::Room(Which::Room(RoomKey(room))));
+        let task = ws.begin_task(Some(0), what, rooms.into(), None, cx);
+        ws.task_heard(task, 0, Item::Done, None, cx);
+        task
+    });
+    run(cx, TogglePause { task: Some(task) });
+    for _ in 0..12 * 60 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    assert!(a.lock().unwrap().iter().all(|c| !is_count(c)), "it waits");
+    run(cx, account::Pause { account: Some(1) });
+    let said = status(&workspace, cx).expect("it says so");
+    assert!(said.contains("cut off"), "{said}");
+    assert_eq!(asked(&workspace, cx), []);
+
+    workspace.update(cx, |ws, cx| ws.task_gone(task, cx));
     wait_for_count(&a, 2, cx);
 }
 

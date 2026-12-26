@@ -136,6 +136,12 @@ impl Workspace {
                 }
                 self.person_turn(account, whom, cause, cx);
             }
+            Ask::Thread {
+                account,
+                room,
+                thread,
+                watch,
+            } => self.paginate_thread((account, room, thread), watch, cx),
             Ask::Quotes { account, .. } => self.quotes_turn(account, cx),
             Ask::Pressed { account, quote } => self.quote_pressed(account, quote, cx),
         }

@@ -24,7 +24,7 @@ use kyubi_matrix::account::membership::{
     ChangeMembership, MembershipAsk, MembershipChange, MembershipError, MembershipOutcome,
 };
 use kyubi_matrix::account::mentions::{DraftText, MentionTo, SentAs};
-use kyubi_matrix::account::moderation::{Answer, Batch, ModerationCommand, Rights};
+use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationCommand, Rights};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomEdit};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
@@ -37,7 +37,7 @@ use super::{draft, workspace};
 use crate::accounts::composer;
 use crate::snapshot::ModelSnap;
 use crate::workspace::ActingSnap;
-use crate::workspace::room_commands_actions as rooms;
+use crate::workspace::{room_commands_actions as rooms, tasks_actions};
 
 /// What the fake account was asked, and what it answers next.
 #[derive(Default)]
@@ -270,12 +270,24 @@ impl Asked {
                 let answer = asked.opens.pop_front().expect("an answer to a link");
                 let _answered = done.send(answer);
             }
+            Command::Links(LinkCommand::Join {
+                href, reason, done, ..
+            }) => {
+                asked.why.extend(reason.map(|why| why.text().to_owned()));
+                asked.links.push((href, true));
+                let answer = asked.opens.pop_front().expect("an answer to a link");
+                let _answered = done.send(match answer {
+                    Ok(_) => Ok(()),
+                    Err(_) => Err(Failure::Refused),
+                });
+            }
             Command::ChangeMembership(ChangeMembership {
                 room,
                 ask: MembershipAsk::Leave,
                 confirmed,
                 reason,
                 done,
+                ..
             }) => {
                 assert!(confirmed || reason.is_none(), "no reason before the answer");
                 asked.why.extend(reason.map(|why| why.text().to_owned()));
@@ -800,6 +812,41 @@ fn each_room_joined_is_told_why(cx: &mut TestAppContext) {
     w.run("/join -r \" \" #garden:example.org");
     assert_eq!(w.asked().links.len(), links + 1);
     assert_eq!(w.asked().why.len(), 3);
+}
+
+/// A command that is asked about again from the background tasks starts with
+/// the reason it had.
+#[gpui::test]
+fn what_is_left_keeps_its_reason(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let joined = |room| Ok(LinkTarget::Room { room, event: None });
+    w.asked().opens = VecDeque::from([joined(GARDEN), Err(LinkError::JoinFailed)]);
+    w.asked().left = VecDeque::from([Err(MembershipError::NotAllowed)]);
+    // One room alone would not be listed.
+    for (line, why) in [
+        ("/join -r hello #a:example.org #b:example.org", "hello"),
+        ("/leave -r bye #garden:example.org #shed:example.org", "bye"),
+    ] {
+        w.write();
+        w.run(line);
+        w.keys("y");
+        w.keys("escape");
+        let task = w.workspace.read_with(w.cx, |ws, _| {
+            let tasks = ws.tasks_snap().tasks;
+            let left = tasks.iter().find(|t| t.offers.contains(&"try_again"));
+            left.map(|task| task.id)
+        });
+        assert!(task.is_some(), "{line}");
+        w.asked().why.clear();
+        w.asked().opens = VecDeque::from([joined(SHED)]);
+        w.cx.dispatch_action(tasks_actions::TryAgain { task });
+        w.cx.run_until_parked();
+        let chars = w.snaps().2.expect("the question").reason_chars;
+        assert_eq!(chars, Some(why.len()));
+        w.keys("y");
+        assert_eq!(w.asked().why, [why]);
+        assert_eq!(w.question(), None);
+    }
 }
 
 /// `/invite` takes a reason as the other commands about people do: behind
@@ -1338,6 +1385,32 @@ fn the_end_of_a_run_leaves_the_palette_open(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "", "the palette has the keys");
     w.keys("escape");
     assert_eq!(w.question(), None);
+}
+
+/// A command on rooms that is paused asks for the next one only once the
+/// user goes on, and its panel is free meanwhile.
+#[gpui::test]
+fn a_paused_command_asks_for_no_other_room(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed("/leave #garden:example.org #shed:example.org");
+    w.keys("enter");
+    w.wait();
+    w.keys("y");
+    w.keys("p b");
+    assert_eq!(w.question(), None);
+    let left = |w: &Window<'_>| w.asked().leaves.iter().filter(|(_, sent)| *sent).count();
+    w.answer();
+    assert_eq!(left(&w), 1, "what was under way is answered");
+    let state = |w: &mut Window<'_>| {
+        let snap = w.workspace.read_with(w.cx, |ws, _| ws.tasks_snap());
+        let task = snap.tasks.first().expect("it is listed");
+        (task.state, task.done)
+    };
+    assert_eq!(state(&mut w), ("paused", 1));
+    w.cx.dispatch_action(tasks_actions::TogglePauseAll);
+    w.cx.run_until_parked();
+    assert_eq!(left(&w), 2);
+    assert_eq!(state(&mut w), ("done", 2));
 }
 
 /// A flag behind the text is a mistake, not a part of a room's topic.

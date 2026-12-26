@@ -46,7 +46,7 @@ use kyubi_feature_api::gate::{
 };
 use kyubi_feature_api::hooks::AccountHooks;
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::rows::RoomKey;
@@ -378,7 +378,12 @@ const SIDEBAR: &str = "ThreadsSidebar && !Input";
 /// module's.
 static BINDINGS: [KeyBindingSpec; 28] = [
     bind(TIMELINE, "t", "threads::Open"),
-    bind(TIMELINE, "space o h", "threads::OpenList"),
+    // A list of its own has no key but this: `shift-t` shows the one beside
+    // the timeline (D564).
+    KeyBindingSpec {
+        layer: Layer::Vim,
+        ..bind(TIMELINE, "space o h", "threads::OpenList")
+    },
     bind(TIMELINE, "shift-t", "threads::FocusList"),
     bind(PANEL, "g r", "threads::SelectRoot"),
     bind(PANEL, "g p", "threads::FocusParent"),
@@ -413,6 +418,7 @@ const fn bind(
     action: &'static str,
 ) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Every,
         context,
         keystrokes,
         action,

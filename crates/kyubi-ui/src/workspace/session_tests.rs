@@ -33,6 +33,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::address_facts::HomeNetworks;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::{
@@ -57,10 +58,10 @@ use proptest::prelude::*;
 use super::layouts::Preset;
 use super::session::{DEBOUNCE, FindAsk, FoundCounts, Restored};
 use super::session_file::{
-    self, AxisFile, ChildFile, Contexts, Dismissals, Extra, FilterFile, GeometryFile, Id,
-    LinksFile, Loaded, NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError, RegionFile,
-    RegionName, RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile, VisibilityFile,
-    WindowFile, WindowStateFile, WindowsFile, unavailable_facts,
+    self, AxisFile, ChildFile, Contexts, Dismissals, Extra, FilterFile, GeometryFile, Homes, Id,
+    KeptTasks, LinksFile, Loaded, NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError,
+    RegionFile, RegionName, RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile,
+    VisibilityFile, WindowFile, WindowStateFile, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{Held, ROOM_SETTINGS_VIEW, Saving};
 use super::stage_tests::{Config, connect, show, staged};
@@ -246,6 +247,8 @@ fn every_kind() -> WindowFile {
         }),
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        tasks: KeptTasks::default(),
+        homes: Homes::default(),
     }
 }
 
@@ -635,9 +638,10 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
         prop::collection::vec((panel_path(), node_path()), 0..3),
         node_path(),
         proptest::option::of(prop::collection::vec(node_path(), 0..4)),
+        prop::collection::vec(any::<u32>(), 0..4),
     )
         .prop_map(
-            |((centre, left, right, bottom), filters, targets, focus, mru)| WindowFile {
+            |((centre, left, right, bottom), filters, targets, focus, mru, homes)| WindowFile {
                 profile: None,
                 regions: RegionsFile {
                     centre,
@@ -661,8 +665,37 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 window: None,
                 layouts: SavedLayouts::default(),
                 dismissed: Dismissals::default(),
+                tasks: KeptTasks::default(),
+                homes: Homes::of(&HomeNetworks::restored(&homes)),
             },
         )
+}
+
+/// A list of home networks that is damaged or too long never costs the window
+/// its layout, and what is good of it is kept (D982).
+#[test]
+fn damaged_home_networks_keep_the_layout() {
+    use serde_json::json;
+
+    let many: Vec<u32> = (1..=17).collect();
+    for (homes, kept) in [
+        (json!("64500"), vec![]),
+        (json!({ "64500": true }), vec![]),
+        (json!(null), vec![]),
+        (
+            json!([-1, 64500, 4_294_967_296_u64, "64501", 1.5]),
+            vec![64500],
+        ),
+        (json!([64500, 64501, 64500]), vec![64500, 64501]),
+        (json!(many), many[..16].to_vec()),
+    ] {
+        let whole = entry_of(None, "Rooms");
+        let mut value = serde_json::to_value(&whole).expect("it is written");
+        value["homes"] = homes;
+        let read: WindowFile = serde_json::from_value(value).expect("it is read");
+        assert_eq!(read.regions, whole.regions);
+        assert_eq!(read.homes.networks().numbers(), kept);
+    }
 }
 
 proptest! {
@@ -1288,6 +1321,8 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        tasks: KeptTasks::default(),
+        homes: Homes::default(),
     };
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.restore_window(&window, window_, cx)
@@ -1477,6 +1512,8 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        tasks: KeptTasks::default(),
+        homes: Homes::default(),
     }
 }
 
@@ -2060,16 +2097,16 @@ fn a_waiting_panel_reopened_after_the_answer_is_asked_again(cx: &mut TestAppCont
 
 /// A temporary directory with an account manager over it, removed on
 /// drop.
-struct Temp(std::path::PathBuf);
+pub(super) struct Temp(std::path::PathBuf);
 
 impl Temp {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("kyubi-ui-layouts-{}", AcctId::new_random()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         Self(dir)
     }
 
-    fn manager(&self, runtime: &tokio::runtime::Runtime) -> Arc<Manager> {
+    pub(super) fn manager(&self, runtime: &tokio::runtime::Runtime) -> Arc<Manager> {
         let data = self.0.join("data");
         let store = FileStore::new(&self.0.join("secrets")).expect("store");
         let book = AccountBook::open(&store, &data).expect("book");
@@ -2106,7 +2143,10 @@ impl Drop for Temp {
 }
 
 /// The first window of the file the manager reads now.
-fn read_back(runtime: &tokio::runtime::Runtime, manager: &Manager) -> Option<WindowFile> {
+pub(super) fn read_back(
+    runtime: &tokio::runtime::Runtime,
+    manager: &Manager,
+) -> Option<WindowFile> {
     match runtime.block_on(manager.load_window_layouts()).ok()? {
         WindowsRead::Read(bytes) => session_file::parse_profile(&bytes, None)
             .ok()
@@ -2116,7 +2156,7 @@ fn read_back(runtime: &tokio::runtime::Runtime, manager: &Manager) -> Option<Win
 }
 
 /// Runs the window's tasks until `done`, for at most five seconds.
-fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut() -> bool) {
+pub(super) fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut() -> bool) {
     for _ in 0..500 {
         cx.run_until_parked();
         if done() {
@@ -2426,9 +2466,9 @@ fn each_profile_keeps_its_own_entry(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
 }
 
-/// What a profile dismissed on its privacy dashboard is saved in its own
-/// entry and read from there alone, without the accounts that left since
-/// (D593).
+/// What a profile dismissed on its privacy dashboard, and the networks it
+/// marked as home, are saved in its own entry and read from there alone,
+/// without the accounts that left since (D593, D982).
 #[gpui::test]
 fn each_profile_keeps_its_own_dismissals(cx: &mut TestAppContext) {
     use kyubi_core::privacy_audit::{Kind, Mark, Severity};
@@ -2452,16 +2492,18 @@ fn each_profile_keeps_its_own_dismissals(cx: &mut TestAppContext) {
     };
     let entry = |profile, marks: &[Mark]| WindowFile {
         dismissed: Dismissals::of(marks),
+        homes: Homes::default(),
         ..entry_of(profile, "log")
     };
     let theirs = entry(None, &[mark(Kind::Server, &[there])]);
-    let ours = entry(
+    let mut ours = entry(
         Some("work"),
         &[
             mark(Kind::Address, &[here, gone]),
             mark(Kind::Name, &[gone]),
         ],
     );
+    ours.homes = Homes::of(&HomeNetworks::restored(&[64500, 64501]));
     let bytes = windows_bytes(vec![theirs.clone(), ours]);
     let (workspace, cx) = workspace_of(cx, vec![quiet(here)]);
     workspace.update_in(cx, |ws, window_, cx| {
@@ -2472,15 +2514,19 @@ fn each_profile_keeps_its_own_dismissals(cx: &mut TestAppContext) {
     });
     let left = [mark(Kind::Address, &[here])];
     assert!(workspace.read_with(cx, |ws, _| ws.privacy.dismissed == left));
+    let homes = workspace.read_with(cx, |ws, _| ws.privacy.homes.0.numbers().to_vec());
+    assert_eq!(homes, [64500, 64501]);
 
     workspace.update(cx, |ws, _| {
         ws.privacy.dismissed.push(mark(Kind::Bound, &[here]));
+        ws.privacy.homes.0.unmark(64500);
     });
     let entries = saved_entries(&workspace, cx);
     assert_eq!(entry_named(&entries, None), Some(&theirs), "as it was read");
     let own = entry_named(&entries, Some("work")).expect("the entry");
     let now = [mark(Kind::Address, &[here]), mark(Kind::Bound, &[here])];
     assert_eq!(own.dismissed.clone().marks(), now);
+    assert_eq!(own.homes.networks().numbers(), [64501]);
     workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
 }
 

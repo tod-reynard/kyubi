@@ -253,6 +253,10 @@ const WRITERS: &[(&str, &str)] = &[
     ("crates/kyubi-e2e-peer/src/fixture.rs", "development tool"),
     ("crates/kyubi-e2e-peer/src/lib.rs", "development tool"),
     (
+        "crates/kyubi-matrix/src/account/message_index/table.rs",
+        "a file of one word at most that says rooms are read into the message index again",
+    ),
+    (
         "crates/kyubi-matrix/src/storage/account_settings.rs",
         "the locks beside sealed settings, which stay empty",
     ),
@@ -317,8 +321,18 @@ const UNDER_PERMIT: &[(&str, &str)] = &[
         "crates/kyubi-matrix/src/account.rs",
     ),
     ("SqliteStoreConfig::", "crates/kyubi-matrix/src/account.rs"),
-    (".sqlite_store", "crates/kyubi-matrix/src/account.rs"),
+    // The store of what is fetched, opened with that key (D890: the stores are
+    // opened one by one, so that the message index stands before its own).
+    (
+        "SqliteMediaStore::open_with_config(&cached)",
+        "crates/kyubi-matrix/src/account.rs",
+    ),
+    ("SqliteMediaStore::", "crates/kyubi-matrix/src/account.rs"),
+    (".sqlite_store", NOWHERE),
 ];
+
+/// No file: what nothing calls.
+const NOWHERE: &str = "";
 
 /// How `kyubi-matrix` may fetch by the SDK's media calls: `false` keeps the
 /// SDK from putting the file into the store itself, unasked.

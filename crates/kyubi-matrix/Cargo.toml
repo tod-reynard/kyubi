@@ -18,7 +18,9 @@ path = "tests/it/main.rs"
 
 [dependencies]
 argon2.workspace = true
+async-trait.workspace = true
 blake3.workspace = true
+brotli-decompressor.workspace = true
 chacha20poly1305.workspace = true
 comrak.workspace = true
 emojis.workspace = true
@@ -37,9 +39,11 @@ matrix-sdk.workspace = true
 matrix-sdk-base.workspace = true
 matrix-sdk-ui.workspace = true
 ruma.workspace = true
+rusqlite.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 tracing.workspace = true

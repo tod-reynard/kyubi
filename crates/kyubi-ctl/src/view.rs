@@ -501,7 +501,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr_opt("name", review.name.clone())
                         .attr("findings", review.findings.join(","))
                         .flag("confirmed", review.confirmed)
-                        .flag("keep-name", review.keep_name)
+                        .attr("naming", review.naming.clone())
                         .flag("original-quality", review.original_quality)
                         .attr("caption", format!("{} chars", review.caption_chars)),
                 );
@@ -860,11 +860,14 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         PanelModel::Search {
             account,
             account_label: _,
+            scope,
+            left_out,
             room,
             room_name: _,
             query,
             state,
             found,
+            exact,
             looked,
             unreadable,
             older,
@@ -873,10 +876,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
+                .attr("scope", scope.clone())
+                .attr("left_out", left_out.to_string())
                 .attr_opt("room", room.clone())
                 .attr("query", query.clone())
                 .attr("state", state.clone())
                 .attr("found", found.to_string())
+                .flag("exact", *exact)
                 .attr("looked", looked.to_string())
                 .attr("unreadable", unreadable.to_string())
                 .attr("older", older.clone())
@@ -885,6 +891,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 let mut item = Node::new("listitem", result.reference.clone())
                     .with_ref(result.reference.clone())
                     .attr("room", result.room.clone())
+                    .attr("accounts", result.accounts.join(","))
+                    .attr("opens_as", result.opens_as.clone())
                     .attr_opt("sender", result.sender.clone())
                     .attr("time", result.time.to_string())
                     .attr_opt("has", result.has.clone())
@@ -1281,6 +1289,34 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 panel = panel.child(leaving_node(question));
             }
             panel
+        }
+        PanelModel::Tasks {
+            tasks,
+            selected,
+            active,
+            missed,
+        } => {
+            let mut list = Node::new("listbox", "background tasks");
+            for task in tasks {
+                list = list.child(
+                    Node::new("option", format!("task {}", task.task))
+                        .attr("kind", task.kind.clone())
+                        .attr("state", task.state.clone())
+                        .attr_opt("account", task.account.clone())
+                        .flag("put_off", task.put_off)
+                        .attr("done", format!("{} of {}", task.done, task.steps))
+                        .attr_opt("not_done", some_of(task.not_done))
+                        .attr_opt("unclear", some_of(task.unclear))
+                        .attr_opt("not_sent", some_of(task.not_sent))
+                        .flag("open", task.open)
+                        .attr("offers", task.offers.join(" ")),
+                );
+            }
+            panel
+                .attr("active", active.to_string())
+                .attr("missed", missed.to_string())
+                .attr_opt("selected", selected.map(|row| row.to_string()))
+                .child(list)
         }
         PanelModel::Privacy {
             severity,
@@ -1863,6 +1899,11 @@ fn command_node(command: &CommandSnapshot) -> Node {
     Node::new("command", command.usage.clone())
         .attr_opt("here", command.here.clone())
         .attr_opt("problem", command.problem.clone())
+}
+
+/// A count worth saying.
+fn some_of(count: usize) -> Option<String> {
+    (count > 0).then(|| count.to_string())
 }
 
 /// The question before rooms are joined or left by a command.

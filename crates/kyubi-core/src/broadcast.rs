@@ -5,7 +5,7 @@
 //! whether the user is asked first, and in which order the sends go.
 //!
 //! Component 49 of [verification.md](../../../docs/verification.md),
-//! properties BR-1 to BR-14 (D132;
+//! properties BR-1 to BR-15 (D132;
 //! [plans/multi-room-send.md](../../../docs/plans/multi-room-send.md)). The
 //! shell
 //!
@@ -18,9 +18,15 @@
 //!   through two accounts;
 //! - asks [`plan`] whether the selection may be sent: the answer is a [`Plan`],
 //!   a [`Question`] that gives the plan only once the user has confirmed it, or
-//!   a refusal;
+//!   a refusal; and, before that and again when the question is confirmed, asks
+//!   [`calls_unseen`] whether the message notifies somebody the user was not
+//!   shown;
 //! - starts a [`Run`] from the plan, sends to the targets it names, tells it
-//!   how each send ended, and sends to the target each answer names.
+//!   how each send ended, and sends to the target each answer names;
+//! - holds the run with [`Heard::Hold`], and sends to the targets that
+//!   [`Run::go_on`] names.
+//!
+//! What a run that is held does is BR-16 to BR-18 (D681).
 //!
 //! A target's account is the layout's interned account, its room is the
 //! window's number for the room, and its thread the interned key of the
@@ -401,6 +407,16 @@ pub closed spec fn spec_asks(
     ||| exists|i: int| 0 <= i < targets.len() && !quiet.contains(#[trigger] targets[i])
 }
 
+/// BR-15. Whether a message notifies somebody in a target that the user was not
+/// last shown there: a person when no person was shown, or everyone when that was
+/// not shown. Where nothing was shown for the target, whoever it notifies.
+pub closed spec fn spec_calls_unseen(now: Calls, shown: Option<Calls>) -> bool {
+    match shown {
+        Some(seen) => (now.people && !seen.people) || (now.everyone && !seen.everyone),
+        None => now.people || now.everyone,
+    }
+}
+
 /// BR-8. Whether every target's account is one of the profile's, which the rail
 /// names.
 pub open spec fn spec_of_profile(targets: Seq<Target>, rail: Seq<AcctRef>) -> bool {
@@ -427,6 +443,7 @@ pub closed spec fn spec_started(targets: Seq<Target>, confirmed: bool) -> RunMod
                 },
         ),
         stopped: false,
+        held: false,
         confirmed,
     }
 }
@@ -447,8 +464,8 @@ pub closed spec fn spec_next_of(run: RunModel, account: AcctRef, i: int) -> bool
         0 <= j < i && (#[trigger] run.targets[j]).account == account ==> !(run.states[j] is Waiting)
 }
 
-/// BR-9 to BR-11. The state of the target at place `i` after the send to
-/// `target` ended as `ended`.
+/// BR-9 to BR-11 and BR-16. The state of the target at place `i` after the send
+/// to `target` ended as `ended`.
 pub closed spec fn spec_state_after(
     run: RunModel,
     target: Target,
@@ -459,14 +476,15 @@ pub closed spec fn spec_state_after(
         run.states[i]
     } else if run.targets[i] == target {
         ended
-    } else if !run.stopped && spec_next_of(run, target.account, i) {
+    } else if !run.stopped && !run.held && spec_next_of(run, target.account, i) {
         Progress::Sending
     } else {
         run.states[i]
     }
 }
 
-/// BR-9 to BR-11. A run after what it heard.
+/// BR-9 to BR-11 and BR-16. A run after what it heard. A stop ends a hold, and
+/// a run that was stopped is not held any more.
 pub closed spec fn spec_heard(run: RunModel, heard: Heard) -> RunModel {
     match heard {
         Heard::Sent(target) => RunModel {
@@ -483,7 +501,55 @@ pub closed spec fn spec_heard(run: RunModel, heard: Heard) -> RunModel {
             ),
             ..run
         },
-        Heard::Stop => RunModel { stopped: true, ..run },
+        Heard::Hold => RunModel { held: !run.stopped, ..run },
+        Heard::Stop => RunModel { stopped: true, held: false, ..run },
+    }
+}
+
+/// BR-17. Whether going on asks for the target at place `i`: it is the next one
+/// of its account, which is sending to none.
+pub closed spec fn spec_begins(run: RunModel, i: int) -> bool {
+    &&& spec_next_of(run, run.targets[i].account, i)
+    &&& forall|j: int|
+        0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account == run.targets[i].account
+            ==> !(run.states[j] is Sending)
+}
+
+/// BR-17. A run after it went on.
+pub closed spec fn spec_went_on(run: RunModel) -> RunModel {
+    if run.held {
+        RunModel {
+            states: Seq::new(
+                run.targets.len(),
+                |i: int|
+                    if spec_begins(run, i) {
+                        Progress::Sending
+                    } else {
+                        run.states[i]
+                    },
+            ),
+            held: false,
+            ..run
+        }
+    } else {
+        run
+    }
+}
+
+/// BR-17. The targets among a run's first `n` that going on asks for, in the
+/// plan's order.
+pub closed spec fn spec_asked_for(run: RunModel, n: int) -> Seq<Target>
+    decreases n,
+{
+    if n <= 0 || n > run.targets.len() || !run.held {
+        Seq::empty()
+    } else {
+        let before = spec_asked_for(run, n - 1);
+        if spec_begins(run, n - 1) {
+            before.push(run.targets[n - 1])
+        } else {
+            before
+        }
     }
 }
 
@@ -737,6 +803,16 @@ pub enum ConfirmAccounts {
     Allow,
 }
 
+/// What a message notifies in one target.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Calls {
+    /// It mentions a person.
+    pub people: bool,
+    /// It holds `@room`, and the account may notify the room. Where it is not
+    /// known whether the account may, this is true, so that a doubt asks.
+    pub everyone: bool,
+}
+
 /// Why a selection is not sent. Of two reasons the first in this order is
 /// given.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -858,6 +934,8 @@ pub enum Heard {
     Sent(Target),
     /// It ended without.
     Failed(Target),
+    /// The user pauses the run.
+    Hold,
     /// The user stopped the run.
     Stop,
 }
@@ -867,7 +945,8 @@ pub enum Heard {
 pub enum Next {
     /// Send to this target now.
     Send(Target),
-    /// Nothing: other sends have not ended.
+    /// Nothing: other sends have not ended, or the run is held and targets
+    /// wait.
     Wait,
     /// The run has ended.
     Done,
@@ -894,6 +973,8 @@ pub ghost struct RunModel {
     pub states: Seq<Progress>,
     /// Whether the user stopped it.
     pub stopped: bool,
+    /// Whether it is held.
+    pub held: bool,
     /// Whether the user confirmed the plan.
     pub confirmed: bool,
 }
@@ -906,6 +987,8 @@ pub struct Run {
     states: Vec<Progress>,
     /// Whether the user stopped it.
     stopped: bool,
+    /// Whether it is held.
+    held: bool,
     /// Whether the user confirmed the plan.
     confirmed: bool,
 }
@@ -918,6 +1001,7 @@ impl View for Run {
             targets: self.targets@,
             states: self.states@,
             stopped: self.stopped,
+            held: self.held,
             confirmed: self.confirmed,
         }
     }
@@ -1778,6 +1862,40 @@ fn sending_at(targets: &[Target], states: &[Progress], target: Target) -> (place
     None
 }
 
+/// BR-17. The accounts a run is sending through now.
+fn sending_accounts(targets: &[Target], states: &[Progress]) -> (accounts: Vec<AcctRef>)
+    requires
+        targets@.len() == states@.len(),
+    ensures
+        forall|account: AcctRef| #[trigger]
+            accounts@.contains(account) <==> exists|j: int|
+                0 <= j < targets@.len() && (#[trigger] targets@[j]).account == account
+                    && states@[j] is Sending,
+{
+    let mut accounts: Vec<AcctRef> = Vec::new();
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            targets@.len() == states@.len(),
+            forall|account: AcctRef| #[trigger]
+                accounts@.contains(account) <==> exists|j: int|
+                    0 <= j < at && (#[trigger] targets@[j]).account == account
+                        && states@[j] is Sending,
+        decreases targets.len() - at,
+    {
+        proof {
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        }
+        if matches!(states[at], Progress::Sending) {
+            accounts.push(targets[at].account);
+        }
+        at += 1;
+    }
+    accounts
+}
+
 /// BR-9. The place of an account's next target, if one waits.
 fn next_of(targets: &[Target], states: &[Progress], account: AcctRef) -> (place: Option<usize>)
     requires
@@ -2450,6 +2568,34 @@ pub open spec fn spec_shares(shares: Seq<Share>, targets: Seq<Target>, rail: Seq
     &&& forall|i: int| 0 <= i < shares.len() ==> (#[trigger] shares[i]).targets > 0
 }
 
+/// Whether the message notifies somebody in a target that the user was not last
+/// shown there. `now` is what it notifies there as things stand, and `shown`
+/// what the last list or question that named the target said of it, or none when
+/// no list or question was shown for it, as after a flag and at a second try.
+///
+/// The shell leaves a target for which this is true out of [`plan`]'s `quiet`,
+/// and when a question is confirmed it asks again if this is true of any target.
+///
+/// - BR-15: true exactly when `now` holds a person or everyone and `shown` does
+///   not. Less than was shown is nothing unseen, and neither of the two stands
+///   for the other.
+/// - BR-12: the function has no precondition and never panics.
+pub fn calls_unseen(now: Calls, shown: Option<Calls>) -> (unseen: bool)
+    ensures
+        unseen == spec_calls_unseen(now, shown),
+        // BR-15. Nothing is unseen exactly when whatever the message notifies
+        // was shown.
+        !unseen <==> {
+            &&& now.people ==> (shown matches Some(seen) && seen.people)
+            &&& now.everyone ==> (shown matches Some(seen) && seen.everyone)
+        },
+{
+    match shown {
+        Some(seen) => (now.people && !seen.people) || (now.everyone && !seen.everyone),
+        None => now.people || now.everyone,
+    }
+}
+
 /// Decides whether a selection may be sent, and how.
 ///
 /// - `rail` is the profile's accounts in the rail's order.
@@ -2458,9 +2604,11 @@ pub open spec fn spec_shares(shares: Seq<Share>, targets: Seq<Target>, rail: Seq
 ///   target's account.
 /// - `confirm` is the resolved `broadcast.confirm_accounts`, and none when it
 ///   could not be read, which asks.
-/// - `quiet` holds the targets whose `composer.confirm_send` is known not to
-///   ask for this send. A target it does not hold asks: one whose setting asks,
-///   and one whose setting could not be read.
+/// - `quiet` holds the targets that do not ask for themselves: their
+///   `composer.confirm_send` is known not to ask for this send, and the message
+///   notifies nobody there whom the user was not shown ([`calls_unseen`]). A
+///   target it does not hold asks: one whose setting asks or could not be read,
+///   and one for which [`calls_unseen`] is true.
 /// - `running` says whether a run of the window's profile has not ended, in
 ///   whichever window it was started.
 ///
@@ -2774,8 +2922,8 @@ impl Question {
 
 /// BR-9 to BR-11. What holds of a run whatever it heard: every target has a
 /// state, none is there twice, an account's targets are taken in order, one at
-/// a time, and no account that has targets left stands still unless the run
-/// was stopped.
+/// a time, no account that has targets left stands still unless the run was
+/// stopped or is held, and a stopped run is not held.
 pub closed spec fn spec_run_holds(run: RunModel) -> bool {
     &&& run.states.len() == run.targets.len()
     &&& run.targets.no_duplicates()
@@ -2784,12 +2932,13 @@ pub closed spec fn spec_run_holds(run: RunModel) -> bool {
         0 <= i < j < run.targets.len() && run.targets[i].account == run.targets[j].account && !(
         run.states[j] is Waiting) ==> run.states[i] is Sent || run.states[i] is Failed
     &&& spec_no_account_idles(run)
+    &&& run.stopped ==> !run.held
 }
 
 /// BR-9. Whether every account with a target that waits has a send under way,
-/// unless the run was stopped.
+/// unless the run was stopped or is held.
 pub open spec fn spec_no_account_idles(run: RunModel) -> bool {
-    !run.stopped ==> forall|i: int|
+    !run.stopped && !run.held ==> forall|i: int|
         0 <= i < run.targets.len() && run.states[i] is Waiting ==> exists|j: int|
             0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account == (
             #[trigger] run.targets[i]).account && run.states[j] is Sending
@@ -2871,7 +3020,7 @@ impl Run {
             assert(states@ =~= run.states);
             lemma_started(targets@, plan.confirmed);
         }
-        (Run { targets, states, stopped: false, confirmed: plan.confirmed }, now)
+        (Run { targets, states, stopped: false, held: false, confirmed: plan.confirmed }, now)
     }
 
     /// Takes what the run heard and says what follows. The shell reports the
@@ -2884,8 +3033,11 @@ impl Run {
     ///   changes nothing.
     /// - BR-10: once the run was stopped no target is asked for. The sends
     ///   under way still end, and are counted.
-    /// - BR-11: the run has ended exactly when no send is under way: then each
-    ///   target is sent, failed or, only if the run was stopped, not reached.
+    /// - BR-11: the run has ended exactly when no send is under way and it is
+    ///   not held with a target that waits: then each target is sent, failed or,
+    ///   only if the run was stopped, not reached.
+    /// - BR-16: nor is a target asked for while the run is held. A stop ends the
+    ///   hold, and a run that was stopped is not held again.
     /// - BR-12: the function has no precondition and never panics.
     pub fn step(&mut self, heard: Heard) -> (next: Next)
         ensures
@@ -2903,10 +3055,11 @@ impl Run {
                 #[trigger] final(self)@.states[i]) is Sending ==> next == Next::Send(
                     old(self)@.targets[i],
                 ),
-            // BR-11. The end.
+            // BR-11 and BR-18. The end.
             next is Done <==> forall|i: int|
                 0 <= i < final(self)@.states.len() ==> !((
-                #[trigger] final(self)@.states[i]) is Sending),
+                #[trigger] final(self)@.states[i]) is Sending) && (final(self)@.held ==> !(
+                final(self)@.states[i] is Waiting)),
             next is Done && !final(self)@.stopped ==> forall|i: int|
                 0 <= i < final(self)@.states.len() ==> !((
                 #[trigger] final(self)@.states[i]) is Waiting),
@@ -2924,11 +3077,16 @@ impl Run {
             next matches Next::Send(target) ==> match heard {
                 Heard::Sent(ended) => target.account == ended.account,
                 Heard::Failed(ended) => target.account == ended.account,
+                Heard::Hold => false,
                 Heard::Stop => false,
             },
             // BR-10. Nothing more once stopped, and a stop is for good.
             final(self)@.stopped <==> old(self)@.stopped || heard is Stop,
             final(self)@.stopped ==> !(next is Send),
+            // BR-16. Nothing more while held, and nothing but a stop ends that
+            // here.
+            final(self)@.held <==> !final(self)@.stopped && (old(self)@.held || heard is Hold),
+            final(self)@.held ==> !(next is Send),
             // BR-11. The outcome that was heard is the one that is kept.
             forall|i: int|
                 0 <= i < old(self)@.targets.len() && old(self)@.states[i] is Sending
@@ -2937,6 +3095,7 @@ impl Run {
                         ==> final(self)@.states[i] is Sent,
                     Heard::Failed(ended) => ended == old(self)@.targets[i]
                         ==> final(self)@.states[i] is Failed,
+                    Heard::Hold => final(self)@.states[i] is Sending,
                     Heard::Stop => final(self)@.states[i] is Sending,
                 },
             final(self)@.confirmed == old(self)@.confirmed,
@@ -2950,13 +3109,27 @@ impl Run {
         let (target, ended) = match heard {
             Heard::Sent(target) => (target, Progress::Sent),
             Heard::Failed(target) => (target, Progress::Failed),
+            Heard::Hold => {
+                proof {
+                    let after = RunModel { held: !before.stopped, ..before };
+                    lemma_held(before);
+                    lemma_run_facts(after);
+                }
+                if !self.stopped {
+                    self.held = true;
+                }
+                return self.rest();
+            },
             Heard::Stop => {
                 proof {
-                    let after = RunModel { stopped: true, ..before };
+                    let after = RunModel { stopped: true, held: false, ..before };
                     lemma_stopped(before);
                     lemma_run_facts(after);
                 }
-                self.stopped = true;
+                // The two flags change at once, since neither order of changing
+                // them keeps what holds of a run.
+                let run = self.taken();
+                *self = Run { stopped: true, held: false, ..run };
                 return self.rest();
             },
         };
@@ -2964,7 +3137,7 @@ impl Run {
             assert(spec_heard(before, heard).states =~= before.states);
             return self.rest();
         };
-        let next = if self.stopped {
+        let next = if self.stopped || self.held {
             None
         } else {
             next_of(self.targets.as_slice(), self.states.as_slice(), target.account)
@@ -2983,22 +3156,163 @@ impl Run {
         }
     }
 
-    /// BR-11. What follows when nothing is to be sent: the end, or a wait for
-    /// the sends under way.
+    /// Goes on with a held run. The answer is the targets to send to now, all at
+    /// once, and may be empty.
+    ///
+    /// - BR-17: they are the next target of each account that is sending to none,
+    ///   in the plan's order, so afterwards every account with a target that
+    ///   waits has one send under way, and none has two. An account whose send
+    ///   did not end meanwhile goes on when that ends, as ever. A run that is
+    ///   not held, which a stopped one never is, does not change, and nothing is
+    ///   asked for.
+    /// - BR-12: the function has no precondition and never panics.
+    pub fn go_on(&mut self) -> (now: Vec<Target>)
+        ensures
+            final(self)@ == spec_went_on(old(self)@),
+            now@ == spec_asked_for(old(self)@, old(self)@.targets.len() as int),
+            !old(self)@.held ==> now@.len() == 0 && final(self)@ == old(self)@,
+            !final(self)@.held,
+            // What is asked for is what began to be sent just now, and nothing
+            // else moved.
+            forall|target: Target| #[trigger]
+                now@.contains(target) <==> exists|i: int|
+                    {
+                        &&& 0 <= i < old(self)@.targets.len()
+                        &&& (#[trigger] old(self)@.targets[i]) == target
+                        &&& old(self)@.states[i] is Waiting
+                        &&& final(self)@.states[i] is Sending
+                    },
+            final(self)@.states.len() == old(self)@.states.len(),
+            forall|i: int|
+                0 <= i < old(self)@.states.len() ==> {
+                    ||| #[trigger] final(self)@.states[i] == old(self)@.states[i]
+                    ||| old(self)@.states[i] is Waiting && final(self)@.states[i] is Sending
+                },
+            // Each is the first of its account that waited.
+            forall|i: int, j: int|
+                #![trigger old(self)@.targets[i], old(self)@.targets[j]]
+                0 <= j < i < old(self)@.targets.len() && old(self)@.states[i] is Waiting
+                    && final(self)@.states[i] is Sending && old(self)@.targets[j].account == old(
+                    self,
+                )@.targets[i].account ==> !(old(self)@.states[j] is Waiting),
+            // One at a time, and no account forgotten.
+            spec_one_send_an_account(final(self)@),
+            spec_no_account_idles(final(self)@),
+            forall|i: int, j: int|
+                #![trigger now@[i], now@[j]]
+                0 <= i < j < now@.len() ==> now@[i].account != now@[j].account,
+            final(self)@.targets == old(self)@.targets,
+            final(self)@.stopped == old(self)@.stopped,
+            final(self)@.confirmed == old(self)@.confirmed,
+    {
+        proof {
+            use_type_invariant(&*self);
+            lemma_run_facts(self@);
+        }
+        let ghost before = self@;
+        let ghost after = spec_went_on(before);
+        let mut now: Vec<Target> = Vec::new();
+        if !self.held {
+            return now;
+        }
+        let mut busy = sending_accounts(self.targets.as_slice(), self.states.as_slice());
+        let mut states: Vec<Progress> = Vec::new();
+        let mut at: usize = 0;
+        while at < self.targets.len()
+            invariant
+                at <= self@.targets.len(),
+                self@ == before,
+                before.held,
+                before.states.len() == before.targets.len(),
+                after == spec_went_on(before),
+                states@ =~= after.states.take(at as int),
+                now@ == spec_asked_for(before, at as int),
+                forall|account: AcctRef| #[trigger]
+                    busy@.contains(account) <==> spec_busy(before, account, at as int),
+            decreases self.targets.len() - at,
+        {
+            let target = self.targets[at];
+            let waits = matches!(self.states[at], Progress::Waiting);
+            let begins = waits && !account_among(busy.as_slice(), target.account);
+            if begins {
+                busy.push(target.account);
+                now.push(target);
+                states.push(Progress::Sending);
+            } else {
+                states.push(self.states[at]);
+            }
+            proof {
+                broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+            }
+            at += 1;
+        }
+        proof {
+            assert(states@ =~= after.states);
+            lemma_went_on(before);
+            lemma_run_facts(after);
+            lemma_asked_for(before, at as int);
+        }
+        self.states = states;
+        self.held = false;
+        now
+    }
+
+    /// Takes the run out of its place and leaves one without targets there.
+    fn taken(&mut self) -> (run: Run)
+        ensures
+            run@ == old(self)@,
+    {
+        let mut run = Run {
+            targets: Vec::new(),
+            states: Vec::new(),
+            stopped: false,
+            held: false,
+            confirmed: false,
+        };
+        core::mem::swap(self, &mut run);
+        run
+    }
+
+    /// Whether the run is held.
+    ///
+    /// - BR-16: it is from the hold on until it goes on or is stopped.
+    pub fn held(&self) -> (held: bool)
+        ensures
+            held == self@.held,
+            self@.stopped ==> !held,
+    {
+        proof {
+            use_type_invariant(self);
+            lemma_run_facts(self@);
+        }
+        self.held
+    }
+
+    /// BR-11 and BR-18. What follows when nothing is to be sent: the end, or a
+    /// wait for the sends under way or, while the run is held, for what waits.
     fn rest(&self) -> (next: Next)
         ensures
             next is Done || next is Wait,
             next is Done <==> forall|i: int|
-                0 <= i < self@.states.len() ==> !((#[trigger] self@.states[i]) is Sending),
+                0 <= i < self@.states.len() ==> !((#[trigger] self@.states[i]) is Sending) && (
+                self@.held ==> !(self@.states[i] is Waiting)),
     {
         let mut at: usize = 0;
         while at < self.states.len()
             invariant
                 at <= self@.states.len(),
-                forall|i: int| 0 <= i < at ==> !((#[trigger] self@.states[i]) is Sending),
+                forall|i: int|
+                    0 <= i < at ==> !((#[trigger] self@.states[i]) is Sending) && (self@.held ==> !(
+                    self@.states[i] is Waiting)),
             decreases self.states.len() - at,
         {
-            if matches!(self.states[at], Progress::Sending) {
+            let goes_on = match self.states[at] {
+                Progress::Sending => true,
+                Progress::Waiting => self.held,
+                Progress::Sent | Progress::Failed => false,
+            };
+            if goes_on {
                 return Next::Wait;
             }
             at += 1;
@@ -4261,16 +4575,17 @@ spec fn spec_stepped(
     &&& run.targets[at] == target
     &&& run.states[at] is Sending
     &&& ended is Sent || ended is Failed
-    &&& next is Some ==> !run.stopped && next->0 < run.targets.len() && spec_next_of(
+    &&& next is Some ==> !run.stopped && !run.held && next->0 < run.targets.len() && spec_next_of(
         run,
         target.account,
         next->0 as int,
     )
-    &&& next is None && !run.stopped ==> forall|i: int|
+    &&& next is None && !run.stopped && !run.held ==> forall|i: int|
         0 <= i < run.targets.len() && (#[trigger] run.targets[i]).account == target.account ==> !(
         run.states[i] is Waiting)
     &&& after.targets == run.targets
     &&& after.stopped == run.stopped
+    &&& after.held == run.held
     &&& after.states.len() == run.states.len()
     &&& forall|i: int|
         0 <= i < run.states.len() ==> #[trigger] after.states[i] == spec_moved(
@@ -4363,6 +4678,7 @@ proof fn lemma_step_idles(
         spec_no_account_idles(run),
         spec_stepped(run, after, target, ended, at, next),
         !run.stopped,
+        !run.held,
         0 <= i < run.targets.len(),
         after.states[i] is Waiting,
     ensures
@@ -4404,8 +4720,99 @@ proof fn lemma_stopped(run: RunModel)
     requires
         spec_run_holds(run),
     ensures
-        spec_run_holds(RunModel { stopped: true, ..run }),
+        spec_run_holds(RunModel { stopped: true, held: false, ..run }),
 {
+}
+
+/// BR-16. A run that is held still holds, and one that was stopped is not held.
+proof fn lemma_held(run: RunModel)
+    requires
+        spec_run_holds(run),
+    ensures
+        spec_run_holds(RunModel { held: !run.stopped, ..run }),
+{
+}
+
+/// BR-17. Whether an account of a run has a send under way, or a target among
+/// the first `n` that waits.
+spec fn spec_busy(run: RunModel, account: AcctRef, n: int) -> bool {
+    exists|j: int|
+        0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account == account && (
+        run.states[j] is Sending || j < n && run.states[j] is Waiting)
+}
+
+/// BR-17. The first target of an account that waits.
+proof fn lemma_first_waiting(run: RunModel, i: int) -> (first: int)
+    requires
+        0 <= i < run.targets.len(),
+        run.states[i] is Waiting,
+    ensures
+        0 <= first <= i,
+        spec_next_of(run, run.targets[i].account, first),
+    decreases i,
+{
+    if spec_next_of(run, run.targets[i].account, i) {
+        i
+    } else {
+        let j = choose|j: int|
+            0 <= j < i && (#[trigger] run.targets[j]).account == run.targets[i].account
+                && run.states[j] is Waiting;
+        lemma_first_waiting(run, j)
+    }
+}
+
+/// BR-17. A held run that went on holds, held still or not.
+proof fn lemma_went_on(run: RunModel)
+    requires
+        spec_run_holds(run),
+        run.held,
+    ensures
+        spec_run_holds(spec_went_on(run)),
+        spec_run_holds(RunModel { held: true, ..spec_went_on(run) }),
+{
+    let after = spec_went_on(run);
+    assert forall|i: int| 0 <= i < after.targets.len() && after.states[i] is Waiting implies exists|
+        j: int,
+    |
+        0 <= j < after.targets.len() && (#[trigger] after.targets[j]).account == (
+        #[trigger] after.targets[i]).account && after.states[j] is Sending by {
+        // An account that is sending to none begins its first target that waits.
+        if !exists|j: int|
+            0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account
+                == run.targets[i].account && run.states[j] is Sending {
+            let j = lemma_first_waiting(run, i);
+        }
+    }
+}
+
+/// BR-17. The targets that going on asks for among a run's first `n`, and that
+/// no two are of one account.
+proof fn lemma_asked_for(run: RunModel, n: int)
+    requires
+        0 <= n <= run.targets.len(),
+    ensures
+        forall|target: Target| #[trigger]
+            spec_asked_for(run, n).contains(target) <==> run.held && exists|i: int|
+                0 <= i < n && (#[trigger] run.targets[i]) == target && spec_begins(run, i),
+        forall|i: int, j: int|
+            #![trigger spec_asked_for(run, n)[i], spec_asked_for(run, n)[j]]
+            0 <= i < j < spec_asked_for(run, n).len() ==> spec_asked_for(run, n)[i].account
+                != spec_asked_for(run, n)[j].account,
+    decreases n,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if n > 0 {
+        lemma_asked_for(run, n - 1);
+        let before = spec_asked_for(run, n - 1);
+        let own = run.targets[n - 1];
+        if run.held && spec_begins(run, n - 1) {
+            assert forall|i: int| 0 <= i < before.len() implies (#[trigger] before[i]).account
+                != own.account by {
+                assert(before.contains(before[i]));
+            }
+        }
+    }
 }
 
 /// BR-9 and BR-11. What a run that holds says of the sends under way, and of
@@ -4418,13 +4825,14 @@ proof fn lemma_run_facts(run: RunModel)
         run.targets.no_duplicates(),
         spec_one_send_an_account(run),
         spec_no_account_idles(run),
-        !run.stopped && (forall|i: int|
+        run.stopped ==> !run.held,
+        !run.stopped && !run.held && (forall|i: int|
             0 <= i < run.states.len() ==> !((#[trigger] run.states[i]) is Sending)) ==> forall|
             i: int,
         |
             0 <= i < run.states.len() ==> !((#[trigger] run.states[i]) is Waiting),
 {
-    if !run.stopped && exists|i: int|
+    if !run.stopped && !run.held && exists|i: int|
         0 <= i < run.states.len() && (#[trigger] run.states[i]) is Waiting {
         let i = choose|i: int| 0 <= i < run.states.len() && (#[trigger] run.states[i]) is Waiting;
         let own = run.targets[i].account;
@@ -4833,6 +5241,54 @@ pub proof fn lemma_br2_a_leaf_in_values(a: AcctRef, b: AcctRef)
     reveal_with_fuel(Seq::filter, 4);
 }
 
+/// The second part of [`lemma_br2_a_parent_in_values`]: the parent whose one room
+/// is checked through another account.
+proof fn lemma_a_parent_elsewhere(a: AcctRef, b: AcctRef)
+    requires
+        a != b,
+    ensures
+        ({
+            let held = seq![main_of(a, 1)];
+            let other = seq![open_to(main_of(b, 1))];
+            &&& spec_checks(held, other) is None
+            &&& spec_toggled_all(held, other, b, seq![a, b]) == held
+            &&& spec_left(held, other).len() == 1
+            &&& spec_toggled_one(held, open_to(main_of(b, 1))) == seq![main_of(b, 1)]
+        }),
+{
+    let held = seq![main_of(a, 1)];
+    let other = seq![open_to(main_of(b, 1))];
+    assert(held[0] == main_of(a, 1));
+    assert(other[0]@ == open_to(main_of(b, 1))@);
+    assert(spec_offers(other, main_of(b, 1)));
+    assert(!spec_any_free(held, other));
+    assert(!spec_lists(other, main_of(a, 1)));
+    reveal_with_fuel(Seq::filter, 2);
+    reveal_with_fuel(spec_left_first, 2);
+    assert(spec_toggled_all(held, other, b, seq![a, b]) =~= held);
+    assert(spec_toggled_one(held, open_to(main_of(b, 1))) =~= seq![main_of(b, 1)]);
+}
+
+/// The third part of [`lemma_br2_a_parent_in_values`]: a parent with nothing under
+/// it, with nothing that can receive, and with its one target checked.
+proof fn lemma_a_parent_plain(a: AcctRef)
+    ensures
+        spec_checks(seq![main_of(a, 1)], Seq::empty()) is None,
+        spec_checks(Seq::empty(), seq![shut_to(main_of(a, 1))]) is None,
+        spec_checks(
+            seq![main_of(a, 1)],
+            seq![open_to(main_of(a, 1)), shut_to(main_of(a, 2))],
+        ) is All,
+{
+    let held = seq![main_of(a, 1)];
+    let two = seq![open_to(main_of(a, 1)), shut_to(main_of(a, 2))];
+    assert(held[0] == main_of(a, 1));
+    assert(two[0]@ == open_to(main_of(a, 1))@ && two[1]@ == shut_to(main_of(a, 2))@);
+    assert(held.contains(two[0]@.target));
+    assert(!spec_offers(two, main_of(a, 2)));
+    assert(!spec_any_free(held, two));
+}
+
 /// BR-2, BR-4 and BR-5, in values, for a parent. Checked is room 1 through `a`.
 /// Under the parent are room 1 through both accounts, room 3 through `b`, twice,
 /// and room 4 through `b`, which cannot receive.
@@ -4880,25 +5336,14 @@ pub proof fn lemma_br2_a_parent_in_values(a: AcctRef, b: AcctRef)
             seq![open_to(main_of(a, 1)), shut_to(main_of(a, 2))],
         ) is All,
 {
-    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
-
+    hide(spec_checks);
+    hide(spec_toggled_all);
+    hide(spec_toggled_one);
+    hide(spec_left);
     lemma_a_parent_partly(a, b);
-    let held = seq![main_of(a, 1)];
-    let other = seq![open_to(main_of(b, 1))];
-    assert(held[0] == main_of(a, 1));
-    assert(other[0]@ == open_to(main_of(b, 1))@);
-    assert(spec_offers(other, main_of(b, 1)));
-    assert(!spec_any_free(held, other));
-    assert(!spec_lists(other, main_of(a, 1)));
-    reveal_with_fuel(Seq::filter, 2);
-    reveal_with_fuel(spec_left_first, 2);
-    assert(spec_toggled_all(held, other, b, seq![a, b]) =~= held);
-    assert(spec_toggled_one(held, open_to(main_of(b, 1))) =~= seq![main_of(b, 1)]);
-    let two = seq![open_to(main_of(a, 1)), shut_to(main_of(a, 2))];
-    assert(two[0]@ == open_to(main_of(a, 1))@ && two[1]@ == shut_to(main_of(a, 2))@);
-    assert(held.contains(two[0]@.target));
-    assert(!spec_offers(two, main_of(a, 2)));
-    assert(!spec_any_free(held, two));
+    lemma_a_parent_whole(a, b);
+    lemma_a_parent_elsewhere(a, b);
+    lemma_a_parent_plain(a);
 }
 
 /// BR-5, in values, for a list that offers rooms through several accounts, on an
@@ -5329,6 +5774,334 @@ pub proof fn lemma_br9_a_run_in_values(a: AcctRef, b: AcctRef)
     reveal_with_fuel(spec_in_state, 4);
 }
 
+/// The five targets of [`lemma_br17_a_held_run_in_values`].
+spec fn spec_five(a: AcctRef, b: AcctRef) -> Seq<Target> {
+    seq![main_of(a, 1), main_of(a, 2), main_of(a, 3), main_of(b, 4), main_of(b, 5)]
+}
+
+/// How a run over [`spec_five`] starts.
+proof fn lemma_five_started(a: AcctRef, b: AcctRef)
+    requires
+        a != b,
+    ensures
+        spec_started(spec_five(a, b), true).states == seq![
+            Progress::Sending,
+            Progress::Waiting,
+            Progress::Waiting,
+            Progress::Sending,
+            Progress::Waiting,
+        ],
+{
+    let targets = spec_five(a, b);
+    assert(spec_first_of_account(targets, 0));
+    assert(!spec_first_of_account(targets, 1)) by {
+        assert(targets[0].account == targets[1].account);
+    }
+    assert(!spec_first_of_account(targets, 2)) by {
+        assert(targets[0].account == targets[2].account);
+    }
+    assert(spec_first_of_account(targets, 3));
+    assert(!spec_first_of_account(targets, 4)) by {
+        assert(targets[3].account == targets[4].account);
+    }
+    assert(spec_started(targets, true).states =~= seq![
+        Progress::Sending,
+        Progress::Waiting,
+        Progress::Waiting,
+        Progress::Sending,
+        Progress::Waiting,
+    ]);
+}
+
+/// Going on after the first account's send alone has ended.
+proof fn lemma_five_go_on_early(a: AcctRef, b: AcctRef, one: RunModel)
+    requires
+        a != b,
+        one.held,
+        one.targets == spec_five(a, b),
+        one.states == seq![
+            Progress::Sent,
+            Progress::Waiting,
+            Progress::Waiting,
+            Progress::Sending,
+            Progress::Waiting,
+        ],
+        !one.stopped,
+    ensures
+        spec_went_on(one).states == seq![
+            Progress::Sent,
+            Progress::Sending,
+            Progress::Waiting,
+            Progress::Sending,
+            Progress::Waiting,
+        ],
+        spec_asked_for(one, 5) == seq![main_of(a, 2)],
+        spec_heard(spec_went_on(one), Heard::Sent(main_of(b, 4))).states[4] is Sending,
+{
+    let early = spec_went_on(one);
+    assert(!spec_begins(one, 0) && spec_begins(one, 1) && !spec_begins(one, 3));
+    assert(!spec_begins(one, 2)) by {
+        assert(one.targets[1].account == one.targets[2].account && one.states[1] is Waiting);
+    }
+    assert(!spec_begins(one, 4)) by {
+        assert(one.targets[3].account == one.targets[4].account);
+    }
+    assert(early.states =~= seq![
+        Progress::Sent,
+        Progress::Sending,
+        Progress::Waiting,
+        Progress::Sending,
+        Progress::Waiting,
+    ]);
+    reveal_with_fuel(spec_asked_for, 6);
+    assert(spec_asked_for(one, 5) =~= seq![main_of(a, 2)]);
+    assert(early.targets[3] == main_of(b, 4) && early.states[3] is Sending);
+    assert(spec_next_of(early, b, 4));
+}
+
+/// Going on after the sends of both accounts have ended.
+proof fn lemma_five_go_on_late(a: AcctRef, b: AcctRef, both: RunModel)
+    requires
+        a != b,
+        both.held,
+        both.targets == spec_five(a, b),
+        both.states == seq![
+            Progress::Sent,
+            Progress::Waiting,
+            Progress::Waiting,
+            Progress::Failed,
+            Progress::Waiting,
+        ],
+    ensures
+        spec_went_on(both).states == seq![
+            Progress::Sent,
+            Progress::Sending,
+            Progress::Waiting,
+            Progress::Failed,
+            Progress::Sending,
+        ],
+        spec_asked_for(both, 5) == seq![main_of(a, 2), main_of(b, 5)],
+{
+    assert(!spec_begins(both, 0) && spec_begins(both, 1) && !spec_begins(both, 3) && spec_begins(
+        both,
+        4,
+    ));
+    assert(!spec_begins(both, 2)) by {
+        assert(both.targets[1].account == both.targets[2].account && both.states[1] is Waiting);
+    }
+    assert(spec_went_on(both).states =~= seq![
+        Progress::Sent,
+        Progress::Sending,
+        Progress::Waiting,
+        Progress::Failed,
+        Progress::Sending,
+    ]);
+    reveal_with_fuel(spec_asked_for, 6);
+    assert(spec_asked_for(both, 5) =~= seq![main_of(a, 2), main_of(b, 5)]);
+}
+
+/// BR-16 to BR-18, in values: a run over rooms 1 to 3 of one account and 4 and 5
+/// of another. Held while rooms 1 and 4 are being sent, it asks for nothing when
+/// they end, and going on then asks for rooms 2 and 5. Going on after room 1
+/// alone has ended asks for room 2, and room 4's end then for room 5. A second
+/// hold changes nothing, nor does one after a stop; a stop ends the hold, and
+/// going on after it does nothing.
+pub proof fn lemma_br17_a_held_run_in_values(a: AcctRef, b: AcctRef)
+    requires
+        a != b,
+    ensures
+        ({
+            let start = spec_started(
+                seq![main_of(a, 1), main_of(a, 2), main_of(a, 3), main_of(b, 4), main_of(b, 5)],
+                true,
+            );
+            let held = spec_heard(start, Heard::Hold);
+            let one = spec_heard(held, Heard::Sent(main_of(a, 1)));
+            let both = spec_heard(one, Heard::Failed(main_of(b, 4)));
+            let early = spec_went_on(one);
+            let stopped = spec_heard(both, Heard::Stop);
+            &&& held.held && held.states == start.states
+            &&& spec_heard(held, Heard::Hold) == held
+            &&& one.held && one.states == seq![
+                Progress::Sent,
+                Progress::Waiting,
+                Progress::Waiting,
+                Progress::Sending,
+                Progress::Waiting,
+            ]
+            &&& both.held && both.states == seq![
+                Progress::Sent,
+                Progress::Waiting,
+                Progress::Waiting,
+                Progress::Failed,
+                Progress::Waiting,
+            ]
+            &&& spec_asked_for(both, 5) == seq![main_of(a, 2), main_of(b, 5)]
+            &&& !spec_went_on(both).held && spec_went_on(both).states == seq![
+                Progress::Sent,
+                Progress::Sending,
+                Progress::Waiting,
+                Progress::Failed,
+                Progress::Sending,
+            ]
+            &&& spec_asked_for(one, 5) == seq![main_of(a, 2)]
+            &&& early.states == seq![
+                Progress::Sent,
+                Progress::Sending,
+                Progress::Waiting,
+                Progress::Sending,
+                Progress::Waiting,
+            ]
+            &&& spec_heard(early, Heard::Sent(main_of(b, 4))).states[4] is Sending
+            &&& stopped.stopped && !stopped.held && stopped.states == both.states
+            &&& spec_heard(stopped, Heard::Hold) == stopped
+            &&& spec_went_on(stopped) == stopped
+            &&& spec_asked_for(stopped, 5).len() == 0
+        }),
+{
+    let targets = spec_five(a, b);
+    let start = spec_started(targets, true);
+    let held = spec_heard(start, Heard::Hold);
+    let one = spec_heard(held, Heard::Sent(main_of(a, 1)));
+    let both = spec_heard(one, Heard::Failed(main_of(b, 4)));
+    lemma_five_started(a, b);
+    assert(held.targets[0] == main_of(a, 1) && held.states[0] is Sending);
+    assert(one.states =~= seq![
+        Progress::Sent,
+        Progress::Waiting,
+        Progress::Waiting,
+        Progress::Sending,
+        Progress::Waiting,
+    ]);
+    assert(one.targets[3] == main_of(b, 4) && one.states[3] is Sending);
+    assert(both.states =~= seq![
+        Progress::Sent,
+        Progress::Waiting,
+        Progress::Waiting,
+        Progress::Failed,
+        Progress::Waiting,
+    ]);
+    lemma_five_go_on_early(a, b, one);
+    lemma_five_go_on_late(a, b, both);
+    reveal_with_fuel(spec_asked_for, 1);
+}
+
+/// BR-16 and BR-17. A hold costs a run nothing but time: going on right after
+/// it changes nothing, and going on after a send has ended meanwhile leaves the
+/// run where that end would have left it without the hold.
+pub proof fn lemma_br17_a_hold_leaves_no_trace(run: RunModel, target: Target, sent: bool)
+    requires
+        spec_run_holds(run),
+        !run.stopped,
+        !run.held,
+    ensures
+        ({
+            let ended = if sent {
+                Heard::Sent(target)
+            } else {
+                Heard::Failed(target)
+            };
+            let held = spec_heard(run, Heard::Hold);
+            &&& spec_went_on(held) == run
+            &&& spec_asked_for(held, run.targets.len() as int).len() == 0
+            &&& spec_went_on(spec_heard(held, ended)) == spec_heard(run, ended)
+        }),
+{
+    let ended = if sent {
+        Heard::Sent(target)
+    } else {
+        Heard::Failed(target)
+    };
+    let held = spec_heard(run, Heard::Hold);
+    assert forall|i: int| 0 <= i < run.targets.len() implies !spec_begins(held, i) by {
+        lemma_begins_none(run, i);
+    }
+    assert(spec_went_on(held).states =~= run.states);
+    lemma_asked_none(held, run.targets.len() as int);
+    let one = spec_heard(held, ended);
+    let whole = spec_heard(run, ended);
+    if spec_sending(run, target) {
+        let at = choose|at: int|
+            0 <= at < run.targets.len() && (#[trigger] run.targets[at]) == target
+                && run.states[at] is Sending;
+        assert forall|i: int| 0 <= i < run.targets.len() implies spec_went_on(one).states[i]
+            == whole.states[i] by {
+            assert(run.targets[i] == run.targets[i]);
+            if run.states[i] is Waiting {
+                if run.targets[i].account == target.account {
+                    assert(run.targets[at].account == target.account);
+                    assert forall|j: int|
+                        0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account
+                            == target.account implies !(one.states[j] is Sending) by {
+                        if j != at {
+                            assert(run.targets[at].account == run.targets[j].account);
+                        }
+                    }
+                    if spec_next_of(run, target.account, i) {
+                        assert forall|j: int|
+                            0 <= j < i && (#[trigger] one.targets[j]).account
+                                == target.account implies !(one.states[j] is Waiting) by {
+                            assert(run.targets[j].account == target.account);
+                        }
+                        assert(spec_begins(one, i));
+                    } else {
+                        let j = choose|j: int|
+                            0 <= j < i && (#[trigger] run.targets[j]).account == target.account
+                                && run.states[j] is Waiting;
+                        assert(one.targets[j].account == target.account
+                            && one.states[j] is Waiting);
+                        assert(!spec_begins(one, i));
+                    }
+                } else {
+                    let j = choose|j: int|
+                        0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account
+                            == run.targets[i].account && run.states[j] is Sending;
+                    assert(one.targets[j].account == one.targets[i].account
+                        && one.states[j] is Sending);
+                }
+            }
+        }
+        assert(spec_went_on(one).states =~= whole.states);
+    } else {
+        assert(!spec_sending(held, target));
+        assert(one.states =~= run.states);
+        assert(whole.states =~= run.states);
+        assert(one == held);
+    }
+}
+
+/// BR-17. A run that has just been held has nothing to begin: each account with
+/// a target that waits has a send under way.
+proof fn lemma_begins_none(run: RunModel, i: int)
+    requires
+        spec_run_holds(run),
+        !run.stopped,
+        !run.held,
+        0 <= i < run.targets.len(),
+    ensures
+        !spec_begins(RunModel { held: true, ..run }, i),
+{
+    if run.states[i] is Waiting {
+        let j = choose|j: int|
+            0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account
+                == run.targets[i].account && run.states[j] is Sending;
+    }
+}
+
+/// BR-17. Nothing is asked for where nothing begins.
+proof fn lemma_asked_none(run: RunModel, n: int)
+    requires
+        0 <= n <= run.targets.len(),
+        forall|i: int| 0 <= i < run.targets.len() ==> !#[trigger] spec_begins(run, i),
+    ensures
+        spec_asked_for(run, n).len() == 0,
+    decreases n,
+{
+    if n > 0 {
+        lemma_asked_none(run, n - 1);
+    }
+}
+
 /// BR-13, in values, with the words as they are typed. In turn: `hi`;
 /// `--group hi`; `--open  --shown`, with two spaces, before a line feed and
 /// `hi`; `--shown --shown`; `-- --open` and `hi --open`, where the flag's word is
@@ -5682,6 +6455,56 @@ pub proof fn lemma_br13_flags_in_values()
         b'h',
         b'i',
     ]);
+}
+
+/// BR-15, in values: every case. After a flag or at a second try nothing was
+/// shown, and whoever the message notifies is unseen. When a room was said to
+/// stay quiet and its level changed since, `@room` is unseen. What was shown is
+/// not, and neither is less than that. A person is not among what `@room` was
+/// said to notify, nor the other way round.
+pub proof fn lemma_br15_whom_a_message_notifies_in_values()
+    ensures
+        ({
+            let nobody = Calls { people: false, everyone: false };
+            let person = Calls { people: true, everyone: false };
+            let room = Calls { people: false, everyone: true };
+            let both = Calls { people: true, everyone: true };
+            // Nothing was shown for the target.
+            &&& !spec_calls_unseen(nobody, None)
+            &&& spec_calls_unseen(person, None)
+            &&& spec_calls_unseen(room, None)
+            &&& spec_calls_unseen(
+                both,
+                None,
+            )
+            // It was said to stay quiet.
+            &&& !spec_calls_unseen(nobody, Some(nobody))
+            &&& spec_calls_unseen(person, Some(nobody))
+            &&& spec_calls_unseen(room, Some(nobody))
+            &&& spec_calls_unseen(
+                both,
+                Some(nobody),
+            )
+            // A person was shown.
+            &&& !spec_calls_unseen(nobody, Some(person))
+            &&& !spec_calls_unseen(person, Some(person))
+            &&& spec_calls_unseen(room, Some(person))
+            &&& spec_calls_unseen(
+                both,
+                Some(person),
+            )
+            // Everyone was shown.
+            &&& !spec_calls_unseen(nobody, Some(room))
+            &&& spec_calls_unseen(person, Some(room))
+            &&& !spec_calls_unseen(room, Some(room))
+            &&& spec_calls_unseen(both, Some(room))
+            // Both were.
+            &&& !spec_calls_unseen(nobody, Some(both))
+            &&& !spec_calls_unseen(person, Some(both))
+            &&& !spec_calls_unseen(room, Some(both))
+            &&& !spec_calls_unseen(both, Some(both))
+        }),
+{
 }
 
 } // verus!

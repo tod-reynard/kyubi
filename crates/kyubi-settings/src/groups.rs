@@ -305,6 +305,11 @@ pub struct StatusBar {
     /// A button that shows the log and hides it again.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
     pub log: bool,
+    /// # Show the background tasks button
+    /// A button that shows the background tasks and hides them again, with
+    /// how many go on.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "tasks", "background", "progress", "button"])]
+    pub tasks: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -323,6 +328,7 @@ impl Default for StatusBar {
             shown: true,
             keys: true,
             log: true,
+            tasks: true,
             accounts: true,
             keep_messages: false,
         }
@@ -959,6 +965,13 @@ pub struct Navigator {
     /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
+    /// # Always show the open room
+    /// When you open another room or go to it, the list goes to that room
+    /// too: it shows a space that has it, selects it and scrolls to it. You
+    /// can still look at other spaces meanwhile. A right click on the
+    /// button that shows the open room changes this too.
+    #[setting(max_scope = "profile", keywords = ["active", "current", "focus", "follow", "reveal", "scroll", "sync", "rooms"])]
+    pub follow_open_room: bool,
 }
 
 /// What makes a preview a tab of its own.
@@ -1294,6 +1307,15 @@ pub struct Privacy {
     /// set in the account manager's rename dialog is not kept here.
     #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
+
+    /// # Expect a VPN
+    /// This account should only be seen through a VPN on this computer, or
+    /// through a proxy. When its homeserver last saw it from a network that
+    /// is not known to sell a VPN or hosting, the privacy dashboard warns
+    /// you. It means nothing for an account over Tor, and changes how
+    /// nothing connects.
+    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["vpn", "home", "address", "ip", "leak", "provider"])]
+    pub expect_vpn: bool,
 }
 
 /// Where Kyubi keeps the keys of what it stores on this computer.
@@ -1484,6 +1506,27 @@ pub enum Unstrippable {
     Ask,
 }
 
+/// What a file is called when it is sent (D583). Variants are listed from the
+/// safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum FilenameMode {
+    /// By its type, such as `image.jpg`. Files of one type all have the same
+    /// name.
+    #[default]
+    Neutral,
+    /// A random name for each send, such as `3f9c07d2a41be856.jpg`.
+    Random,
+    /// The start of the SHA-256 hash of the file as it is sent. Whoever sees
+    /// two copies can tell that they are the same file, in two rooms or from
+    /// two accounts. A random name does not show that.
+    Hash,
+    /// The name it has on your computer.
+    Original,
+}
+
 /// When the pre-send review panel appears for an attachment. Variants are
 /// listed from the safest: a scope someone else shapes may ask for more
 /// reviews, never fewer (D145).
@@ -1655,13 +1698,12 @@ pub struct Attachments {
     #[setting(safe = false, tags = ["privacy"], keywords = ["quality", "resolution", "re-encode"])]
     pub original_quality: bool,
 
-    /// # Keep file names
-    /// Send a file under the name it has on your computer. Off, Kyubi names
-    /// it by its type, such as `image.jpg`, because names often hold the
-    /// time, the language or the app that made the file. The review panel's
-    /// toggle changes it for one file.
-    #[setting(safe = false, tags = ["privacy"], keywords = ["file name", "filename", "name"])]
-    pub keep_filenames: bool,
+    /// # File names
+    /// What a file you send is called. Its own name often holds the time,
+    /// the language or the app that made it. The review's choice changes it
+    /// for one file.
+    #[setting(safe = "variants", tags = ["privacy"], keywords = ["file name", "filename", "name", "hash", "random"])]
+    pub filename_mode: FilenameMode,
 
     /// # When metadata cannot be removed
     /// What happens to a file whose metadata Kyubi cannot remove. A narrower
@@ -1710,7 +1752,7 @@ impl Default for Attachments {
         Self {
             strip: true,
             original_quality: false,
-            keep_filenames: false,
+            filename_mode: FilenameMode::Neutral,
             unstrippable: Unstrippable::Ask,
             review: AttachmentReview::Always,
             max_dimension: MaxDimension::default(),

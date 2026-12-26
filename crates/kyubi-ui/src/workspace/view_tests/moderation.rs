@@ -498,10 +498,7 @@ fn a_run_can_be_seen_and_stopped(cx: &mut TestAppContext) {
     act_on(&workspace, cx, Act::Unban, &[3], false);
     assert!(question(&workspace, cx).is_none(), "one needs no question");
     act_on(&workspace, cx, Act::Unban, &[4], false);
-    let run = question(&workspace, cx).expect("what is under way is shown");
-    assert_eq!(answers(&run), [(3, None)]);
-    press(cx, "escape");
-    assert_eq!(stopped(&heard), [true]);
+    assert_eq!(stopped(&heard), [false, false], "each goes on by itself");
 }
 
 /// A question closed, or asked again, while the account still looks has it

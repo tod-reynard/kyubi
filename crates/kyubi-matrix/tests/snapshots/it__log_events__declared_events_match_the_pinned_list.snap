@@ -74,6 +74,8 @@ account.focus_opened debug context:number
 account.quote_asked debug by:string
 account.quote_answered debug|warn answer:string
 account.focus_failed warn stage:string
+message_index.opened info outcome:string
+message_index.failed warn stage:string
 account.report_sent info subject:string
 account.report_failed warn subject:string,error:string
 account.exposure_checked debug|warn devices:boolean,profile:boolean,bound:boolean
@@ -105,14 +107,17 @@ account.receipt_sent debug kind:string,thread:boolean,public:boolean
 account.receipt_not_needed debug kind:string,thread:boolean
 account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string
+config.schemas_not_written warn 
+config.files_not_watched warn 
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string
+account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
 account.image_packs debug packs:number
 account.image_packs_asked debug rooms:number,ok:boolean
 account.file debug outcome:string
-account.file_saved info|warn outcome:string
+account.file_saved info|warn outcome:string,code:number
 account.file_viewed debug|warn outcome:string
 account.file_looked_at debug outcome:string
 account.own_picture_fetched debug|warn outcome:string

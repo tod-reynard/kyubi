@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
+use kyubi_core::attachment::NameMode;
 use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
@@ -1047,6 +1048,9 @@ async fn every_send_goes_out_as_markdown() {
 /// thread whose panel is closed is refused and gets nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
+    use kyubi_matrix::account::mentions::{DraftMention, MentionTo};
+    use kyubi_matrix::account::rows::UserKey;
+
     let mut account = Account::start("broadcast", 3, 3).await;
     account
         .server
@@ -1126,7 +1130,38 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     let (done, sent) = oneshot::channel();
     account.command(send_text(None, typed, done));
     account.answer(sent).await.expect("the server has it");
-    let sent: Vec<Value> = account
+    // Whom a message mentions by this account's keys becomes links, which
+    // any account can send (D236); a custom emoji becomes its name (D512).
+    let sender = account.rows.iter().find_map(|r| r.sender).expect("a key");
+    let mention = |range, to| DraftMention { range, to };
+    let draft = DraftText {
+        mentions: vec![
+            mention(4..10, MentionTo::User(sender)),
+            mention(11..18, MentionTo::Room(room)),
+            mention(19..24, MentionTo::Everyone),
+            mention(25..31, MentionTo::Emoji("mxc://hs.test/wave".to_owned())),
+            mention(32..36, MentionTo::User(UserKey(u64::MAX))),
+        ],
+        ..DraftText::from("ask @Carol #garden @room :wave: @Bob")
+    };
+    assert!(draft.has_keys() && draft.calls_room());
+    assert_eq!(draft.people(), 2);
+    let (done, carried) = oneshot::channel();
+    let asked = BroadcastCommand::Carry { draft, done };
+    account.command(Command::Broadcast(asked));
+    let carried = account.answer(carried).await;
+    assert!(!carried.has_keys() && carried.calls_room());
+    assert_eq!(carried.people(), 1);
+    // Neither the emoji nor a key the account does not know.
+    assert!(
+        carried.mentions[3..]
+            .iter()
+            .all(|m| m.to == MentionTo::Nobody)
+    );
+    let (done, sent) = oneshot::channel();
+    account.command(send_text(None, carried, done));
+    account.answer(sent).await.expect("the server has it");
+    let mut sent: Vec<Value> = account
         .server
         .server()
         .received_requests()
@@ -1136,7 +1171,22 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .filter(|r| r.url.path().contains("/send/m.room.message/"))
         .filter_map(|r| serde_json::from_slice(&r.body).ok())
         .collect();
-    assert_eq!(sent.len(), 3, "{sent:?}");
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    let calls = sent.pop().expect("the last");
+    assert_eq!(calls["body"], "ask @Carol #garden @room :wave: @Bob");
+    assert_eq!(calls["m.mentions"]["room"], true);
+    let people = calls["m.mentions"]["user_ids"].as_array().expect("people");
+    assert_eq!(people.len(), 1, "{calls}");
+    let person = people[0].as_str().expect("a user ID");
+    let html = calls["formatted_body"].as_str().expect("HTML");
+    assert!(
+        html.contains(&format!(
+            "<a href=\"https://matrix.to/#/{person}\">@Carol</a>"
+        )),
+        "{html}"
+    );
+    assert!(html.contains(">#garden</a>"), "{html}");
+    assert!(html.contains(":wave:") && !html.contains("mxc:"), "{html}");
     assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
     let formatted = |at: usize| sent[at].get("formatted_body").is_some();
     assert_eq!([0, 1, 2].map(formatted), [true, true, false]);
@@ -1324,9 +1374,8 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
                 Some(match key {
                     "composer.confirm_send" => json!("never"),
                     attachments::STRIP => json!(true),
-                    READ_ONLY | attachments::ORIGINAL_QUALITY | attachments::KEEP_FILENAMES => {
-                        json!(false)
-                    }
+                    READ_ONLY | attachments::ORIGINAL_QUALITY => json!(false),
+                    attachments::FILENAME_MODE => json!("neutral"),
                     attachments::UNSTRIPPABLE => json!(unstrippable),
                     attachments::REVIEW => json!("always"),
                     attachments::MAX_DIMENSION => json!(2048),
@@ -1432,7 +1481,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     let item = Prepared::new(crate::attachments::photo(), &step).expect("a photo");
     let found: Vec<u64> = item.inventory().findings.iter().map(|f| f.id).collect();
     assert_ne!(found, [] as [u64; 0]);
-    let item = Reviewed::new("The plan.jpg".to_owned(), item);
+    let item = Reviewed::new("The plan.jpg", [0; 32], item);
     let send_as = SendAs::new(account.handle.acct());
     let mut answers = Vec::new();
     for (refuse, confirmed, thread) in [
@@ -1451,7 +1500,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             body: "as **agreed**".into(),
             file: Some(ReviewedFile {
                 item: item.clone(),
-                keep_name: false,
+                name: NameMode::Random,
                 confirmed,
             }),
             again: false,
@@ -1484,7 +1533,22 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     for event in &sent {
         assert_eq!(event["msgtype"], "m.image");
         assert_eq!(event["body"], "as **agreed**");
-        assert_eq!(event["filename"], "image.jpg");
+    }
+    // Named at random, each room's upload by bytes of its own (D583).
+    let names: Vec<&str> = sent
+        .iter()
+        .filter_map(|event| event["filename"].as_str())
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1]);
+    for name in names {
+        let digits = name.strip_suffix(".jpg").expect("the type that is sent");
+        assert_eq!(digits.len(), 16);
+        assert!(
+            digits
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        );
     }
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");

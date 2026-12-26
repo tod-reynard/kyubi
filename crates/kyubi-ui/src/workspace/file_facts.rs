@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What the files of messages give away (D580 to D582;
+//! What the files of messages give away (D580 to D582, D584;
 //! [ui-and-keyboard.md, Metadata of files](../../../../docs/ui-and-keyboard.md#metadata-of-files)).
 //!
 //! Drawing a row with a file asks its account's actor to look at the file
@@ -32,11 +32,16 @@ use kyubi_core::exposure::{TraceKind, marks, may_tell, tally, value_shown, warns
 use kyubi_core::message_edit::{Forwarded, Placed};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::FileKey;
-use kyubi_matrix::account::file_facts::{FileAnswer, FileFacts, FileWant, Found};
+use kyubi_matrix::account::file_facts::{
+    FileAnswer, FileFacts, FileWant, Found, OlderPhotos, OlderPhotosAsk,
+};
+use kyubi_matrix::account::focused::FocusTarget;
+use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, chat_reply};
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowKey, SendState, TimelineRow};
+use kyubi_matrix::account::search::locate_reply;
 use tokio::sync::mpsc;
 
 use super::focused_row::{MessagePanel, PanelRow};
@@ -121,8 +126,31 @@ pub mod actions {
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = media)]
     pub struct ShowExposed {
-        /// The account's number, from 0, as the snapshot orders them; any
-        /// account of the window when absent.
+        /// The account's position on the rail, from 1; any account of the
+        /// window when absent.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
+    /// Check the user's own older photos for what they give away: those in
+    /// the messages Kyubi has. Each one that is not on this computer is
+    /// downloaded for it, one every few seconds, which the homeserver sees.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = media)]
+    pub struct CheckOlderPhotos {
+        /// The account's position on the rail, from 1; the focused panel's
+        /// account when absent.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
+    /// Stop checking older photos: the download under way ends, and no
+    /// further one starts.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = media)]
+    pub struct StopCheckingPhotos {
+        /// The account's position on the rail, from 1; when absent, every
+        /// account of the window whose photos are being checked.
         #[serde(default)]
         pub account: Option<usize>,
     }
@@ -135,8 +163,10 @@ type Place = (usize, RoomKey, FileKey);
 /// A file of the account's own that was looked at.
 struct Seen {
     room: RoomKey,
-    /// The message, where the room's timeline had it, and when it was sent.
-    row: Option<(RowKey, u64)>,
+    /// The message, where the room's timeline had it.
+    row: Option<RowKey>,
+    /// When it was sent, in milliseconds since the Unix epoch.
+    sent: u64,
     kinds: Vec<TraceKind>,
 }
 
@@ -179,6 +209,8 @@ pub(super) struct FileFactsUi {
     hidden: HashSet<Place>,
     /// The accounts' own files, whatever became of `answers`.
     seen: HashMap<(usize, FileKey), Seen>,
+    /// What a check of each account's older photos would do, or does.
+    older: HashMap<usize, OlderPhotos>,
     telling: Option<Telling>,
     wants: mpsc::UnboundedSender<(usize, FileWant)>,
 }
@@ -217,6 +249,7 @@ impl FileFactsUi {
             reveal: Rc::default(),
             hidden: HashSet::new(),
             seen: HashMap::new(),
+            older: HashMap::new(),
             telling: None,
             wants,
         }
@@ -276,6 +309,7 @@ impl FileFactsUi {
         self.open.retain(|_, (of, ..)| *of != account);
         self.hidden.retain(|(of, ..)| *of != account);
         self.seen.retain(|(of, _), _| *of != account);
+        self.older.remove(&account);
         self.telling.take_if(|telling| telling.account == account);
     }
 
@@ -283,7 +317,7 @@ impl FileFactsUi {
     #[cfg(test)]
     pub(super) fn kept(&self) -> usize {
         let by_file = self.answers.len() + self.asked.borrow().len() + self.again.len();
-        by_file + self.open.len() + self.hidden.len() + self.seen.len()
+        by_file + self.open.len() + self.hidden.len() + self.seen.len() + self.older.len()
     }
 
     /// Drops what is kept by the number of a panel that is not in `live`.
@@ -378,6 +412,24 @@ fn draft_words(file: FileKind, kinds: &[TraceKind], sent: Option<u64>) -> String
         kinds_words(kinds)
     );
     text
+}
+
+/// What is said when a check of older photos has ended: `exposed` of the
+/// user's files that were looked at give something away, and `missing`
+/// photos are still to be downloaded, if that is known.
+fn ended_words(exposed: usize, missing: Option<usize>) -> String {
+    let found = match exposed {
+        0 => "No file of yours that Kyubi has looked at gives anything away".to_owned(),
+        1 => "1 file of yours gives something away".to_owned(),
+        n => format!("{n} files of yours give something away"),
+    };
+    let rest = match missing {
+        Some(0) => String::new(),
+        Some(1) => ". 1 photo was not downloaded, so it is not checked".to_owned(),
+        Some(n) => format!(". {n} photos were not downloaded, so they are not checked"),
+        None => ". Kyubi could not read every room, so some may not be checked".to_owned(),
+    };
+    format!("The check has ended. {found}{rest}")
 }
 
 /// The notes under what a file was found to hold.
@@ -483,11 +535,15 @@ impl Workspace {
                 .into_iter()
                 .flatten()
                 .find(|row| file_of(row).is_some_and(|f| f.file == file))
-                .map(|row| (row.key, row.time.unwrap_or_default()));
-            let kinds = facts.kinds();
-            self.file_facts
-                .seen
-                .insert((account, file), Seen { room, row, kinds });
+                .map(|row| (row.key, row.time));
+            let sent = row.and_then(|(_, time)| time).or(facts.sent);
+            let seen = Seen {
+                room,
+                row: row.map(|(key, _)| key),
+                sent: sent.unwrap_or_default(),
+                kinds: facts.kinds(),
+            };
+            self.file_facts.seen.insert((account, file), seen);
         }
         if self.file_facts.answers.get(&place) == Some(&answer) {
             self.file_facts.again.remove(&place);
@@ -1263,10 +1319,6 @@ impl Workspace {
     /// How many of `account`'s own files were looked at since kyubi started
     /// and what they hold; `None` where none was. A message that is loaded
     /// and lost its file since, as a deleted one does, is not counted.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the privacy dashboard reads it (D590)")
-    )]
     pub(super) fn media_exposure(&self, account: usize) -> Option<MediaExposure> {
         let files: Vec<Vec<TraceKind>> = self
             .file_facts
@@ -1285,7 +1337,7 @@ impl Workspace {
 
     /// Whether nothing says that the message of `seen` no longer has `file`.
     fn is_still_there(&self, account: usize, file: FileKey, seen: &Seen) -> bool {
-        let Some((key, _)) = seen.row else {
+        let Some(key) = seen.row else {
             return true;
         };
         self.accounts
@@ -1297,7 +1349,7 @@ impl Workspace {
 
     /// The newest message of `account`'s own, or of any account's, whose
     /// file was found to give something away.
-    fn newest_exposed(&self, account: Option<usize>) -> Option<(usize, RoomKey, RowKey)> {
+    fn newest_exposed(&self, account: Option<usize>) -> Option<(usize, FileKey, &Seen)> {
         self.file_facts
             .seen
             .iter()
@@ -1306,12 +1358,8 @@ impl Workspace {
                     && !seen.kinds.is_empty()
                     && self.is_still_there(*of, *file, seen)
             })
-            .filter_map(|((of, _), seen)| {
-                let (row, sent) = seen.row?;
-                Some((sent, *of, seen.room, row))
-            })
-            .max()
-            .map(|(_, account, room, row)| (account, room, row))
+            .max_by_key(|((of, file), seen)| (seen.sent, *of, *file))
+            .map(|((of, file), seen)| (*of, *file, seen))
     }
 
     /// Whether [`Self::show_exposed`] has a message to go to.
@@ -1330,13 +1378,24 @@ impl Workspace {
         if self.viewer_covers(cx) {
             return;
         }
-        let Some((account, room, row)) = self.newest_exposed(action.account) else {
+        let newest = match action.account {
+            None => self.newest_exposed(None),
+            Some(number) => {
+                let account = number.checked_sub(1);
+                account.and_then(|account| self.newest_exposed(Some(account)))
+            }
+        };
+        let newest = newest.map(|(account, file, seen)| (account, file, seen.room, seen.row));
+        let Some((account, file, room, row)) = newest else {
             return self.say(
                 "No file of yours that Kyubi has looked at since it started gives anything away",
                 cx,
             );
         };
         self.status = None;
+        let Some(row) = row else {
+            return self.find_exposed((account, room, file), window, cx);
+        };
         self.show_room(account, room, window, cx);
         let panel = self.layout.focused_panel();
         if self.panel_kind(panel) != PanelKind::Timeline(account, room)
@@ -1348,6 +1407,182 @@ impl Workspace {
             );
         }
         self.open_details_of(panel.raw(), row, cx);
+    }
+
+    /// Goes to the message of a file that no timeline has shown, as a check
+    /// of older photos finds them: the account says where it is.
+    fn find_exposed(&self, place: Place, window: &Window, cx: &mut Context<'_, Self>) {
+        let (account, room, file) = place;
+        let (done, answer) = locate_reply();
+        if let Some(model) = self.accounts.get(account) {
+            // A stopped account drops the sender, which says so below.
+            let _stopped = model
+                .handle
+                .command(Command::LocateFile { file, room, done });
+        }
+        let from = self.layout.focused_panel();
+        let at = self.panel_at(from);
+        cx.spawn_in(window, async move |this, cx| {
+            let found = answer.await;
+            let _updated = this.in_place(cx, |this, window, cx| {
+                // The user went elsewhere while the answer was under way.
+                if !this.shows(at) || this.layout.focused_panel() != from {
+                    return;
+                }
+                match found {
+                    Ok(Some((room, event @ LinkedEvent::Row(row)))) => {
+                        this.show_room(account, room, window, cx);
+                        this.go_to_linked(account, room, Some(event), window, cx);
+                        let panel = this.layout.focused_panel();
+                        this.open_details_of(panel.raw(), row, cx);
+                    }
+                    Ok(Some((room, LinkedEvent::NotLoaded(key)))) => {
+                        this.open_focused(from, account, room, FocusTarget::Link(key), window, cx);
+                    }
+                    Ok(None) => {
+                        // Deleted, so it is no longer counted either.
+                        this.file_facts.seen.remove(&(account, file));
+                        this.data_revision += 1;
+                        this.say("That message is not here any more", cx);
+                    }
+                    Err(_gone) => this.say("Refused: the account has stopped", cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// What a check of `account`'s older photos would do, or does; `None`
+    /// until it was counted.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the privacy dashboard shows it (D590)")
+    )]
+    pub(super) fn older_photos(&self, account: usize) -> Option<OlderPhotos> {
+        self.file_facts.older.get(&account).copied()
+    }
+
+    /// Has the photos counted that a check of `account`'s older ones would
+    /// download, for [`Self::older_photos`]. Downloads nothing.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the privacy dashboard asks when it opens (D590)")
+    )]
+    pub(super) fn count_older_photos(&self, account: usize) {
+        // Nothing is shown of an account that does not run.
+        let _runs = self.ask_photos(account, OlderPhotosAsk::Count);
+    }
+
+    /// Whether the account runs, and was asked.
+    fn ask_photos(&self, account: usize, ask: OlderPhotosAsk) -> bool {
+        let model = self.accounts.get(account).filter(|m| !m.removed);
+        model.is_some_and(|m| m.handle.command(Command::OlderPhotos(ask)).is_ok())
+    }
+
+    /// The accounts of the window whose older photos are being checked.
+    fn checking_photos(&self) -> Vec<usize> {
+        let older = self.file_facts.older.iter();
+        let running = older.filter(|(_, older)| older.running);
+        running.map(|(account, _)| *account).collect()
+    }
+
+    /// Whether `media::StopCheckingPhotos` has a check to stop.
+    pub(super) fn checks_photos(&self) -> bool {
+        !self.checking_photos().is_empty()
+    }
+
+    /// The account whose photos are checked where none is named: that of the
+    /// focused panel (in the account manager, the selected one), or else the
+    /// only one there is.
+    pub(super) fn photos_account(&self) -> Option<usize> {
+        let from = self.layout.focused_panel();
+        let account = self
+            .panel_account(from)
+            .or_else(|| self.manager_selection(from.raw()));
+        let account = account.or_else(|| match self.live_accounts().as_slice() {
+            [only] => Some(*only),
+            _ => None,
+        });
+        account.filter(|account| self.accounts.get(*account).is_some_and(|m| !m.removed))
+    }
+
+    /// `media::CheckOlderPhotos`: checks the photos of the account named, or
+    /// else of [`Self::photos_account`].
+    pub(super) fn check_older_photos(
+        &mut self,
+        action: &actions::CheckOlderPhotos,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let account = match action.account {
+            Some(number) => number
+                .checked_sub(1)
+                .filter(|account| self.accounts.get(*account).is_some_and(|m| !m.removed)),
+            None => self.photos_account(),
+        };
+        let Some(account) = account else {
+            return self.say(
+                "Refused: select an account first, or open a panel of one",
+                cx,
+            );
+        };
+        if self.checking_photos().contains(&account) {
+            return self.say("The older photos are being checked already", cx);
+        }
+        if !self.ask_photos(account, OlderPhotosAsk::Check) {
+            return self.say("Refused: the account is not running", cx);
+        }
+        // Said by the account only when it comes to the command, and a stop
+        // must not wait for that. It always answers.
+        self.file_facts.older.entry(account).or_default().running = true;
+        self.data_revision += 1;
+        self.say(
+            "Checking your older photos. Those that are not on this computer are downloaded, \
+             which your homeserver sees",
+            cx,
+        );
+    }
+
+    /// `media::StopCheckingPhotos`: stops the check of the account named, or
+    /// every one that runs.
+    pub(super) fn stop_checking_photos(
+        &mut self,
+        action: &actions::StopCheckingPhotos,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let mut checking = self.checking_photos();
+        if let Some(number) = action.account {
+            checking.retain(|account| Some(*account) == number.checked_sub(1));
+        }
+        if checking.is_empty() {
+            return self.say("No older photos are being checked", cx);
+        }
+        for account in checking {
+            // One that is gone checks nothing any more.
+            let _gone = self.ask_photos(account, OlderPhotosAsk::Stop);
+        }
+        self.say("Stopped: no further photo is downloaded to be checked", cx);
+    }
+
+    /// Takes what a check of `account`'s older photos would do, or does.
+    pub(super) fn older_photos_counted(
+        &mut self,
+        account: usize,
+        older: OlderPhotos,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.accounts.get(account).is_none_or(|m| m.removed) {
+            return;
+        }
+        let before = self.file_facts.older.insert(account, older);
+        self.data_revision += 1;
+        if before.is_some_and(|before| before.running) && !older.running {
+            let exposed = self
+                .media_exposure(account)
+                .map_or(0, |found| found.places + found.others);
+            self.say(ended_words(exposed, older.missing), cx);
+        }
+        cx.notify();
     }
 }
 
@@ -1383,6 +1618,7 @@ mod tests {
             check_own: None,
             mark: None,
             may_delete: false,
+            sent: None,
         }
     }
 
