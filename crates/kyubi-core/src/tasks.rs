@@ -3,14 +3,15 @@
 //! Background tasks: what each kind of one can do, how far one is, what the
 //! user may do to it, when its next request may begin and how long a pause the
 //! homeserver gets, what of it is left when it ended or was cut off, and which
-//! tasks the view lists, in which order and for how long (D680 to D682).
+//! tasks the view lists, in which order and for how long (D680 to D683).
 //!
 //! Component 138 of [verification.md](../../../docs/verification.md),
-//! properties BT-1 to BT-18. A task is a [`Work`]: its [`Kind`], one step for
+//! properties BT-1 to BT-19. A task is a [`Work`]: its [`Kind`], one step for
 //! each person, room or setting, and what the user wants of it. The shell
 //!
 //! - makes one with [`Work::begin`] and tells it of each step with
-//!   [`Work::hear`];
+//!   [`Work::hear`], and of rooms that come later to the fetching of old
+//!   messages with [`Work::more`];
 //! - asks [`gate`] before it begins a step, which may first read something, and
 //!   again right before the request that acts, and says [`Item::Out`] only
 //!   then;
@@ -29,11 +30,11 @@ use vstd::prelude::*;
 
 verus! {
 
-/// BT-16. What a kind of task can do at all: what is only fetched does not
-/// pause, and images are not cancelled.
+/// BT-16. What a kind of task can do at all: a file and images do not pause,
+/// and images are not cancelled.
 pub closed spec fn spec_can(kind: Kind) -> Can {
     match kind {
-        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast => Can {
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast | Kind::Fetch => Can {
             hold: true,
             end: true,
         },
@@ -45,7 +46,7 @@ pub closed spec fn spec_can(kind: Kind) -> Can {
 /// BT-16. Whether a task is listed only once it is slow: what is fetched, and
 /// what acts on fewer than two.
 pub closed spec fn spec_quiet(kind: Kind, steps: nat) -> bool {
-    kind is Save || kind is Images || steps < 2
+    kind is Save || kind is Images || kind is Fetch || steps < 2
 }
 
 /// BT-17. Whether a task is written to the session file: one on more than one
@@ -66,6 +67,20 @@ pub closed spec fn spec_may_move(from: Item, to: Item) -> bool {
         (Item::Waiting, Item::Waiting) => false,
         (Item::Waiting, _) => true,
         (Item::Out, Item::Waiting | Item::Done | Item::Failed | Item::Unclear) => true,
+        _ => false,
+    }
+}
+
+/// BT-1. Whether a task takes that the step at a place stands so now. Of the
+/// fetching of old messages a room only ever waits until it is done, or until
+/// the user cancelled and it was never sent; of every other kind a step goes as
+/// [`spec_may_move`] says.
+pub closed spec fn spec_may_hear(work: WorkModel, at: int, item: Item) -> bool {
+    &&& 0 <= at < work.items.len()
+    &&& spec_may_move(work.items[at], item)
+    &&& work.kind is Fetch ==> work.items[at] is Waiting && match item {
+        Item::Done => true,
+        Item::NotSent => work.wish is End,
         _ => false,
     }
 }
@@ -144,7 +159,7 @@ pub closed spec fn spec_phase(work: WorkModel) -> Phase {
 /// itself. Nothing of what was fetched.
 pub closed spec fn spec_asked_again(kind: Kind, item: Item) -> bool {
     match item {
-        Item::Failed => !(kind is Save || kind is Images),
+        Item::Failed => !(kind is Save || kind is Images || kind is Fetch),
         Item::Unclear | Item::NotSent => kind is People || kind is Rooms || kind is Settings,
         _ => false,
     }
@@ -224,15 +239,27 @@ pub closed spec fn spec_read_back(kind: Kind, items: Seq<Item>) -> WorkModel {
     }
 }
 
-/// BT-1, BT-4 and BT-5. A task after one of the five things that happen to it.
-/// What is not legal, or not offered, changes nothing.
+/// BT-19. Whether so many steps may come to a task: only to the fetching of old
+/// messages, while it goes on and was not cancelled, and only as many as a list
+/// can hold.
+pub closed spec fn spec_may_come(work: WorkModel, steps: nat) -> bool {
+    &&& work.kind is Fetch
+    &&& !spec_over(work)
+    &&& !(work.wish is End)
+    &&& work.items.len() + steps <= usize::MAX
+}
+
+/// BT-1, BT-4, BT-5 and BT-19. A task after one of the six things that happen to
+/// it. What is not legal, or not offered, changes nothing.
 pub closed spec fn spec_after(work: WorkModel, act: Act) -> WorkModel {
     match act {
-        Act::Hear(at, item) => if 0 <= at < work.items.len() && spec_may_move(
-            work.items[at],
-            item,
-        ) {
+        Act::Hear(at, item) => if spec_may_hear(work, at, item) {
             WorkModel { items: work.items.update(at, item), ..work }
+        } else {
+            work
+        },
+        Act::More(steps) => if spec_may_come(work, steps) {
+            WorkModel { items: work.items + Seq::new(steps, |i: int| Item::Waiting), ..work }
         } else {
             work
         },
@@ -256,6 +283,18 @@ pub closed spec fn spec_after(work: WorkModel, act: Act) -> WorkModel {
         } else {
             WorkModel { items: spec_items_cut(work.items), cut: true, ..work }
         },
+    }
+}
+
+/// BT-1 to BT-5 and BT-19. A task after things that happened to it, one after
+/// the other.
+pub open spec fn spec_lived(work: WorkModel, acts: Seq<Act>) -> WorkModel
+    decreases acts.len(),
+{
+    if acts.len() == 0 {
+        work
+    } else {
+        spec_after(spec_lived(work, acts.drop_last()), acts.last())
     }
 }
 
@@ -461,6 +500,9 @@ pub enum Kind {
     Save,
     /// It loads the images of a room.
     Images,
+    /// It fetches the old messages of an account, a step for each of its rooms.
+    /// Rooms may come later ([`Work::more`]).
+    Fetch,
 }
 
 /// How one step of a task stands: a person in a room, a room, or a setting.
@@ -468,11 +510,12 @@ pub enum Kind {
 pub enum Item {
     /// The request that acts is not on its way: the step has not begun, only
     /// reads something first, or was put off by the server's rate limit. What is
-    /// only fetched waits until it ends.
+    /// only fetched waits until it ends, also while a request for it is out.
     Waiting,
     /// The request that acts is on its way. One that only reads never says so.
     Out,
-    /// Done.
+    /// Done. Of a room whose old messages are fetched also when the homeserver
+    /// refuses them for good: nothing is left to do about it (D683).
     Done,
     /// The rules said no before anything was sent, and asking again is pointless.
     Refused,
@@ -569,6 +612,8 @@ pub struct Tally {
 pub ghost enum Act {
     /// The worker says how the step at a place stands ([`Work::hear`]).
     Hear(int, Item),
+    /// So many steps come, at the end ([`Work::more`]).
+    More(nat),
     /// The user pauses it ([`Work::hold`]).
     Hold,
     /// The user goes on with it ([`Work::go_on`]).
@@ -792,19 +837,28 @@ impl Work {
     /// - BT-1: a step that waits may go anywhere else. One whose request is on
     ///   its way may be done, not done or unclear, or wait again when the server
     ///   put it off; it can no longer be refused or never sent. What became of
-    ///   any other is known for good. Nothing else is taken, and what is not
-    ///   taken changes nothing.
+    ///   any other is known for good. Of the fetching of old messages a room that
+    ///   waits may only be done, or never sent once the user cancelled: never on
+    ///   its way, refused, failed or unclear, so that a pause holds at once and
+    ///   what failed is tried again. Nothing else is taken, and what is not taken
+    ///   changes nothing.
     /// - BT-15: the function has no precondition and never panics, whatever the
     ///   place.
     pub fn hear(&mut self, at: usize, item: Item) -> (taken: bool)
         ensures
             final(self)@ == spec_after(old(self)@, Act::Hear(at as int, item)),
-            // When it is taken, state by state.
-            taken <==> at < old(self)@.items.len() && {
+            // When it is taken, state by state: of the fetching of old messages,
+            // and of every other kind.
+            old(self)@.kind is Fetch ==> (taken <==> {
+                &&& at < old(self)@.items.len()
+                &&& old(self)@.items[at as int] is Waiting
+                &&& item is Done || (item is NotSent && old(self)@.wish is End)
+            }),
+            !(old(self)@.kind is Fetch) ==> (taken <==> at < old(self)@.items.len() && {
                 ||| old(self)@.items[at as int] is Waiting && !(item is Waiting)
                 ||| old(self)@.items[at as int] is Out && (item is Waiting || item is Done
                     || item is Failed || item is Unclear)
-            },
+            }),
             !taken ==> final(self)@ == old(self)@,
             // The one step moves, and nothing else.
             taken ==> final(self)@.items[at as int] == item,
@@ -830,10 +884,49 @@ impl Work {
         true
     }
 
+    /// So many steps come to the task, after those it has. Says whether they were
+    /// taken.
+    ///
+    /// - BT-19: they are when the task fetches old messages, is not over and was
+    ///   not cancelled, paused or not, and a list can hold so many. Each of them
+    ///   waits; no step that was there changes, and neither does what the user
+    ///   wants. Of no other kind, and of none that is over or was cancelled, does
+    ///   the number of steps ever change.
+    /// - BT-15: the function has no precondition and never panics, whatever the
+    ///   number.
+    pub fn more(&mut self, steps: usize) -> (taken: bool)
+        ensures
+            final(self)@ == spec_after(old(self)@, Act::More(steps as nat)),
+            // When they are taken, by the kind, the wish and the steps themselves.
+            taken <==> {
+                &&& old(self)@.kind is Fetch
+                &&& (old(self)@.wish is Go || old(self)@.wish is Hold)
+                &&& old(self)@.items.len() + steps <= usize::MAX
+                &&& exists|i: int|
+                    0 <= i < old(self)@.items.len() && (#[trigger] old(self)@.items[i] is Waiting
+                        || old(self)@.items[i] is Out)
+            },
+            // How many there are then, and how each stands.
+            taken ==> final(self)@.items.len() == old(self)@.items.len() + steps,
+            !taken ==> final(self)@.items.len() == old(self)@.items.len(),
+            forall|i: int|
+                0 <= i < old(self)@.items.len() ==> #[trigger] final(self)@.items[i] == old(
+                    self,
+                )@.items[i],
+            forall|i: int|
+                old(self)@.items.len() <= i < final(self)@.items.len()
+                    ==> #[trigger] final(self)@.items[i] == Item::Waiting,
+            final(self)@.wish == old(self)@.wish,
+            final(self)@.kind == old(self)@.kind,
+            final(self)@.cut == old(self)@.cut,
+    {
+        false
+    }
+
     /// The user pauses the task. Says whether that was offered.
     ///
-    /// - BT-4: it was offered when the task fetches nothing, was neither paused
-    ///   nor cancelled, and a step waits. No step changes.
+    /// - BT-4: it was offered when the task fetches no file and loads no images,
+    ///   was neither paused nor cancelled, and a step waits. No step changes.
     /// - BT-15: the function has no precondition and never panics.
     pub fn hold(&mut self) -> (taken: bool)
         ensures
@@ -1106,7 +1199,7 @@ impl Work {
                             || self@.items[i] is Unclear || self@.items[i] is NotSent),
                     Kind::Broadcast => exists|i: int|
                         0 <= i < self@.items.len() && #[trigger] self@.items[i] is Failed,
-                    Kind::Save | Kind::Images => false,
+                    Kind::Save | Kind::Images | Kind::Fetch => false,
                 }
             },
             // Going on is offered only where pausing was.
@@ -1126,7 +1219,7 @@ impl Work {
             Kind::People | Kind::Rooms | Kind::Settings => tally.failed > 0 || tally.unclear > 0
                 || tally.not_sent > 0,
             Kind::Broadcast => tally.failed > 0,
-            Kind::Save | Kind::Images => false,
+            Kind::Save | Kind::Images | Kind::Fetch => false,
         };
         match self.stands(tally) {
             Phase::Running => Offers {
@@ -1233,7 +1326,7 @@ impl Work {
                             || self@.items[at as int] is Unclear
                             || self@.items[at as int] is NotSent,
                         Kind::Broadcast => self@.items[at as int] is Failed,
-                        Kind::Save | Kind::Images => false,
+                        Kind::Save | Kind::Images | Kind::Fetch => false,
                     }
                     &&& forall|i: int|
                         0 <= i < self@.items.len() ==> !(#[trigger] self@.items[i] is Waiting) && !(
@@ -1288,7 +1381,7 @@ fn asked_again(kind: Kind, item: Item) -> (again: bool)
             Item::Failed | Item::Unclear | Item::NotSent
         ),
         Kind::Broadcast => matches!(item, Item::Failed),
-        Kind::Save | Kind::Images => false,
+        Kind::Save | Kind::Images | Kind::Fetch => false,
     }
 }
 
@@ -1333,7 +1426,7 @@ spec fn spec_tallied(tally: Tally, items: Seq<Item>, n: int) -> bool {
 
 /// What a kind of task can do at all.
 ///
-/// - BT-16: all but what is fetched can pause, and all but images can be
+/// - BT-16: all but a file and images can pause, and all but images can be
 ///   cancelled.
 /// - BT-15: the function has no precondition and never panics.
 pub fn can(kind: Kind) -> (can: Can)
@@ -1344,7 +1437,7 @@ pub fn can(kind: Kind) -> (can: Can)
         !can.end <==> kind is Images,
 {
     match kind {
-        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast => Can {
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast | Kind::Fetch => Can {
             hold: true,
             end: true,
         },
@@ -1366,21 +1459,23 @@ pub fn quiet(kind: Kind, steps: usize) -> (quiet: bool)
         !quiet <==> steps >= 2 && (kind is People || kind is Rooms || kind is Settings
             || kind is Broadcast),
 {
-    matches!(kind, Kind::Save | Kind::Images) || steps < 2
+    matches!(kind, Kind::Save | Kind::Images | Kind::Fetch) || steps < 2
 }
 
 /// Whether a task is written to the session file, from its kind, how many
 /// steps it has and how it stands.
 ///
 /// - BT-17: one on two people or rooms or more, while it is not over and when
-///   it was cut off. No other ever: an act on one is quiet, and a broadcast's
-///   rooms would link the accounts it goes through.
+///   it was cut off. No other ever: an act on one is quiet, a broadcast's rooms
+///   would link the accounts it goes through, and the fetching of old messages
+///   goes on by itself.
 /// - BT-15: the function has no precondition and never panics.
 pub fn kept(kind: Kind, steps: usize, phase: Phase) -> (kept: bool)
     ensures
         kept == spec_kept(kind, steps as nat, phase),
         // Never, and else by the end alone.
-        kind is Settings || kind is Broadcast || kind is Save || kind is Images ==> !kept,
+        kind is Settings || kind is Broadcast || kind is Save || kind is Images || kind is Fetch
+            ==> !kept,
         steps == 0 || steps == 1 ==> !kept,
         steps >= 2 && (kind is People || kind is Rooms) ==> (!kept <==> phase == Phase::Over(
             Over::Done,
@@ -1979,6 +2074,60 @@ pub proof fn lemma_bt1_moves_in_values()
 {
 }
 
+/// BT-1, in values: what is taken of a room whose old messages are fetched. While
+/// the task goes on or is paused only that it is done; once the user cancelled
+/// also that it was never sent; and nothing after that. The same step of a
+/// command takes all of it.
+pub proof fn lemma_bt1_what_a_fetch_is_told_in_values()
+    ensures
+        ({
+            let begun = spec_begun(Kind::Fetch, 1);
+            let held = spec_after(begun, Act::Hold);
+            let ending = spec_after(begun, Act::End);
+            let done = spec_after(begun, Act::Hear(0, Item::Done));
+            let stopped = spec_after(ending, Act::Hear(0, Item::NotSent));
+            let command = spec_begun(Kind::Rooms, 1);
+            &&& forall|item: Item|
+                #![trigger spec_after(begun, Act::Hear(0, item))]
+                !(item is Done) ==> spec_after(begun, Act::Hear(0, item)) == begun
+            &&& forall|item: Item|
+                #![trigger spec_after(held, Act::Hear(0, item))]
+                !(item is Done) ==> spec_after(held, Act::Hear(0, item)) == held
+            &&& forall|item: Item|
+                #![trigger spec_after(ending, Act::Hear(0, item))]
+                !(item is Done) && !(item is NotSent) ==> spec_after(ending, Act::Hear(0, item))
+                    == ending
+            &&& done.items == seq![Item::Done]
+            &&& spec_phase(done) == Phase::Over(Over::Done)
+            &&& spec_after(held, Act::Hear(0, Item::Done)).items == seq![Item::Done]
+            &&& spec_after(ending, Act::Hear(0, Item::Done)).items == seq![Item::Done]
+            &&& stopped.items == seq![Item::NotSent]
+            &&& spec_phase(stopped) == Phase::Over(Over::Stopped)
+            &&& spec_after(command, Act::Hear(0, Item::Out)).items == seq![Item::Out]
+            &&& spec_after(command, Act::Hear(0, Item::Refused)).items == seq![Item::Refused]
+            &&& spec_after(command, Act::Hear(0, Item::Failed)).items == seq![Item::Failed]
+            &&& spec_after(command, Act::Hear(0, Item::Unclear)).items == seq![Item::Unclear]
+            &&& spec_after(command, Act::Hear(0, Item::NotSent)).items == seq![Item::NotSent]
+        }),
+{
+    let begun = spec_begun(Kind::Fetch, 1);
+    let held = spec_after(begun, Act::Hold);
+    let ending = spec_after(begun, Act::End);
+    let command = spec_begun(Kind::Rooms, 1);
+    reveal_with_fuel(spec_count, 2);
+    assert(begun.items[0] is Waiting);
+    assert(held.items[0] is Waiting);
+    assert(ending.items[0] is Waiting);
+    assert(ending.wish is End);
+    assert(begun.items.update(0, Item::Done) =~= seq![Item::Done]);
+    assert(ending.items.update(0, Item::NotSent) =~= seq![Item::NotSent]);
+    assert(command.items.update(0, Item::Out) =~= seq![Item::Out]);
+    assert(command.items.update(0, Item::Refused) =~= seq![Item::Refused]);
+    assert(command.items.update(0, Item::Failed) =~= seq![Item::Failed]);
+    assert(command.items.update(0, Item::Unclear) =~= seq![Item::Unclear]);
+    assert(command.items.update(0, Item::NotSent) =~= seq![Item::NotSent]);
+}
+
 /// BT-1. Nothing that happens to a task says of a request on its way that it
 /// was refused or never sent, not even a cancel or a cut.
 pub proof fn lemma_bt1_what_is_on_its_way_was_sent(work: WorkModel, act: Act, at: int)
@@ -1991,6 +2140,87 @@ pub proof fn lemma_bt1_what_is_on_its_way_was_sent(work: WorkModel, act: Act, at
             !(item is NotSent) && !(item is Refused)
         }),
 {
+}
+
+/// BT-1. Whatever happens to a task, each of its steps keeps its place, and
+/// stays or moves as it may; no step goes, and steps come only to the fetching
+/// of old messages and only by [`Work::more`]. So whether a task is quiet is
+/// known for good as it begins.
+pub proof fn lemma_bt1_steps_only_come_and_only_to_a_fetch(work: WorkModel, act: Act)
+    ensures
+        ({
+            let after = spec_after(work, act);
+            &&& after.kind == work.kind
+            &&& after.items.len() >= work.items.len()
+            &&& after.items.len() > work.items.len() ==> work.kind is Fetch && act is More
+            &&& forall|i: int|
+                0 <= i < work.items.len() ==> #[trigger] after.items[i] == work.items[i]
+                    || spec_may_move(work.items[i], after.items[i])
+            &&& spec_quiet(after.kind, after.items.len()) == spec_quiet(work.kind, work.items.len())
+        }),
+{
+}
+
+/// BT-2. The fetching of old messages, begun with any number of rooms and
+/// whatever happened to it since, in any order: each room waits, is done, or was
+/// never sent, the last only once the user cancelled or the task was cut off. So
+/// the task is never waiting for an answer to be paused, and never ends with a
+/// part missed; while it goes on a pause is offered and holds at once; a cut
+/// leaves no room unclear; and nothing of it is asked about again.
+pub proof fn lemma_bt2_a_fetch_pauses_at_once_and_misses_nothing(rooms: nat, acts: Seq<Act>)
+    ensures
+        ({
+            let work = spec_lived(spec_begun(Kind::Fetch, rooms), acts);
+            let phase = spec_phase(work);
+            let held = spec_after(work, Act::Hold);
+            let cut = spec_after(work, Act::Cut);
+            &&& forall|i: int|
+                0 <= i < work.items.len() ==> {
+                    ||| #[trigger] work.items[i] is Waiting
+                    ||| work.items[i] is Done
+                    ||| work.items[i] is NotSent && (work.wish is End || work.cut)
+                }
+            &&& phase != Phase::Holding
+            &&& phase != Phase::Over(Over::Missed)
+            &&& phase == Phase::Running ==> spec_offers(work).hold && spec_phase(held)
+                == Phase::Held
+            &&& forall|i: int|
+                0 <= i < cut.items.len() ==> #[trigger] cut.items[i] is Done
+                    || cut.items[i] is NotSent
+            &&& !spec_offers(work).again
+        }),
+{
+    let work = spec_lived(spec_begun(Kind::Fetch, rooms), acts);
+    lemma_fetched(rooms, acts);
+    let len = work.items.len() as int;
+    lemma_count_bounds(work.items, Item::Waiting, len);
+    lemma_count_bounds(work.items, Item::Out, len);
+    lemma_count_bounds(work.items, Item::Done, len);
+    lemma_count_bounds(work.items, Item::NotSent, len);
+    lemma_left_nothing(work.items, len);
+}
+
+/// BT-2. What holds of the fetching of old messages whatever happened to it.
+spec fn spec_fetched(work: WorkModel) -> bool {
+    &&& work.kind is Fetch
+    &&& work.cut ==> spec_over(work)
+    &&& forall|i: int|
+        0 <= i < work.items.len() ==> {
+            ||| #[trigger] work.items[i] is Waiting
+            ||| work.items[i] is Done
+            ||| work.items[i] is NotSent && (work.wish is End || work.cut)
+        }
+}
+
+/// BT-2. It holds of every one that was begun.
+proof fn lemma_fetched(rooms: nat, acts: Seq<Act>)
+    ensures
+        spec_fetched(spec_lived(spec_begun(Kind::Fetch, rooms), acts)),
+    decreases acts.len(),
+{
+    if acts.len() > 0 {
+        lemma_fetched(rooms, acts.drop_last());
+    }
 }
 
 /// BT-1 to BT-7, in values: a command on three people. The first is asked
@@ -2222,6 +2452,10 @@ pub proof fn lemma_bt7_what_is_offered_again_by_kind()
             &&& !spec_offers(ended(Kind::Save, some, Wish::End)).again
             &&& spec_left(ended(Kind::Images, some, Wish::Go)) == none
             &&& !spec_offers(ended(Kind::Images, some, Wish::Go)).again
+            &&& spec_left(ended(Kind::Fetch, some, Wish::Go)) == none
+            &&& !spec_offers(ended(Kind::Fetch, some, Wish::Go)).again
+            &&& spec_left(ended(Kind::Fetch, some, Wish::End)) == none
+            &&& !spec_offers(ended(Kind::Fetch, some, Wish::End)).again
         }),
 {
     let some = seq![Item::Failed, Item::Done, Item::Unclear, Item::NotSent];
@@ -2349,8 +2583,7 @@ pub proof fn lemma_bt6_a_step_moves_from_count_to_count(
     item: Item,
 )
     requires
-        0 <= at < work.items.len(),
-        spec_may_move(work.items[at], to),
+        spec_may_hear(work, at, to),
     ensures
         ({
             let after = spec_after(work, Act::Hear(at, to));
@@ -2691,6 +2924,7 @@ pub proof fn lemma_bt16_kinds_in_values()
         spec_can(Kind::Broadcast) == (Can { hold: true, end: true }),
         spec_can(Kind::Save) == (Can { hold: false, end: true }),
         spec_can(Kind::Images) == (Can { hold: false, end: false }),
+        spec_can(Kind::Fetch) == (Can { hold: true, end: true }),
         // An act on one person, or a command that has nothing to do.
         spec_quiet(Kind::People, 1),
         spec_quiet(Kind::Rooms, 0),
@@ -2702,6 +2936,10 @@ pub proof fn lemma_bt16_kinds_in_values()
         spec_quiet(Kind::Save, 1),
         spec_quiet(Kind::Save, 100),
         spec_quiet(Kind::Images, 100),
+        // The old messages of one room, and of all of an account's.
+        spec_quiet(Kind::Fetch, 1),
+        spec_quiet(Kind::Fetch, 2),
+        spec_quiet(Kind::Fetch, 5_000),
 {
 }
 
@@ -2745,8 +2983,9 @@ pub proof fn lemma_bt17_what_is_kept_can_be_gone_on_with(work: WorkModel)
 
 /// BT-17, in values: commands on people and rooms with one step done and one
 /// that waits, is on its way or has ended, whatever the user wants of them; the
-/// same of settings and of a broadcast, which are never kept; and an act on one
-/// person or room, which is not either, however it stands.
+/// same of settings, of a broadcast and of the fetching of old messages, which
+/// are never kept; and an act on one person or room, which is not either,
+/// however it stands.
 pub proof fn lemma_bt17_kept_in_values(wish: Wish)
     ensures
         ({
@@ -2761,6 +3000,8 @@ pub proof fn lemma_bt17_kept_in_values(wish: Wish)
             &&& !kept(Kind::Settings, seq![Item::Done, Item::Waiting], false)
             &&& !kept(Kind::Broadcast, seq![Item::Done, Item::Waiting], false)
             &&& !kept(Kind::Broadcast, seq![Item::Done, Item::NotSent], true)
+            &&& !kept(Kind::Fetch, seq![Item::Done, Item::Waiting], false)
+            &&& !kept(Kind::Fetch, seq![Item::Done, Item::NotSent], true)
             &&& !kept(Kind::People, seq![Item::Waiting], false)
             &&& !kept(Kind::People, seq![Item::Out], false)
             &&& !kept(Kind::People, seq![Item::Unclear], true)
@@ -2770,6 +3011,131 @@ pub proof fn lemma_bt17_kept_in_values(wish: Wish)
 {
     assert(seq![Item::Done, Item::Waiting][1] is Waiting);
     assert(seq![Item::Done, Item::Out][1] is Out);
+}
+
+/// BT-19 and BT-2 to BT-7, in values: the old messages of an account with two
+/// rooms. The first is done; the account joins a third. The user pauses, and the
+/// task is paused at once, since the rooms wait between their requests; a fourth
+/// comes and the task stays paused. They go on; the homeserver refuses the
+/// second for good, which is told as done. A page of the third fails, and that
+/// changes nothing. They cancel, and a room that comes then is not taken, nor one
+/// that comes after the end. Nothing is asked about again.
+pub proof fn lemma_bt19_rooms_that_come_in_values()
+    ensures
+        ({
+            let begun = spec_begun(Kind::Fetch, 2);
+            let first = spec_after(begun, Act::Hear(0, Item::Done));
+            let joined = spec_after(first, Act::More(1));
+            let held = spec_after(joined, Act::Hold);
+            let fourth = spec_after(held, Act::More(1));
+            let going = spec_after(fourth, Act::GoOn);
+            let refused = spec_after(going, Act::Hear(1, Item::Done));
+            let ending = spec_after(refused, Act::End);
+            let third = spec_after(ending, Act::Hear(2, Item::NotSent));
+            let over = spec_after(third, Act::Hear(3, Item::NotSent));
+            let all = Offers { hold: true, go_on: false, end: true, again: false };
+            let none = Offers { hold: false, go_on: false, end: false, again: false };
+            &&& spec_phase(begun) == Phase::Running
+            &&& spec_offers(begun) == all
+            &&& joined.items == seq![Item::Done, Item::Waiting, Item::Waiting]
+            &&& spec_phase(joined) == Phase::Running
+            &&& spec_offers(joined) == all
+            &&& spec_phase(held) == Phase::Held
+            &&& fourth.items == seq![Item::Done, Item::Waiting, Item::Waiting, Item::Waiting]
+            &&& spec_phase(fourth) == Phase::Held
+            &&& spec_offers(fourth) == (Offers {
+                hold: false,
+                go_on: true,
+                end: true,
+                again: false,
+            })
+            &&& spec_phase(going) == Phase::Running
+            &&& spec_phase(refused) == Phase::Running
+            &&& spec_after(refused, Act::Hear(2, Item::Failed)) == refused
+            &&& spec_phase(ending) == Phase::Ending
+            &&& spec_after(ending, Act::More(1)) == ending
+            &&& over.items == seq![Item::Done, Item::Done, Item::NotSent, Item::NotSent]
+            &&& spec_phase(over) == Phase::Over(Over::Stopped)
+            &&& spec_offers(over) == none
+            &&& spec_after(over, Act::More(1)) == over
+        }),
+{
+    reveal_with_fuel(spec_count, 5);
+    reveal_with_fuel(spec_left_first, 5);
+}
+
+/// BT-19, in values: when steps are not taken. Not of a task that is over, be
+/// it done, of no rooms or cut off; not of any other kind; and not more than a
+/// list can hold. No step at all changes nothing either.
+pub proof fn lemma_bt19_what_is_not_taken_in_values()
+    ensures
+        ({
+            let two = |kind: Kind| spec_begun(kind, 2);
+            let done = spec_after(spec_begun(Kind::Fetch, 1), Act::Hear(0, Item::Done));
+            let cut = spec_after(two(Kind::Fetch), Act::Cut);
+            &&& spec_phase(done) == Phase::Over(Over::Done)
+            &&& spec_after(done, Act::More(1)) == done
+            &&& spec_after(spec_begun(Kind::Fetch, 0), Act::More(3)) == spec_begun(Kind::Fetch, 0)
+            &&& cut.items == seq![Item::NotSent, Item::NotSent]
+            &&& spec_phase(cut) == Phase::Over(Over::Cut)
+            &&& spec_after(cut, Act::More(1)) == cut
+            &&& spec_left(cut) == Seq::<usize>::empty()
+            &&& spec_after(two(Kind::People), Act::More(1)) == two(Kind::People)
+            &&& spec_after(two(Kind::Rooms), Act::More(1)) == two(Kind::Rooms)
+            &&& spec_after(two(Kind::Settings), Act::More(1)) == two(Kind::Settings)
+            &&& spec_after(two(Kind::Broadcast), Act::More(1)) == two(Kind::Broadcast)
+            &&& spec_after(two(Kind::Save), Act::More(1)) == two(Kind::Save)
+            &&& spec_after(two(Kind::Images), Act::More(1)) == two(Kind::Images)
+            &&& spec_after(two(Kind::Fetch), Act::More(0)) == two(Kind::Fetch)
+            &&& spec_after(two(Kind::Fetch), Act::More(usize::MAX as nat)) == two(Kind::Fetch)
+        }),
+{
+    reveal_with_fuel(spec_count, 3);
+    reveal_with_fuel(spec_left_first, 3);
+}
+
+/// BT-19. A task to which rooms come is the one that would have begun with
+/// them; and it makes no difference whether they come before a pause or in it,
+/// or before or after something is told of a room that is there.
+pub proof fn lemma_bt19_steps_that_come_are_like_the_others(
+    had: nat,
+    steps: nat,
+    work: WorkModel,
+    act: Act,
+)
+    requires
+        0 < had,
+        had + steps <= usize::MAX,
+    ensures
+        spec_after(spec_begun(Kind::Fetch, had), Act::More(steps)) == spec_begun(
+            Kind::Fetch,
+            had + steps,
+        ),
+        ({
+            &&& !spec_over(work)
+            &&& !spec_over(spec_after(work, act))
+            &&& act is Hear || act is GoOn || (act is Hold && spec_offers(work).hold)
+            &&& act matches Act::Hear(at, _) ==> at < work.items.len()
+        }) ==> spec_after(spec_after(work, Act::More(steps)), act) == spec_after(
+            spec_after(work, act),
+            Act::More(steps),
+        ),
+{
+    let begun = spec_begun(Kind::Fetch, had);
+    assert(begun.items[0] is Waiting);
+    assert(spec_after(begun, Act::More(steps)).items =~= spec_begun(
+        Kind::Fetch,
+        had + steps,
+    ).items);
+    let more = spec_after(work, Act::More(steps));
+    let told = match act {
+        Act::Hear(at, _) => at < work.items.len(),
+        _ => act is GoOn || act is Hold && spec_offers(work).hold,
+    };
+    if told && spec_may_come(work, steps) && !spec_over(spec_after(work, act)) {
+        let after = spec_after(work, act);
+        assert(spec_after(more, act).items =~= spec_after(after, Act::More(steps)).items);
+    }
 }
 
 /// BT-18, in values: the answer comes at 10,000. What is waited for a time that
@@ -3007,6 +3373,17 @@ proof fn lemma_left_some(kind: Kind, items: Seq<Item>, i: int, n: int)
 {
     if i < n - 1 {
         lemma_left_some(kind, items, i, n - 1);
+    }
+}
+
+/// BT-7. Of the fetching of old messages nothing is left.
+proof fn lemma_left_nothing(items: Seq<Item>, n: int)
+    ensures
+        spec_left_first(Kind::Fetch, items, n).len() == 0,
+    decreases n,
+{
+    if 0 < n <= items.len() {
+        lemma_left_nothing(items, n - 1);
     }
 }
 

@@ -9808,7 +9808,7 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
     }
 }
 
-// Background tasks (BT-1 to BT-18): kinds, states, flags, counts and times.
+// Background tasks (BT-1 to BT-19): kinds, states, flags, counts and times.
 // What a task is about never comes into the core.
 debug_variants!(crate::tasks::Kind {
     People,
@@ -9816,7 +9816,8 @@ debug_variants!(crate::tasks::Kind {
     Settings,
     Broadcast,
     Save,
-    Images
+    Images,
+    Fetch
 });
 debug_variants!(crate::tasks::Item {
     Waiting,

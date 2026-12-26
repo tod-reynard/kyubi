@@ -13782,6 +13782,46 @@ Reason: hours may lie between the two, in which a room, the user's role
 or their mind has changed. A ban that goes out at a start, unasked, is
 worse than one that has to be asked for again.
 
+### D683. Fetching old messages is one task for each account, and goes on by itself (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner decided on 2026-12-25 that the search of all past messages
+(D890) asks once for each profile how far back to fetch, and that the
+fetching runs in the background tasks, where it is paused and cancelled.
+How the two fit was settled the same day.
+
+- **One task for each account that fetches**, whose steps are its rooms.
+  Rooms can come later, when the account joins one, and there can be
+  thousands. A room takes many requests: between them it still waits,
+  and its line says how far back it is.
+- **It can be paused and cancelled**, as a command can (D681). A request
+  that is on its way when the user pauses changes nothing at the
+  homeserver, so the task is paused at once. The wait between two of its
+  own requests, which spares the homeserver, is no pause: the task says
+  that it goes on.
+- **It is quiet** (**proposed**), as what loads is (D680): listed once
+  it has gone on for five seconds, and gone from the list soon after its
+  end, which nothing needs to be done about.
+- **It goes on by itself after a restart**, against D682, which is about
+  commands: it changes nothing that anybody else sees. How far it is,
+  and that the user paused it, is kept with the index and not in the
+  session file. When its account stops, it leaves the list, and nothing
+  is said of it.
+- **A cancel keeps what was fetched**, and sets the account to fetch
+  only what arrives from then on (**proposed**). There is no "Try
+  again": the search offers the choice again. A pause and a cancel hold
+  for rooms the account joins later too, also once the task has ended.
+- **A room that the homeserver refuses for good is finished**, with the
+  reason on its line, and counts as done: nothing is left to do about
+  it. Any other failure is tried again without asking.
+- **It takes turns with the account's other bulk work** (D681)
+  (**proposed**), one request at a time, so a command waits for one page
+  of messages at most. A pause that the homeserver asks for holds for
+  both.
+
+Reason: the fetching can take days, over many starts, and a view that
+asked about it at each would be in the way. What makes a command
+different is that others see what it does.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message

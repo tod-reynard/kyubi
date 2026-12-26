@@ -3014,6 +3014,16 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
+- [ ] Prove the fetching of old messages as a background task
+      ([verification.md §138](docs/verification.md#138-background-tasks),
+      BT-1 and BT-19; [D683](docs/architecture.md#decision-records)).
+      Specified, audited and frozen again 2026-12-26. Two bodies in
+      `kyubi-core::tasks` do not meet their contracts: `Work::more` is a
+      stub that takes nothing, and `Work::hear` still takes of a fetch
+      what it takes of a command. The kind `Fetch` is in every other
+      function and proved. Done when both meet the frozen contracts, the
+      gate on the crate passes and the ledger says so.
+
 - [ ] The mutation pass of background tasks and of a broadcast that is
       held, and the owner's reading
       ([verification.md §138](docs/verification.md#138-background-tasks),
@@ -3024,16 +3034,18 @@ What M6 built is under Done. What is left of the rules in
       "Sending to several rooms (a run that is held), not verified" and
       "Background tasks (amended after its audit), not verified" and
       "Background tasks (what is kept, after a second audit), not
-      verified", by neither Verus role; and the owner's reading of the
-      top-level statements. Done when each mutant is rejected or
-      answered and the ledger says that the owner has read the
-      statements.
+      verified", "Background tasks (the fetching of old messages), not
+      verified" and "Background tasks (the fetching of old messages,
+      amended after its audit), not verified", by neither Verus role;
+      and the owner's reading of the top-level statements. Done when
+      each mutant is rejected or answered and the ledger says that the
+      owner has read the statements.
 
 - [ ] The tests of background tasks and of a broadcast that is held
-      ([D681, D682](docs/architecture.md#decision-records)), by neither
-      Verus role and by an agent that has not read the specification
-      functions of `kyubi-core::tasks`, `spec_went_on` or `spec_begins`
-      (D77), in `kyubi-ui`. What they cover is in
+      ([D681 to D683](docs/architecture.md#decision-records)), by
+      neither Verus role and by an agent that has not read the
+      specification functions of `kyubi-core::tasks`, `spec_went_on` or
+      `spec_begins` (D77), in `kyubi-ui`. What they cover is in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       "Background tasks" and "Sending to several rooms". That two bulk
       commands of one account take turns, and that a paused one holds up

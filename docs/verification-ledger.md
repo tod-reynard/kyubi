@@ -69974,3 +69974,253 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `keys.enc` the harness wins, which D392 does not say.
 
 - **Human help**: none.
+
+### 2026-12-26, Background tasks (the fetching of old messages), not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), in
+  `kyubi-core::tasks`, amended for
+  [D683](architecture.md#decision-records): a new kind, `Kind::Fetch`,
+  and BT-19, new, with `Work::more`, by which steps come later. BT-1,
+  BT-7, BT-16 and BT-17 say what holds of the kind; every contract and
+  lemma holds of the other kinds as before. Specified and frozen. Not
+  proved: the contract of `Work::more`. Everything else of the module is
+  proved, with the new kind in it. The entries before are "Background
+  tasks and a run that is held, verified" and "Background tasks (what is
+  kept), verified".
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. The agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. What the kind can
+  do, and when steps are taken, was given by that session. No proof role
+  yet.
+
+- **Size**: `tasks.rs` 242 lines more and 24 fewer: one variant, one
+  ghost variant, one specification function, one public exec function,
+  which is a stub, and four public lemmas. In `can`, `quiet`, `offers`
+  and `asked_again` the match over the kinds names the new one. These
+  four cases are the specifier's and not the prover's: each is one
+  constant, three of them had to be there for the crate to compile, and
+  their contracts are proved.
+
+- **Effort**: one session. The frozen module, with
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  116 verified and 1 error, `Work::more`, in 1 min 59 s with the build;
+  two of its clauses fail on the stub, the equality with the
+  specification function and when it is taken. The whole crate with
+  `--no-cheating`: 9438 verified and 1 error, the same, in 7 min 6 s.
+  The heaviest new lemma, `lemma_bt19_rooms_that_come_in_values`, takes
+  4.3 million of the 30 million resource units; the module gives the
+  same with three other solver seeds. verusfmt and the API scan pass.
+  clippy warns of the stub alone. Failed runs on the way:
+  `final(self,)`, as verusfmt breaks a long line, which Verus does not
+  read; three hints the values lacked; and a lemma that spoke of a place
+  no step has.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: BT-19: the clauses of `more`, which name
+  neither `spec_may_come` nor `spec_after`;
+  `lemma_bt19_rooms_that_come_in_values`;
+  `lemma_bt19_what_is_not_taken_in_values`; and
+  `lemma_bt19_steps_that_come_are_like_the_others`. BT-1:
+  `lemma_bt1_steps_only_come_and_only_to_a_fetch`, over everything that
+  can happen to a task. BT-7, BT-16 and BT-17: the literal clauses of
+  `left`, `offers`, `can`, `quiet` and `kept`, and the lemmas in values,
+  each with the new kind.
+
+- **Mutants**: those of the entries before still hold. New misreadings,
+  for the specification function and the body together:
+  - BT-19: (64) steps come to a task of any kind; (65) to images too, as
+    reading 20 forbids; (66) to a task that is over and was not cut off;
+    (67) to a cancelled one; (68) not to a paused one; (69) a paused
+    task goes on when a room comes; (70) what comes counts as on its
+    way.
+  - BT-16: (71) old messages cannot be paused, like the rest of what is
+    fetched; (72) those of two rooms or more are listed at once.
+  - BT-17: (73) the fetching is written to the session file.
+  - BT-7: (74) a room that failed is asked about again.
+  - Slips, the body of `more` alone: (75) one step too few; (76) the new
+    steps go before the others; (77) they are added and `more` answers
+    no; (78) the wish is set to go on; (79) the last number that fits is
+    refused; (80) no steps at all are answered with no.
+
+  The specifier ran all of them on copies outside the tree, with a
+  throw-away body on which the whole module verified (118 and 0). Verus
+  refused each: (64) to (74) by a literal clause and by a public lemma,
+  (75) and (77) to (80) by a clause of `more`, and (76) by the invariant
+  of that body's loop. The stub, which takes nothing, is refused too.
+  That is no independent check (D84).
+
+- **Second check**: missing, as in the entries before. The row
+  "Background tasks" in verification.md's *Property tests in the shell*
+  asks for `more` in its random runs now; the item of `TODO.md`, "The
+  tests of background tasks and of a broadcast that is held", stays
+  open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D683 and D680 to
+  D682, and against the users of the module in `kyubi-ui`,
+  `workspace/tasks.rs` and `workspace/tasks/kept.rs`. D890, which D683
+  names, is not in this tree and was not read. `more` has no caller yet;
+  it is planned in `kyubi-ui`, with the search of all past messages.
+  Readings 20 to 26 of the section are new or sharpened. To look at: a
+  fetch that is over takes no more rooms, so that a room joined later
+  begins a new task (21); a room the homeserver refuses for good makes
+  the task `Missed` (25); and by D680 a screen reader is told of a
+  listed fetch that was cancelled, was cut off or had a room refused
+  (26). Audited since (D89): the next entry, by which readings 25 and 26
+  read otherwise. On the high-stakes list for BT-1, BT-7 and BT-17,
+  whose clauses changed only by the new kind; the owner has not read the
+  top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `Work::more`, the verus-prover's; and
+  what the shell supplies and does, listed in the section.
+
+- **Notes**: for the prover. `self.items` cannot be lent under the type
+  invariant: `hear` shows the swap. The clause on the number needs a
+  check that does not overflow, such as
+  `steps > usize::MAX - self.items.len()`. After the steps are added the
+  invariant asks for nothing new, since a task that goes on was not cut
+  off.
+
+### 2026-12-26, Background tasks (the fetching of old messages, amended after its audit), not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), in
+  `kyubi-core::tasks`, for [D683](architecture.md#decision-records) as
+  sharpened after the audit: BT-1, by which `hear` takes less of a fetch
+  than of a command, and what follows from it for BT-2. Specified and
+  frozen again. Not proved: the contract of `Work::hear`, and that of
+  `Work::more` (BT-19), which did not change and whose body is a stub
+  still. Everything else of the module is proved, the new lemmas too.
+  The entry of the first freeze is the one above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. The agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. What to answer to
+  each finding was given by that session. No proof role yet.
+
+- **Size**: `tasks.rs` 178 lines more and 19 fewer: two public
+  specification functions, `spec_may_hear` and `spec_lived`; one clause
+  of `hear` split in two; two public lemmas and two private ones with
+  their private specification function; and one lemma in values
+  restated. No exec line changed.
+
+- **Effort**: one session. The frozen module, with
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  120 verified and 2 errors, `Work::hear` and `Work::more`, in 2 min 10
+  s with the build, on the first run. Of `hear` two clauses fail, the
+  equality with the specification function and the one on a fetch; the
+  one on the other kinds holds of the body as it stands. With throw-away
+  bodies outside the tree: 123 and 0. The whole crate with
+  `--no-cheating`: 9442 verified and the same 2 errors, in 6 min 15 s.
+
+- **Exec bugs a failed proof exposed**: none by a proof. The audit found
+  that `hear` took of a fetch what neither D683 nor the section wanted
+  taken, as the contract of before asked for.
+
+- **Second statements**: BT-1: the two clauses of `hear`, which name
+  neither `spec_may_hear` nor `spec_after`, and
+  `lemma_bt1_what_a_fetch_is_told_in_values`, each state told of a fetch
+  that goes on, is paused or was cancelled, beside a command. BT-2, for
+  a fetch: `lemma_bt2_a_fetch_pauses_at_once_and_misses_nothing`, over
+  every sequence of things that can happen to one that was begun. BT-19:
+  `lemma_bt19_rooms_that_come_in_values` tells a room refused for good
+  as done now, and a failure that is not taken.
+
+- **Mutants**: those of the entries before still hold; they were not run
+  again. New misreadings, for the specification function and the body
+  together, all of BT-1:
+  - (81) a room of a fetch may be on its way, as its request is; (82) it
+    may fail; (83) one that the homeserver refuses for good is told as
+    refused; (84) one whose answer never came is unclear; (85) a room
+    may be told as never sent without a cancel; (86) what holds of a
+    fetch holds of a file and of images too; (87) after a cancel no room
+    may be done any more.
+  - Slips, the body of `hear` alone: (88) it does not ask whether the
+    room still waits; (89) a paused fetch may be told that a room was
+    never sent; (90) `hear` does not look at the kind, which is the body
+    as it stands.
+
+  The specifier ran all of them on a copy outside the tree, with
+  throw-away bodies on which the whole module verified. Verus refused
+  each: (81) to (85) by the literal clause on a fetch, by the lemma of
+  BT-1 in values and by the one that carries BT-2, (82) by the lemma of
+  BT-19 in values too, (86) by the literal clause on the other kinds
+  alone, (87) by the literal clause on a fetch and the lemma of BT-1,
+  and (88) to (90) by clauses of `hear`. That is no independent check
+  (D84).
+
+- **Second check**: missing, as in the entries before. The row
+  "Background tasks" in verification.md's *Property tests in the shell*
+  asks now that a room of a fetch is told every state; the item of
+  `TODO.md`, "The tests of background tasks and of a broadcast that is
+  held", stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: this entry answers the audit of the freeze
+  `9f26df20`, made before its proof (D89) by the verus-auditor, Claude
+  Fable 5.2 by the trailer of `a8476404`; its effort setting is not
+  known here. The specifier had its five findings and what was decided
+  on each from the session that writes the shell, and not its report.
+  - F1, weak: `hear` let a room of a fetch be on its way, failed or
+    unclear, so that a pause holds at once and that a failure is tried
+    again rested on the shell. Accepted: BT-1, BT-2 and reading 25. The
+    answer asked for a waiting room that can only be done or never sent,
+    and for a fetch that is never `Missed`. The second does not follow
+    from the first, since a room told as never sent without a cancel
+    ends the task as `Missed`; so that is taken only after a cancel.
+  - F2, weak: a pause and a cancel end with the task, and the section
+    had the shell begin a new one for a room that comes later. The
+    contract stays; the section has the shell read both where the index
+    is kept before it begins any fetch.
+  - F3, doubt: what a refused room makes of the end, and whether
+    anything is said when the account stops. D683 decides both now;
+    readings 25 and 26.
+  - F4, doubt: whether the fetching is bulk work of its account. D683
+    says so now; the section says what of `put_off` is not looked at.
+  - F5, doubt: a list holds `isize::MAX` bytes and not `usize::MAX`
+    steps. A sentence at reading 24; the contract stays, as that of
+    `begin`.
+
+  Left as it is, and written down as reading 27: `cut_off` reads back a
+  fetch with whatever it is given, so BT-2's words on a fetch are of one
+  that was begun. This freeze is not audited. On the high-stakes list,
+  BT-1 included; the owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies of `Work::hear` and `Work::more`, the
+  verus-prover's; and what the shell supplies and does, listed in the
+  section, that a pause and a cancel are read before a fetch is begun
+  above all.
+
+- **Notes**: for the prover. `hear` needs a check of the kind beside
+  `may_move`, whose contract did not change, and nothing for the type
+  invariant. For `more` the notes of the entry above hold.
