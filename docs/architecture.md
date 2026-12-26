@@ -15376,3 +15376,95 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1010. One way to tick several things, in every list (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 to act on several messages at once, and
+found that the boxes of the member list did nothing when clicked and
+that no key for them could be found. The member list (D473), the
+messages of a room and the rooms of the navigator tick in one way, which
+`kyubi_core::ticks` decides
+([verification.md §174](verification.md#174-ticks)).
+
+- **A tick is not the selection.** The keys and a plain click move the
+  *selection*, the one row they are on, and do what they always did: a
+  click opens a room, and selects a message or a member. They leave the
+  ticks as they are. Rows are ticked beside that.
+- **With the mouse** a row shows its box while it is pointed at, and
+  every row of the list shows one while anything is ticked. The box
+  stands in the margin at the row's left, and the whole height of the
+  margin takes the click, so that nothing moves when boxes appear. A
+  click on the box, or `secondary` and a click on the row, ticks the row
+  or takes the tick off. A tick moves the selection to its row. `shift`
+  and a click takes in every row from the selected one to the one
+  clicked, both included.
+- **With the keys** `x` ticks the selected row or takes the tick off;
+  `space` does too without Vim's keys, and `ctrl-space` in every preset.
+  `shift-j` and `shift-k`, or `shift` and an arrow, take in the selected
+  row and the next one, and go there. `secondary-a` ticks every row
+  shown, and takes those ticks off once all of them have one. `escape`
+  takes every tick off before it does anything else (**proposed**: all
+  but `x` and `secondary-a`, which the member list had).
+- **A range goes on until something else is done** (**proposed**).
+  Another `shift` and a click, or `shift-k` after `shift-j`, draws it
+  anew from the same start: what only the range had ticked loses its
+  tick again, and what was ticked before the range keeps it. A range
+  that starts at a row whose tick was just taken off takes ticks off,
+  unless no row shown has a tick left. A range never changes the tick of
+  what has no row now, as under a filter.
+- **What an act takes** is the ticked rows, in the order of the list,
+  then those ticked that a filter hides now; the selected row where
+  nothing is ticked; and nothing at all where everything ticked has left
+  the list by somebody else's doing, until the user chooses again.
+- **A filter hides rows and keeps their ticks.** The bar says how many
+  are hidden. Only a row that is gone from the list itself loses its
+  tick.
+- **A right click** on a ticked row opens the menu of all the ticked
+  ones. On another row it is about that row alone, and the ticks stay
+  (**proposed**), so that "Select" there adds the row to them and no
+  click by mistake loses many. A menu opened by a key takes what a key
+  would: the ticked ones where there are any.
+- **A bar at the foot of the list** says how many are ticked and has the
+  acts as buttons, a box that ticks all and one button that takes every
+  tick off. It stands at the foot so that no row moves from under the
+  pointer when it comes.
+- **One box is drawn everywhere**: empty with a border, or filled in the
+  accent colour with a check mark, or with a line where only some of
+  what it stands for is ticked. The boxes with a small filled square,
+  which looked like radio buttons, are gone.
+
+Reason: a tick apart from the selection is what mail programs and file
+managers with check boxes do, and it leaves the keys free to move while
+rows are ticked. The log's table keeps its own rule (D157), where the
+selection itself is what a copy takes, as in a list of files.
+
+### D1011. Acting on several messages (accepted; the choices listed as proposed are proposed)
+
+The messages of a timeline are ticked by D1010. "Select" is in a
+message's menu and among its buttons, for someone who looks for it
+there.
+
+- **The keys, the bar and the menu are those of one message.** With
+  messages ticked, an act that makes sense for several takes them all:
+  react, copy the text, copy the links, save the files, forward, pin,
+  unpin, delete, report, and remove or ban the senders. One that is
+  about one message (reply, edit, open its thread, its source) takes the
+  selected message, and the menu of several does not list it.
+- **An act takes the messages it can be done to** and says how many
+  before it is done: "Save 2 files", "Delete 5 of 6". It is not offered
+  where it could be done to none.
+- **A reaction is added to each message that lacks the account's own.**
+  Only where every one of them has it already is it taken back from all
+  of them (**proposed**), as a label is in a mail program. The core
+  decides which (`kyubi_core::ticks::react_all`).
+- **Text is copied in the order of the room**, each message under its
+  sender's name and time once there are several; links one a line.
+- **What sends more than one request is a background task** (D680), with
+  its progress, pause and cancel: reacting, deleting, reporting and
+  forwarding, and saving files. Pinning several is one request, since a
+  room's pinned messages are one list.
+- **A question comes once for all of them** where the act on one asks:
+  deleting, reporting, removing and banning. A message that another
+  account's keys decrypted (D46) is asked about in the same question.
+- **Messages keep their tick while they are loaded.** A message that is
+  deleted loses it.

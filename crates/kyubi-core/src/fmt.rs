@@ -10633,3 +10633,71 @@ impl fmt::Debug for crate::decoding::Starts {
             .finish()
     }
 }
+
+// The ticks of a list (component 174): whether there are any, never which.
+debug_variants!(crate::ticks::Takes {
+    Ticked,
+    Selected,
+    Nobody
+});
+
+debug_variants!(crate::ticks::MenuBy { Pointer, Key });
+
+debug_variants!(crate::ticks::AllBox {
+    Empty,
+    Partial,
+    Full
+});
+
+debug_variants!(crate::ticks::React {
+    Add,
+    TakeBack,
+    Leave
+});
+
+debug_model!(
+    crate::ticks::RangeModel => "RangeModel",
+    crate::ticks::TicksModel => "TicksModel",
+);
+
+impl fmt::Debug for crate::ticks::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tick(at) => f.debug_tuple("Tick").field(at).finish(),
+            Self::Draw(to) => f.debug_tuple("Draw").field(to).finish(),
+            Self::Move(at) => f.debug_tuple("Move").field(at).finish(),
+            Self::All => f.write_str("All"),
+            Self::Clear => f.write_str("Clear"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::ticks::Counts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Counts")
+            .field("ticked", &self.ticked)
+            .field("hidden", &self.hidden)
+            .field("all", &self.all)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ticks::Reactable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reactable")
+            .field("may_add", &self.may_add)
+            .field("may_take_back", &self.may_take_back)
+            .field("own", &self.own)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ticks::Ticks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ticks")
+            .field("any", &self.any())
+            .field("range_start", &self.range_start())
+            .field("lost", &self.is_lost())
+            .finish_non_exhaustive()
+    }
+}
