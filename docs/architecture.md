@@ -13272,3 +13272,62 @@ Reason: the bots that people run already describe their commands this
 way, and a command that has to be known by heart is found by nobody. A
 bot is a stranger in the room, so it may add to the menu and never
 change what a command of Kyubi's does.
+
+### D921. Buttons under a bot's message (accepted; the choices listed as proposed are proposed)
+
+The second step of the [plan](plans/bots.md): the buttons of
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604),
+in review, read 2026-12-26. What is built is in
+[features-and-mscs.md](features-and-mscs.md#buttons-of-bots), and the
+rules are component 170's (BB-1 to BB-12).
+
+- **Which are drawn.** The first 50 buttons that have an ID and a label
+  or a picture, in the bot's rows if those follow the proposal's rule
+  and else in one that wraps. Of two with one ID the first is drawn,
+  since the bot could not tell them apart. An ID has 1 to 255 bytes.
+  They stand under a message of a room or a thread and nowhere else: not
+  in search results, among pinned messages or in the history of edits.
+  MSC4604 lets anybody send buttons, so Kyubi draws them under anybody's
+  message.
+- **A button says what it does before it is pressed.** Its tooltip and
+  its label name the command and the bot that gets it, whether a message
+  shows it, or the whole address. A bot may write anything on a button.
+- **A press sends one command, to who wrote the message.** It goes the
+  way of a typed one (D920): the read-only gate, the question about a
+  thread that another account's keys opened, `composer.confirm_send`. No
+  other person can be named by the button.
+- **A link and a text to copy ask first**, as a link in a message does
+  ([link actions](verification.md#link-actions)). Only `https`, `http`
+  and Matrix links open. The text is shown whole, with each character
+  that is not seen named, since what is pasted in a terminal may run.
+- **A form comes first** where the command takes values, with what the
+  bot proposes standing in its fields, so that nothing is sent that was
+  not shown. A required value is never left out. A command whose only
+  parameters are optional ones of a kind that Kyubi does not know is
+  sent without a form (**proposed**): the proposal has clients ask for
+  parameters, and there is nothing to ask.
+- **What the user saw is what is pressed.** A press names the revision
+  of the message and the button on it. The account reads the message
+  again just before it sends, and sends nothing if the bot edited it
+  meanwhile. A form asks only that its own button is still the same, so
+  that a bot may go on editing its text while somebody fills it.
+- **A row that another account's keys opened has no buttons**
+  (**proposed**). A press would tell the bot that this account read the
+  message (D46).
+- **One press at a time.** A button is under way until its event was
+  sent or taken out of the send queue; an error that may pass does not
+  free it. A command that the homeserver refuses for good is taken out
+  of the queue and the user is told. After a restart nothing is under
+  way, though an event may still be queued (**proposed**).
+- **A bot that has left the room** still gets the command
+  (**proposed**): the message is there, and the room gets the event.
+- **Pictures on buttons are not fetched** (**proposed**, until the
+  previews' rules are applied to them): a sign stands for one. An emoji
+  is drawn.
+- **One switch**, `features.bots`, off by default as D920 says. Off, the
+  message shows its text alone.
+
+Reason: people answer a bot by pressing what it offers, and a button is
+a stranger's text with an action behind it. So the user learns what a
+press does and to whom, it does no more than a typed command could, and
+nothing that changed since is sent.
