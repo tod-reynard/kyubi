@@ -846,7 +846,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.surface_raised)
                 .hover(|d| d.border_color(t.border))

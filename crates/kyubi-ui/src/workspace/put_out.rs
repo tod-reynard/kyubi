@@ -34,7 +34,7 @@ use super::membership::actions::JoinAgain;
 use super::people::{self, Naming};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, id_draw, labels};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// A room as one account sees it.
 type Place = (usize, RoomKey);
@@ -434,13 +434,13 @@ impl Workspace {
             .debug_selector(|| format!("put-out-{p}"))
             .min_h(scaled(40.))
             .px(scaled(13.))
-            .py(scaled(8.))
+            .py(spaced(8.))
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(12.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.surface_raised)
             .child(
