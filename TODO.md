@@ -3060,6 +3060,15 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "Reactions of one meaning". Done
       when it stands in `kyubi-matrix` and passes on the proved bodies.
 
+- [ ] The property test of emoji that are found
+      ([verification.md](docs/verification.md#183-emoji-that-are-found)),
+      by neither Verus role and by an agent that has not read
+      `emoji_search`'s specification functions (D77), and its mutation
+      pass (D84). What the test covers is in verification.md,
+      *Property tests in the shell*, "Emoji that are found". Done when
+      the test stands in `kyubi-ui` and passes on the proved body, and
+      the ledger says what became of each mutant.
+
 - [ ] The property test of quick reactions
       ([verification.md](docs/verification.md#165-quick-reactions)), by
       neither Verus role and by an agent that has not read

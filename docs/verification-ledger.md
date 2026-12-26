@@ -30294,6 +30294,56 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: what the run found about Verus is in
   [implementation/verus.md](implementation/verus.md#findings-of-2026-12-25-quick-reactions).
 
+### 2026-12-26, Emoji that are found, not verified
+
+- **Component and properties**:
+  [183. Emoji that are found](verification.md#183-emoji-that-are-found),
+  a new component, ES-1 to ES-8, in a new module,
+  `kyubi-core::emoji_search` (`emoji_found`), for D517
+  ([decision records](architecture.md#decision-records)). This is the
+  specification with stub bodies, as it stands on master before the
+  proof. It was not frozen before its proof was written: one session
+  wrote both, and took the stubs from the proved module afterwards.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container), in the session that builds D517, not as the
+  verus-specifier. The audit: the verus-auditor, on the model its
+  definition sets (Fable 5.2, `high`), once.
+
+- **Size**: `emoji_search.rs` with stubs: 23 specification functions,
+  six lemmas and one exec function.
+
+- **Effort**: the rule was first tried as a Python script on all 1,913
+  short codes with some fifty words. The specification was then changed
+  twice after its first proof, as *Spec review* says.
+
+- **Second statements**: ES-1 and ES-7: `lemma_es7_in_other_words`, by
+  places in the text. ES-2 and ES-5: `lemma_es5_in_values`, and for ES-5
+  the clause that beside a piece there are only near ones. ES-3:
+  `lemma_es3_in_other_words` and `lemma_es3_in_values`. ES-4:
+  `lemma_es4_in_values`. ES-6: `lemma_es6_the_answer_is_the_only_one`.
+  ES-8: the signature.
+
+- **Spec review**: the auditor raised three findings. (1) A slip is
+  looked for in the first letters of a word, where D517 spoke of a word:
+  the reading stays, since the menu is to help before a word is typed to
+  its end, and D517 now says so. (2) Near matches stood by how close
+  their letters are, before what is used most: changed, near ones are
+  equals. (3) One separator typed for another counted as a wrong letter:
+  the shell now gives a space for each `-` inside a name as for each
+  `_`. The first tests of the menu then showed `:wave` with "wales" and
+  six more behind the waving hand; since then the steps from 10 on are
+  listed only where nothing has the query in one piece. That last change
+  has not been audited.
+
+- **Second check**: missing. An item of [TODO.md](../TODO.md), "The
+  property test of emoji that are found", asks for it.
+
 ### 2026-12-15, Announcements (AN-10 on four more inputs), not verified
 
 - **Component and properties**:

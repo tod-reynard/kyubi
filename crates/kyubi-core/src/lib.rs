@@ -47,7 +47,8 @@
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
-//! clusters are drawn as emoji, and in which face ([`emoji`]). For the
+//! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
+//! them a short code finds, also a mistyped one ([`emoji_search`]). For the
 //! settings editor: which settings it lists under a query, and which scope a
 //! setting is set in ([`settings_search`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
@@ -258,6 +259,8 @@ pub mod dirs;
 pub mod egress;
 
 pub mod emoji;
+
+pub mod emoji_search;
 
 pub mod exposure;
 

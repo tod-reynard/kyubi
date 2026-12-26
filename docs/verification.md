@@ -292,6 +292,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
+| 183 | Emoji that are found | `kyubi-core::emoji_search` | ES-1 to ES-8 | An emoji whose short code or name holds what is typed in one piece is found as every list finds it (KT-23, KT-27), and before all others; behind these stand those that have its letters in their order from the start of a word, and those one slip away (a wrong letter, a letter too many, two switched), in the order of eight more steps; no letter is left out of fewer than three letters or of one repeated letter, and no slip is forgiven in fewer than four; letters further apart than twice their number are listed only where there is nothing else; each match says whether it is near, so that `enter` takes no far one ([D517](architecture.md#decision-records)); specified 2026-12-26, not proved yet |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
@@ -42268,6 +42269,125 @@ Readings 8 to 10 were named by the audit or its answers, and accepted.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 183. Emoji that are found
+
+**Purpose.** Which emoji the composer's menu and the picker list for
+what is typed, in which order, and which of them `enter` may take though
+nobody chose it ([D517](architecture.md#decision-records)). These are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::emoji_search`.
+
+**Status.** Specified on 2026-12-26 and not proved yet (ledger entry
+"Emoji that are found, not verified"), by the session that wrote D517,
+and audited before its last change (D89). The independent mutants have
+not run (D84).
+
+*Sketch:*
+
+```rust
+pub struct Match { pub entry: usize, pub near: bool }
+pub fn emoji_found(query: &[u32], entries: &[Named]) -> (found: Vec<Match>)
+    ensures spec_found(query@, spec_named(entries@), found@), /* and the clauses below */;
+```
+
+**The callers**, both in `kyubi-ui`: the composer's completion menu,
+which gives a short code as the name and nothing as the other text, and
+the emoji picker, which gives a short code and beside it Unicode's name
+with more words, or a pack's description. What the shell is to do:
+
+- **It case-folds** what is typed and the texts (EX-3), puts a space for
+  each `_` and for a `-` that is not the first, and takes the spaces at
+  the ends of what is typed away.
+- **It gives the entries in the order equals are to keep** (D517): those
+  used, then by length, then the table's.
+- **It shows one emoji once**, by its best match, since an emoji has an
+  entry for each of its short codes.
+- **In the composer it selects the first entry only when it is near**,
+  and `enter` with nothing selected sends (SL-12).
+
+**Properties.**
+
+- ES-1. In one piece. An entry of which a text holds the query in one
+  piece has its step of KT-27, one of the first eight, and stands before
+  every other. An empty query fits all, in the order given. Second
+  statement: `lemma_es7_in_other_words`, by places in the text.
+
+- ES-2. Short texts. Fewer than three code points, or one code point
+  several times, are found in one piece or not at all; a slip is
+  forgiven from four on. Second statement: the last three lines of
+  `lemma_es5_in_values`.
+
+- ES-3. Letters left out. The query's code points stand in one text in
+  their order, the first where a word starts (KT-23). What counts is the
+  fewest code points this takes from the first to the last, over all
+  such places. The first letters found from a place on are the nearest.
+  Second statement: `lemma_es3_in_other_words`, that the letters take at
+  most so many exactly when there are places for them that lie within as
+  many; and `lemma_es3_in_values`.
+
+- ES-4. One slip. A piece of a text that starts where a word does is the
+  query but for one of: a wrong letter that is not the first and does
+  not stand for the end of a word; two neighbours that are switched; a
+  letter too many that is not the first. Second statement:
+  `lemma_es4_in_values`.
+
+- ES-5. The steps behind the first eight, the best first:
+
+  | step | what holds |
+  |---|---|
+  | 9 | the name has the letters from its first on, at most two others between |
+  | 10 | the whole name is one slip away |
+  | 11 | the name has the letters over at most twice their number |
+  | 12 | something in the name is one slip away |
+  | 13 | the other text has the letters over at most twice their number |
+  | 14 | something in the other text is one slip away |
+  | 15 | the name has the letters over more |
+  | 16 | the other text has the letters over more |
+
+  The list holds each entry once. Those of the first nine steps always
+  stand in it, those of 10 to 14 only where no entry has the query in
+  one piece, and those of 15 and 16 only where no entry has a better
+  step. Second statement: `lemma_es5_in_values`, an entry for each step
+  and some that are not found.
+
+- ES-6. The order. By the step, in the steps with letters left out but
+  the near one by how few code points they take, and then as given. It
+  leaves one answer: `lemma_es6_the_answer_is_the_only_one`.
+
+- ES-7. Near. Exactly the first nine steps, so the near ones stand
+  first. Second statement: `lemma_es7_in_other_words`.
+
+- ES-8. Totality. No precondition and no panic, whatever the lengths.
+
+**Readings chosen**, where D517 is silent:
+
+- A letter too few has no step of its own: with the first letter there,
+  the others stand over one code point more, which is a letter left out.
+- Beside a piece only near ones are listed (added after the audit, when
+  the menu was first tried): `wave` listed "wales" and six more.
+- Near ones are equals (changed after the audit, which found that `lgh`
+  then gave "light rail" before a "laughing" used every day): one or two
+  letters between say little, and the order given says what is used.
+- A slip is looked for in the first letters of a word, not in whole
+  words. With the last letter wrong or one too many, that is every word
+  that starts with the letters before it, which is what was listed one
+  key earlier.
+- A slip may lie over the space between two words when letters are
+  switched (`hear_teyes`), but a wrong letter never stands for a space,
+  which would find two words that happen to follow each other.
+- The first letter is held to where slips are concerned, since of four
+  letters with another first one too many words are left: `hello` would
+  find "yellow".
+- What is typed is one piece, its spaces included, as in KT-23.
+
+**Not proved.**
+
+- What the shell is to do, as listed above.
+- That it is fast. Each text is read once from every word in it, and a
+  slip compares the query with each word once for each of its letters.
+
+**Effort.** The ledger entry gives it.
+
 ### 167. What an address says
 
 **Purpose.** The privacy dashboard says of the address that a homeserver
@@ -42720,6 +42840,7 @@ island lands.
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | Quick reactions | `kyubi-ui` for what is offered and the menu, `kyubi-matrix` for the counts | Not built: an open item of [TODO.md](../TODO.md) ("The property test of quick reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D515, D516 and the prose of QR-1 to QR-10 and not from the specification functions: random lists of up to ten entries over few reactions, some not to be had, with random most used and hidden ones and every setting from 0 to 9, against a model with the standard library's sets, and each button against the key of its place; random runs of some hundred sent reactions, of few and of more than 64 kinds, against a model that keeps count and time of last use and sorts, halving as D516 says; stored counts that break one rule each; and every step from every place, in and just outside the menu, for up to three quick reactions and three entries, the steps listed through a `match` with no wildcard, against a table written by hand, with the place the menu opens at for each of these sizes; and what becomes of the counts for every pair of settings from 0 to 6, against a table written by hand. In the shell: where the setting is 0 for the room nothing is counted, and where it is 0 for the account the counts are gone and nothing is counted, also in a room with a value of its own |
+| Emoji that are found | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md), "The property test of emoji that are found". From D517's prose, by an agent that has read none of `emoji_search`'s specification functions: random short texts over three letters and a space against a list made by trying every way to leave letters out and every single slip, `near` included. What the implementer of the lists tests by hand (`emoji_table`'s tests, and `view_tests` of the menu and the picker) are examples of real short codes |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
 
