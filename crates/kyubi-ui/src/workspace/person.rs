@@ -485,6 +485,8 @@ impl Workspace {
         } else {
             OpenKind::Target
         };
+        // An invitation's page may have the person followed with no view.
+        let viewed = self.person.views.keys().any(|(_, shown)| *shown == whom);
         if self
             .edited(window, cx, |l| l.open(from, facts, kind))
             .is_none()
@@ -503,7 +505,7 @@ impl Workspace {
                     .people
                     .insert(whom, Followed::Asked(Cause::Opened));
             }
-            Some(Followed::Read(details)) if details.profile_asked == Asked::No => {
+            Some(Followed::Read(details)) if !viewed || details.profile_asked == Asked::No => {
                 self.ask_person(whom, Cause::Opened, cx);
                 self.others_take_turns(whom, Cause::Opened, cx);
             }
@@ -550,8 +552,8 @@ impl Workspace {
     }
 
     /// Has account `index`'s actor, which is another than before, follow the
-    /// people shown of it. It reads its own store and asks the homeserver
-    /// for nothing.
+    /// people shown of it and those it is looked through for. It reads its
+    /// own store and asks the homeserver for nothing.
     pub(super) fn people_again(&self, index: usize) {
         for (account, person) in self.person.people.keys().filter(|whom| whom.0 == index) {
             let open = PersonCommand::Open {
@@ -560,10 +562,14 @@ impl Workspace {
             };
             let _sent = self.tell_person(*account, open);
         }
+        for who in self.looked_at_through(index) {
+            let _sent = self.tell_person(index, PersonCommand::Look { who });
+        }
     }
 
-    /// Follows everybody a person view shows, and stops following those none
-    /// shows any more.
+    /// Follows everybody a person view shows and everybody whose invitation
+    /// a page shows, and stops following those none shows any more. For a
+    /// page nothing is asked of a homeserver (D282).
     pub(super) fn reconcile_people(&mut self, cx: &mut Context<'_, Self>) {
         let open: Vec<(u64, Whom)> = self
             .layout
@@ -574,6 +580,12 @@ impl Workspace {
                 _ => None,
             })
             .collect();
+        // An invitation's page says what the accounts share with its sender.
+        let shown: HashSet<Whom> = open
+            .iter()
+            .map(|(_, whom)| *whom)
+            .chain(self.invitation_senders())
+            .collect();
         self.person.views.retain(|key, _| open.contains(key));
         for key in &open {
             self.person.views.entry(*key).or_default();
@@ -582,7 +594,7 @@ impl Workspace {
             .person
             .people
             .keys()
-            .filter(|whom| !open.iter().any(|(_, shown)| shown == *whom))
+            .filter(|whom| !shown.contains(*whom))
             .copied()
             .collect();
         for whom in gone {
@@ -590,16 +602,16 @@ impl Workspace {
             // A stopped actor follows nobody any more.
             let _stopped = self.tell_person(whom.0, PersonCommand::Close { person: whom.1 });
         }
-        for (_, whom) in &open {
-            if self.person.people.contains_key(whom) {
+        for whom in shown {
+            if self.person.people.contains_key(&whom) {
                 continue;
             }
-            let cause = if self.person.opened.contains(whom) {
+            let cause = if self.person.opened.contains(&whom) {
                 Cause::Opened
             } else {
                 Cause::Restored
             };
-            self.follow_person(*whom, cause, cx);
+            self.follow_person(whom, cause, cx);
         }
         self.person.opened.clear();
         self.reconcile_looks();
@@ -609,12 +621,13 @@ impl Workspace {
     /// Draws the window each minute while a view shows somebody's time, and
     /// never otherwise.
     fn reconcile_clock(&mut self, cx: &mut Context<'_, Self>) {
-        let ticks = self.person.people.values().any(|held| match held {
-            Followed::Read(details) => details
+        let mut viewed = self.person.views.keys().map(|(_, whom)| *whom);
+        let ticks = viewed.any(|whom| match self.person.people.get(&whom) {
+            Some(Followed::Read(details)) => details
                 .profile
                 .as_ref()
                 .is_some_and(|p| p.time_zone.is_some()),
-            Followed::Asked(_) | Followed::Unknown => false,
+            Some(Followed::Asked(_) | Followed::Unknown) | None => false,
         });
         if !ticks {
             self.person.clock = None;
@@ -670,7 +683,7 @@ impl Workspace {
     }
 
     /// What the account knows of `whom`, once its actor said.
-    fn person_details(&self, whom: Whom) -> Option<&PersonDetails> {
+    pub(super) fn person_details(&self, whom: Whom) -> Option<&PersonDetails> {
         match self.person.people.get(&whom)? {
             Followed::Read(details) => Some(details),
             Followed::Asked(_) | Followed::Unknown => None,

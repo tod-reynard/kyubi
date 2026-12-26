@@ -11,17 +11,18 @@
 use std::time::Duration;
 
 use kyubi_core::membership::{LeaveNotice, Return, Words};
-use kyubi_matrix::account::actor::AccountEvent;
+use kyubi_core::person::Cause;
+use kyubi_matrix::account::SendTo;
+use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::crypto::watch_identities;
 use kyubi_matrix::account::members;
 use kyubi_matrix::account::membership::{
     ChangeMembership, InCommon, MembershipAsk, MembershipChange, MembershipError,
     MembershipOutcome, invitation, membership_reply, run, shown, shown_name,
 };
-use kyubi_matrix::account::person::Verified;
+use kyubi_matrix::account::person::{People, PersonCommand, PersonEvent, PersonIn, Verified};
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::reason::Reason;
-use matrix_sdk::Client;
 use matrix_sdk::ruma::events::AnyStrippedStateEvent;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
@@ -30,7 +31,9 @@ use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::test_utils::wiremock::ResponseTemplate;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use matrix_sdk::{Client, RoomState};
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, KnockedRoomBuilder, LeftRoomBuilder};
 use serde_json::{Value, json};
@@ -114,7 +117,7 @@ async fn ask_why(
         reason: why.and_then(Reason::given),
         done,
     };
-    run(client, keys, command).await;
+    run(client, keys, command, |_| {}).await;
     answer.await.expect("an answer")
 }
 
@@ -299,6 +302,29 @@ async fn an_invitation_says_what_the_device_knows_of_its_sender() {
         .expect("invited");
     let members = members::list(&client, &keys, keys.room(id(ROOM))).await;
     assert_eq!(members.expect("those it names").len(), 2);
+    // The page follows the sender as a view that came back does (D283).
+    let (events, mut received) = mpsc::unbounded_channel();
+    let busy = Busy::default();
+    let mut people = People::new(
+        client.clone(),
+        keys.clone(),
+        events,
+        busy,
+        SendTo::AllDevices,
+    );
+    let person = PersonIn {
+        room: keys.room(id(ROOM)),
+        user: keys.user(ada()),
+    };
+    let cause = Cause::Restored;
+    people.command(PersonCommand::Open { person, cause });
+    let told = tokio::time::timeout(Duration::from_secs(20), received.recv()).await;
+    let Ok(Some(AccountEvent::Person(PersonEvent::Read { details, .. }))) = told else {
+        panic!("the sender is followed");
+    };
+    let shared = details.expect("known").rooms;
+    assert_eq!(shared.iter().filter(|room| room.person).count(), 7);
+    people.stop().await;
     assert_eq!(asked().await, before, "no server is asked for any of it");
 
     assert!(read.encrypted);
@@ -423,6 +449,24 @@ async fn declining_follows_no_predecessor() {
         );
         assert_eq!(sent(&server).await, [request("leave", ROOM)]);
     }
+}
+
+/// Nothing depends on the homeserver forgetting a declined room: it is asked
+/// once, and the invitation is declined whatever it answers.
+#[tokio::test]
+async fn a_room_is_asked_to_be_forgotten_once() {
+    let (server, client) = account().await;
+    let forget = Mock::given(method("POST"))
+        .and(path_regex("/forget$"))
+        .respond_with(ResponseTemplate::new(500));
+    forget.expect(1).mount(server.server()).await;
+    let keys = Keys::default();
+    invited(&server, &client, ROOM, &[create_alone()]).await;
+    assert_eq!(
+        ask(&client, &keys, ROOM, MembershipAsk::Decline, false).await,
+        Ok(MembershipChange::Left)
+    );
+    server.server().verify().await;
 }
 
 /// A room that is declined, and whose inviter asks again, is heard of as any
@@ -729,6 +773,9 @@ async fn a_forbidden_leave_counts_as_left() {
             ask(&client, &keys, ROOM, MembershipAsk::Leave, true).await,
             Ok(MembershipChange::Left)
         );
+        // Without waiting for a sync, which need not tell of it (B752).
+        let room = client.get_room(id(ROOM)).expect("known");
+        assert_eq!(room.state(), RoomState::Left);
     }
 }
 

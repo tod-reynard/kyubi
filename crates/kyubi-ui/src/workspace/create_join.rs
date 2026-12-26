@@ -36,7 +36,8 @@ use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::OpenKind;
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{Command, Tab};
-use kyubi_matrix::account::links::{LinkCommand, LinkOutcome, LinkTarget, link_reply};
+use kyubi_matrix::account::knocking::Place;
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkOutcome, LinkTarget, link_reply};
 use kyubi_matrix::account::new_room::{
     CreateError, CreateOutcome, CreateRoom, NewRoomKind, create_reply,
 };
@@ -44,6 +45,7 @@ use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::knocking::{From, Wish};
 use super::link_opener::linked_user;
 use super::navigator_view::id_wrap;
 use super::staged::InPlace as _;
@@ -165,7 +167,7 @@ pub(super) enum CreateAct {
 
 /// Why the dialog is still open after a try.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Problem {
+pub(super) enum Problem {
     /// The name is empty; nothing was sent.
     Empty,
     /// The address is none the core's parser reads; nothing was sent.
@@ -234,7 +236,7 @@ impl Problem {
 pub(super) struct CreateJoin {
     /// Which of the window's dialogs it is, so that an outcome never
     /// reaches a later one.
-    id: u64,
+    pub(super) id: u64,
     /// The navigator it is drawn in.
     panel: u64,
     /// The account it acts through: the one browsed when it opened.
@@ -535,9 +537,10 @@ impl Workspace {
         }
         let own = dialog.agrees(typed);
         let address = typed.to_owned();
+        let panel = dialog.panel;
         let (done, answer) = link_reply();
         let command = Command::Links(LinkCommand::Open {
-            href,
+            href: href.clone(),
             // The dialog's button is the question (LA-9).
             confirmed: true,
             reason: None,
@@ -569,6 +572,18 @@ impl Workspace {
                     // The core asks nothing else of a confirmed link (LA-9).
                     Some(Ok(LinkTarget::AskJoin | LinkTarget::AskChat { own: None })) => {
                         this.create_failed(id, Problem::Link("Nothing was opened.".into()));
+                    }
+                    // It may be a room that takes requests to join.
+                    Some(Err(LinkError::JoinForbidden)) => {
+                        let wish = Wish {
+                            panel,
+                            account,
+                            place: Place::Link(href),
+                            join_refused: true,
+                            reason: String::new(),
+                            from: From::Dialog(id),
+                        };
+                        this.ask_to_knock(wish, window, cx);
                     }
                     Some(Err(error)) => {
                         let text = sentence(&error.to_string());
@@ -632,7 +647,7 @@ impl Workspace {
 
     /// What dialog `id` asked for did not come: the dialog says why, or the
     /// status line where it is closed.
-    fn create_failed(&mut self, id: u64, problem: Problem) {
+    pub(super) fn create_failed(&mut self, id: u64, problem: Problem) {
         self.data_revision += 1;
         match self.navigator.create.as_mut().filter(|d| d.id == id) {
             Some(dialog) => {
@@ -980,7 +995,7 @@ fn submit_word(dialog: &CreateJoin, cx: &App) -> &'static str {
 }
 
 /// `text`, which starts with a small letter, as a sentence.
-fn sentence(text: &str) -> SharedString {
+pub(super) fn sentence(text: &str) -> SharedString {
     let mut chars = text.chars();
     let first: String = chars
         .next()

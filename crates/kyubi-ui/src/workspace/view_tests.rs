@@ -166,6 +166,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         tab_rooms_for: None,
         space_children: Vec::new(),
         own_profile: None,
+        gone: Vec::new(),
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {
@@ -1778,6 +1779,8 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     let sub = room_of("!sub:example.org");
     let joined = room_of("!joined:example.org");
     let invited = room_of("!invited:example.org");
+    let banned = room_of("!banned:example.org");
+    let knocked = room_of("!knocked:example.org");
     let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
         acct: AcctId::new_random(),
         rooms: Vec::new(),
@@ -1800,6 +1803,8 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     rows.push_back(child(sub, true, Membership::None));
     rows.push_back(child(joined, false, Membership::Joined));
     rows.push_back(child(invited, false, Membership::Invited));
+    rows.push_back(child(banned, false, Membership::Banned));
+    rows.push_back(child(knocked, false, Membership::Knocked));
     let browser = workspace.update_in(cx, |ws, window, cx| {
         ws.browsers.insert(
             900,
@@ -1883,6 +1888,16 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         (Ok(()), None, Some(invited), in_browser),
         "a room not joined asks to join"
     );
+    assert_eq!(
+        ask(cx, HostRequest::JoinSpaceChild, 3),
+        (
+            Ok(()),
+            Some("Refused: this account is banned from the room".to_owned()),
+            None,
+            in_browser,
+        ),
+        "a banned account joins nothing"
+    );
 
     let kept = workspace.update(cx, |ws, _| {
         ws.browsers
@@ -1913,7 +1928,16 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         (Ok(()), None, None, PanelKind::Timeline(0, joined)),
         "a joined room opens its timeline through the browser's account"
     );
+    assert_eq!(
+        ask(cx, HostRequest::JoinSpaceChild, 4),
+        (Ok(()), None, None, PanelKind::Timeline(0, knocked)),
+        "a request that waits is shown, not sent again"
+    );
 }
+
+/// Asking to join a room, and the requests of others
+/// (`view_tests/knocking.rs`, D740 to D742).
+mod knocking;
 
 /// The members view's own tests (`view_tests/members.rs`).
 mod members;
@@ -2038,7 +2062,7 @@ mod status_bar;
 mod space_order;
 
 /// The person view (`view_tests/person.rs`, D440).
-mod person;
+pub(super) mod person;
 
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).
