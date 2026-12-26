@@ -961,6 +961,33 @@ pub struct Navigator {
     pub rows: RoomRows,
 }
 
+/// What makes a preview a tab of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeepPreviews {
+    /// Using it: writing in the room, sending from it, or changing
+    /// something in a view. Looking at it does not.
+    #[default]
+    WhenUsed,
+    /// Only asking for it: a double click, the pin, "Open in new tab", or
+    /// moving it. Until then the next thing opened takes its place, and
+    /// what was written waits in its room.
+    WhenAsked,
+}
+
+/// # Tabs
+/// What you open shows in one place, as a preview: the next thing you open
+/// takes that place, unless the preview has become a tab.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "tabs", order = 130)]
+pub struct Tabs {
+    /// # When a preview becomes a tab
+    /// Whether what you do in a preview makes it a tab, or only asking for
+    /// a tab does.
+    #[setting(max_scope = "profile", keywords = ["tab", "preview", "pin", "keep", "composer"])]
+    pub keep_previews: KeepPreviews,
+}
+
 /// The key that sends a message.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]

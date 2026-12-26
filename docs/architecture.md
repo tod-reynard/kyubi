@@ -14423,6 +14423,55 @@ safe is where it runs and for how long, not trust in it. Three of its
 faults are reported (upstream wait `resvg-hostile-files`). Their fixes
 will not loosen the limits, since resvg does not bound its own work.
 
+### D960. A setting has previews become tabs only when that is asked for (accepted; the choices listed as proposed are proposed)
+
+Under [D99](#decision-records) writing in a preview makes it a tab. The
+owner asked on 2026-12-25 for an option without that: a mode in which a
+preview never becomes an ordinary tab by itself, not even by typing in
+the composer, so that there are no tabs but those the user asks for. It
+is a choice beside D99, which stays the default, and beside the answer
+to [Q500](open-questions.md#for-the-user).
+
+- **`tabs.keep_previews`** is `when-used`, the default and D99's rules,
+  or `when-asked`. It is the profile's at the narrowest, since the
+  preview is the window's.
+- **What asks for a tab** is a double click, "Open in new tab",
+  `navigator::OpenTab`, `panel::KeepOpen` with its pin, a split, moving
+  or dragging the panel, and changing the navigator's target link.
+  Nothing else does with `when-asked`: no draft, message, reaction, edit
+  or sticker, no change in a room's Manage view, and nothing done in a
+  verification ([D811](#decision-records)).
+- **What leads to a room leads to the one place** (**proposed**). A
+  link, a notification, a search result, the inbox, a new chat or a
+  joined room would open a tab under the usual rules. With `when-asked`
+  it takes the place of the navigator's preview, and a list of rooms
+  other than the navigator has no preview of its own. A room that is
+  open in a tab is gone to there.
+- **Nothing that was written is lost.** A draft is its room's already
+  (D412). An edit that was not sent, and the changes in a Manage view
+  that were not saved, wait in memory and go on in the next panel of
+  their room, or at once in a tab that shows the room too. A save that
+  is under way goes on, and what it did is no change any more there. An
+  edit can be sent only once its message is loaded again, as in any
+  panel; its text stays until then. A recovery key that is shown waits
+  for the account's next verification panel, and the notice says so,
+  because nothing could show it again. When the user closes the panel,
+  all three end as they do in a tab. An open question, an open field for
+  a recovery key and a dialog end with the preview, as they did
+  (**proposed**).
+- **A request to verify that arrives opens no panel** behind the room
+  with `when-asked`: the notice alone says it (**proposed**).
+- **Views beside a room are as before.** Room info, a search, members, a
+  person, a thread or a message's source open from a room in a split
+  beside it. A second one there is another tab of that split, also with
+  `when-asked`. To have it replace the first, the core would need a
+  preview for each split ([TODO.md](../TODO.md)).
+
+Reason: someone who comes from an app without tabs never wants one to
+appear, and D99's rule makes one the first time they write in two rooms.
+D99 made a tab because the preview could not keep what was in it. Where
+the content waits with its room instead, that reason is gone.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard
