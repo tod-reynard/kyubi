@@ -10677,8 +10677,7 @@ they use most, or both.
   The menu opens on its first entry as before, so that `enter` never
   sends a reaction nobody pointed at; `up` from there goes to the emoji.
   They stand in one line, and the menu is as wide as that line needs.
-  The buttons over a message stay as they are: *React* opens the picker
-  there.
+  The buttons over a message are no part of this.
 - **In the picker** the account's most used emoji stand behind what was
   picked in this window, before the common ones.
 - **What is used most** is counted as D516 says.
