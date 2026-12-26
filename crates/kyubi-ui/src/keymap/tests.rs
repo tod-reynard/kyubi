@@ -160,6 +160,7 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         for (keys, action) in [
             ("secondary-f", "search::InRoom"),
             ("secondary-shift-f", "search::InAccount"),
+            ("alt-shift-f", "search::InAllAccounts"),
             ("secondary-k", "switcher::Open"),
             ("secondary-p", "palette::Open"),
             ("secondary-shift-p", "palette::Open"),
