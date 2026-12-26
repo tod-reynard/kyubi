@@ -89,10 +89,12 @@ use kyubi_core::timeline_list::{
     move_selection, page_selection, selection_after, selection_place,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
+use kyubi_matrix::account::device_blocks::BlockOf;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
+use super::device_blocks::{Part, Parts, Why};
 use super::page_turns::AskedBy;
 use super::person::Whom;
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
@@ -356,6 +358,14 @@ pub(super) enum Ask {
         thread: ThreadKey,
         watch: Weak<RefCell<PageWatch>>,
     },
+    /// An account's, about a person whose device it is to block and does not
+    /// know (D444), for the user's act `id`.
+    Block {
+        account: usize,
+        of: Box<BlockOf>,
+        id: u64,
+        parts: Weak<Parts>,
+    },
     /// The next replied-to message of an account's line, for the messages
     /// that wait in it (`quotes.rs`, D690).
     Quotes {
@@ -373,6 +383,7 @@ impl Ask {
             | Self::Event { account, .. }
             | Self::Person { account, .. }
             | Self::Thread { account, .. }
+            | Self::Block { account, .. }
             | Self::Quotes { account, .. }
             | Self::Pressed { account, .. } => *account,
         }
@@ -387,6 +398,7 @@ impl Ask {
             | Self::Thread { watch, .. } => watch.strong_count() > 0,
             // The view is still there and the user did not ask again since.
             Self::Person { act, .. } => act.strong_count() > 0,
+            Self::Block { parts, .. } => parts.strong_count() > 0,
             Self::Quotes { waiting, .. } => waiting
                 .upgrade()
                 .is_some_and(|waiting| !waiting.borrow().is_empty()),
@@ -408,6 +420,12 @@ impl Ask {
             && let Some(act) = act.upgrade()
         {
             act.ends(*account, true);
+        }
+        if let Self::Block { account, parts, .. } = self
+            && let Some(parts) = parts.upgrade()
+        {
+            let failed = Part::Failed(Why::NoTurn);
+            parts.borrow_mut().insert(*account, failed);
         }
     }
 }

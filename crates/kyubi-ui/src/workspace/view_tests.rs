@@ -2076,6 +2076,9 @@ pub(super) mod person;
 /// (`view_tests/shared_rooms.rs`, D442, D443).
 mod shared_rooms;
 
+/// Blocking one device of a person.
+mod device_blocks;
+
 /// The search view and the room info view.
 mod search;
 

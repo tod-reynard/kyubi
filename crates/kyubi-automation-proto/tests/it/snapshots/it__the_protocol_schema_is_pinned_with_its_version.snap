@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 78,
+  "protocol_version": 79,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2218,6 +2218,24 @@ expression: schema
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "device": {
+                "description": "`device:<k>`: the selected device (protocol 65).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "block": {
+                "description": "The question about a device, while it waits (protocol 65).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/BlockAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "chat": {
@@ -4914,6 +4932,10 @@ expression: schema
         "description": "A device in a person view (protocol 51).",
         "type": "object",
         "properties": {
+          "ref": {
+            "description": "`device:<k>`: `k` is what `person::BlockDevice` takes (protocol 65).",
+            "type": "string"
+          },
           "name": {
             "description": "The name its owner gave it, or a length marker.",
             "type": [
@@ -4928,11 +4950,61 @@ expression: schema
           "this": {
             "description": "Whether it is the device kyubi runs as.",
             "type": "boolean"
+          },
+          "button": {
+            "description": "What its button does, `block` or `unblock`; none for a device of the\nuser's own (protocol 65).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blocked_by": {
+            "description": "`acct:<n>`: the accounts of the profile that block it (protocol 65).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocking": {
+            "description": "Those that are blocking it or lifting its block (protocol 65).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "block_failed": {
+            "description": "Those that could not (protocol 65).",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BlockFailedSnapshot"
+            }
           }
         },
         "required": [
+          "ref",
           "reads",
-          "this"
+          "this",
+          "blocked_by",
+          "blocking",
+          "block_failed"
+        ]
+      },
+      "BlockFailedSnapshot": {
+        "description": "An account that could not block a device, or not lift its block (protocol\n65).",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "why": {
+            "description": "`offline`, `request_failed`, `not_listed`, `store`, `stopped` or\n`no_turn`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "why"
         ]
       },
       "PersonRoomSnapshot": {
@@ -4986,6 +5058,45 @@ expression: schema
           "name",
           "account",
           "accounts"
+        ]
+      },
+      "BlockAskSnapshot": {
+        "description": "A person view's question about a device (protocol 65).",
+        "type": "object",
+        "properties": {
+          "device": {
+            "description": "`device:<k>`.",
+            "type": "string"
+          },
+          "act": {
+            "description": "`block` or `unblock`.",
+            "type": "string"
+          },
+          "all": {
+            "description": "`acct:<n>`: the accounts it could be done for, the view's own among\nthem; `person::BlockForAll` covers them where there are several.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "others": {
+            "description": "The others for which the reverse could be done, which\n`person::BlockForOthers` does.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "description": "The question's text, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "act",
+          "all",
+          "others",
+          "text"
         ]
       },
       "ThreadEntrySnapshot": {

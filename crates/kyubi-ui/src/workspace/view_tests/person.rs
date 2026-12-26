@@ -16,6 +16,7 @@ use kyubi_core::person::{Cause, DeviceReads};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::device_blocks::act_name;
 use kyubi_matrix::account::downloads::FileKey;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, Power, Role};
 use kyubi_matrix::account::person::{
@@ -75,6 +76,17 @@ impl AccountHandle for Knowing {
             Command::Person(PersonCommand::Close { person }) => format!("close {}", person.user.0),
             Command::Person(PersonCommand::Look { .. }) => "look".to_owned(),
             Command::Person(PersonCommand::EndLook { .. }) => "end look".to_owned(),
+            Command::Person(PersonCommand::Block {
+                act, id, online, ..
+            }) => {
+                let online = if online { "" } else { " offline" };
+                format!("{} {id}{online}", act_name(act))
+            }
+            Command::Person(PersonCommand::BlockTurn { id, online, .. }) => {
+                let online = if online { "" } else { " offline" };
+                format!("block turn {id}{online}")
+            }
+            Command::Person(PersonCommand::EndBlock { .. }) => "end block".to_owned(),
             Command::Person(PersonCommand::LookAsk { cause, turn, .. }) => {
                 let mut said = format!("turn {}", why(cause));
                 for (on, what) in [
@@ -185,6 +197,7 @@ pub(in crate::workspace) fn details() -> PersonDetails {
         id: id.to_owned(),
         reads,
         this: false,
+        facts: super::device_blocks::facts(kyubi_core::person::Trust::Unset),
     };
     PersonDetails {
         who: PersonRef::of("@hana:example.org").expect("a user ID"),

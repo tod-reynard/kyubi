@@ -124,6 +124,8 @@ jobs:
           tool: just@1.59.0,cargo-deny@0.22.2
       - run: just clippy
       - if: runner.os == 'Linux'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - if: runner.os == 'Linux'
         run: just deny
 
   # nextest and doctests on Linux and Windows.

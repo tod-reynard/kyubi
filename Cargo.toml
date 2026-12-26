@@ -5,6 +5,10 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# A vendored copy whose own tests need files and crates it does not bring
+# (D444). It is built as a dependency alone, and no check of the workspace
+# compiles its tests.
+exclude = ["crates/matrix-sdk-crypto"]
 # Only shipping crates. The dev-only crates (kyubi-automation,
 # kyubi-automation-proto, kyubi-ctl, kyubi-e2e-peer, kyubi-e2e) are built
 # with --workspace or -p, never by a bare `cargo build`.
@@ -248,6 +252,8 @@ x11rb = "0.13.2"
 # SQLite with page encryption in place of plain SQLite (D630).
 [patch.crates-io]
 libsqlite3-sys = { path = "crates/libsqlite3-sys" }
+# A blocked device gets no key, whatever `encryption.send_to` is (D444).
+matrix-sdk-crypto = { path = "crates/matrix-sdk-crypto" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
@@ -348,6 +354,8 @@ resvg = { opt-level = 3 }
 # Stretching a passphrase takes many seconds without it.
 argon2 = { opt-level = 3 }
 blake2 = { opt-level = 3 }
+# The keys of an encrypted test's devices take ten seconds without it (D444).
+curve25519-dalek = { opt-level = 3 }
 # SQLite, which encrypts every page (D630).
 libsqlite3-sys = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).

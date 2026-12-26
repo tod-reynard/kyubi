@@ -109,6 +109,7 @@ mod create_join_tests;
 mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod deed_dialog;
+mod device_blocks;
 mod devices_sheet;
 mod dividers;
 mod draft_text;
@@ -713,6 +714,8 @@ pub struct Workspace {
     room_info: room_info::RoomInfoUi,
     /// The person views (`person.rs`).
     person: person::PersonUi,
+    /// The acts on people's devices (D444).
+    blocks: device_blocks::DeviceBlocks,
     /// What the person views take from the profile's other accounts.
     through: shared_rooms::ThroughUi,
     /// The source panels (`source.rs`).
@@ -988,6 +991,7 @@ impl Workspace {
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
             person: person::PersonUi::default(),
+            blocks: device_blocks::DeviceBlocks::default(),
             through: shared_rooms::ThroughUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
@@ -3417,10 +3421,7 @@ impl Workspace {
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
                 PanelKind::Event(..) => "EventPanel",
-                PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
-                    "Navigation Members chat_asking"
-                }
-                PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Members(..) => self.members_key_context(panel.raw()),
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
                 PanelKind::Manage(..) => "Manage",
@@ -3428,6 +3429,9 @@ impl Workspace {
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
                 PanelKind::Person(..) if self.person_chat_asking(panel.raw()) => {
                     "Navigation Person chat_asking"
+                }
+                PanelKind::Person(..) if self.person_block_asking(panel.raw()) => {
+                    "Navigation Person block_asking"
                 }
                 PanelKind::Person(..) => "Navigation Person",
                 PanelKind::Verification(account) => self.verification_key_context(account),
@@ -5337,6 +5341,39 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &person::actions::CancelChat, _, cx| {
                 this.cancel_person_chat(cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectNextDevice, _, cx| {
+                    this.step_device(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectPreviousDevice, _, cx| {
+                    this.step_device(Step::Prev, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &person::actions::BlockDevice, _, cx| {
+                    this.ask_to_block(a.device, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &person::actions::BlockHere, _, cx| {
+                this.answer_block(device_blocks::BlockAnswer::Here, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockForAll, _, cx| {
+                    this.answer_block(device_blocks::BlockAnswer::All, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockForOthers, _, cx| {
+                    this.answer_block(device_blocks::BlockAnswer::Others, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::CancelBlock, _, cx| {
+                    this.cancel_block(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &person::actions::Verify, w, cx| {
                 this.verify_person(w, cx);
             }))

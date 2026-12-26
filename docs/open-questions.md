@@ -5464,7 +5464,10 @@ document in brackets at the end of an entry is the one that raised it.
   `[patch.crates-io]` entry, which needs a D-record). The recommendation
   is (a), and (b) if it takes long: a button that promises to stop a
   device from reading must always do so. [accounts-and-crypto.md,
-  ui-and-keyboard.md]
+  ui-and-keyboard.md] *Answered 2026-12-23 by the owner and
+  [D444](architecture.md#decision-records):* (c), the button is built
+  and matrix-sdk-crypto is patched so that a block holds under every
+  value.
 
 - **Q620. What does kyubi do about poll events it cannot read?** A
   poll's back-fill may meet events that do not decrypt, and one of them

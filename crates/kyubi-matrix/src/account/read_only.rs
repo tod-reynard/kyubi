@@ -279,7 +279,11 @@ fn asks(command: &Command) -> Asks<'_> {
             | PersonCommand::Close { .. }
             | PersonCommand::Look { .. }
             | PersonCommand::LookAsk { .. }
-            | PersonCommand::EndLook { .. },
+            | PersonCommand::EndLook { .. }
+            // The user's own trust, on this computer alone.
+            | PersonCommand::Block { .. }
+            | PersonCommand::BlockTurn { .. }
+            | PersonCommand::EndBlock { .. },
         )
         | Command::Search(
             SearchCommand::Open { .. }

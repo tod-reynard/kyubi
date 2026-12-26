@@ -69060,3 +69060,484 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   thread was asked from, and that the split it finds keeps its widths;
   tested in `view_tests/room_sidebar.rs`.
 - **Notes**: none.
+
+### 2026-12-23, Person panel (blocking one device), not verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), for
+  [D444](architecture.md#decision-records), in `kyubi-core::person`:
+  PV-9 and PV-16 changed, for `device_reads`, and PV-30 to PV-38 new
+  (`block_button`, `block_covers` and `block_step`, with their input and
+  answer types). Specified, frozen, audited and amended, not proved. The
+  new bodies are stubs. `device_reads` and its helpers keep the bodies
+  proved in
+  ["Person panel, verified"](#2026-12-22-person-panel-verified), two of
+  which (`given_when_sent`, `given_when_asked`) no longer meet their
+  contracts. PV-1 to PV-8, PV-10 to PV-15 and PV-17 to PV-29 are
+  unchanged and verify.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that wrote D444 and
+  the patch (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8, not the definition's. No switch of
+  model; no subagent was started. Auditor and prover: not yet.
+
+- **Size**: 788 lines added and 59 removed in `person.rs`, by
+  `git diff --numstat`: eight new specification functions, 12 new lemmas
+  (one in place of `lemma_pv9_a_block_is_passed_over`) and four changed
+  ones, four types and three exec functions, stubs. `Debug` impls for
+  the four types in `fmt.rs`.
+
+- **Effort**: one session, the wall-clock time not measured. The module
+  was run alone with the release's `verus` binary in the container
+  (`--cfg verus_only`, 15 s a run): well formed on its first run, 113
+  verified and 10 errors, each a postcondition, in the three stubs, in
+  `given_when_sent` and `given_when_asked`, and in five of the new
+  lemmas (the four on `block_covers` and its values). The other seven,
+  and the four changed ones, verify with their empty bodies. On a copy
+  that was thrown away, bodies for the three stubs and the two helpers,
+  and proofs of the five lemmas, went through on the fourth run, at the
+  default limit, 130 verified, 0 errors: the three failed runs before it
+  wanted only hints in `block_covers` (a witness of a `contains`, a
+  trigger). So every contract can be met. The prover was not given the
+  copy (D71).
+  `cargo verus focus -p kyubi-core -- --verify-only-module person` in
+  the container gives the same 113 and 10, in 4 min 28 s with the build.
+  Not run: the crate whole with `--no-cheating`, and verusfmt, which is
+  not installed there, so the layout is by hand.
+  `cargo clippy -p kyubi-core --all-targets` and `cargo check` of
+  `kyubi-core`, `kyubi-matrix` and `kyubi-ui` with all targets pass, and
+  `scripts/verus-api-check.py` has 0 findings.
+
+- **Exec bugs a failed proof exposed**: none in new code. The old bodies
+  fail the new PV-9 and PV-16 where they should: for a blocked device
+  its owner signed under `cross-signed-devices`, and for a blocked one
+  of the account's own user that is verified by cross-signing.
+
+- **Second statements**: named under each property in verification.md.
+  PV-9: the literal clauses of `device_reads` on `cross-signed-devices`,
+  on `Blocked` and on the promise of a block,
+  `lemma_pv9_a_block_holds_under_every_value`,
+  `lemma_pv9_no_other_trust_counts` and `lemma_pv_devices_in_values`.
+  PV-16: the clause on `OnRequest`, the one on the four refusals,
+  `lemma_pv16_only_a_refusal_of_an_own_device_gives_way` and
+  `lemma_pv16_own_devices_in_values`. PV-30: the literal clauses of
+  `block_button`, `lemma_pv30_a_button_does_what_it_says` and
+  `lemma_pv30_buttons_in_values`. PV-31: the two clauses of
+  `block_covers` on `Set`, `lemma_pv32_a_lift_reaches_what_was_set` and
+  `lemma_pv31_to_pv33_in_values`. PV-32: the two clauses on `Lift`,
+  `lemma_pv32_a_lift_asks_for_no_shared_room`,
+  `lemma_pv32_a_lift_reaches_what_was_set`,
+  `lemma_pv32_a_lift_leaves_no_block` and the values. PV-33: the clauses
+  on the empty answer, on the panel's account, on the order and on when
+  there is more than one place,
+  `lemma_pv33_an_account_that_leaves_takes_what_it_told` and the values.
+  PV-34: the clauses of `block_step` on `Lift`,
+  `lemma_pv35_a_finished_act_holds` and `lemma_pv34_to_pv36_in_values`.
+  PV-35: the clauses on `SetBlocked` and `Done`, the same two lemmas.
+  PV-36: the clauses on `AskDevices` and on each reason,
+  `lemma_pv36_an_act_ends` and the values. PV-37: the signatures. PV-38:
+  the clause on `Dropped`, and `current` in every other clause of
+  `block_step`.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran those marked * with Verus on the copy named under
+  *Effort*, each alone, with every lemma and clause left as it is; Verus
+  rejected each, in the functions named. Mutants of "Person panel, not
+  verified" that rest on a block being passed over under
+  `cross-signed-devices` are the wrong way round now. Misreadings, each
+  applied to the specification function and the body together:
+  - (97)* PV-9, a block is passed over under `cross-signed-devices`, as
+    upstream has it: `device_reads`, the lemma on every value, the
+    values, and the lemmas of PV-30 and PV-35;
+  - (98)* PV-9, a missing signature is told before a block: the same but
+    for the values of PV-16;
+  - (99)* PV-9, a block is told before what keeps the message back:
+    `device_reads`, the lemma on every value and the values;
+  - (100)* PV-9 and PV-12, the device the account runs on can be
+    blocked: `device_reads` and the lemma on every value;
+  - (101)* PV-16, a blocked own device gets the keys by asking:
+    `device_reads`, the lemma on every value and both of PV-16;
+  - (102)* PV-30, an own device can be blocked, (103)* a dehydrated one
+    cannot, or (104)* the button goes by whether the device reads:
+    `block_button` and its values, and its relation for the last;
+  - (105) PV-31, only an entry of the account's own that says the person
+    is there counts, or (106)* every account of the profile is covered:
+    `block_covers` and the values;
+  - (107)* PV-31, one that blocks already is covered: the same, and
+    `lemma_pv32_a_lift_reaches_what_was_set`;
+  - (108)* PV-32, only accounts that share a room are covered to lift:
+    `block_covers`, the values and the three lemmas of PV-32;
+  - (109)* PV-33, the panel's account only where it has something to do:
+    `block_covers` and the values;
+  - (110)* PV-33, a panel whose account is gone, or is the person,
+    covers the others: `block_covers`, the values and the lemma on an
+    account that leaves;
+  - (111)* PV-31, the person's own account is covered, or (112)* PV-32,
+    every account is covered to lift: `block_covers` and the values;
+  - (113)* PV-33, a place without a word on it counts as blocking: the
+    same, and `lemma_pv32_a_lift_leaves_no_block`;
+  - (114)* PV-34, a lift sets any known device to `Unset`: `block_step`
+    and its three lemmas;
+  - (115)* PV-34, a lift asks for a device the account does not know:
+    `block_step` and the values;
+  - (116)* PV-35, one marked as verified is left alone, or (117)* an
+    account that is offline sets nothing: `block_step`, the values and
+    `lemma_pv35_a_finished_act_holds`;
+  - (118)* PV-36, a failed request is made again: `block_step`, the
+    values and `lemma_pv36_an_act_ends`;
+  - (119)* PV-36, offline is told before how the request went, or (120)*
+    an account that is offline asks: `block_step` and the values;
+  - (121)* PV-36, a device that was not listed is done with: the same,
+    and `lemma_pv36_an_act_ends`.
+
+  Slips, the body alone, each caught in its own function:
+  - (122)* `blocks` read at its length: Verus's own check of the index;
+  - (123)* the block looked at only where the person has an identity;
+  - (124) the reasons `RequestFailed` and `NotListed` changed about;
+  - (125)* the list of blocks read the wrong way round to lift;
+  - (126)* only the first entry of an account looked at;
+  - (127)* `this` not looked at by the button;
+  - (128)* the last account of the profile not looked at.
+
+  Added with the amendments, not run: (129) PV-30, only the panel
+  account's own user counts as the user; (130) PV-30, an account that is
+  gone counts too; (131) PV-38, an act that no longer counts sets its
+  block all the same, or (132) is told as `Done`; (133) PV-36, a store
+  that cannot be read is told as one without the device.
+
+- **Second check**: missing. The row "Person panel" of verification.md's
+  *Property tests in the shell* says what is owed; the `TODO.md` item is
+  "The person panel's property test", for neither Verus role (D77). One
+  test of `kyubi-matrix`, `a_signed_device_reads_until_it_is_blocked`,
+  expects upstream's answer under `cross-signed-devices` and is to
+  change with the body.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D444, D440 to D443,
+  D11, D134, D332 and the brief of the session that wrote D444, which
+  gave the rules and the shape of the three functions. `device_reads`
+  was held to a transcription of the patched `share_strategy.rs` and
+  `should_share_key` over 1,296 inputs, and its literal clauses leave
+  one answer for each of 3,456 (section 111). `set_local_trust`,
+  `request_user_identity` and what a key query does with a server that
+  fails were read in matrix-sdk 0.20.1 and the copy. The shell that will
+  call the three functions is not written; its duties are under "What
+  the shell supplies". It is not the second check: its author wrote the
+  specification. That session then settled that an account in a room of
+  the person's without knowing it is covered to set a block (section
+  111, *Readings chosen*), and changed `spec_shares`, the three clauses
+  on it, the values and mutant (105) itself; the counts under *Effort*
+  and the runs of the mutants are of the text before that. On the
+  high-stakes list; the owner has not read the top-level statements.
+
+- **Audit**: `claude-fable-5-2` as the verus-auditor (D89), a subagent
+  of the same session, on the text with the change of `spec_shares`. It
+  reported eight findings:
+  1. *Wrong*: `lemma_pv33_an_account_that_leaves_takes_only_itself` was
+     false to set a block, once an account could share a room by another
+     one's word alone. It showed so with Verus, on a copy. Restated as
+     `lemma_pv33_an_account_that_leaves_takes_what_it_told`.
+  2. *Weak*: an account that still waited for its turn set its block
+     after the user had lifted it, or after it had left the profile. New
+     input `current`, new answer `Dropped`, PV-38.
+  3. *Doubt*: where only another account blocks, the panel had no way to
+     lift that block. D444 now gives the question a third answer; the
+     core already answers for it (`block_covers` of the other act).
+  4. *Doubt*: a person who is another account of the profile had devices
+     that could be blocked. PV-30 now refuses them.
+  5. *Doubt*: a device kept in the store because it is blocked stays
+     listed once the block is lifted, until the next key query. Written
+     down in D444; nothing can read by it.
+  6. *Weak*: a store that cannot be read had no answer of its own and
+     would have led to a request. New type `Held`, new reason `Store`.
+  7. *Weak*: one clause of PV-31 used the function it was to check.
+     Written out.
+  8. *Doubt*: D444 was amended in the commit that changed `spec_shares`.
+     Left: the record had not landed yet.
+
+  It also found by enumeration that the clauses of `block_covers` leave
+  one answer on 2.7 million inputs, and those of `device_reads` one on
+  3,456. The amended text is well formed: 114 verified, 10 errors, all
+  in stubs, in the two old bodies and in lemmas without a proof.
+
+- **Upgrade breakage**: none yet. A new copy of matrix-sdk-crypto needs
+  PV-9 and PV-16 read against it again.
+
+### 2026-12-23, Person panel (blocking one device), verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-9 and PV-16
+  as amended for [D444](architecture.md#decision-records) and PV-30 to
+  PV-38, all proved: `block_button`, `block_covers` and `block_step`
+  with every `ensures`, `device_reads` on the new contracts of
+  `given_when_sent` and `given_when_asked`, and the lemmas, against the
+  spec frozen at `115928065`, unchanged. The rest of the module verifies
+  as it did. The specification's entry is
+  ["Person panel (blocking one device), not verified"](#2026-12-23-person-panel-blocking-one-device-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the specification's entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D444 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8, not the definition's. No switch of
+    model, no subagent, no escalation to the specifier. It did not open
+    the specifier's scratch files, which stood beside the module's root
+    file and may have held the bodies written for the check that the
+    contracts can be met.
+
+- **Size**: `person.rs` grew from 4,090 to 4,573 lines, from 3,210 to
+  3,663 neither blank nor comment, counted by a script. Four private
+  exec functions (`is_us`, `sharing`, `told_rooms`, `among`), four
+  private lemmas and two private specification functions, the profile
+  and the entries of `lemma_pv31_to_pv33_in_values` by name. Exec and
+  proof lines were not counted apart.
+
+- **Effort**: one session, about 35 minutes. All runs with the pinned
+  release in the container, the module alone about 34 s on a shared
+  machine:
+  - the first whole text: 137 verified, 1 error, in `block_covers`: two
+    hints, that nothing is covered where the panel looks through nobody,
+    and that two places covered mean one beside the panel's;
+  - the second: 138 verified, 0 errors.
+
+  A script then took out each of 67 hints in turn: 26 were removable
+  alone, and most went. Three rounds of trimming failed on the way,
+  where hints that each could go alone could not go together; in one of
+  them `lemma_pv18_to_pv20_in_values`, proved on the same day and not
+  touched, ran out of its resource limit. It took 3.4 million rlimit
+  units on the frozen text, 7.6 million by its own entry and 9.8 million
+  on the text of the next round, of the default's 30: it unfolded the
+  best source nine deep, for lists of up to eight. Its proof now calls
+  `lemma_best_source` once for each list, and takes 1.5 million; its
+  statement is unchanged. The final text: 138 verified, 0 errors, also
+  under five other seeds; the dearest functions `lemma_example_through`,
+  1.8 million units, and `block_covers`, 1.7 million.
+
+  The crate whole, `just verus`'s command with `--no-cheating` and two
+  jobs, on the final text: 8,218 verified, 0 errors, 13 min 16 s with
+  the build. `cargo check` and clippy with warnings denied pass on
+  `kyubi-core` with its test targets, and `scripts/verus-api-check.py`
+  has 0 findings. Not run: verusfmt, which is not installed there, so
+  the layout is by hand; CI; and the tests of `kyubi-matrix`.
+
+- **Exec bugs a failed proof exposed**: none in new code. The old bodies
+  of `given_when_sent` and `given_when_asked`, replaced here, answered
+  as upstream's library, as the specification's entry says.
+
+- **Second statements**: as in the specification's entry; all proved.
+
+- **Mutants**: the prover ran, at the request of the session that
+  started it, the six the specifier had not, each alone on a copy of the
+  proved text; Verus rejected each. The rest of the pass stays with
+  someone else (D84), these six too if it wants them.
+  - (124) the reasons `RequestFailed` and `NotListed` changed about, in
+    the body alone: `block_step`, by its mirror clause and the clauses
+    on both reasons;
+  - (129) PV-30, only the panel account's own user counts as the user,
+    and (130) an account that is gone counts too: `block_button`, by the
+    clause that says whose device has no button, and
+    `lemma_pv30_buttons_in_values`;
+  - (131) PV-38, an act that no longer counts sets its block all the
+    same: `block_step`, by the clauses on `Dropped` and `SetBlocked`,
+    and `lemma_pv34_to_pv36_in_values`;
+  - (132) such an act is told as `Done`: the same, by the clauses on
+    `Dropped` and `Done`;
+  - (133) PV-36, a store that cannot be read is told as one without the
+    device: `block_step`, by six clauses, those on `Store`, `Done` and
+    `AskDevices` among them, and the values.
+
+- **Second check**: missing, as in the specification's entry. The test
+  `a_signed_device_reads_until_it_is_blocked` of `kyubi-matrix` expects
+  upstream's answer for a blocked device under `cross-signed-devices`,
+  and will fail on the new body until it is changed; it was left alone
+  (`TODO.md`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specification's entry; the owner has not
+  read the top-level statements. The prover found no gap.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved".
+
+- **Notes**: to set a block, `block_covers` reads the entries twice:
+  `told_rooms` lists the rooms that an account that stays says the
+  person is in, and `sharing` marks the accounts with an entry of one of
+  those. An entry's room is looked up only where its account is not
+  marked yet. `lemma_covers` carries PV-31 to PV-33 everywhere, as
+  `lemma_others` does PV-18, and `lemma_covers_agree` turns two
+  questions that cover the same places into one answer.
+
+### 2026-12-23, Person panel (a block on a device of the user's own), not verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-30 amended
+  and frozen again: `spec_block_button`, two clauses of `block_button`
+  in place of three, and both lemmas of PV-30. A device of a person who
+  is the user of an account that stands in the profile had no button at
+  all; now it has the one that lifts, where the panel's account blocks
+  it ([B388](bug-ledger.md#entries),
+  [D444](architecture.md#decision-records) as amended in `4d4bd540b`).
+  PV-31 to PV-38 and the rest of the module are unchanged and verify.
+  `block_button` keeps the body proved in
+  ["Person panel (blocking one device), verified"](#2026-12-23-person-panel-blocking-one-device-verified),
+  which no longer meets its contract.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that wrote D444
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, not the definition's. No switch of model; no subagent was
+  started. Auditor and prover: not yet.
+
+- **Size**: 54 lines added and 22 removed in `person.rs`, by
+  `git diff --numstat`: one specification function, the contract of one
+  exec function and two lemmas, one of which has one parameter more. No
+  exec line changed.
+
+- **Effort**: one session, the wall-clock time not measured. The module
+  was run alone with the release's `verus` binary in the container
+  (`--cfg verus_only`, 15 s a run): well formed on its first run, 137
+  verified and 1 error, `block_button`, by its mirror clause and the
+  clause on `Lift`. Both lemmas verify with their empty bodies. On a
+  copy that was thrown away a body that asks for the trust before the
+  profile's accounts goes through: 138 verified, 0 errors, with no hint.
+  So the contract can be met. Not run: the crate whole with
+  `--no-cheating`, CI, clippy, and verusfmt, which is not installed
+  there, so the layout is by hand.
+
+- **Exec bugs a failed proof exposed**: none by a proof. The old body
+  and the old text said the same, so Verus accepted both: B388 was a
+  misreading of what can happen, and the shell-reviewer found it. The
+  old body fails the new contract for a blocked device of another
+  account's user.
+
+- **Second statements**: PV-30: the literal clauses of `block_button`,
+  one for `Lift` and one for `Set`, both "exactly when";
+  `lemma_pv30_a_button_does_what_it_says`, a relation of a device before
+  and after its button was pressed, which says for any later profile
+  that a block the button set can be lifted; and
+  `lemma_pv30_buttons_in_values`, with a blocked device of another
+  account's user.
+
+- **Mutants**: the specifier ran each with Verus on the copy named under
+  *Effort*, on the body in the new order, each alone, with every lemma
+  and clause left as it is. Verus rejected each. The independent pass
+  (D84) is still to come. Misreadings, applied to `spec_block_button`
+  (130: `spec_is_us`) and the body together, each rejected by a literal
+  clause of `block_button` and by both lemmas:
+  - (134) a device of the user's own has no button, not even one that
+    lifts, which is the text before: the clause on `Lift`;
+  - (135) one of the panel account's own user has a button that lifts:
+    the clause on `Lift`;
+  - (136) one of another account's user has a button that lifts though
+    it is not blocked: the clause on `Lift`;
+  - (102), (103), (129) and (130) of "Person panel (blocking one
+    device), not verified", run again since the clauses changed: 102 and
+    103 by both clauses, 129 and 130 by the one on `Set`.
+
+  Slips, the body alone, each caught in `block_button`:
+  - (137) a device marked as verified by hand gets the button that
+    lifts;
+  - (138) the profile's accounts are not looked at;
+  - (127) `this` is not looked at, run again.
+
+- **Second check**: missing. The row "Person panel" of verification.md's
+  *Property tests in the shell* now names the profiles `block_button` is
+  to be tried in; the `TODO.md` item is "The person panel's property
+  test", for neither Verus role (D77).
+  `an_answer_is_held_to_what_is_known_by_then` of `kyubi-ui` expects the
+  new answer for one device, through the window.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D444 as amended,
+  B388, the brief of the session that wrote both, which gave the rule,
+  and the window's code (`workspace/device_blocks.rs`), which asks the
+  function with the trust `Unset` to learn whether a block may be set.
+  That it may do so follows from the clause on `Set`, which reads of the
+  trust only whether it is `Blocked`. The amendment has not been audited
+  (D89). On the high-stakes list; the owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the body of `block_button`, for the prover; and
+  what section 111 lists under "Not proved".
+
+- **Notes**: that a device of the account's own user is never left
+  blocked without a button rests on the shell: the panel's account
+  always knows its own user, so kyubi cannot have set such a block. The
+  core does not prove it.
+
+### 2026-12-23, Person panel (a block on a device of the user's own), verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-30 as
+  amended and frozen at `6cbb082c3`, unchanged: `block_button` meets
+  every clause. The specification's entry is the one before this.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit, `claude-fable-5-2`, as the
+  verus-auditor (D89); the body, `claude-opus-5-6`, by the session that
+  wrote D444 (Claude Code harness, cloud container), not by the
+  verus-prover, since it is three lines in another order and needs no
+  proof.
+
+- **Size**: the body of one exec function. No proof line.
+
+- **Effort**: verified on the first run, the module alone with the
+  release's `verus` binary: 138 verified, 0 errors. The crate whole with
+  `--no-cheating` runs on CI.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Spec review**: the auditor found the amendment to settle B388's case
+  and to leave nothing open, and named two things. (1) Where only
+  another account of the profile blocks a device of the user's own, the
+  panel's account has no button, though D444 said that no block is out
+  of reach. D444 now says that the panel of the account that set the
+  block has the button, and the other panels name that account, which
+  they did not. (2) That no block is set for an account on a device of
+  its own user rests on the shell, which was written nowhere. It is now
+  among what the shell supplies. The frozen text stayed as it was.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved", and
+  the independent mutation pass (D84).
