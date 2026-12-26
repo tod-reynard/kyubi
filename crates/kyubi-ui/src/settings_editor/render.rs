@@ -15,26 +15,28 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, AnyView, App, ClickEvent, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement as _, ListOffset, ListState, MouseButton,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _, StyledText,
-    Toggled, Window, anchored, canvas, container_query, deferred, div, list, point, px,
+    Action, AnyElement, AnyView, App, Entity, Focusable as _, FontWeight, InteractiveElement as _,
+    IntoElement as _, ListOffset, ListState, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement, Styled as _, StyledText, Toggled, Window, canvas, container_query,
+    div, list, px,
 };
 use gpui_base::input::{Input, InputState};
 use kyubi_settings::shape::{Choice, Shape};
 use serde_json::Value;
 
+use super::choices::{ChoiceList, FIELD, press};
 use super::{
     Apply, Cancel, Edit, EditorState, EditorView, Message, Mode, Reset, Reveal, RowView, Section,
-    Select, SelectSection, Set, SetTarget, Tab, TargetArg,
+    Select, SelectSection, Set, SetTarget, Tab, TargetArg, fitting,
 };
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{Reader, Text};
-use crate::actions::ActivatePanel;
 use crate::assets::{Icon, MONO, icon};
-use crate::live_region;
 use crate::scroll::{Scrolled, list_scroll_bar_telling, scrolled};
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, scaled, shape::Depth as _, spaced,
+};
+use crate::workspace::theme_editor_actions::Open as EditTheme;
 
 /// How tall an entry not drawn yet is taken to be, for the scroll bar.
 const ROW_ABOUT: f32 = 110.;
@@ -47,14 +49,10 @@ const SECTIONS: f32 = 176.;
 const TABS_ROW: f32 = 37.;
 /// The widest a setting's text and fields grow.
 const LINE: f32 = 680.;
-/// How wide a drop-down list and a field are.
-const FIELD: f32 = 300.;
 /// How tall a line of scope tabs is.
 const TAB_LINE: f32 = 29.;
 /// How many lines of scope tabs are shown at once.
 const TAB_LINES: f32 = 4.;
-/// The tallest an open list of values grows before it scrolls.
-const CHOICES: f32 = 320.;
 
 /// One item of the drawn list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -76,6 +74,8 @@ pub struct Drawing {
     mode: Mode,
     message: Option<Message>,
     input: Entity<InputState>,
+    /// What finds a value in the open list, if it has a field for that.
+    sought: Option<String>,
     reset_tip: Tip,
     /// What each account of the profile is called.
     names: Vec<(String, Text)>,
@@ -94,21 +94,6 @@ pub struct TabView {
     pub selected: bool,
     /// An account's avatar and its name as text, drawn in place of `label`.
     pub account: Option<(AnyElement, StyledText)>,
-}
-
-/// A press that brings the editor forward and dispatches `actions` in
-/// turn, and that the row around the control does not see.
-fn press(
-    panel: u64,
-    actions: Vec<Box<dyn Action>>,
-) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    move |_, window, cx| {
-        cx.stop_propagation();
-        window.dispatch_action(Box::new(ActivatePanel { panel }), cx);
-        for action in &actions {
-            window.dispatch_action(action.boxed_clone(), cx);
-        }
-    }
 }
 
 /// Whether a set's `values` hold `choice`.
@@ -210,6 +195,7 @@ pub fn render(
         mode: state.mode,
         message: state.message.clone().filter(|m| m.error),
         input: state.input.clone(),
+        sought: state.finding().then(|| state.sought().to_owned()),
         reset_tip: asked.reset_tip,
         names: asked.names,
         t: t.clone(),
@@ -340,7 +326,7 @@ fn header(
         .items_center()
         .gap(scaled(7.))
         .rounded(RADIUS_CONTROL)
-        .border_1()
+        .border(OUTLINE)
         .border_color(if asked.searching { t.accent } else { t.border })
         .bg(t.background)
         .child(icon(Icon::Search, 13.).text_color(t.text_muted))
@@ -356,9 +342,9 @@ fn header(
             div()
                 .flex_none()
                 .px(scaled(5.))
-                .py(scaled(1.))
-                .rounded(scaled(3.))
-                .border_1()
+                .py(spaced(1.))
+                .rounded(RADIUS_SMALL)
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.surface_raised)
                 .font_family(MONO)
@@ -402,8 +388,8 @@ fn header(
         .flex_col()
         .gap(scaled(9.))
         .px(scaled(16.))
-        .pt(scaled(12.))
-        .border_b_1()
+        .pt(spaced(12.))
+        .border_b(OUTLINE)
         .border_color(t.divider)
         .child(title)
         .child(field)
@@ -441,8 +427,8 @@ fn scopes(all: Vec<TabView>, p: u64, t: &Tokens) -> AnyElement {
         .aria_label(whom.clone())
         .aria_value(whom)
         .accessibility_id(format!("kyubi.panel.settings.{p}.target"))
-        .pt(scaled(3.))
-        .pb(scaled(6.))
+        .pt(spaced(3.))
+        .pb(spaced(6.))
         .text_size(scaled(12.5))
         .text_color(t.text_muted)
         .child(only.drawn)
@@ -506,8 +492,8 @@ fn tabs(all: Vec<TabView>, p: u64, t: &Tokens) -> AnyElement {
             .max_w_full()
             .h(scaled(TAB_LINE))
             .px(scaled(9.))
-            .pt(scaled(3.))
-            .pb(scaled(6.))
+            .pt(spaced(3.))
+            .pb(spaced(6.))
             .border_b_2()
             .map(|d| {
                 if tab.selected {
@@ -710,7 +696,7 @@ impl Drawing {
                 .cursor_pointer()
                 .flex_none()
                 .px(scaled(9.))
-                .py(scaled(3.))
+                .py(spaced(3.))
                 .rounded(RADIUS_CONTROL)
                 .map(|d| {
                     if selected {
@@ -737,7 +723,7 @@ impl Drawing {
             .flex_none()
             .w(scaled(SECTIONS))
             .h_full()
-            .border_r_1()
+            .border_r(OUTLINE)
             .border_color(t.divider);
         scrolled(format!("settings-sections-{p}-scroll"), frame, list)
             .track(&state.sections)
@@ -767,8 +753,8 @@ impl Drawing {
             .aria_label(section.title)
             .accessibility_id(format!("kyubi.panel.settings.{p}.heading.{}", section.name))
             .px(scaled(16.))
-            .pt(scaled(if s == 0 { 14. } else { 24. }))
-            .pb(scaled(4.))
+            .pt(spaced(if s == 0 { 14. } else { 24. }))
+            .pb(spaced(4.))
             .text_size(scaled(16.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(t.text)
@@ -819,9 +805,29 @@ impl Drawing {
                 .cursor_pointer()
                 .flex_none()
                 .p(scaled(3.))
-                .rounded(scaled(3.))
+                .rounded(RADIUS_SMALL)
                 .hover(|d| d.bg(t.hover))
                 .child(icon(Icon::Reset, 13.).text_color(t.text_muted))
+        });
+        // The way in for the mouse (D889).
+        let editor = (row.key == "appearance.theme").then(|| {
+            let id = format!("{id}.edit");
+            div()
+                .id(SharedString::from(id.clone()))
+                .role(Role::Button)
+                .aria_label("Edit the theme")
+                .pressable(id, press(p, vec![self.select(row), Box::new(EditTheme)]))
+                .cursor_pointer()
+                .flex_none()
+                .px(scaled(8.))
+                .py(spaced(2.))
+                .rounded(RADIUS_CONTROL)
+                .border(OUTLINE)
+                .border_color(t.border)
+                .bg(t.surface_raised)
+                .hover(|d| d.border_color(t.text_muted))
+                .text_size(scaled(12.))
+                .child("Edit the theme")
         });
         let failure = self.failure(row).map(|m| message(m, p, t));
         div()
@@ -846,7 +852,7 @@ impl Drawing {
             })
             .pl(scaled(14.))
             .pr(scaled(16.))
-            .py(scaled(9.))
+            .py(spaced(9.))
             .map(|d| {
                 if selected {
                     d.bg(t.selection)
@@ -874,7 +880,8 @@ impl Drawing {
                                     .text_color(t.text)
                                     .child(row.title),
                             )
-                            .children(reset),
+                            .children(reset)
+                            .children(editor),
                     )
                     .map(|d| self.control(d, i, row, window))
                     .children(failure)
@@ -965,8 +972,8 @@ impl Drawing {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(scaled(4.))
-            .border_1()
+            .rounded(crate::theme::shape::Corner::Small(4.))
+            .border(OUTLINE)
             .map(|d| match (on, locked) {
                 (true, false) => d.border_color(t.link).bg(t.link),
                 (true, true) => d.border_color(t.text_disabled).bg(t.text_disabled),
@@ -1017,7 +1024,8 @@ impl Drawing {
                 .flex()
                 .items_center()
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
+                .stands_out(false)
                 .text_size(scaled(13.))
                 .map(|d| match (on, locked) {
                     (true, false) => d.border_color(t.link).bg(t.link).text_color(t.background),
@@ -1063,7 +1071,8 @@ impl Drawing {
             .items_center()
             .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(t.border)
             .bg(t.background)
             .text_size(scaled(13.))
@@ -1104,121 +1113,27 @@ impl Drawing {
             .into_any_element()
     }
 
-    /// The open list of a setting's values, over everything else. A press
-    /// outside it closes it and does nothing else.
+    /// The open list of a setting's values.
     fn choices(&self, row: &RowView, choices: &[Choice], at: usize, window: &Window) -> AnyElement {
-        let (p, t) = (self.panel, &self.t);
-        let current = row.current.as_str().unwrap_or_default();
-        let count = choices.len();
-        let entries = choices.iter().enumerate().map(|(i, choice)| {
-            let selected = i == at;
-            div()
-                .id(SharedString::from(format!(
-                    "setting-choice-{p}-{}",
-                    choice.value
-                )))
-                .role(Role::ListBoxOption)
-                .aria_label(choice.label.clone())
-                .aria_description(choice.description.clone())
-                .aria_selected(selected)
-                .aria_position_in_set(i + 1)
-                .aria_size_of_set(count)
-                .pressable(
-                    format!("kyubi.panel.settings.{p}.choice.{}", choice.value),
-                    press(
-                        p,
-                        vec![Box::new(Set {
-                            key: row.key.to_owned(),
-                            value: choice.value.clone(),
-                        })],
-                    ),
-                )
-                .cursor_pointer()
-                .px(scaled(8.))
-                .py(scaled(5.))
-                .rounded(RADIUS_CONTROL)
-                .flex()
-                .flex_row()
-                .items_start()
-                .gap(scaled(7.))
-                .map(|d| {
-                    if selected {
-                        d.bg(t.selection)
-                    } else {
-                        d.hover(|d| d.bg(t.hover))
-                    }
-                })
-                .child(div().flex_none().w(scaled(13.)).pt(scaled(3.)).children(
-                    (choice.value == current).then(|| icon(Icon::Check, 12.).text_color(t.link)),
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(choice.label.clone())
-                        .when(!choice.description.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .text_size(scaled(11.5))
-                                    .text_color(t.text_muted)
-                                    .child(choice.description.clone()),
-                            )
-                        }),
-                )
-        });
-        // The focus is the editor's, and a list drawn over everything else
-        // is no part of it in the tree, so the choice is spoken.
-        let chosen = live_region::selection(
-            "kyubi.panel.settings.choice",
-            choices.get(at).map(|choice| choice.label.as_ref()),
+        let sought = self.sought.as_deref();
+        let fits = fitting(choices, sought.unwrap_or_default());
+        ChoiceList {
+            panel: self.panel,
+            base: format!("kyubi.panel.settings.{}", self.panel),
+            title: row.title,
+            current: row.current.as_str().unwrap_or_default(),
+            fits: fits.iter().filter_map(|i| choices.get(*i)).collect(),
             at,
-            count,
-        );
-        let size = window.viewport_size();
-        let backdrop = div().w(size.width).h(size.height).occlude().on_mouse_down(
-            MouseButton::Left,
-            |_, window, cx| {
-                window.dispatch_action(Box::new(Cancel), cx);
+            field: sought.is_some().then_some(("SettingsFind", &self.input)),
+            pick: &|choice| {
+                Box::new(Set {
+                    key: row.key.to_owned(),
+                    value: choice.value.clone(),
+                })
             },
-        );
-        let list = div()
-            .id(SharedString::from(format!("setting-choices-{p}")))
-            .role(Role::ListBox)
-            .aria_label(format!("Values of {}", row.title))
-            .accessibility_id(format!("kyubi.panel.settings.{p}.choices"))
-            .flex()
-            .flex_col()
-            .p(scaled(4.))
-            .text_size(scaled(13.))
-            .text_color(t.text)
-            .children(entries);
-        let frame = div()
-            .occlude()
-            .child(crate::paint::overlay_mark())
-            .w(scaled(FIELD + 60.))
-            .max_h(scaled(CHOICES))
-            .rounded(RADIUS_OVERLAY)
-            .border_1()
-            .border_color(t.border)
-            .bg(t.overlay)
-            .shadow_lg()
-            .children(chosen);
-        let menu = scrolled(format!("setting-choices-{p}-scroll"), frame, list).follow(Some(at));
-        div()
-            .absolute()
-            .top(scaled(30.))
-            .left_0()
-            .child(
-                deferred(anchored().position(point(px(0.), px(0.))).child(backdrop))
-                    .with_priority(1),
-            )
-            .child(
-                deferred(anchored().snap_to_window_with_margin(px(8.)).child(menu))
-                    .with_priority(2),
-            )
-            .into_any_element()
+            cancel: &|| Box::new(Cancel),
+        }
+        .render(&self.t, window.viewport_size())
     }
 
     /// A field of text: a box that shows the value, and the input itself
@@ -1253,9 +1168,10 @@ impl Drawing {
                 .cursor_pointer()
                 .flex_none()
                 .px(scaled(9.))
-                .py(scaled(3.))
+                .py(spaced(3.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
+                .stands_out(false)
                 .border_color(t.border)
                 .hover(|d| d.bg(t.hover))
                 .text_size(scaled(12.))
@@ -1287,7 +1203,7 @@ impl Drawing {
                             .flex()
                             .items_center()
                             .rounded(RADIUS_CONTROL)
-                            .border_1()
+                            .border(OUTLINE)
                             .border_color(t.accent)
                             .bg(t.background)
                             .text_size(scaled(13.))

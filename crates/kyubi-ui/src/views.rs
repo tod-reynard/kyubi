@@ -39,11 +39,14 @@ pub enum ViewKind {
     PrivacyDashboard,
     /// The background tasks of the window's profile (D680).
     Tasks,
+    /// The theme editor (D889): the colours, shape, fonts and icons of the
+    /// theme in use, changed beside the live interface.
+    ThemeEditor,
 }
 
 impl ViewKind {
     /// Every kind, in key order.
-    pub const ALL: [ViewKind; 10] = [
+    pub const ALL: [ViewKind; 11] = [
         ViewKind::Start,
         ViewKind::Navigator,
         ViewKind::AccountManager,
@@ -54,17 +57,19 @@ impl ViewKind {
         ViewKind::Notifications,
         ViewKind::PrivacyDashboard,
         ViewKind::Tasks,
+        ViewKind::ThemeEditor,
     ];
 
     /// The views a new-tab panel offers after the rooms, in the order it
     /// lists them (D112).
-    pub const OFFERED: [ViewKind; 8] = [
+    pub const OFFERED: [ViewKind; 9] = [
         ViewKind::Navigator,
         ViewKind::Notifications,
         ViewKind::Settings,
         ViewKind::AccountManager,
         ViewKind::PrivacyDashboard,
         ViewKind::Tasks,
+        ViewKind::ThemeEditor,
         ViewKind::Log,
         ViewKind::Features,
     ];
@@ -82,6 +87,7 @@ impl ViewKind {
             ViewKind::Notifications => 8,
             ViewKind::PrivacyDashboard => 9,
             ViewKind::Tasks => 10,
+            ViewKind::ThemeEditor => 11,
         };
         ContextKey::new(raw)
     }
@@ -110,7 +116,7 @@ impl ViewKind {
             | ViewKind::Features
             | ViewKind::PrivacyDashboard
             | ViewKind::Tasks => (PanelRole::Other, PanelAccounts::All),
-            ViewKind::Settings | ViewKind::Log | ViewKind::NewTab => {
+            ViewKind::Settings | ViewKind::Log | ViewKind::NewTab | ViewKind::ThemeEditor => {
                 (PanelRole::Other, PanelAccounts::NoAccount)
             }
         };
@@ -126,11 +132,12 @@ impl ViewKind {
     /// to when it is closed elsewhere (D780). A new view that opens in a dock
     /// is named here too.
     pub fn home(self) -> Option<Region> {
-        matches!(
-            self,
-            ViewKind::Log | ViewKind::Notifications | ViewKind::Tasks
-        )
-        .then_some(Region::Bottom)
+        match self {
+            ViewKind::Log | ViewKind::Notifications | ViewKind::Tasks => Some(Region::Bottom),
+            // Beside what it changes.
+            ViewKind::ThemeEditor => Some(Region::Right),
+            _ => None,
+        }
     }
 
     /// The views that belong in a dock, as the core takes them.
@@ -159,6 +166,7 @@ impl ViewKind {
             ViewKind::Notifications => "notifications",
             ViewKind::PrivacyDashboard => "privacy_dashboard",
             ViewKind::Tasks => "tasks",
+            ViewKind::ThemeEditor => "theme_editor",
         }
     }
 
@@ -175,6 +183,7 @@ impl ViewKind {
             ViewKind::Notifications => "Inbox",
             ViewKind::PrivacyDashboard => "Privacy",
             ViewKind::Tasks => "Background tasks",
+            ViewKind::ThemeEditor => "Theme",
         }
     }
 
@@ -191,6 +200,7 @@ impl ViewKind {
             ViewKind::Notifications => "Navigation Notifications",
             ViewKind::PrivacyDashboard => "PrivacyDashboard",
             ViewKind::Tasks => "BackgroundTasks",
+            ViewKind::ThemeEditor => "ThemeEditor",
         }
     }
 
@@ -210,7 +220,8 @@ impl ViewKind {
             | ViewKind::NewTab
             | ViewKind::Notifications
             | ViewKind::PrivacyDashboard
-            | ViewKind::Tasks => &[],
+            | ViewKind::Tasks
+            | ViewKind::ThemeEditor => &[],
             ViewKind::Features => &["No accounts"],
             ViewKind::Settings => &["No settings store in this window"],
             ViewKind::Log => &["No log records"],

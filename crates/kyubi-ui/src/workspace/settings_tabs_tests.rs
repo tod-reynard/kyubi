@@ -22,7 +22,7 @@ use crate::a11y::Pressables;
 use crate::accounts::Reader;
 use crate::actions;
 use crate::settings::SettingsGlobal;
-use crate::settings_editor::{Select, Set, SetTarget, Tab, TargetArg};
+use crate::settings_editor::{Edit, Select, Set, SetTarget, Tab, TargetArg};
 use crate::snapshot::{ModelSnap, SettingRowSnap};
 
 /// A setting an account may hold.
@@ -261,6 +261,38 @@ fn a_shared_setting_is_shown_on_a_shared_tab(cx: &mut TestAppContext) {
     assert_eq!(open(cx), "profile:default");
     press(cx, "left");
     assert_eq!(open(cx), "application");
+}
+
+/// A theme is chosen from a list of those there are, by its name (D880).
+#[gpui::test]
+fn a_theme_is_chosen_from_a_list(cx: &mut TestAppContext) {
+    let config = Config::new(&[]);
+    let (ws, _, cx) = two(cx, &config);
+    ws.update_in(cx, |ws, window, cx| {
+        assert!(ws.open_shared_settings(window, cx));
+    });
+    for key in ["appearance.theme", "appearance.from.dark_colours"] {
+        run(
+            cx,
+            Select {
+                key: key.to_owned(),
+            },
+        );
+        run(cx, Edit);
+        cx.run_until_parked();
+        let names: Vec<String> = cx.update(|window, cx| {
+            Pressables::drawn(window, cx)
+                .into_iter()
+                .filter(|p| p.id.contains(".choice"))
+                .map(|p| p.id.to_string())
+                .collect()
+        });
+        assert!(
+            names.iter().any(|id| id.ends_with("aizome")),
+            "{key}: {names:?}"
+        );
+        press(cx, "escape");
+    }
 }
 
 /// `SetTarget` asks which account where there are several, and refuses one

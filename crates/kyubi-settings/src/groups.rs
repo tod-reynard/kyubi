@@ -15,6 +15,7 @@ use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
+use crate::theme::Scheme;
 use crate::{SafeOrder, Setting};
 
 /// # Logging
@@ -224,6 +225,452 @@ impl JsonSchema for IconStroke {
     }
 }
 
+/// A whole number from `MIN` to `MAX`, which is `USUAL` where nobody sets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct Within<const MIN: u32, const MAX: u32, const USUAL: u32>(u32);
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> Within<MIN, MAX, USUAL> {
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> Default for Within<MIN, MAX, USUAL> {
+    fn default() -> Self {
+        Self(USUAL)
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> TryFrom<u32> for Within<MIN, MAX, USUAL> {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (MIN..=MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds { min: MIN, max: MAX })
+        }
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> From<Within<MIN, MAX, USUAL>> for u32 {
+    fn from(value: Within<MIN, MAX, USUAL>) -> Self {
+        value.0
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> JsonSchema for Within<MIN, MAX, USUAL> {
+    fn schema_name() -> Cow<'static, str> {
+        format!("Within{MIN}To{MAX}").into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": MIN, "maximum": MAX })
+    }
+}
+
+/// The name of a theme's folder, or of one that comes with Kyubi (D880).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ThemeId(String);
+
+impl ThemeId {
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for ThemeId {
+    /// Kyubi's own theme, which has every value (D880).
+    fn default() -> Self {
+        Self("kyubi".to_owned())
+    }
+}
+
+/// What is wrong with a theme's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a theme's name is 1 to 32 of a-z, 0-9, - and _, and begins with a letter or a digit")]
+pub struct NoThemeId;
+
+impl TryFrom<String> for ThemeId {
+    type Error = NoThemeId;
+
+    fn try_from(id: String) -> Result<Self, NoThemeId> {
+        if crate::theme::valid_theme_id(&id) {
+            Ok(Self(id))
+        } else {
+            Err(NoThemeId)
+        }
+    }
+}
+
+impl From<ThemeId> for String {
+    fn from(id: ThemeId) -> Self {
+        id.0
+    }
+}
+
+impl JsonSchema for ThemeId {
+    fn schema_name() -> Cow<'static, str> {
+        "ThemeId".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": crate::theme::THEME_ID })
+    }
+}
+
+/// The theme a part of the look is taken from: a theme's name, or nothing
+/// for the chosen theme (D881).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PartFrom(Option<ThemeId>);
+
+impl PartFrom {
+    /// The theme, or `None` for the chosen one.
+    #[must_use]
+    pub fn theme(&self) -> Option<&str> {
+        self.0.as_ref().map(ThemeId::as_str)
+    }
+}
+
+impl TryFrom<String> for PartFrom {
+    type Error = NoThemeId;
+
+    fn try_from(id: String) -> Result<Self, NoThemeId> {
+        if id.is_empty() {
+            Ok(Self(None))
+        } else {
+            ThemeId::try_from(id).map(|id| Self(Some(id)))
+        }
+    }
+}
+
+impl From<PartFrom> for String {
+    fn from(from: PartFrom) -> Self {
+        from.0.map_or_else(Self::new, Self::from)
+    }
+}
+
+impl JsonSchema for PartFrom {
+    fn schema_name() -> Cow<'static, str> {
+        "PartFrom".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$" })
+    }
+}
+
+/// # Mix themes
+/// Parts of the look taken from another theme than the chosen one (D880).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance.from", order = 103)]
+pub struct AppearanceFrom {
+    /// # Light colours from
+    /// The theme whose light colours are used, those of high contrast among
+    /// them. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "colours", "light"])]
+    pub light_colours: PartFrom,
+
+    /// # Dark colours from
+    /// The theme whose dark colours are used, those of high contrast among
+    /// them. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "colours", "dark"])]
+    pub dark_colours: PartFrom,
+
+    /// # Shape from
+    /// The theme whose corners, spacing, lines, shadows and focus border are
+    /// used where you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "corners", "spacing", "shadow"])]
+    pub shape: PartFrom,
+
+    /// # Icons from
+    /// The theme whose icons, line thickness and emoji style are used where
+    /// you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "icons", "emoji"])]
+    pub icons: PartFrom,
+
+    /// # Fonts from
+    /// The theme whose fonts are used where you set none. Empty for the
+    /// chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "font", "typeface"])]
+    pub fonts: PartFrom,
+
+    /// # Window from
+    /// The theme whose window effect, grain and use of the system's accent
+    /// colour are used where you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "window", "transparency", "mica", "blur", "grain"])]
+    pub window: PartFrom,
+}
+
+/// The name of a font family: one visible line of up to 64 characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct FontName(String);
+
+impl FontName {
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// What is wrong with a font's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a font's name is one line of 1 to 64 visible characters")]
+pub struct NoFontName;
+
+impl TryFrom<String> for FontName {
+    type Error = NoFontName;
+
+    fn try_from(name: String) -> Result<Self, NoFontName> {
+        if (1..=64).contains(&name.chars().count()) && !name.chars().any(crate::theme::hides) {
+            Ok(Self(name))
+        } else {
+            Err(NoFontName)
+        }
+    }
+}
+
+impl From<FontName> for String {
+    fn from(name: FontName) -> Self {
+        name.0
+    }
+}
+
+impl JsonSchema for FontName {
+    fn schema_name() -> Cow<'static, str> {
+        "FontName".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "minLength": 1, "maxLength": 64 })
+    }
+}
+
+/// # Fonts
+/// The fonts Kyubi is drawn in, by the names your system lists them under,
+/// or by the name of a folder in a theme that brings them. What you don't
+/// set comes from the theme (D888, D1006).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.fonts", order = 101)]
+pub struct AppearanceFonts {
+    /// # Interface font
+    /// The font of everything but code and Matrix IDs. IDs keep a font of
+    /// Kyubi's own, which tells look-alike characters apart.
+    #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "text", "dyslexia"])]
+    pub interface: FontName,
+
+    /// # Code font
+    /// The font of code in messages and of text files. One whose characters
+    /// all have the same width lines up best.
+    #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "monospace", "programming"])]
+    pub code: FontName,
+
+    /// # Font files from themes
+    /// Which fonts that a theme brings may be used: `true` or `false` for
+    /// each, by the SHA-256 of its files. Your system reads font files
+    /// itself, so Kyubi asks before it uses one, and notes your answer here.
+    /// Take a line out to be asked again.
+    #[setting(max_scope = "application", merge = "deep-merge", keywords = ["theme", "font", "typeface", "trust", "ask"])]
+    pub files: BTreeMap<String, bool>,
+}
+
+impl Default for AppearanceFonts {
+    fn default() -> Self {
+        Self {
+            interface: FontName("Source Sans 3".to_owned()),
+            code: FontName("Source Code Pro".to_owned()),
+            files: BTreeMap::new(),
+        }
+    }
+}
+
+/// # Shape
+/// The corners, spacing, lines and shadows of everything Kyubi draws. What
+/// you don't set comes from the theme (D886).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance.shape", order = 101)]
+pub struct AppearanceShape {
+    /// # Rounded corners
+    /// How round the corners of buttons and fields are, from 0 for square
+    /// ones to 16. Menus, panels and small marks follow in proportion.
+    #[setting(max_scope = "profile", keywords = ["theme", "corners", "radius", "round", "sharp", "square"])]
+    pub corners: Within<0, 16, 5>,
+
+    /// # Spacing
+    /// How much room rows and messages have above and below, in percent of
+    /// the usual.
+    #[setting(max_scope = "profile", keywords = ["theme", "density", "compact", "padding", "dense", "roomy"])]
+    pub spacing: Within<70, 150, 100>,
+
+    /// # Gaps between panels
+    /// The space between panels, from 0, where a line divides them, to 14.
+    #[setting(max_scope = "profile", keywords = ["theme", "gap", "cards", "floating"])]
+    pub gaps: Within<0, 14, 0>,
+
+    /// # Thickness of lines
+    /// How thick the outlines of buttons, fields and panels are, from 1 to 3.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line"])]
+    pub lines: Within<1, 3, 1>,
+
+    /// # Shadows
+    /// How far the shadow of a menu or a dialog reaches, from 0 for none to
+    /// 32.
+    #[setting(max_scope = "profile", keywords = ["theme", "shadow", "depth", "flat"])]
+    pub shadows: Within<0, 32, 15>,
+
+    /// # Raised edges
+    /// Whether buttons and panels have a light and a dark edge, as if they
+    /// stood out.
+    #[setting(max_scope = "profile", keywords = ["theme", "bevel", "3d", "retro", "classic"])]
+    pub raised: bool,
+}
+
+/// What is seen through the window bar, the navigator and the status bar
+/// (D884).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowEffect {
+    /// Nothing.
+    #[default]
+    Solid,
+    /// The colours of your wallpaper: Mica on Windows 11, and the blur where
+    /// the system has none.
+    Wallpaper,
+    /// What is behind the window, blurred, where the system can do it.
+    Blur,
+    /// The system's own glass, which is the blur until Kyubi can draw it.
+    Glass,
+}
+
+/// How a picture behind the window fits it (D1004).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PictureFit {
+    /// It fills the window, and is cut where it is too long.
+    #[default]
+    Fill,
+    /// It is repeated at its own size.
+    Tile,
+}
+
+/// # Window
+/// What the window is made of. What you don't set comes from the theme
+/// (D884, D1000 to D1002).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.window", order = 102)]
+pub struct AppearanceWindow {
+    /// # See-through window
+    /// What shows through the window bar, the navigator and the status bar.
+    /// Messages stay solid, and so does the whole window in high contrast or
+    /// where the system's own transparency is off.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "mica", "acrylic", "blur", "glass", "vibrancy"])]
+    pub effect: WindowEffect,
+
+    /// # Opacity
+    /// How much of the theme's colour covers what shows through, in percent,
+    /// from 30 to 100.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha"])]
+    pub opacity: Within<30, 100, 80>,
+
+    /// # Keep text readable
+    /// Covers more than the opacity says where text could be lost on what is
+    /// behind the window, and draws less grain. Security marks stay readable
+    /// either way.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "contrast", "legible", "opacity"])]
+    pub keep_readable: bool,
+
+    /// # Use the system's accent colour
+    /// Whether the accent, links and the focus ring take the colour you chose
+    /// in the system's settings, made readable.
+    #[setting(max_scope = "profile", keywords = ["theme", "accent", "colour", "system", "windows", "macos"])]
+    pub system_accent: bool,
+
+    /// # Grain
+    /// How strong a fine grain, like that of paper, lies on the panels, from
+    /// 0 for none to 20.
+    #[setting(max_scope = "profile", keywords = ["theme", "grain", "noise", "paper", "texture"])]
+    pub grain: Within<0, 20, 0>,
+
+    /// # Picture
+    /// A picture behind everything in the window: the path of a file, or in
+    /// a theme the name of one in its `images` folder. `none` is no picture,
+    /// and empty is the theme's. The window is solid with one, and has no
+    /// grain. High contrast has no picture.
+    #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "photo", "wallpaper", "pattern"])]
+    pub picture: String,
+
+    /// # How the picture fits
+    /// Whether the picture fills the window or is repeated.
+    #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "tile", "repeat", "pattern", "cover"])]
+    pub picture_fit: PictureFit,
+}
+
+impl Default for AppearanceWindow {
+    fn default() -> Self {
+        Self {
+            effect: WindowEffect::default(),
+            opacity: Within::default(),
+            keep_readable: true,
+            system_accent: false,
+            grain: Within::default(),
+            picture: String::new(),
+            picture_fit: PictureFit::default(),
+        }
+    }
+}
+
+/// # Your own colours
+/// Colours that win over every theme's, by the names a theme file has
+/// (D880).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance.custom", order = 104)]
+pub struct AppearanceCustom {
+    /// # Light
+    /// Colours of the light look, such as `"accent": "#0d6a6d"`.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom"])]
+    pub light: Scheme,
+
+    /// # Dark
+    /// Colours of the dark look, such as `"accent": "#5bc7c5"`.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom"])]
+    pub dark: Scheme,
+
+    /// # Light, high contrast
+    /// Colours of the light look in high contrast.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom", "accessibility"])]
+    pub light_high_contrast: Scheme,
+
+    /// # Dark, high contrast
+    /// Colours of the dark look in high contrast.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom", "accessibility"])]
+    pub dark_high_contrast: Scheme,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -232,6 +679,12 @@ pub struct Appearance {
     /// Whether Kyubi is light, dark, or follows the system.
     #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
+
+    /// # Theme
+    /// The theme Kyubi is drawn in: one that comes with Kyubi, or one of
+    /// your own, by the name of its folder under `themes`.
+    #[setting(max_scope = "profile", keywords = ["theme", "colours", "look", "skin", "gruvbox", "nord", "catppuccin", "solarized"])]
+    pub theme: ThemeId,
 
     /// # Contrast
     /// Whether the light and dark themes are the high-contrast ones: text at
@@ -277,6 +730,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             mode: AppearanceMode::default(),
+            theme: ThemeId::default(),
             contrast: Contrast::default(),
             zoom: Zoom::default(),
             focus_border: FocusBorder::default(),

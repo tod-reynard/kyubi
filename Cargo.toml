@@ -24,6 +24,7 @@ default-members = [
   "crates/kyubi-feature-reporting",
   "crates/kyubi-feature-spaces",
   "crates/kyubi-feature-threads",
+  "crates/kyubi-fonts",
   "crates/kyubi-matrix",
   "crates/kyubi-media",
   "crates/kyubi-net",
@@ -55,6 +56,7 @@ kyubi-feature-polls = { path = "crates/kyubi-feature-polls" }
 kyubi-feature-reporting = { path = "crates/kyubi-feature-reporting" }
 kyubi-feature-spaces = { path = "crates/kyubi-feature-spaces" }
 kyubi-feature-threads = { path = "crates/kyubi-feature-threads" }
+kyubi-fonts = { path = "crates/kyubi-fonts" }
 kyubi-matrix = { path = "crates/kyubi-matrix" }
 kyubi-media = { path = "crates/kyubi-media" }
 kyubi-net = { path = "crates/kyubi-net" }
@@ -114,6 +116,12 @@ smallvec = "1.16.6"
 futures-util = { version = "0.3.34", default-features = false }
 tokio = "1.54.1"
 
+# Cleaning the font files of themes (D888), in kyubi-fonts only: the OpenType
+# Sanitizer with the decompressors that are written in Rust, and what writes a
+# font without its programs.
+fontsan = { version = "0.8.0", default-features = false, features = ["libz-rs", "wuff"] }
+write-fonts = { version = "0.56.0", features = ["read"] }
+
 # HTTP, in kyubi-net only. No system-proxy, no native TLS (D20).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "socks", "http2", "gzip", "stream"] }
 # The TLS configuration kyubi-net hands to reqwest, which has no option for
@@ -141,6 +149,7 @@ notify = "9.0.0"
 notify-debouncer-full = "0.8.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
+roxmltree = { version = "0.21.2", default-features = false, features = ["std"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "2.2.0"
@@ -365,6 +374,7 @@ libsqlite3-sys = { opt-level = 3 }
 fdeflate = { opt-level = 3 }
 image = { opt-level = 3 }
 image-webp = { opt-level = 3 }
+kyubi-fonts = { opt-level = 3 }
 kyubi-media = { opt-level = 3 }
 moxcms = { opt-level = 3 }
 png = { opt-level = 3 }

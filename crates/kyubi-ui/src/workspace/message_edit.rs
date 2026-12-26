@@ -54,7 +54,7 @@ use super::unsent::NO_ROW;
 use crate::accounts::{Reader, Text, composer};
 use crate::edit_source::starting_draft;
 use crate::snapshot::DeletionSnap;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The actions on a message, and those of the deletion's question.
 pub mod actions {
@@ -1031,9 +1031,9 @@ impl Workspace {
                 .accessibility_id(base.clone())
                 .my(scaled(5.))
                 .px(scaled(11.))
-                .py(scaled(8.))
+                .py(spaced(8.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()

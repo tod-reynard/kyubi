@@ -48,6 +48,9 @@ pub struct WorkspaceSnap {
     pub knock: Option<crate::workspace::KnockSnap>,
     /// The requests to join that the accounts may answer (D742).
     pub requests: Vec<crate::workspace::RequestsSnap>,
+    /// The question whether a theme's fonts may be used, while it is there
+    /// (D1006).
+    pub theme_fonts: Option<crate::workspace::ThemeFontsSnap>,
 }
 
 /// The open media viewer.
@@ -733,6 +736,8 @@ pub enum ModelSnap {
     Tasks(crate::workspace::TasksSnap),
     /// The privacy dashboard (D590).
     Privacy(crate::workspace::PrivacySnap),
+    /// The theme editor.
+    ThemeEditor(crate::workspace::ThemeEditorSnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.

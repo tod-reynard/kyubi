@@ -41,7 +41,7 @@ use kyubi_matrix::account::removal::{KeyLossFacts, key_loss_reply};
 use super::{AccountCrypto, PanelKind, VERIFICATION_VIEW, actions};
 use crate::assets::MONO;
 use crate::clipboard;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use crate::workspace::Workspace;
 use crate::workspace::link_opener;
 use crate::workspace::status::StatusLine;
@@ -618,9 +618,9 @@ impl Workspace {
             .flex_col()
             .gap(scaled(10.))
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.surface_raised)
     }
@@ -748,7 +748,9 @@ impl Workspace {
             buttons.push(self.reset_button(p, "Reset the identity"));
         }
         self.reset_box(p, "reset", role, text.to_owned())
-            .when(reset.alarming(), |d| d.border_color(t.warning))
+            .when(reset.alarming(), |d| {
+                d.border_color(t.mark(Mark::Careful, t.surface))
+            })
             .child(text)
             .when_some(page, |d, page| {
                 d.child(self.render_approval(p, page, account, cx))
@@ -794,7 +796,7 @@ impl Workspace {
             .when(warns, |d| {
                 d.child(
                     div()
-                        .text_color(t.warning)
+                        .text_color(t.mark(Mark::Careful, t.surface))
                         .child("The browser does not use this account's proxy."),
                 )
             })

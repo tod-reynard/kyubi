@@ -29,7 +29,7 @@ use kyubi_matrix::account::rows::RoomKey;
 
 use super::timeline_view::THREADS;
 use super::{PanelKind, Workspace};
-use crate::theme::scaled;
+use crate::theme::{OUTLINE, scaled, shape::Depth as _};
 
 /// How wide the member list is, in [`scaled`]'s pixels.
 const MEMBERS: f32 = 204.;
@@ -194,7 +194,7 @@ impl Beside {
                                 .max_w_full()
                                 .occlude()
                                 .overflow_hidden()
-                                .shadow_lg()
+                                .floats()
                                 .bg(self.back)
                                 .child(sidebar)
                         });
@@ -554,7 +554,7 @@ impl Workspace {
             .h_full()
             .flex()
             .flex_col()
-            .border_l_1()
+            .border_l(OUTLINE)
             .border_color(if active { t.accent } else { t.divider })
     }
 }

@@ -18,7 +18,7 @@ use std::io::{self, Read as _, Write as _};
 use std::time::Duration;
 
 use kyubi_core::decoding::PROTOCOL;
-use kyubi_decoder::wire::{Head, Hello, Question};
+use kyubi_decoder::wire::{Head, Hello, Question, Wanted};
 
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
@@ -37,17 +37,46 @@ fn main() {
     if let Ok(question) = Question::read(&mut input)
         && input.take(question.bytes).read_to_string(&mut file).is_ok()
     {
-        act(question.side, &file);
+        match question.wanted {
+            Wanted::Picture(_, side) => act(side, &file),
+            Wanted::Font(number) => act_font(number, &file),
+        }
+    }
+}
+
+fn answer(head: Head, follows: &[u8]) {
+    let mut out = io::stdout().lock();
+    let _closed = head.write(&mut out);
+    let _closed = out.write_all(follows);
+    let _closed = out.flush();
+}
+
+/// What it does where a font was asked for. The font it can give is the one
+/// the test sent, in hexadecimal after a word.
+fn act_font(number: u32, file: &str) {
+    let (word, hex) = file.split_once(' ').unwrap_or((file, ""));
+    let font: Vec<u8> = (0..hex.len() / 2)
+        .filter_map(|at| u8::from_str_radix(hex.get(at * 2..at * 2 + 2)?, 16).ok())
+        .collect();
+    let length = font.len() as u64;
+    match word {
+        // Whatever the test sent, as if it were cleaned.
+        "font" => answer(Head::File(length), &font),
+        "picture" => answer(Head::Picture(1, 1), &[number.to_le_bytes()[0]; 4]),
+        "empty" => answer(Head::File(0), &[]),
+        "short" => answer(Head::File(length + 1), &font),
+        "endless" => answer(Head::File(u64::MAX), &font),
+        _ => act(number, word),
     }
 }
 
 fn act(side: u32, file: &str) {
     let pixel = [1, 2, 3, 255];
-    let send = |size, pixels: &[u8]| {
-        let mut out = io::stdout().lock();
-        let _closed = Head { size }.write(&mut out);
-        let _closed = out.write_all(pixels);
-        let _closed = out.flush();
+    let send = |size: Option<(u32, u32)>, pixels: &[u8]| {
+        let head = size.map_or(Head::Refused, |(width, height)| {
+            Head::Picture(width, height)
+        });
+        answer(head, pixels);
     };
     match file {
         "fine" => send(Some((1, 1)), &pixel),

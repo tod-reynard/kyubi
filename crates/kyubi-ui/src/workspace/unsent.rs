@@ -28,7 +28,7 @@ use super::Workspace;
 use super::messages_at::MessagesAt;
 use super::status::StatusLine;
 use crate::snapshot::UnsentSnap;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The two ways out for what was not sent.
 pub mod actions {
@@ -195,9 +195,9 @@ impl Workspace {
             div()
                 .my(scaled(5.))
                 .px(scaled(11.))
-                .py(scaled(6.))
+                .py(spaced(6.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(color)
                 .flex()
                 .flex_row()

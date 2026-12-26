@@ -1,0 +1,224 @@
+# SPDX-FileCopyrightText: 2021 Catppuccin
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: MIT AND GPL-3.0-or-later
+
+# Catppuccin, https://github.com/catppuccin/palette 1.8.0, MIT
+# (LICENSES/MIT.txt). The light scheme is Latte, the dark one Mocha.
+# The palette is Catppuccin's own. A scheme names a colour of it where that has the
+# contrast Kyubi asks for, and otherwise has the same hue, lighter or darker.
+# The high-contrast schemes are Kyubi's, made from the same palette.
+
+name = "Catppuccin"
+description = "Soothing pastels: Latte by day, Mocha by night."
+author = "Catppuccin, for Kyubi by its contributors"
+licence = "MIT AND GPL-3.0-or-later"
+
+[palette]
+latte_rosewater = "#dc8a78"
+latte_flamingo = "#dd7878"
+latte_pink = "#ea76cb"
+latte_mauve = "#8839ef"
+latte_red = "#d20f39"
+latte_maroon = "#e64553"
+latte_peach = "#fe640b"
+latte_yellow = "#df8e1d"
+latte_green = "#40a02b"
+latte_teal = "#179299"
+latte_sky = "#04a5e5"
+latte_sapphire = "#209fb5"
+latte_blue = "#1e66f5"
+latte_lavender = "#7287fd"
+latte_text = "#4c4f69"
+latte_subtext1 = "#5c5f77"
+latte_subtext0 = "#6c6f85"
+latte_overlay2 = "#7c7f93"
+latte_overlay1 = "#8c8fa1"
+latte_overlay0 = "#9ca0b0"
+latte_surface2 = "#acb0be"
+latte_surface1 = "#bcc0cc"
+latte_surface0 = "#ccd0da"
+latte_base = "#eff1f5"
+latte_mantle = "#e6e9ef"
+latte_crust = "#dce0e8"
+mocha_rosewater = "#f5e0dc"
+mocha_flamingo = "#f2cdcd"
+mocha_pink = "#f5c2e7"
+mocha_mauve = "#cba6f7"
+mocha_red = "#f38ba8"
+mocha_maroon = "#eba0ac"
+mocha_peach = "#fab387"
+mocha_yellow = "#f9e2af"
+mocha_green = "#a6e3a1"
+mocha_teal = "#94e2d5"
+mocha_sky = "#89dceb"
+mocha_sapphire = "#74c7ec"
+mocha_blue = "#89b4fa"
+mocha_lavender = "#b4befe"
+mocha_text = "#cdd6f4"
+mocha_subtext1 = "#bac2de"
+mocha_subtext0 = "#a6adc8"
+mocha_overlay2 = "#9399b2"
+mocha_overlay1 = "#7f849c"
+mocha_overlay0 = "#6c7086"
+mocha_surface2 = "#585b70"
+mocha_surface1 = "#45475a"
+mocha_surface0 = "#313244"
+mocha_base = "#1e1e2e"
+mocha_mantle = "#181825"
+mocha_crust = "#11111b"
+
+[light]
+background = "latte_crust"
+surface = "latte_base"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#7b7e90"
+divider = "#dbdee4"
+text = "#42455f"
+text_muted = "#5f6277"
+text_disabled = "#8b8f9f"
+link = "#0c56e4"
+code_background = "latte_mantle"
+accent = "latte_mauve"
+on_accent = "#ffffff"
+focus_ring = "#812fe7"
+selection = "#d2e1ff"
+hover = "#e5e7ed"
+danger = "#c70033"
+warning = "#8e5600"
+success = "#1c7300"
+mention_highlight = "#ece1d2"
+unread_badge = "#dfe1e7"
+highlight_badge = "latte_mauve"
+own_message = "#eaecf1"
+spoiler = "#dfe1e7"
+hint_label_background = "latte_text"
+hint_label_text = "#ffffff"
+identity = [
+  "#c70033",
+  "#ac4000",
+  "#8e5600",
+  "#1c7300",
+  "#006e74",
+  "#006d7e",
+  "#0c56e4",
+  "#812fe7",
+  "#a5368b",
+]
+
+[dark]
+background = "mocha_crust"
+surface = "mocha_base"
+surface_raised = "mocha_surface0"
+overlay = "mocha_surface0"
+border = "mocha_overlay1"
+divider = "#333446"
+text = "mocha_text"
+text_muted = "mocha_subtext0"
+text_disabled = "mocha_overlay0"
+link = "mocha_blue"
+code_background = "mocha_mantle"
+accent = "mocha_mauve"
+on_accent = "mocha_crust"
+focus_ring = "mocha_mauve"
+selection = "#2a324c"
+hover = "#28293a"
+danger = "mocha_red"
+warning = "mocha_yellow"
+success = "mocha_green"
+mention_highlight = "#363238"
+unread_badge = "#303042"
+highlight_badge = "mocha_mauve"
+own_message = "#232434"
+spoiler = "#3a3b4e"
+hint_label_background = "mocha_text"
+hint_label_text = "mocha_crust"
+identity = [
+  "mocha_red",
+  "mocha_peach",
+  "mocha_yellow",
+  "mocha_green",
+  "mocha_teal",
+  "mocha_sapphire",
+  "mocha_blue",
+  "mocha_mauve",
+  "mocha_pink",
+]
+
+[light_high_contrast]
+background = "#f5f6f9"
+surface = "#ffffff"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#6d7081"
+divider = "#d8d8de"
+text = "#2d2f47"
+text_muted = "#474a5f"
+text_disabled = "#6c707f"
+link = "#0046cb"
+code_background = "#f5f6f9"
+accent = "#7210d4"
+on_accent = "#ffffff"
+focus_ring = "latte_mauve"
+selection = "#f3f7ff"
+hover = "#f6f6f8"
+danger = "#aa002a"
+warning = "#784800"
+success = "#166100"
+mention_highlight = "#fff5e7"
+unread_badge = "#f6f6f9"
+highlight_badge = "#7210d4"
+own_message = "#fafafa"
+spoiler = "#e2e3e7"
+hint_label_background = "latte_text"
+hint_label_text = "#ffffff"
+identity = [
+  "#aa002a",
+  "#933500",
+  "#784800",
+  "#166100",
+  "#005d62",
+  "#005c6a",
+  "#0046cb",
+  "#7210d4",
+  "#93237a",
+]
+
+[dark_high_contrast]
+background = "#08080c"
+surface = "#0e0e15"
+surface_raised = "#16161f"
+overlay = "#16161f"
+border = "mocha_overlay1"
+divider = "#383a46"
+text = "mocha_text"
+text_muted = "mocha_subtext0"
+text_disabled = "#7b7f95"
+link = "mocha_blue"
+code_background = "#08080c"
+accent = "mocha_mauve"
+on_accent = "#08080c"
+focus_ring = "mocha_mauve"
+selection = "#0f1628"
+hover = "#15161e"
+danger = "mocha_red"
+warning = "mocha_yellow"
+success = "mocha_green"
+mention_highlight = "#191614"
+unread_badge = "#15161f"
+highlight_badge = "mocha_mauve"
+own_message = "#14141c"
+spoiler = "#2d2e39"
+hint_label_background = "mocha_text"
+hint_label_text = "#08080c"
+identity = [
+  "mocha_red",
+  "mocha_peach",
+  "mocha_yellow",
+  "mocha_green",
+  "mocha_teal",
+  "mocha_sapphire",
+  "mocha_blue",
+  "mocha_mauve",
+  "mocha_pink",
+]

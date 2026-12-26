@@ -1,0 +1,245 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Writing what the theme editor changed into a theme's own file (D889):
+//! the lines of the values changed, and nothing else in the file.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use super::{
+    Colour, Given, PICTURE, ReadTheme, SchemeKind, THEMES_DIR, Token, picture, read_theme,
+    theme_file, valid_theme_id,
+};
+use crate::edit::{EditError, EditOp, plan_at};
+use crate::schema::{FileFormat, SCHEMAS_DIR, THEME_SCHEMA};
+use crate::write::{WriteError, io, read_text, write_atomic};
+
+/// Where [`set_aside`] puts a theme. No theme can have this name.
+const ASIDE_DIR: &str = ".aside";
+
+/// One value of a theme, given another or, with `None`, left out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    /// A colour of a scheme.
+    Colour(SchemeKind, Token, Option<Colour>),
+    /// A setting that the theme gives (D886), by its key.
+    Setting(&'static str, Option<Value>),
+}
+
+/// A theme that has no file yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewTheme<'a> {
+    /// What it is called.
+    pub name: &'a str,
+    /// The id of the theme it extends.
+    pub extends: Option<&'a str>,
+    /// The format of its file.
+    pub format: FileFormat,
+}
+
+/// Why a theme was not saved. Its file is as it was.
+#[derive(Debug, thiserror::Error)]
+pub enum SaveError {
+    /// The name of its directory can't be one.
+    #[error("the theme has no usable id")]
+    Id,
+    /// A value that no theme gives.
+    #[error("a theme can't set this")]
+    NotGiven,
+    /// The file can't take the change.
+    #[error(transparent)]
+    Edit(#[from] EditError),
+    /// The changed text would say something else than was asked for.
+    #[error("the file could not be changed safely; edit it by hand")]
+    Mismatch,
+    /// Reading or writing failed.
+    #[error(transparent)]
+    Write(#[from] WriteError),
+    /// The picture behind the window can't be copied into the theme.
+    #[error("the picture can't be copied into the theme: {0}")]
+    Picture(&'static str),
+    /// Something else kept writing the file.
+    #[error("the file changed while it was saved; try again")]
+    Conflict,
+}
+
+/// Where `change` stands in a theme file.
+fn path(change: &Change) -> Result<[&'static str; 2], SaveError> {
+    match change {
+        Change::Colour(kind, token, _) => Ok([kind.name(), token.name()]),
+        Change::Setting(key, _) => Given::ALL
+            .iter()
+            .find(|given| given.key == *key)
+            .map(|given| [given.part.name(), given.name])
+            .ok_or(SaveError::NotGiven),
+    }
+}
+
+/// `text` with `op` done at `path`.
+fn edited(text: &str, format: FileFormat, path: &[&str], op: &EditOp) -> Result<String, EditError> {
+    match format {
+        FileFormat::Toml => {
+            crate::toml::edit_by(text, |tree| plan_at(tree, text, path, op, &["#"]))
+        }
+        FileFormat::Jsonc => {
+            crate::jsonc::edit_by(text, |tree| plan_at(tree, text, path, op, &["//", "/*"]))
+        }
+        FileFormat::Yaml => {
+            crate::yaml::edit_by(text, |tree| plan_at(tree, text, path, op, &["#"]))
+        }
+    }
+}
+
+/// The text of a theme file with `changes` made and every other byte outside
+/// their entries kept. The new text is read again and has to say exactly
+/// what the old one said with these changes.
+///
+/// # Errors
+///
+/// The file has mistakes in its form, or the change can't be made safely.
+pub fn changed(text: &str, format: FileFormat, changes: &[Change]) -> Result<String, SaveError> {
+    let mut wanted = read_theme(text, format).theme.ok_or(EditError::Syntax)?;
+    let mut new = text.to_owned();
+    for change in changes {
+        let value = match change {
+            Change::Colour(kind, token, colour) => {
+                let scheme = wanted.schemes.entry(*kind).or_default();
+                match colour {
+                    Some(colour) => scheme.colours.insert(*token, *colour),
+                    None => scheme.colours.remove(token),
+                };
+                colour.map(|colour| Value::String(colour.to_string()))
+            }
+            Change::Setting(key, value) => {
+                match value {
+                    Some(value) => wanted.settings.insert(*key, value.clone()),
+                    None => wanted.settings.remove(key),
+                };
+                value.clone()
+            }
+        };
+        let op = value.map_or(EditOp::Remove, EditOp::Set);
+        new = edited(&new, format, &path(change)?, &op)?;
+    }
+    let mut got = read_theme(&new, format).theme.ok_or(SaveError::Mismatch)?;
+    // A scheme that says nothing is as good as none.
+    let empty = super::Scheme::default();
+    wanted.schemes.retain(|_, scheme| *scheme != empty);
+    got.schemes.retain(|_, scheme| *scheme != empty);
+    if got == wanted {
+        Ok(new)
+    } else {
+        Err(SaveError::Mismatch)
+    }
+}
+
+/// The text of a new theme's file, with `changes` in it.
+fn first(new: NewTheme<'_>, changes: &[Change]) -> Result<String, SaveError> {
+    // From the theme's directory, `<config>/themes/<id>`.
+    let schema = format!("../../{SCHEMAS_DIR}/{THEME_SCHEMA}");
+    let mut text = match new.format {
+        FileFormat::Jsonc => format!("{{\n  \"$schema\": \"{schema}\"\n}}\n"),
+        FileFormat::Toml => format!("#:schema {schema}\n"),
+        FileFormat::Yaml => format!("# yaml-language-server: $schema={schema}\n"),
+    };
+    let about = [("name", Some(new.name)), ("extends", new.extends)];
+    for (key, value) in about {
+        if let Some(value) = value {
+            text = edited(&text, new.format, &[key], &EditOp::Set(value.into()))?;
+        }
+    }
+    changed(&text, new.format, changes)
+}
+
+/// Saves `changes` in the user's own theme `id` under `config`, which is made
+/// as `new` says where it has no file yet, and gives what the file now says.
+/// A picture is copied into the theme, whose file then has the copy's name
+/// (D1004).
+///
+/// # Errors
+///
+/// See [`SaveError`]. Nothing was written then.
+pub fn save_theme(
+    config: &Path,
+    id: &str,
+    new: NewTheme<'_>,
+    changes: &[Change],
+) -> Result<ReadTheme, SaveError> {
+    if !valid_theme_id(id) {
+        return Err(SaveError::Id);
+    }
+    let dir = config.join(THEMES_DIR).join(id);
+    let mut changes = changes.to_vec();
+    for change in &mut changes {
+        if let Change::Setting(PICTURE, Some(value)) = change {
+            picture::bring(value, &dir)?;
+        }
+    }
+    let changes = changes.as_slice();
+    for _attempt in 0..2 {
+        let (path, format) = theme_file(&dir)
+            .unwrap_or_else(|| (dir.join(format!("theme.{}", new.format.name())), new.format));
+        let old = read_text(&path)?;
+        let text = match &old {
+            Some(text) => changed(text, format, changes)?,
+            None => first(new, changes)?,
+        };
+        if read_text(&path)? != old {
+            continue;
+        }
+        if old.is_none() {
+            std::fs::create_dir_all(&dir).map_err(io("directory creation"))?;
+        }
+        write_atomic(&path, &text)?;
+        return Ok(read_theme(&text, format));
+    }
+    Err(SaveError::Conflict)
+}
+
+/// Moves the user's own theme `id` out of the way, into a directory beside
+/// the themes that none is read from, and says where it is now.
+///
+/// # Errors
+///
+/// There is no such theme, or its directory can't be moved.
+pub fn set_aside(config: &Path, id: &str) -> Result<PathBuf, SaveError> {
+    if !valid_theme_id(id) {
+        return Err(SaveError::Id);
+    }
+    let themes = config.join(THEMES_DIR);
+    let aside = themes.join(ASIDE_DIR);
+    std::fs::create_dir_all(&aside).map_err(io("directory creation"))?;
+    let numbered = (2_u32..).map(|n| format!("{id}-{n}"));
+    let free = std::iter::once(id.to_owned())
+        .chain(numbered)
+        .map(|name| aside.join(name))
+        .find(|dir| !dir.exists())
+        .ok_or(SaveError::Id)?;
+    std::fs::rename(themes.join(id), &free).map_err(io("move"))?;
+    Ok(free)
+}
+
+/// An id for a theme called `name` that is not among `taken`: the letters
+/// and digits of the name, with a number behind them where it needs one.
+#[must_use]
+pub fn free_theme_id(name: &str, taken: &[&str]) -> String {
+    let mut id = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            id.push(c);
+        } else if !id.is_empty() && !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    // Room for a number.
+    id.truncate(26);
+    let id = id.trim_end_matches('-');
+    let id = if id.is_empty() { "theme" } else { id };
+    let numbered = (2_u32..).map(|n| format!("{id}-{n}"));
+    std::iter::once(id.to_owned())
+        .chain(numbered)
+        .find(|id| !taken.contains(&id.as_str()))
+        .unwrap_or_default()
+}

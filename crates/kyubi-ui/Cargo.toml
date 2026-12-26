@@ -28,6 +28,7 @@ image = { workspace = true, features = ["bmp"] }
 jiff.workspace = true
 kyubi-core.workspace = true
 kyubi-decoder.workspace = true
+kyubi-fonts.workspace = true
 kyubi-feature-api.workspace = true
 kyubi-matrix.workspace = true
 # Pictures resized to the device pixels they cover, and modules'

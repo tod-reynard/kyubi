@@ -34,10 +34,15 @@ use crate::device_px::preview_size;
 use crate::live_region::{self, LiveRegion};
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, row_height, scaled, shape::Depth as _,
+    spaced,
+};
 
 /// A row's height.
-const ROW: f32 = 28.;
+fn high() -> f32 {
+    row_height(28., 20.)
+}
 /// How many rows are in view at most. The half row shows that there is more.
 const IN_VIEW: f32 = 13.5;
 /// How far each step of the tree is moved in.
@@ -158,10 +163,10 @@ impl Workspace {
             .gap(scaled(6.))
             .p(scaled(9.))
             .bg(t.overlay)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .shadow_lg()
+            .floats()
             .occlude()
     }
 
@@ -187,7 +192,7 @@ impl Workspace {
             }),
         )
         .track_scroll(&flow.scroll)
-        .h(scaled(ROW * in_view))
+        .h(scaled(high() * in_view))
         .min_h_0();
         let empty = (count == 0).then(|| {
             let text = if flow.reads() {
@@ -200,7 +205,7 @@ impl Workspace {
                 .role(Role::Status)
                 .aria_label(text)
                 .px(scaled(9.))
-                .py(scaled(5.))
+                .py(spaced(5.))
                 .text_color(t.text_muted)
                 .child(text)
         });
@@ -274,7 +279,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(9.))
-                .border_b_1()
+                .border_b(OUTLINE)
                 .border_color(t.divider)
                 .child(icon(Icon::Search, 14.).text_color(t.text_muted))
                 .child(div().flex_1().child(Input::new(&flow.filter))),
@@ -338,7 +343,7 @@ impl Workspace {
                 )
                 .debug_selector(|| format!("broadcast-row-{row}"))
                 .w_full()
-                .h(scaled(ROW))
+                .h(scaled(high()))
                 .pl(scaled(6. + INDENT * depth(node.depth)))
                 // Clear of the scroll bar.
                 .pr(scaled(16.))
@@ -415,7 +420,7 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(label)
             .rounded(RADIUS_CONTROL)
-            .hover(|d| d.bg(t.divider))
+            .hover(|d| d.bg(t.selection))
             .pressable(
                 format!("kyubi.broadcast.row.{row}.fold"),
                 move |event, window, cx| {
@@ -438,8 +443,8 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
+            .rounded(RADIUS_SMALL)
+            .border(OUTLINE)
             .border_color(if muted {
                 t.divider
             } else if ticked {
@@ -517,8 +522,8 @@ impl Workspace {
             .flex_col()
             .gap(scaled(6.))
             .px(scaled(9.))
-            .pt(scaled(7.))
-            .border_t_1()
+            .pt(spaced(7.))
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .children(self.notes(notes))
             .child(
@@ -585,7 +590,7 @@ impl Workspace {
             .flex_none()
             // The whole height of the row, so that a press beside the box
             // does not open the room.
-            .size(scaled(ROW))
+            .size(scaled(28.))
             .flex()
             .items_center()
             .justify_center()
@@ -635,8 +640,8 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(6.))
                 .px(scaled(9.))
-                .pt(scaled(7.))
-                .border_t_1()
+                .pt(spaced(7.))
+                .border_t(OUTLINE)
                 .border_color(t.divider)
                 .child(
                     div()
@@ -843,7 +848,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .px(scaled(9.))
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .rounded(RADIUS_CONTROL)
                     .bg(t.surface)
                     .flex()
@@ -941,9 +946,10 @@ impl Workspace {
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(if strong { t.accent } else { t.divider })
             .bg(t.surface_raised)
             .hover(|d| d.border_color(t.border))

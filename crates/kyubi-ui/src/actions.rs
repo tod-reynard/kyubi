@@ -241,6 +241,33 @@ pub mod appearance {
         /// Which contrast.
         pub contrast: Contrast,
     }
+
+    /// Use a theme, one that comes with Kyubi or one of your own, by saving
+    /// `appearance.theme` in the settings file of the window's profile.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = appearance)]
+    pub struct SelectTheme {
+        /// The name of the theme's folder.
+        pub theme: String,
+    }
+
+    gpui::actions!(
+        appearance,
+        [
+            /// Use Kyubi's own theme, and take no colours from another.
+            UseKyubiTheme,
+            /// Remove the colours of your own from the settings of the window's profile.
+            RemoveOwnColours,
+            /// Open the folder your own themes are in, and make it if there is none.
+            OpenThemesFolder,
+            /// Read your own themes again.
+            ReloadThemes,
+            /// Use the fonts that the theme brings, now and whenever a theme has the same files.
+            UseThemeFonts,
+            /// Draw in Kyubi's own fonts in place of those that the theme brings.
+            KeepOwnFonts,
+        ]
+    );
 }
 
 /// The profiles' actions (D240): which one the window shows, and which are

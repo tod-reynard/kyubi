@@ -7681,6 +7681,92 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a name without a link, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the list of build scripts with the font cleaner, slip
+
+- **Check**: `cargo-deny check`, run in a cloud container before
+  landing.
+- **Change under test**: the cleaner of a theme's font files (D1005).
+- **What failed**: `fontsan` 0.8.0 and `wuff-capi` 0.2.0 have a build
+  script, and `deny.toml` did not allow them.
+- **Cause**: a dependency was added without running the program, which a
+  cloud container does not have by itself.
+- **Bug**: none.
+- **Follow-up**: both scripts were read and allowed. The first compiles
+  the C++ sources it ships, the second names the directory of its
+  headers.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the path of a theme's picture on Windows, slip
+
+- **Check**: `theme_picture::a_theme_names_only_its_own_pictures`, on
+  Windows through on-ci.yml before the landing.
+- **Change under test**: the pictures that a theme brings (D1004).
+- **What failed**: the test compared paths as text, and its own had `/`
+  where the program's had `\`.
+- **Cause**: the test joined several parts of a path as one string.
+- **Bug**: none in the program.
+- **Follow-up**: the test takes its paths apart and joins them again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a fuzz target behind the decoding process's font answer, slip
+
+- **Check**: `cargo check --bins` in `fuzz/`, as `check.yml` runs it
+  when a file that a target includes changed.
+- **Change under test**: the answer with a cleaned font (D1005).
+- **What failed**: `decoder_answer` read the answer's head as a struct,
+  which the change made an enum. Its seed `report` still held version 1
+  of the messages, so it no longer reached the permit.
+- **Cause**: `fuzz/` is a workspace of its own, which no check of the
+  root workspace builds.
+- **Bug**: none.
+- **Follow-up**: the target reads both answers and holds that neither
+  stands in for the other, with a seed for a font.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the sanctioned sites with the font cleaner, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, in
+  `check.yml` on the pushed branch.
+- **Change under test**: the cleaner of a theme's font files (D1005).
+- **What failed**: `kyubi_decoder::clean_font` and the tests of
+  `kyubi-fonts` call a refused function and were not on the list.
+- **Cause**: the sites were added without the list, and the tests run
+  before the push did not hold the inventory.
+- **Bug**: none.
+- **Follow-up**: both are listed, and docs/implementation/rust.md names
+  the cleaner. The test now runs beside the small checks.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the list of permitted system calls with the themes' folder, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, run
+  in a cloud container before landing.
+- **Change under test**: the first step of themes (D880 to D885).
+- **What failed**: the command that shows the folder of the user's
+  themes calls `App::open_with_system` under an `#[expect]`, which was
+  in `rust.md` and not in the test's list.
+- **Cause**: the list was not known to the author. The call opens a
+  local folder that Kyubi made and no address, so it cannot leave Tor.
+- **Bug**: none.
+- **Follow-up**: the site is listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the accessibility contract and the list of actions with the theme editor, slip
+
+- **Check**: the accessibility contract in the editor's view tests, and
+  `every_kyubi_action_is_documented_buildable_and_reachable`.
+- **Change under test**: the theme editor (D889).
+- **What failed**: while its field had the keys, nothing said which
+  value is being typed. The second slider of a colour could not be
+  reached by key with the `standard` preset, which takes no bare
+  letters, and two actions of the mouse named no keys that do the same.
+- **Cause**: slips. The view is new and had not landed.
+- **Bug**: none.
+- **Follow-up**: the field names its value and a live region says it,
+  `shift-down` and `shift-up` go through the sliders, and the two
+  actions are listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, all tests beside each other in a small container, environment
 
 - **Check**: the tests of `kyubi-matrix` and `kyubi-ui`, both at once,
@@ -7860,6 +7946,41 @@ Backfilled on 2026-12-19 (issue 2).
   pushed before the local test build had ended.
 - **Bug**: none.
 - **Follow-up**: fixed in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the second lockfile in a landing, slip
+
+- **Check**: `clippy (ubuntu-26.04)` of a landing run.
+- **Change under test**: the system's accent colour (D1001).
+- **What failed**: "cannot update the lock file tor/Cargo.lock because
+  --locked was passed".
+- **Cause**: `kyubi-platform` took a feature of `objc2-app-kit` for
+  macOS, which adds a crate to that one's dependencies. The `tor/`
+  workspace uses `kyubi-platform` too and has a lockfile of its own. So
+  has `fuzz/`, which lacked the `roxmltree` of `kyubi-settings`; another
+  session saw that before a run did.
+- **Bug**: none.
+- **Follow-up**: fixed in this entry's commit. `cargo metadata --locked`
+  beside every `Cargo.lock` takes seconds and shows it before a landing.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the random walk on the theme editor's frame, slip
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` in a
+  cloud container, on the branch merged with master.
+- **Change under test**: the theme editor (D889).
+- **What failed**: "border(s) painted over a fill that overhangs their
+  element", after a move of the pointer and `theme_editor::PointAt`.
+- **Cause**: the check takes a border around a thing for that thing's
+  own, which GPUI paints after what the thing holds. The frame lies over
+  a thing of the same bounds, also over the whole window, where
+  `paint::overlay_mark` does not help. The name on the frame can be
+  wider than it, and at the window's right edge it was cut off.
+- **Bug**: the name that is cut off, in this entry's own change before
+  it landed.
+- **Follow-up**: the frame is four bars, the name carries the mark and
+  stands in the corner nearer the middle of the window, and the
+  pointing's own test asks for the paint order.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, `an_unused_account_pauses_by_itself` missed the last second, wrong check

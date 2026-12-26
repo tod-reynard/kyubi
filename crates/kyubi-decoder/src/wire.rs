@@ -6,17 +6,18 @@
 //!
 //! The process says what it is and what it could still reach ([`Hello`]),
 //! once. After that kyubi sends a [`Question`] and the file's bytes, and the
-//! process sends a [`Head`] and, for a picture, its pixels, and ends.
+//! process sends a [`Head`] and what that announces, the pixels of a picture
+//! or the bytes of a cleaned font, and ends.
 //! `kyubi_core::decoding::PROTOCOL` counts the versions.
 //!
 //! What kyubi reads here a hostile process wrote. It reads fixed sizes, and
-//! no pixels before the core has said how many may follow.
+//! nothing more before the core has said how much may follow.
 
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
 use image::RgbaImage;
-use kyubi_core::decoding::{Bound, PROTOCOL, ProcessReport, Request};
+use kyubi_core::decoding::{Bound, MOST_CLEAN_BYTES, PROTOCOL, ProcessReport, Request};
 use kyubi_platform::Reach;
 
 /// What a picture is wanted for: which limits it is decoded under, and which
@@ -71,6 +72,54 @@ impl Kind {
         }
     }
 }
+
+/// What a file is handed over for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    /// The picture in it, bound by a side.
+    Picture(Kind, u32),
+    /// The font of a theme in it, cleaned and called
+    /// `kyubi_fonts::family` of this number (D1005).
+    Font(u32),
+}
+
+impl Wanted {
+    /// The core's bound for the answer.
+    #[must_use]
+    pub const fn bound(self) -> Bound {
+        match self {
+            Self::Picture(kind, side) => kind.bound(side),
+            Self::Font(_) => Bound::File(MOST_CLEAN_BYTES),
+        }
+    }
+
+    /// How long it may take, from being handed over to the last byte of the
+    /// answer. The largest fonts, with 65,535 glyphs, take about a second.
+    #[must_use]
+    pub const fn limit(self) -> Duration {
+        match self {
+            Self::Picture(kind, _) => kind.limit(),
+            Self::Font(_) => Duration::from_secs(8),
+        }
+    }
+
+    const fn to_parts(self) -> (u8, u32) {
+        match self {
+            Self::Picture(kind, side) => (kind.to_byte(), side),
+            Self::Font(number) => (FONT, number),
+        }
+    }
+
+    fn of_parts(byte: u8, number: u32) -> Option<Self> {
+        if byte == FONT {
+            return Some(Self::Font(number));
+        }
+        Kind::of_byte(byte).map(|kind| Self::Picture(kind, number))
+    }
+}
+
+/// The byte that asks for a font, beside those of [`Kind`].
+const FONT: u8 = 4;
 
 /// The process's first message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,10 +196,8 @@ impl Hello {
 /// What is sent before a file's bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Question {
-    /// What the picture is for.
-    pub kind: Kind,
-    /// The side it is bound by.
-    pub side: u32,
+    /// What kyubi wants of the file.
+    pub wanted: Wanted,
     /// How many bytes follow.
     pub bytes: u64,
 }
@@ -163,8 +210,9 @@ impl Question {
     /// When the pipe is closed.
     pub fn write(self, out: &mut impl Write) -> io::Result<()> {
         let mut head = Vec::with_capacity(13);
-        head.push(self.kind.to_byte());
-        head.extend_from_slice(&self.side.to_le_bytes());
+        let (kind, number) = self.wanted.to_parts();
+        head.push(kind);
+        head.extend_from_slice(&number.to_le_bytes());
         head.extend_from_slice(&self.bytes.to_le_bytes());
         out.write_all(&head)
     }
@@ -176,9 +224,9 @@ impl Question {
     /// When the pipe ends first, or the kind is none.
     pub fn read(from: &mut impl Read) -> io::Result<Self> {
         let [kind] = array(from)?;
+        let number = u32::from_le_bytes(array(from)?);
         Ok(Self {
-            kind: Kind::of_byte(kind).ok_or(io::ErrorKind::InvalidData)?,
-            side: u32::from_le_bytes(array(from)?),
+            wanted: Wanted::of_parts(kind, number).ok_or(io::ErrorKind::InvalidData)?,
             bytes: u64::from_le_bytes(array(from)?),
         })
     }
@@ -186,15 +234,21 @@ impl Question {
 
 /// The status byte of a picture.
 const PICTURE: u8 = 0;
-/// The status byte of a file that is no picture kyubi shows.
+/// The status byte of a file that is no picture kyubi shows, or no font it
+/// can clean.
 const REFUSED: u8 = 1;
+/// The status byte of a cleaned font.
+const FILE: u8 = 2;
 
-/// The start of the answer: the size of the picture whose pixels follow, or
-/// none for a file that was refused.
+/// The start of the answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Head {
-    /// The picture's width and height.
-    pub size: Option<(u32, u32)>,
+pub enum Head {
+    /// The pixels of a picture of this width and height follow.
+    Picture(u32, u32),
+    /// A file of so many bytes follows.
+    File(u64),
+    /// Nothing follows: the file was refused.
+    Refused,
 }
 
 impl Head {
@@ -204,14 +258,14 @@ impl Head {
     ///
     /// When the pipe is closed.
     pub fn write(self, out: &mut impl Write) -> io::Result<()> {
-        let (status, (width, height)) = match self.size {
-            Some(size) => (PICTURE, size),
-            None => (REFUSED, (0, 0)),
+        let (status, size) = match self {
+            Self::Picture(width, height) => (PICTURE, u64::from(width) | u64::from(height) << 32),
+            Self::File(length) => (FILE, length),
+            Self::Refused => (REFUSED, 0),
         };
         let mut head = Vec::with_capacity(9);
         head.push(status);
-        head.extend_from_slice(&width.to_le_bytes());
-        head.extend_from_slice(&height.to_le_bytes());
+        head.extend_from_slice(&size.to_le_bytes());
         out.write_all(&head)
     }
 
@@ -219,20 +273,18 @@ impl Head {
     ///
     /// # Errors
     ///
-    /// When the pipe ends first, or the answer is neither a picture nor a
-    /// refusal.
+    /// When the pipe ends first, or the answer is neither a picture, a file
+    /// nor a refusal.
     pub fn read(from: &mut impl Read) -> io::Result<Self> {
         let [status] = array(from)?;
-        let size = (
-            u32::from_le_bytes(array(from)?),
-            u32::from_le_bytes(array(from)?),
-        );
-        let size = match (status, size) {
-            (PICTURE, size) => Some(size),
-            (REFUSED, (0, 0)) => None,
-            _ => return Err(io::ErrorKind::InvalidData.into()),
-        };
-        Ok(Self { size })
+        let low = u32::from_le_bytes(array(from)?);
+        let high = u32::from_le_bytes(array(from)?);
+        match (status, low, high) {
+            (PICTURE, width, height) => Ok(Self::Picture(width, height)),
+            (FILE, low, high) => Ok(Self::File(u64::from(low) | u64::from(high) << 32)),
+            (REFUSED, 0, 0) => Ok(Self::Refused),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
     }
 }
 
@@ -252,16 +304,40 @@ pub fn read_pixels(
     let bytes = request
         .answer_bytes(width, height)
         .ok_or(io::ErrorKind::InvalidData)?;
-    let len = usize::try_from(bytes).map_err(|_too_long| io::ErrorKind::OutOfMemory)?;
-    let mut pixels = Vec::new();
-    pixels
+    RgbaImage::from_raw(width, height, read_exactly(from, bytes)?)
+        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
+/// Reads a file of `length` bytes, if that length may answer `request`.
+/// Makes no room for it before the core has agreed. It says nothing of what
+/// the bytes are.
+///
+/// # Errors
+///
+/// As for [`read_pixels`].
+pub fn read_file(from: &mut impl Read, request: &Request, length: u64) -> io::Result<Vec<u8>> {
+    if !request.file_fits(length) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    read_exactly(from, length)
+}
+
+/// Reads `length` bytes, which the caller has judged.
+///
+/// # Errors
+///
+/// When there is no memory for them, or the pipe ends before the last one.
+pub fn read_exactly(from: &mut impl Read, length: u64) -> io::Result<Vec<u8>> {
+    let len = usize::try_from(length).map_err(|_too_long| io::ErrorKind::OutOfMemory)?;
+    let mut bytes = Vec::new();
+    bytes
         .try_reserve_exact(len)
         .map_err(|_none| io::ErrorKind::OutOfMemory)?;
-    from.take(bytes).read_to_end(&mut pixels)?;
-    if pixels.len() != len {
+    from.take(length).read_to_end(&mut bytes)?;
+    if bytes.len() != len {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    RgbaImage::from_raw(width, height, pixels).ok_or_else(|| io::ErrorKind::InvalidData.into())
+    Ok(bytes)
 }
 
 fn array<const N: usize>(from: &mut impl Read) -> io::Result<[u8; N]> {
@@ -275,16 +351,17 @@ mod tests {
     use kyubi_core::decoding::{ProcessReport, Starts, started};
     use kyubi_platform::Reach;
 
-    use super::{Head, Hello, Kind, Question};
+    use super::{Head, Hello, Kind, Question, Wanted};
 
     type Says = fn(&ProcessReport) -> bool;
 
     #[test]
     fn a_question_and_an_answer_are_read_as_they_were_written() {
-        for kind in [Kind::Avatar, Kind::Thumbnail, Kind::Preview] {
+        let pictures =
+            [Kind::Avatar, Kind::Thumbnail, Kind::Preview].map(|kind| Wanted::Picture(kind, 640));
+        for wanted in pictures.into_iter().chain([Wanted::Font(640)]) {
             let question = Question {
-                kind,
-                side: 640,
+                wanted,
                 bytes: 1 << 33,
             };
             let mut sent = Vec::new();
@@ -292,8 +369,7 @@ mod tests {
             assert_eq!(Question::read(&mut &*sent).expect("whole"), question);
             Question::read(&mut &sent[..sent.len() - 1]).expect_err("cut short");
         }
-        for size in [Some((3, 4)), None] {
-            let head = Head { size };
+        for head in [Head::Picture(3, 4), Head::File(1 << 33), Head::Refused] {
             let mut sent = Vec::new();
             head.write(&mut sent).expect("a Vec takes it");
             assert_eq!(Head::read(&mut &*sent).expect("whole"), head);
@@ -301,16 +377,14 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_that_is_neither_picture_nor_refusal_is_none() {
+    fn an_answer_of_no_known_sort_is_none() {
         let mut sent = Vec::new();
-        Head { size: None }
-            .write(&mut sent)
-            .expect("a Vec takes it");
+        Head::Refused.write(&mut sent).expect("a Vec takes it");
         let mut other = sent.clone();
-        other[0] = 2;
+        other[0] = 3;
         Head::read(&mut &*other).expect_err("no such answer");
         sent[1] = 1;
-        Head::read(&mut &*sent).expect_err("a refusal has no size");
+        Head::read(&mut &*sent).expect_err("nothing follows a refusal");
     }
 
     /// Each thing a process can reach reaches the core as itself, and what

@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: mvllow
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: MIT AND GPL-3.0-or-later
+
+# Rosé Pine and Rosé Pine Dawn, https://github.com/rose-pine/palette, MIT
+# (LICENSES/MIT.txt).
+# Every colour is the original's where that has the contrast Kyubi asks for,
+# and otherwise the same hue, lighter or darker.
+# Its high-contrast schemes are made by Kyubi from these two.
+
+name = "Rosé Pine"
+description = "Muted pine, faded rose and a little gold."
+author = "mvllow, for Kyubi by its contributors"
+licence = "MIT AND GPL-3.0-or-later"
+
+[light]
+background = "#f2e9e1"
+surface = "#faf4ed"
+surface_raised = "#fffaf3"
+overlay = "#fffaf3"
+border = "#88828d"
+divider = "#e2dcdb"
+text = "#443e64"
+text_muted = "#5c5875"
+text_disabled = "#9b96a5"
+link = "#20627c"
+code_background = "#f4ece5"
+accent = "#c06d6a"
+on_accent = "#130b0b"
+focus_ring = "#c06d6a"
+selection = "#d4dbda"
+hover = "#f0eae6"
+danger = "#90425a"
+warning = "#815104"
+success = "#23636e"
+mention_highlight = "#f7e6cf"
+unread_badge = "#eae4e1"
+highlight_badge = "#c06d6a"
+own_message = "#f4eee9"
+spoiler = "#d9d4d6"
+hint_label_background = "#443e64"
+hint_label_text = "#faf4ed"
+identity = [
+  "#8b3e56",
+  "#8d3f3e",
+  "#7c4d02",
+  "#1e5f6a",
+  "#1b5e78",
+  "#634e7a",
+  "#505c2c",
+  "#883c6b",
+]
+
+[dark]
+background = "#191724"
+surface = "#1f1d2e"
+surface_raised = "#26233a"
+overlay = "#26233a"
+border = "#716f82"
+divider = "#383648"
+text = "#e0def4"
+text_muted = "#ada9c8"
+text_disabled = "#74718a"
+link = "#9ccfd8"
+code_background = "#1b1927"
+accent = "#ebbcba"
+on_accent = "#181313"
+focus_ring = "#ebbcba"
+selection = "#363d4d"
+hover = "#2b293a"
+danger = "#ff87a7"
+warning = "#f6c177"
+success = "#9ccfd8"
+mention_highlight = "#41373a"
+unread_badge = "#323042"
+highlight_badge = "#ebbcba"
+own_message = "#262435"
+spoiler = "#464456"
+hint_label_background = "#e0def4"
+hint_label_text = "#1f1d2e"
+identity = [
+  "#fe91ad",
+  "#ebbcba",
+  "#f6c177",
+  "#9ccfd8",
+  "#79bbd8",
+  "#c4a7e7",
+  "#a8c090",
+  "#e29ccb",
+]

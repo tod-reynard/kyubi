@@ -1,0 +1,184 @@
+# SPDX-FileCopyrightText: 2016-present Sven Greb
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: MIT AND GPL-3.0-or-later
+
+# Nord by Sven Greb, https://github.com/nordtheme/nord, MIT
+# (LICENSES/MIT.txt).
+# The palette is Nord's own. A scheme names a colour of it where that has the
+# contrast Kyubi asks for, and otherwise has the same hue, lighter or darker.
+# The high-contrast schemes are Kyubi's, made from the same palette.
+
+name = "Nord"
+description = "Arctic, north-bluish colours."
+author = "Sven Greb, for Kyubi by its contributors"
+licence = "MIT AND GPL-3.0-or-later"
+
+[palette]
+nord0 = "#2e3440"
+nord1 = "#3b4252"
+nord2 = "#434c5e"
+nord3 = "#4c566a"
+nord4 = "#d8dee9"
+nord5 = "#e5e9f0"
+nord6 = "#eceff4"
+nord7 = "#8fbcbb"
+nord8 = "#88c0d0"
+nord9 = "#81a1c1"
+nord10 = "#5e81ac"
+nord11 = "#bf616a"
+nord12 = "#d08770"
+nord13 = "#ebcb8b"
+nord14 = "#a3be8c"
+nord15 = "#b48ead"
+
+[light]
+background = "nord5"
+surface = "nord6"
+surface_raised = "#f8fafc"
+overlay = "#f8fafc"
+border = "nord3"
+divider = "#d5d9de"
+text = "nord0"
+text_muted = "nord3"
+text_disabled = "#8892a4"
+link = "#486b94"
+code_background = "nord5"
+accent = "nord10"
+on_accent = "#000000"
+focus_ring = "#486b94"
+selection = "#deecf3"
+hover = "#e6e9ee"
+danger = "#a64b55"
+warning = "#816424"
+success = "#577041"
+mention_highlight = "#ece9e3"
+unread_badge = "#e6e9ef"
+highlight_badge = "nord10"
+own_message = "#e6e9ef"
+spoiler = "#ced1d7"
+hint_label_background = "nord0"
+hint_label_text = "#ffffff"
+identity = [
+  "#a64b55",
+  "#9a5641",
+  "#816424",
+  "#577041",
+  "#457070",
+  "#3a707f",
+  "#4d6b89",
+  "#815d7a",
+]
+
+[dark]
+background = "#252a33"
+surface = "nord0"
+surface_raised = "#363c4b"
+overlay = "nord1"
+border = "#838ea4"
+divider = "#454a56"
+text = "nord6"
+text_muted = "nord4"
+text_disabled = "#737e93"
+link = "nord8"
+code_background = "#252a33"
+accent = "nord8"
+on_accent = "#252a33"
+focus_ring = "nord8"
+selection = "#374252"
+hover = "#393f4b"
+danger = "#f6929a"
+warning = "nord13"
+success = "nord14"
+mention_highlight = "#414141"
+unread_badge = "#3c424d"
+highlight_badge = "nord8"
+own_message = "#343a45"
+spoiler = "#3c424d"
+hint_label_background = "nord6"
+hint_label_text = "#252a33"
+identity = [
+  "#f6929a",
+  "#e79c84",
+  "nord13",
+  "nord14",
+  "nord7",
+  "nord8",
+  "#91b2d2",
+  "#caa3c3",
+]
+
+[light_high_contrast]
+background = "#f8f9fb"
+surface = "#ffffff"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "nord3"
+divider = "#d1d2d5"
+text = "#2d333f"
+text_muted = "#434d61"
+text_disabled = "#6a7384"
+link = "#36577f"
+code_background = "#f8f9fb"
+accent = "#36577f"
+on_accent = "#ffffff"
+focus_ring = "#51749e"
+selection = "#f0fbff"
+hover = "#f9fafb"
+danger = "#903742"
+warning = "#6d5109"
+success = "#455c2f"
+mention_highlight = "#fef9ee"
+unread_badge = "#f9fafb"
+highlight_badge = "#36577f"
+own_message = "#f9f9f9"
+spoiler = "#dedfe0"
+hint_label_background = "nord0"
+hint_label_text = "#ffffff"
+identity = [
+  "#903742",
+  "#84422d",
+  "#6d5109",
+  "#455c2f",
+  "#325c5c",
+  "#245c6a",
+  "#3a5874",
+  "#6c4a67",
+]
+
+[dark_high_contrast]
+background = "#111317"
+surface = "#15171d"
+surface_raised = "#181b22"
+overlay = "#1b1e25"
+border = "#7b869c"
+divider = "#44474c"
+text = "nord6"
+text_muted = "nord4"
+text_disabled = "#7b869c"
+link = "nord8"
+code_background = "#111317"
+accent = "nord8"
+on_accent = "#111317"
+focus_ring = "nord8"
+selection = "#171e29"
+hover = "#1b1d23"
+danger = "#f08d95"
+warning = "nord13"
+success = "nord14"
+mention_highlight = "#201d18"
+unread_badge = "#1b1e23"
+highlight_badge = "nord8"
+own_message = "#1b1d23"
+spoiler = "#373a3f"
+hint_label_background = "nord6"
+hint_label_text = "#111317"
+identity = [
+  "#f08d95",
+  "#e1967f",
+  "nord13",
+  "nord14",
+  "nord7",
+  "nord8",
+  "#8baccc",
+  "#c39dbc",
+]

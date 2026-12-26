@@ -111,6 +111,7 @@ account.room_mark_failed warn reason:string
 config.schemas_not_written warn 
 config.files_not_watched warn 
 ui.fonts_not_loaded warn count:number
+ui.backdrop_refused warn 
 account.avatar debug outcome:string
 decoder.started debug took_ms:number
 decoder.start_failed error failures:number,reason:string

@@ -69,7 +69,7 @@ use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
 use crate::scroll::list_scroll_bar;
 use crate::snapshot::{FoundSnap, ModelSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const SEARCH_VIEW: &str = "search";
@@ -1513,7 +1513,7 @@ impl Workspace {
             .cursor_pointer()
             .w_full()
             .px(scaled(6.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .flex()
             .flex_row()
             .gap(scaled(8.))
@@ -1663,7 +1663,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.background)
             .text_size(scaled(12.5))
@@ -1693,7 +1693,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .p(scaled(8.))
-                    .pb(scaled(4.))
+                    .pb(spaced(4.))
                     .flex()
                     .flex_col()
                     .gap(scaled(6.))
@@ -1708,7 +1708,7 @@ impl Workspace {
                     .accessibility_id(format!("{id}.state"))
                     .flex_none()
                     .px(scaled(12.))
-                    .pb(scaled(6.))
+                    .pb(spaced(6.))
                     .text_size(scaled(11.5))
                     .text_color(t.text_muted)
                     .child(status),
@@ -1835,7 +1835,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(12.))
             .text_color(if press { t.text } else { t.text_muted })

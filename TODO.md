@@ -577,7 +577,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
       `appearance.emoji` switches the emoji face; icons have one set,
       whose thickness `appearance.icon_stroke` sets
-      ([D600](docs/architecture.md#decision-records)).
+      ([D600](docs/architecture.md#decision-records)). Since 2026-12-26
+      a theme can bring icons of its own (D887), so a second set could
+      be a bundled theme.
       [The research](docs/research/2026-12-21-emoji-and-icon-sets.md)
       names the sets with a free licence, Phosphor (six weights) and
       Tabler among them. Done when the owner has said whether kyubi gets
@@ -2672,14 +2674,6 @@ What M6 built is under Done. What is left of the rules in
       Done when a module's renderer draws an edited custom event and a
       reaction row through them.
 
-- [ ] Theme contrast in the user theme loader (BC-1 to BC-5,
-      [verification.md §37](docs/verification.md#37-theme-contrast)).
-      The check is proved and run over the four built-in themes; there
-      is no loader of a user's theme yet. Done when that loader asks
-      `contrast_findings` and shows its findings as diagnostics while it
-      still loads the theme. [Q177](docs/open-questions.md#for-the-user)
-      may change the pairs.
-
 - [ ] The keymap's conflict findings (KT-12 to KT-18,
       [verification.md §15](docs/verification.md#15-keyboard-tools)):
       proved, with no caller. Left is the checker of
@@ -3475,7 +3469,7 @@ What M6 built is under Done. What is left of the rules in
       was updated and should be started again. Done when a view test
       sees that with a stand-in of another version.
 
-- [ ] The tests of the decoding process's decisions (DC-1 to DC-10,
+- [ ] The tests of the decoding process's decisions (DC-1 to DC-13,
       component 153;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
@@ -3486,8 +3480,9 @@ What M6 built is under Done. What is left of the rules in
       What they cover is in the row "The decoding process": each
       decision over every input or at its edges, and that every size
       `kyubi-media` makes for the sides kyubi asks for is a size the
-      core accepts. Done when they fail on bodies that refuse everything
-      and pass on the proved ones.
+      core accepts; since 2026-12-26 also the files it may answer with
+      (DC-11 to DC-13). Done when they fail on bodies that refuse
+      everything and pass on the proved ones.
 
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
@@ -3537,14 +3532,11 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The property test of the theme lookup, component 156 (TV-1 to
       TV-10;
       [verification.md §156](docs/verification.md#156-theme-lookup),
-      [D881, D883, D885](docs/architecture.md#decision-records)), its
-      proof and its independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). The specification
-      is frozen since 2026-12-25 with stubs for bodies, and was audited
-      (D89) and amended the same day: `part_order` finds Kyubi's own
-      theme by its id, and `mark_colour` gives a security mark's colour
-      (TV-10). The proof comes first. Left then: the test that the row
-      "Theme lookup" of
+      [D881, D883, D885](docs/architecture.md#decision-records)), and
+      its independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      verified since 2026-12-25 (ledger entry "Theme lookup, verified").
+      Left: the test that the row "Theme lookup" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, in `kyubi-ui`, by neither Verus role and by somebody
       who has not read the specification functions (D77), and the
@@ -3554,9 +3546,39 @@ What M6 built is under Done. What is left of the rules in
       no theme of the user's own called `kyubi` changes the colour of a
       security mark (D885). A grey on one grey never takes as many steps
       towards white as towards black, so the test of a tie needs colours
-      that are not grey. Done when the test fails on the frozen stubs
-      and passes on the proved bodies, and each surviving mutant is
-      fixed or explained.
+      that are not grey. Done when the test fails on the stubs of
+      `36ed1b37` and passes on the proved bodies, and each surviving
+      mutant is fixed or explained.
+
+- [ ] The property test of see-through surfaces, component 171 (TW-1 to
+      TW-11;
+      [verification.md §171](docs/verification.md#171-see-through-surfaces),
+      [D883, D884, D1000, D1004](docs/architecture.md#decision-records)),
+      and its independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      verified since 2026-12-26, for a ground over anything and over
+      known shades. Left: the test that the row "See-through surfaces"
+      of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions (D77), and the mutants its ledger
+      entries plan. Done when the test fails on the stubs of `d484f439`
+      and `a92921d7` and passes on the proved bodies, and each surviving
+      mutant is fixed or explained.
+
+- [ ] The property test of the fonts a theme brings, component 173 (FT-1
+      to FT-6;
+      [verification.md §173](docs/verification.md#173-fonts-a-theme-brings),
+      [D1006](docs/architecture.md#decision-records)). The component is
+      verified since 2026-12-26. Left: the test that its row of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, in `kyubi-ui`, by neither Verus role and by somebody
+      who has not read the specification functions (D77): every answer
+      against every state of the cleaning, which font is meant for every
+      combination, files of random sizes against a sum that cannot
+      overflow, and random runs of yes, no and an answer taken back.
+      Done when it fails on the stubs of the frozen spec and passes on
+      the proved bodies.
 
 - [ ] The property test of strengthened colour schemes, component 172
       (HC-1 to HC-7;
@@ -5523,16 +5545,32 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and a11y tests pin `en`.
 
 - [ ] Themes ([plan](docs/plans/runtime-theming.md),
-      [D880 to D884](docs/architecture.md#decision-records)). *Problem:*
-      Kyubi has one look, its four colour schemes are constants, and
-      corners, spacing and fonts are too. *Intended outcome:* theme
-      directories with colours, shape, fonts, icons and a window
-      material, the user's own values over them, parts of several themes
-      combined, a theme editor, and the bundled themes the plan lists.
-      *Done when:* the five steps of the plan have landed: colours;
-      shape, fonts and icons; the editor; see-through windows, accent
-      colour, grain and images; the remaining themes and high-contrast
-      schemes made from the others.
+      [D880 to D889, D1000 to D1003](docs/architecture.md#decision-records)).
+      *Problem:* Kyubi has one look, its four colour schemes are
+      constants, and corners, spacing and fonts are too.
+      *Intended outcome:* theme directories with colours, shape, fonts,
+      icons and a window material, the user's own values over them,
+      parts of several themes combined, a theme editor, and the bundled
+      themes the plan lists. *Done when:* the five steps of the plan
+      have landed: colours; shape, fonts and icons; the editor;
+      see-through windows, accent colour, grain and images; the
+      remaining themes and high-contrast schemes made from the others.
+      *Built 2026-12-25:* the first step, colours: theme folders, the
+      schema, the user's own colours, `appearance.theme`, the palette's
+      entries, and Catppuccin, Gruvbox, Nord and Solarized. Left of it:
+      `kyubi config check` reads the user's themes too; and names in a
+      user's high-contrast scheme fall back to `text` where its identity
+      colours have less than 7:1. *Built 2026-12-26:* shape, icons and
+      fonts by name (D886 to D888). Left of the second step: font files
+      that a theme brings, once the locked-down process (D850) is there
+      to clean them. *Built 2026-12-26:* the theme editor (D889). Left
+      of the third step: `.shows(..)` on more of what is drawn, so that
+      pointing finds every colour (links in messages, names of buttons,
+      the focus ring). *Built 2026-12-26:* see-through bars and
+      navigator, the system's accent colour and grain (D1000 to D1002).
+      Left of the fourth step: background images. *Built 2026-12-26:*
+      the other thirteen themes, and high-contrast schemes made from
+      ordinary ones (D1003).
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),
@@ -6436,6 +6474,16 @@ to a verified rule begins with the verus-specifier.
       "Background tasks and a run that is held, verified". The mutation
       pass and the owner's reading are an item of their own, under
       *Verified core*.
+
+- [x] Theme contrast in the user theme loader (BC-1 to BC-5,
+      [verification.md §37](docs/verification.md#37-theme-contrast)).
+      Done 2026-12-25 with the first step of themes (D880):
+      `kyubi_ui::theme::library` asks `contrast_findings` for each
+      scheme a user's theme sets, and choosing or reading that theme
+      names the first finding and the number of the others in the status
+      bar; the theme loads all the same. Test: `theme::library_tests`,
+      the theme "fog". [Q177](docs/open-questions.md#for-the-user) may
+      change the pairs.
 
 - [x] Mock servers dropped in a fresh poll (2026-12-26). An async test
       that drops a `MatrixMockServer`, or the mock of one sync, when

@@ -34,7 +34,7 @@ use super::media::file_of;
 use super::text_line::line;
 use crate::assets::MONO;
 use crate::syntax::{self, FILE_TIME, Syntax};
-use crate::theme::{Tokens, scaled};
+use crate::theme::{OUTLINE, Tokens, scaled, spaced};
 
 /// How many cards' lines a window keeps. Beyond it the ones drawn longest ago
 /// go, and are asked for again when they are drawn again, which the account's
@@ -309,8 +309,8 @@ fn draw_head(head: &Head, t: &Tokens) -> AnyElement {
     div()
         .w_full()
         .px(scaled(10.))
-        .py(scaled(7.))
-        .border_t_1()
+        .py(spaced(7.))
+        .border_t(OUTLINE)
         .border_color(t.divider)
         .bg(t.code_background)
         .flex()
@@ -321,7 +321,7 @@ fn draw_head(head: &Head, t: &Tokens) -> AnyElement {
         .children(rows)
         .children(left.map(|left| {
             div()
-                .pt(scaled(3.))
+                .pt(spaced(3.))
                 .text_color(t.text_muted)
                 .text_size(scaled(11.))
                 .child(left)

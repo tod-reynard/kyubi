@@ -46,7 +46,7 @@ use super::tasks::{About, What};
 use super::texts::claims_text;
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
 
 /// The widest a file's card is drawn, in design pixels.
 const CARD: f32 = 360.;
@@ -518,7 +518,7 @@ impl Workspace {
             .w(scaled(if text.is_some() { TEXT_CARD } else { CARD }))
             .max_w_full()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.surface_raised)
             .overflow_hidden();
@@ -549,7 +549,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(10.))
             .px(scaled(10.))
-            .py(scaled(7.))
+            .py(spaced(7.))
             .child(icon(Icon::File, 20.).text_color(t.text_muted))
             .child(
                 div()
@@ -615,7 +615,7 @@ impl Workspace {
             .flex_none()
             .cursor_pointer()
             .p(scaled(5.))
-            .rounded(scaled(3.))
+            .rounded(RADIUS_SMALL)
             .text_color(t.text_muted)
             .hover(move |d| d.bg(hover.0).text_color(hover.1))
             .child(icon(which, 16.).text_color(t.text_muted))

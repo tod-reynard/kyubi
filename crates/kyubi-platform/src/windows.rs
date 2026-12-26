@@ -167,6 +167,88 @@ pub(crate) fn high_contrast() -> Option<bool> {
     Some(answer.dwFlags.contains(HCF_HIGHCONTRASTON))
 }
 
+/// The transparency setting, the effects this build can draw and the accent
+/// colour. A setting that cannot be read counts as off.
+pub(crate) fn window_looks() -> crate::WindowLooks {
+    use windows::UI::ViewManagement::{UIColorType, UISettings};
+
+    let build = build_number().unwrap_or(0);
+    let settings = UISettings::new();
+    let settings = settings.as_ref().ok();
+    let transparency = settings.and_then(|s| s.AdvancedEffectsEnabled().ok());
+    let accent = settings.and_then(|s| s.GetColorValue(UIColorType::Accent).ok());
+    crate::WindowLooks {
+        transparency: Some(transparency.unwrap_or(false)),
+        wallpaper: build >= 22621,
+        blur: build >= 17763,
+        accent: accent.map(|c| [c.R, c.G, c.B]),
+    }
+}
+
+/// Whether this build of Windows has `DWMWA_SYSTEMBACKDROP_TYPE`.
+pub(crate) fn draws_behind() -> bool {
+    build_number().is_some_and(|build| build >= 22621)
+}
+
+/// More pixels than a window is high.
+const TALL: i32 = 20_000;
+
+/// Sets what the window manager draws behind a window, and extends the
+/// window's frame under all of it: Windows draws a backdrop only where the
+/// frame is, and GPUI 0.3.0 doesn't extend it (B915). It is extended from
+/// below, since a frame that reaches in from above, or from every side at
+/// once, has Windows' own buttons on it (B916).
+#[expect(unsafe_code, reason = "Win32 window backdrop (D35, D1001)")]
+pub(crate) fn draw_behind(window: isize, what: crate::Backdrop, dark: bool) -> io::Result<()> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmExtendFrameIntoClientArea,
+        DwmSetWindowAttribute,
+    };
+    use windows::Win32::UI::Controls::MARGINS;
+
+    if !draws_behind() {
+        return Ok(());
+    }
+    let window = HWND(std::ptr::without_provenance_mut(window.cast_unsigned()));
+    let (kind, height) = match what {
+        crate::Backdrop::Nothing => (DWMSBT_NONE, 0),
+        crate::Backdrop::Wallpaper => (DWMSBT_MAINWINDOW, TALL),
+        crate::Backdrop::Blur => (DWMSBT_TRANSIENTWINDOW, TALL),
+    };
+    let margins = MARGINS {
+        cyBottomHeight: height,
+        ..Default::default()
+    };
+    let set = |name: DWMWINDOWATTRIBUTE, value: i32| {
+        // SAFETY: both attributes used here are four bytes wide, read during
+        // the call from `value`. The call checks the handle.
+        unsafe { DwmSetWindowAttribute(window, name, (&raw const value).cast(), 4) }
+    };
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(dark))?;
+    set(DWMWA_SYSTEMBACKDROP_TYPE, kind.0)?;
+    // SAFETY: `margins` is read during the call, which checks the handle.
+    unsafe { DwmExtendFrameIntoClientArea(window, &raw const margins) }?;
+    Ok(())
+}
+
+/// The build of Windows, such as 22621.
+#[expect(unsafe_code, reason = "the system's version (D35, D1001)")]
+fn build_number() -> Option<u32> {
+    use windows::Wdk::System::SystemServices::RtlGetVersion;
+    use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+
+    let mut version = OSVERSIONINFOW {
+        dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>()).ok()?,
+        ..Default::default()
+    };
+    // SAFETY: `version` has its size set and is filled before the call
+    // returns.
+    unsafe { RtlGetVersion(&raw mut version) }.ok().ok()?;
+    Some(version.dwBuildNumber)
+}
+
 // --- SIDs --------------------------------------------------------------------
 
 /// A SID in an owned, suitably aligned buffer.

@@ -47,6 +47,12 @@ mod stack;
 mod systems;
 #[path = "../text.rs"]
 mod text;
+#[path = "../theme.rs"]
+mod theme;
+#[path = "../theme_font.rs"]
+mod theme_font;
+#[path = "../theme_picture.rs"]
+mod theme_picture;
 #[path = "../unread.rs"]
 mod unread;
 #[path = "../unread_any_value.rs"]

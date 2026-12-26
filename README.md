@@ -220,8 +220,7 @@ Work remaining for M6, M7 and beyond is tracked in [TODO.md](TODO.md)
 and [docs/open-questions.md](docs/open-questions.md). Notable gaps
 today:
 
-- Platform icons and mascot art, high-contrast themes, theme files, and
-  showing images in the timeline.
+- Platform icons and mascot art, and showing images in the timeline.
 - User keymap file loading, named/saved layouts, and palette entries for
   actions that take arguments.
 - Remaining accessibility click handlers, splitters, masked password
@@ -270,7 +269,7 @@ local/CI workflow and `just ctl-fetch`.
 
 | Path | What it is |
 |---|---|
-| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-decoder`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
+| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-decoder`, `kyubi-fonts`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
 | `tor/` | Separate Cargo workspace for `kyubi-tor` (`arti-client`) and `kyubi-socks` (Verus-verified SOCKS5 parser) |
 | `fuzz/` | Nightly `cargo-fuzz` targets |
 | `lint-canary/` | Standalone crate checking that disallowed-method lints reject unauthorized network/sleep calls |

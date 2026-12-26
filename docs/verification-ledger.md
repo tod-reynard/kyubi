@@ -66842,6 +66842,300 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-25, Theme lookup, not verified
+
+- **Component and properties**:
+  [156. Theme lookup](verification.md#156-theme-lookup), in
+  `kyubi-core::theme_lookup`, a new module and a new component.
+  Attempted: TV-1 to TV-9 (names, the chain, why it stops, the order for
+  a part, the merge, the mix, the contrast, making a colour readable,
+  totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are separate agents.
+- **Size**: one file, `theme_lookup.rs`: six types, four public
+  functions with stub bodies, 22 specification functions and nine lemmas
+  with empty bodies. Four lemmas about HS-7's table were added to
+  `rich_text.rs` with their proofs, and none of its contracts changed.
+- **Effort**: one session. The module type-checked on its first run, in
+  the container: 9 verified and 13 errors, the four stubs and the nine
+  lemmas, all expected; about three minutes a run. Clippy then refused
+  the names of `Contrast`'s variants, which were changed. The four
+  lemmas about HS-7's table in `rich_text.rs` verified on their first
+  run.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TV-1 `spec_is_named` and
+  `lemma_tk1_a_changed_copy_extends_the_bundled_one`; TV-2
+  `spec_is_chain` in the contract of `theme_chain`, and
+  `lemma_tk3_eight_and_no_more`; TV-3 the same two and
+  `lemma_tk3_circles`; TV-4 the clause of `part_order` that writes the
+  order in three pieces, the three clauses after it, and
+  `lemma_tk4_in_values`; TV-5 the last three clauses of `merge_layers`;
+  TV-6 `lemma_tk6_a_mix_is_the_nearest` and `lemma_tk6_mixes_in_values`;
+  TV-7 `lemma_tk7_as_the_theme_check_counts` and the greys of
+  `lemma_tk8_greys_in_values`; TV-8 the last four clauses of `readable`,
+  `lemma_tk8_greys_in_values` and `lemma_tk8_black_and_white_at_seven`;
+  TV-9 the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings (M), each applied to the specification function and
+  the body together, and slips in the body (S):
+  - TV-1. M: the bundled theme comes before the user's own (in
+    `spec_named`, `false` before `true`): `spec_is_named`. M: the user's
+    own `x` that extends `x` names itself (drop `!itself`): the lemma on
+    a changed copy. M: every theme skips the user's own when it extends
+    its own id, a bundled one too (drop `themes[place].own` from
+    `itself`): `spec_is_named`. S: the last entry with the id counts.
+  - TV-2. M: a chain has at most eight themes beside the one asked for
+    (`> MAX_CHAIN`): `chain.len() <= 8`. S: the last theme is left out.
+  - TV-3. M: the length is looked at before the circle:
+    `lemma_tk3_eight_and_no_more`. M: an id met again is a circle, so a
+    changed copy of a bundled theme is one: the lemma on a changed copy.
+    M: a chain that stopped early is thrown away: `spec_is_chain`. S: a
+    missing first theme gives `None` as the fault.
+  - TV-4. M: a theme counts where it comes last (`spec_first_times`
+    drops the earlier one): the clause in three pieces. M: the chosen
+    theme before the one the part is taken from: the same. M: Kyubi's
+    theme always stands last: the same, and `lemma_tk4_in_values`. S:
+    `chosen` and `from` change places in the answer. S: a `kyubi` past
+    the end is pushed all the same.
+  - TV-5. M: the last layer wins: the clause on a value. M: a row that
+    is too short ends the search: the clause on a layer that sets every
+    key. S: the answer has as many places as the first row.
+  - TV-6. M: a mix is rounded down (drop `+ 127`): both lemmas. M: steps
+    of 1/256 (256 for 255): `lemma_tk6_mixes_in_values`. S: the blue
+    channel is mixed from the green one.
+  - TV-7. M: 7:1 as 6:1 (60 for 70): the greys. M: the contrast without
+    the 0.05: `lemma_tk7_as_the_theme_check_counts`. S: 4.5:1 answers
+    for 7:1.
+  - TV-8. M: enough on one background and not on every one (`exists` in
+    `spec_reads_on`): `lemma_tk8_black_and_white_at_seven`. M: black on
+    a tie: the clause with `exists|steps|`. M: white is tried to the end
+    before black: the same clause. M: the search ends before 255 steps:
+    the clause on one background. S: the search starts at one step. S:
+    the search goes on from the last mix and not from the colour.
+- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
+  ("The property test of the theme lookup"), for neither Verus role
+  (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D880 to D883 and the
+  plan. A scratch model in Python, not committed, compared the two
+  statements of a chain over 6,000 random lists of up to five themes,
+  with a limit of two or three themes in place of eight: the link by
+  link statement allowed exactly one answer for each, and it was the
+  walk's. Another took the greys of `lemma_tk8_greys_in_values` from
+  HS-7's table. The caller is being written at the same time and was not
+  there to read; section 156 says what it is to do. The verus-auditor's
+  audit (D89) is due before the proof. Not reviewed by a person. The
+  component is not on the high-stakes list, though `readable` decides
+  how a security mark is drawn (Q1170).
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies and the lemmas, the prover's; and what
+  section 156 lists under "Not proved".
+- **Notes**: the task named the prefix `TF-`, which component 124 has
+  had since 2026-12-23; `TV-` was free.
+
+### 2026-12-25, Theme lookup amended after its audit, not verified
+
+- **Component and properties**:
+  [156. Theme lookup](verification.md#156-theme-lookup), in
+  `kyubi-core::theme_lookup`. The specification frozen in `339fdb84` was
+  changed before any proof of it began. TV-4 changed, TV-10 (the colour
+  of a security mark) is new, and the others stand as they were. Not
+  proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are separate agents.
+- **Size**: `theme_lookup.rs` only. `part_order` takes Kyubi's id for a
+  place in the list. New: one public function with a stub body, three
+  specification functions and three lemmas with empty bodies.
+- **Effort**: one session. The module type-checked on its first run: 9
+  verified and 17 errors, the five stubs and the twelve lemmas, all
+  expected.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **What changed and why**
+  ([D885](architecture.md#decision-records)):
+  - `part_order(.., kyubi: usize)` is `part_order(.., kyubi: &str)`. The
+    caller had to know which entry is Kyubi's bundled theme, and a
+    user's own theme of that name, given by mistake, would have been the
+    last one and need not set every value. The core now takes the first
+    bundled entry with the id. Nothing is weaker for it: the old clauses
+    hold with that entry's place for `kyubi`, and one is new, that a
+    theme of the user's own is in the order only where a chain has it.
+  - `mark_colour` is new, for `readable` can answer `None`, and what the
+    caller then draws, the theme's text colour, could hide a lock.
+- **Second statements**: TV-4 the clause of `part_order` in three
+  pieces, now over `spec_is_kyubis`, which says of the entry itself that
+  it is Kyubi's; the four clauses after it; `lemma_tk4_in_values`; and
+  `lemma_tk4_the_last_theme_is_the_bundled_one`, which also holds D885's
+  rule on a theme that extends Kyubi's. TV-10 the clauses of
+  `mark_colour` after the first, `lemma_tk10_white_or_black_can_be_read`
+  and `lemma_tk10_marks_in_values`. The rest as in the entry before.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Those of the entry before stand, but for TV-4's slip on a `kyubi`
+  past the end, which has no input any more. New, misreadings (M)
+  applied to the specification function and the body together, and slips
+  in the body (S):
+  - TV-4. M: the last theme is the one that the id names in the user's
+    settings, so the user's own first (in `spec_kyubi`,
+    `spec_named(themes, None, kyubi)` for `spec_first_of(..)`): the
+    clause over `spec_is_kyubis`, and
+    `lemma_tk4_the_last_theme_is_the_bundled_one`. M: with no bundled
+    one the user's own stands in for it (`spec_kyubi` falls back to
+    `spec_first_of(themes, kyubi, true, 0)`): the clause on
+    `!spec_has(..)`, the one on the user's own themes, and the lemma. M:
+    Kyubi's theme brings what it extends (`spec_chain` of its id): the
+    clause over `spec_is_kyubis`. S: the last bundled entry with the id
+    counts. S: nothing is added when the list's first entry is Kyubi's
+    (place 0 taken for "none").
+  - TV-10. M: a mark needs 3:1, as what is not text does (`Three` for
+    `FourAndAHalf` in `spec_mark_colour`): the clause on 4.5:1. M: high
+    contrast asks for no more than the rest (drop `strict`): the clause
+    on 7:1. M: where 7:1 is out of reach the mark is white or black,
+    whichever has more, as Q1170's (b) had it: the last clause, and
+    `#5a5a5a` on itself in `lemma_tk10_marks_in_values`. M: high
+    contrast goes for 7:1 only where the mark lacks 4.5:1: the clause on
+    7:1, and `#767676` on white in the same lemma. S: `high_contrast` is
+    read the wrong way round. S: the colours of the mark and of the
+    surface change places. S: where 7:1 is out of reach the colour is
+    answered unchanged.
+- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
+  ("The property test of the theme lookup") now covers `mark_colour`,
+  for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the `verus-auditor`, a subagent (`fable` at `high` by
+  its definition), on 2026-12-25, on `339fdb84`. Its report reached the
+  specifier through the agent that ran it. It found nothing that
+  contradicts the design, and two gaps, both of which the caller would
+  have had to close. (1) Which entry is Kyubi's own was the caller's to
+  say. Answer: the core finds it. (2) A security mark could be left
+  without a readable colour, Q1170, and no record gave its ratio.
+  Answer: `mark_colour`. D885 decides both. The amended specification
+  was not audited again when this was written. The specifier held it
+  against D880 to D885. A scratch model in Python, not committed, with
+  HS-7's table read from `rich_text.rs`, found white or black at 4.5:1
+  for every luminance between 0.174 and 0.185, outside of which one of
+  them plainly has it; found the two statements of a mark's colour to
+  agree on 40,000 random cases, a mark in the colour of its surface
+  among them; and gave the greys of `lemma_tk10_marks_in_values`. Not
+  reviewed by a person. The caller is being written at the same time and
+  was not there to read.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies and the lemmas, the prover's; and what
+  section 156 lists under "Not proved", first of all that the caller
+  takes a mark's colour from nowhere but the bundled theme.
+- **Notes**: Q1172 is new: a see-through surface has no one colour to
+  give to `mark_colour`.
+
+### 2026-12-25, Theme lookup, verified
+
+- **Component and properties**:
+  [156. Theme lookup](verification.md#156-theme-lookup), in
+  `kyubi-core::theme_lookup`, against the specification frozen in
+  `36ed1b37`. Attempted and proved: TV-1 to TV-10. Not proved: none. No
+  public signature, specification function, `ensures` or lemma statement
+  of the frozen text changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the two entries before.
+  - Bodies: a first text of the five functions and eight private
+    helpers, without contracts, by the session that builds the themes
+    (Claude Code harness, cloud container).
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of that
+    session, at a reasoning-effort setting of 8. No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: `theme_lookup.rs` has 1,714 lines without blank and comment
+  lines, counted by a script: 176 of exec bodies, 112 of invariants and
+  proof steps in them, 153 of signatures and contracts of exec
+  functions, 313 of specification functions, 516 of the lemmas'
+  statements, 407 of their proofs, and 37 of types and attributes. New
+  are nine private exec functions, five private specification functions
+  and 26 private lemmas. `rich_text.rs` gained one lemma, five values of
+  HS-7's table, and none of its contracts changed.
+
+- **Effort**: one session, with Verus in the cloud container and not on
+  CI, as the task asked. Ten runs of the module until every obligation
+  had gone through, of one to six minutes each. By cause:
+  1. 56 verified, 9 errors. The loop of `theme_chain` and `part_order`
+     ran out of their rlimit, with the whole of `spec_is_chain` in every
+     query; six lemmas needed the products of the mix and of the
+     contrast said with literals; `lemma_tk4_the_last_theme_..` needed
+     its lists written out.
+  2. 66 verified, 6 errors: `themes.len() <= usize::MAX` was not known
+     from the slice, the lemma on where a chain stops ran out of its
+     rlimit, and the worked greys lacked a step.
+  3. Refused: a `hide` after a `reveal`.
+  4. 69 verified, 4 errors: the same lemma; the witness for "Kyubi's
+     theme is among them"; and in both lemmas of greys that the mix with
+     white of as many steps cannot be read.
+  5. 75 verified, 1 error, the lemma on where a chain stops, split by
+     then from the links of the chain.
+  6. The next four runs left the same lemma, 74 to 77 verified and 1 or
+     2 errors: what was missing is that `spec_extends(..)->Some_0` is
+     the id named next. In two of them another proof that had passed
+     failed, 3:1 from 4.5:1 and the lengthened chain, and both were
+     given their facts.
+  7. The lemma verified by itself. The whole module then ran in a crate
+     root of five modules, in 12 seconds: 77 verified, 1 error, 4.5:1
+     from 7:1 in `mark_colour`, which had passed before by luck.
+
+  A scripted trim pass over 339 assertions and lemma calls, each run
+  with two seeds, took 147 out in 41 rounds; a few on the contrasts went
+  back in, since their proofs had failed now and then. The final text
+  verified with six seeds, the largest proof at 6.3 of 30 million rlimit
+  units (`lemma_tk10_marks_in_values`). Clippy asked for five changes of
+  form in the bodies. The gate, `cargo verus verify -p kyubi-core` with
+  `--no-cheating`: 9063 verified, 0 errors, in 9 min 28 s on four cores.
+  Clippy with warnings denied, rustdoc, `verusfmt --check` and the API
+  scan passed.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run lacked a
+  hint, and the first text of the bodies computed what the specification
+  says; only its form changed.
+
+- **Second statements**: as in the two entries before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
+  ("The property test of the theme lookup"), for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry before. The proof found nothing to
+  change. The quantifier on the links of a chain in `spec_is_chain` has
+  the trigger `chain[k]` and names `chain[k - 1]`, which triggers it
+  again; the proofs keep it out of their way with an opaque copy
+  (`spec_links`). It says what it should.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 156 lists under "Not proved".
+
+- **Notes**: none.
+
 ### 2026-12-23, Background tasks, not verified
 
 - **Component and properties**:
@@ -68364,6 +68658,693 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-26, See-through surfaces, not verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, a new module and a new component.
+  Attempted: TW-1 to TW-8 (what a window is drawn with, what allows it,
+  what is seen, readable whatever is behind, the cover, more cover never
+  hurts, a colour that can be read there, totality). Specified and
+  frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are separate agents.
+- **Size**: one file, `see_through.rs`: five types, three public
+  functions with stub bodies, 17 specification functions and ten lemmas
+  with empty bodies. `theme_lookup.rs` and `rich_text.rs` are unchanged.
+- **Effort**: one session. The module type-checked on its first run, in
+  the container and only this module: 10 verified and 10 errors. The
+  errors are the three stubs and seven lemmas, all expected; the plan's
+  table and the two lemmas of TW-3 pass with empty bodies.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TW-1 the clauses of `window_effect` on a
+  wallpaper and on a blur, and `lemma_tw1_the_plans_table`; TW-2 the
+  last four clauses of `window_effect` and the same lemma; TW-3
+  `spec_shows` with `lemma_tw3_seen_is_less_than_a_step_away`, and
+  `lemma_tw3_seen_in_values`; TW-4 the clause of `cover` over
+  `spec_shows`, `lemma_tw4_black_and_white_decide`,
+  `lemma_tw4_anything_between_can_be_seen` and
+  `lemma_tw4_a_middle_grey_is_hidden`; TW-5 the clauses of `cover` after
+  the first, and `lemma_tw5_covers_in_values`; TW-6
+  `lemma_tw6_more_cover_never_hurts`, which is itself a relation; TW-7
+  the clauses of `readable_through` after the first,
+  `lemma_tw7_colours_in_values` and
+  `lemma_tw7_a_mark_among_the_inks_stays`; TW-8 the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings (M), each applied to the specification function and
+  the body together, and slips in the body (S):
+  - TW-1. M: a wallpaper that the system lacks is drawn solid (drop the
+    `can.blur` arm under `Wallpaper`): the clause on a blur, and the
+    table. M: glass or a blur becomes a wallpaper where there is no
+    blur: the clause on a wallpaper. S: `can.wallpaper` and `can.blur`
+    change places.
+  - TW-2. M: `Unknown` forbids as `Off` does (`!(transparency is On)`):
+    the clause on a wallpaper, and the table. M: high contrast forbids
+    only where the system's transparency is off too (`&&` for `||`): the
+    clause on `high_contrast`. S: `high_contrast` is not looked at for
+    `Blur`.
+  - TW-3. M: the mix is rounded to the nearest and to nothing else
+    (`(hundredfold + 50) / 100`): both lemmas of TW-3. M: the percentage
+    is what is behind and not the ground (`percent` and `100 - percent`
+    change places in `spec_seen_channel`): the same, and TW-6. M: the
+    percentage is over 255: `lemma_tw3_seen_in_values`. S: the lightest
+    colour is rounded down.
+  - TW-4. M: contrast over black and over white is enough (in
+    `spec_reads_over`, only those two for `behind`; the body without its
+    test of the side): the clause of `cover` over `spec_shows`,
+    `lemma_tw4_black_and_white_decide`, and 99 percent for `#767676` on
+    black. M: only the worse end is looked at, white behind a dark
+    ground and black behind a light one: the same clause. S: the test of
+    the side takes the darkest for the lightest.
+  - TW-5. M: one readable ink is enough (`exists` in `spec_all_read`):
+    the clause over `spec_shows`. M: where no cover helps, the answer is
+    the one wanted: the clause on an ink that the ground itself hides.
+    M: an ink that the ground itself hides is left out: the same. M:
+    always solid once the wanted cover is not enough: the clause over
+    `spec_hides`, and 82 percent. S: the search starts one percent above
+    the one wanted. S: it ends at 99.
+  - TW-6. M: as TW-3's second; the lemma fails with the two shares
+    changed. The property has no body of its own.
+  - TW-7. M: the covers are not looked at (`spec_percent` is 100): the
+    clause over `spec_shows` if `spec_percent` is left alone and
+    `spec_reads_through` passes 100, and `#9b9b9b` at 80 percent. M:
+    enough on one ground: the same clause, and the pair of grounds in
+    the values. M: black before white on a tie: the clause with
+    `exists|steps|`, and the clause on `readable`. M: white is tried to
+    the end before black: the same two. S: a cover above 100 is not cut.
+    S: the search starts at one step.
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* describes it. Its `TODO.md` item was
+  left to the agent that ordered the specification, which held that file
+  back.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D883 to D885 and the
+  plan. A scratch model in Python, not committed, with HS-7's table read
+  from `rich_text.rs`: on 3,000 random inks, grounds, covers and ratios
+  the values a channel can take were exactly the whole numbers between
+  the darkest and the lightest, and the test of TW-4's lemma agreed with
+  a search for a colour that hides the ink; on 3,000 more a greater
+  cover never hid what a lower one left readable; and it gave the values
+  of the two lemmas in values. The largest ratio between neighbouring
+  colours is 1.015, so no ink can have 3:1 on two neighbours from
+  different sides, which is why the two ends and the side decide. The
+  same model held TW-3 against GPUI's targets of 8 bits a channel
+  (section 171, "How a system mixes"). No caller is written yet; section
+  171 says what it is to do. The verus-auditor's audit (D89) is due
+  before the proof. Not reviewed by a person. The component is not on
+  the high-stakes list, though how a security mark is seen depends on
+  it.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies and the lemmas, the prover's; and what
+  section 171 lists under "Not proved".
+- **Notes**: the task named the prefix `SE-`, which the settings search
+  has; `TW-` was free. The proof needs two facts from outside the
+  module, each a lemma to add there or to make visible, with no contract
+  changed: that a luminance rises with each channel (`rich_text`, from
+  `lemma_hs7_linear_rises`), and TV-7's ratios written out
+  (`theme_lookup::lemma_contrasts_are`). For the last clause of
+  `readable_through` it can call `readable` or show in `theme_lookup`
+  that TV-8's clauses determine its answer. By the scratch model, the
+  text, muted text and mark colours of Kyubi's own theme at 4.5:1 ask
+  for 83 to 92 percent of its surface and background, light and dark;
+  the text alone for 53 to 64.
+
+### 2026-12-26, See-through surfaces, verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, against the specification frozen in
+  `d484f439`. Attempted and proved: TW-1 to TW-8. Not proved: none. No
+  public signature, specification function, `ensures` or lemma statement
+  of the frozen text changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry before.
+  - Bodies and proof: `claude-opus-5-6`, at a reasoning-effort setting
+    of 8, as the verus-prover, a subagent (Claude Code harness, in a
+    cloud container). No switch of model and no escalation to the
+    specifier. The session was interrupted once and resumed.
+
+- **Size**: `see_through.rs` has 1,259 lines without blank and comment
+  lines, counted by a script: 101 of exec bodies, 69 of invariants and
+  proof steps in them, 89 of signatures and contracts of exec functions,
+  168 of specification functions, 381 of the lemmas' statements, 392 of
+  their proofs, and 59 of types and attributes. New are five private
+  exec functions, six private specification functions and 21 private
+  lemmas. `rich_text.rs` gained four lemmas for the crate, and its
+  private `lemma_linear_rises_by_one` says as well how far a value
+  rises. `theme_lookup.rs` gained two lemmas for the crate; `mix`,
+  `contrasts`, `spec_grey` and four lemmas became visible to it, with
+  their contracts unchanged.
+
+- **Effort**: one session, with Verus in the cloud container and not on
+  CI, as the task asked. The three modules ran in a crate root of six
+  modules, with `registry::same_text` copied in, in 10 to 18 seconds a
+  run; the module inside the whole crate takes two and a half minutes.
+  Four runs that reached the solver until every obligation had gone
+  through:
+  1. 319 verified, 3 errors. A `return` inside a loop did not know what
+     was proved before the loop (`cover` and `readable_through`), and
+     the covers in values failed.
+  2. 57 verified, 2 errors, the covers in values. `spec_luminance` is
+     closed, so this module could not compute one; a lemma of
+     `rich_text` now gives it by the channels.
+  3. 57 verified, 1 error: one value of the table was not listed.
+  4. 325 verified, 0 errors.
+
+  Three earlier runs of the scratch root failed on modules it lacked. A
+  scripted trim pass over the assertions and lemma calls, each cut run
+  with three seeds, took 23 out. One went back in for a proof that then
+  failed in one run of the whole module
+  (`lemma_tw7_a_mark_among_the_inks_stays`), one for safety, and a table
+  value cut by hand went back in because the proof needed it. The final
+  text of the module verified with six seeds, the largest proof at 2.2
+  of 30 million rlimit units (`lemma_tw7_colours_in_values`). The gate,
+  `cargo verus verify -p kyubi-core` with `--no-cheating`: 9445
+  verified, 0 errors, in 8 min 35 s on four cores that other tests
+  shared. Clippy with warnings denied, rustdoc, `verusfmt --check` and
+  the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run lacked a
+  hint.
+
+- **Second statements**: as in the entry before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* describes it, for neither Verus role
+  (D77). `kyubi-core` holds no tests, so none was added there.
+
+- **Human help**: none. The specifier's notes named the two facts that
+  the proof needs from outside the module.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor passed the specification before the
+  proof, as the task said. The proof found nothing to change.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 171 lists under "Not proved".
+
+- **Notes**: the step from the darkest to the lightest colour that TW-4
+  turns on needs little: moving all three channels by one adds at most a
+  hundredth of white's luminance, and an ink with 3:1 on a colour is at
+  least a tenth of white's away from it. `cover` tries each percentage
+  from the one wanted up, so it looks at every ink at most 100 times.
+  The properties were `SU-` until later that day, when another waiting
+  component was seen to use it. The module verified again under the new
+  names: 58 verified, 0 errors.
+
+### 2026-12-26, See-through surfaces over known shades, not verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, widened so that what is behind a ground
+  can be a picture whose shades are known (D1004). Attempted: TW-3 to
+  TW-8 with the shades in them, and TW-9 to TW-11, which are new (what
+  can be behind, known shades need less, known shades lose no colour).
+  Specified and frozen; not proved. TW-1 and TW-2 are as they were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are separate agents.
+
+- **Size**: `see_through.rs` gained a type (`Behind`), a constant
+  (`ANYTHING`), a field of `Ground`, an argument of `cover`, four
+  specification functions and nine lemmas with empty bodies. No other
+  file of the core changed. The proofs that hold were kept, with the new
+  argument passed on.
+
+- **Effort**: one session, in the container and only this module: 51
+  verified and 18 with open obligations, all expected. Open are:
+  - two exec bodies, `darkest` and `lightest`, which are stubs that
+    answer as over black and over white. That is right for `ANYTHING`,
+    which is all the shell passes yet, and for a picture covers more
+    than it needs;
+  - seven lemmas whose statements got the shades and whose bodies do not
+    do for them: `lemma_the_ends_are_in_order`, `lemma_channel_reached`,
+    `lemma_what_can_be_seen`, `lemma_more_cover_shows_less`,
+    `lemma_what_a_cover_does` (most likely only its new last part, on
+    the ground's own colour), `lemma_tw4_anything_between_can_be_seen`
+    and `lemma_tw6_more_cover_never_hurts`;
+  - `lemma_tw7_colours_in_values` and
+    `lemma_tw7_a_mark_among_the_inks_stays`, which need a hint each;
+  - seven of the nine new lemmas:
+    `lemma_tw6_a_ground_outside_the_shades`, `lemma_tw9_over_anything`,
+    the three of TW-10 and the two of TW-11.
+
+  `lemma_no_step_changes_sides` and `lemma_beside_the_two` hold as they
+  are, because they speak of any two ends. So do the bodies of the three
+  public functions and of TW-4's `lemma_tw4_the_two_ends_decide` (until
+  now `lemma_tw4_black_and_white_decide`), given the lemmas they call.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: TW-3 to TW-8 as in the entry "See-through
+  surfaces, not verified", with the shades in them; TW-6 also
+  `lemma_tw6_a_ground_outside_the_shades`; TW-9
+  `lemma_tw9_shades_in_values`, `lemma_tw9_the_ends_of_the_shades` and
+  `lemma_tw9_over_anything`; TW-10
+  `lemma_tw10_fewer_shades_never_need_more`, which is itself a relation,
+  the last clause of `cover` with
+  `lemma_tw10_its_own_colour_needs_no_cover`, and
+  `lemma_tw10_covers_over_a_picture_in_values`; TW-11
+  `lemma_tw11_fewer_shades_lose_no_colour`, itself a relation, and
+  `lemma_tw11_colours_over_a_picture_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Those of the first entry stay. New misreadings (M), applied to
+  the specification function and the body together, and slips in the
+  body (S):
+  - TW-9. M: only the two ends can be behind and nothing between them
+    (`value == darkest || value == lightest` in `spec_channel_behind`):
+    the values of TW-9. M: crossed ends are put in order: the values of
+    TW-9, 85 percent for the crossed pattern in TW-10's values and
+    `#9b9b9b` for the crossed shades in TW-11's. M: a crossed channel
+    makes the other two anything as well: the values of TW-9. S:
+    `darkest` takes the lightest shade in one channel. S: a crossed
+    channel counts as white in `darkest`.
+  - TW-4. M: the ink is tested over the two ends and not for its side,
+    now that both are known: `lemma_tw4_the_two_ends_decide`, the clause
+    of `cover` over `spec_shows`, and the half-covered white of
+    `lemma_tw6_a_ground_outside_the_shades`.
+  - TW-5. M: an ink that the ground hides gives 100 whatever is behind:
+    the last line of `lemma_tw6_a_ground_outside_the_shades`, and the
+    clause over `spec_hides`. M: such an ink is left out: the clause on
+    an ink that the ground itself hides.
+  - TW-6. M: the shades are widened to the ground before they are used,
+    which would make TW-6 hold everywhere: the first and the last line
+    of `lemma_tw6_a_ground_outside_the_shades`.
+  - TW-10. M: the shades are looked at only for the darkest or only for
+    the lightest end, the other staying black or white: 66 and 62
+    percent, and the clause on the ground's own colour. S: `cover` asks
+    with `ANYTHING` and not with `behind`.
+  - TW-11. M: `readable_through` takes the shades of the first ground
+    for all: the clause over `spec_shows`. S: it asks with `ANYTHING`.
+
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* now describes it for known shades too,
+  and its `TODO.md` item names them.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier held it against D1000, D1002 and D1004.
+  A scratch model in Python, not committed, with HS-7's table read from
+  `rich_text.rs`: on 20,000 random channels and shades the values that
+  can be seen were exactly the whole numbers between the two ends; on
+  6,000 random inks, grounds, shades, covers and ratios the test of
+  TW-4's lemma agreed with a search for a colour that hides the ink,
+  through every colour where there were few shades and along the way
+  between the two ends and at random where there were many; on 1,500
+  more a smaller set of shades never needed more cover, anything needed
+  the most, and a greater cover never hid an ink where the ground was
+  among the shades; and it gave every value of the lemmas in values. The
+  first draft had TW-6, and with it the answer 100 for an ink that the
+  ground hides, for all shades; both are false where the ground is not
+  among them, and now say so. The verus-auditor's audit (D89) is due
+  before the proof. Not reviewed by a person. The component is not on
+  the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies and the open lemmas, the prover's;
+  and what section 171 lists under "Not proved".
+
+- **Notes**: with `ANYTHING` behind, each contract says what it said.
+  The rest for the prover: the values of TW-10 need linear values that
+  `lemma_hs7_linear_under_see_through_surfaces` does not list, those of
+  `13 14 17 18 1b 1d 27 2d 2e 32 36 3a 3b 3c 3d 3e 3f 42 4b 58 5e 9c aa b0 c9 ca cb dc e4 e5 fb fc`;
+  TW-6's of `20 30 7f 80`; TW-11's of `0b`. The grounds of TW-10's
+  values are all among their shades, so `lemma_one_ink_needs` does for
+  them. The lemma on TW-6's limit has no ground among its shades, and
+  its covers of 0 follow from what is seen at 0, by unfolding
+  `spec_cover_from` once.
+
+### 2026-12-26, See-through surfaces with a picture, partly verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`: a change to the frozen specification of
+  the entry before (`916fb184`). A picture behind everything in the
+  window is one more reason for a solid window (D1004). Attempted and
+  proved: TW-1 and TW-2, as changed. Not attempted: TW-3 to TW-11, whose
+  statements and open proofs are as they were.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification and the one condition of the
+  body, `claude-opus-5-6`, at a reasoning-effort setting of 8, as the
+  verus-specifier, a subagent (Claude Code harness, in a cloud
+  container). The task asked for the body too where it is trivial, so
+  here specification and code come from one mind.
+- **Size**: an argument of `window_effect` and of `spec_drawn`, one
+  condition in each, one new clause and two changed ones in the
+  contract, and two new lines in `lemma_tw1_the_plans_table`. No proof
+  step.
+- **Effort**: one session and one run, in the container and only this
+  module, in 1 min 47 s: 51 verified and 18 with open obligations, the
+  same numbers as before. `window_effect` and
+  `lemma_tw1_the_plans_table` are among the verified. The 18 are two
+  exec bodies and 16 lemmas, which the entry before lists.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: TW-1 the clauses of `window_effect` on a
+  wallpaper and on a blur, which now name the picture, and the last two
+  lines of `lemma_tw1_the_plans_table`; TW-2 the clause
+  `picture ==> r is Solid` and the same two lines.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Those of the earlier entries stay. New misreadings (M), applied
+  to `spec_drawn` and the body together, and slips in the body (S):
+  - TW-1. M: a picture forbids the wallpaper alone, and a blur is still
+    drawn: the clause on a blur, and the last line of the table. M: a
+    picture takes the place of a wallpaper alone, so that `Wallpaper`
+    becomes a blur: the clause on a blur, and the line before the last.
+    S: `picture` is not looked at.
+  - TW-2. M: a picture forbids only in high contrast
+    (`high_contrast && picture`): the clause on `high_contrast`, and the
+    one on `picture`. S: `!picture` for `picture`.
+  - That `high_contrast` and `picture` change places changes no answer,
+    in the core or at the caller.
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* now asks for 192 inputs of
+  `window_effect`, and its `TODO.md` item stands.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor audited `916fb184` and accepted it
+  with one finding (`claude-fable-5-2` as the verus-auditor): D1004 has
+  a window with a picture solid, and `window_effect` and `spec_drawn`
+  did not know of a picture. Answer: agreed, and changed here. D1004 did
+  not say what a picture is that is still being decoded or could not be.
+  It now says that a picture counts as drawn only once its shades are
+  known, and that the window is until then what it would be without one.
+  The core is told a `bool` and cannot check that; it is the caller's
+  part and stands there in section 171. This change was not audited
+  again when this was written. Not reviewed by a person. The component
+  is not on the high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the open bodies and lemmas of the entry before,
+  the prover's; and what section 171 lists under "Not proved".
+- **Notes**: the caller, `theme/window.rs`, passes `false`, since it
+  draws no picture yet. A see-through window turns solid when its
+  picture is ready, so the change can be seen once at the start.
+
+### 2026-12-26, See-through surfaces over known shades, verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, against the specification frozen in
+  `916fb184` and changed in `a92921d7`. Attempted and proved: TW-3 to
+  TW-8 with the shades in them, and TW-9 to TW-11. With TW-1 and TW-2 of
+  the entry before, all of the component is proved. Not proved: none. A
+  script compared the text before and after: no signature, specification
+  function, `requires` or `ensures` changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the two entries before.
+  - Bodies and proof: `claude-opus-5-6`, at a reasoning-effort setting
+    of 8, as the verus-prover, a subagent (Claude Code harness, in a
+    cloud container). No switch of model and no escalation to the
+    specifier.
+
+- **Size**: the bodies of `darkest` and `lightest`, three private exec
+  functions and seven private lemmas in `see_through.rs`, and one lemma
+  of 34 linear values in `rich_text.rs`. The two files grew by 393
+  lines, comments and contracts included.
+
+- **Effort**: one session, with Verus in the cloud container and not on
+  CI, as the task asked, and only this module, in about two minutes a
+  run:
+  1. 80 verified, 2 errors, both for want of a hint:
+     `lemma_tw6_more_cover_never_hurts` had no upper bound for the mix
+     over the darkest shade at the greater cover, and
+     `lemma_tw7_colours_in_values` had to be told what is seen at 80
+     percent.
+  2. 82 verified, 0 errors.
+  3. The same with another solver seed (7), at 12.1 million rlimit units
+     for the whole module. The new lemma of `rich_text`, run alone: 1
+     verified, 0 errors.
+  4. After two changes that Clippy asked for in the new bodies (a
+     pattern, and a sum that it took for `div_ceil`): 82 verified, 0
+     errors.
+
+  Not run: the gate over the whole crate with `--no-cheating`, which
+  Verus refuses together with `--verify-only-module`. `see_through.rs`
+  has no `assume`, `admit` or `external_body`. Clippy with warnings
+  denied, `verusfmt --check`, rustfmt and the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. Both failed obligations
+  lacked a hint.
+
+- **Second statements**: as in the two entries before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* describes it, for neither Verus role
+  (D77). `kyubi-core` holds no tests, so
+  `cargo test -p kyubi-core see_through` builds and runs none.
+
+- **Human help**: none. The specifier's notes named the linear values
+  that the examples need.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor accepted the specification before
+  the proof, as the task said. The proof found nothing to change.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 171 lists under "Not proved".
+
+- **Notes**: most steps of the first proof carried over. New is that a
+  channel mixed over a shade lies between the mixes over the two ends
+  (`lemma_between_the_ends`), which takes the place of black and white.
+  `lemma_up_to_333333` and `lemma_down_to_cccccc` hold an example each
+  that TW-7 and TW-11 share. The shell passes `ANYTHING` everywhere, for
+  which the bodies answer what the stubs did.
+
+### 2026-12-26, Strengthened colour schemes, not verified
+
+- **Component and properties**:
+  [172. Strengthened colour schemes](verification.md#172-strengthened-colour-schemes),
+  in `kyubi-core::strong_scheme`, a new module and a new component, for
+  [D1003](architecture.md#decision-records). Attempted: HC-1 to HC-7
+  (the grounds, texts, lines, fills and the text on them, that it always
+  works, places, totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are to be separate agents.
+- **Size**: one file, `strong_scheme.rs`: two types, one constant, one
+  public function with a stub body, 12 specification functions and six
+  lemmas with empty bodies. Of the rest of the crate only `lib.rs`
+  changed, by the module's name.
+- **Effort**: one session. The module type-checked on its first run, in
+  the container and only this module (2 min 4 s): 1 verified and 7
+  errors. The errors are the stub and the six lemmas, all expected.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: HC-1 the clause of `strengthen` over
+  `spec_a_third_is_left`, `lemma_hc1_grounds_in_values` and
+  `lemma_hc1_a_ground_is_light_or_dark`; HC-2 and HC-3 the clauses over
+  `spec_all_have` and `spec_all_as_little`, and
+  `lemma_hc5_the_hardest_grounds_in_values`; HC-4 the four clauses over
+  the same two (and `spec_as_little` for the ink) on `r.fills`, and the
+  same lemma; HC-5 the clauses over `spec_all_have`,
+  `lemma_hc5_black_or_white_reads_on_the_grounds` and
+  `lemma_hc5_white_or_black_reads_on_the_fills`; HC-6 the clauses place
+  by place; HC-7 the last clause of `strengthen` and
+  `lemma_hc7_without_a_ground_in_values`.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings (M), each applied to the specification function and
+  the body together, and slips in the body (S):
+  - HC-1. M: two thirds of the ground stay (`SHARE` is 85): the clause
+    in thirds, both lemmas of HC-1, and those of HC-5. M: white and
+    black change places in `spec_pole`: the same. M: two thirds of 256
+    (`SHARE` is 171): the clause in thirds. S: one ground is left out of
+    the mix. S: one channel is mixed the other way.
+  - HC-2. M: a text is held to 4.5:1 (`Contrast::FourAndAHalf` for the
+    texts, in the contract's first clause and the body): the clause at
+    70 tenths. M: a text is held to the theme's own grounds
+    (`scheme.grounds` for `r.grounds`): the same. M: a text always goes
+    to black or white: the clauses over `spec_all_as_little`, and the
+    red text. M: black before white on a tie needs a change in
+    `theme_lookup` and is TV-8's. S: the search leaves out the last
+    ground.
+  - HC-3. M: a line is held to 3:1, as in an ordinary scheme: the clause
+    at 45 tenths. M: to 7:1: the clause over `spec_all_as_little`, and
+    `#3f3f3f`. S: lines and texts change places in the answer.
+  - HC-4. M: a fill is held to 4.5:1, as something that is no text: its
+    clause at 70 tenths. M: the ink is held to the theme's own fill: the
+    clause on the ink. M: the ink is held to the grounds as well: the
+    clause over `spec_as_little`. M: the ink is held to the first colour
+    of its fill alone: the clause on the ink. S: every ink is moved for
+    the first fill.
+  - HC-5. M: half of the way is enough (`SHARE` is 128): the lemmas of
+    HC-5 and the clauses over `spec_all_have`. M: where no mix has the
+    contrast the answer is white (in `spec_moved`): the last lemma, of
+    HC-7. S: a colour that reaches it only after 255 steps is left as it
+    was.
+  - HC-6. S: a colour that comes up twice is given once. S: the answer's
+    fills are in the reverse order.
+  - HC-7. M: without a ground texts go to the end they would have in
+    that mode: the last clause.
+- **Second check**: none yet; the row "Strengthened colour schemes" of
+  *Property tests in the shell* describes it, and it is an open item of
+  `TODO.md`.
+- **Human help**: none. The shape of the interface and the arithmetic of
+  HC-5 were suggested by the agent that ordered the specification.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D1003, D883 and D400,
+  and against `Tokens` in `kyubi-ui`, where `on_accent` is written on
+  two colours, so a fill takes several. A scratch model in Python, not
+  committed, with HS-7's table read from `rich_text.rs`: over all 256
+  values of a channel the clause in thirds is what 170 steps give, and
+  the bounds are 170 (luminance 40,200,000) and 85 (9,080,000); on 3,000
+  random schemes with one to four grounds and one to three fills under
+  one ink, with channels of 0, 128 and 255 frequent, every search had an
+  answer and white, or black, had 7:1 on every fill; and it gave the
+  values of the lemmas in values. By hand: 45.2 over 5 is 9.04 and 105
+  over 14.08 is 7.457; what has 7:1 on a ground of a light scheme has,
+  with the 0.05, at most 105 / 7 = 15 hundredths of luminance, and in a
+  dark one at least 7 * 5 = 35, and 105 / 15 and 35 / 5 are both exactly
+  7. The model also found what section 172 says under "How much room
+  there is" and "Not proved". No caller is written yet; section 172
+  says what it is to do. The verus-auditor's audit (D89) is due
+  before the proof. Not reviewed by a person. The component is not on
+  the high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemmas, the prover's; and what
+  section 172 lists under "Not proved".
+- **Notes**: `HC-` was free. A light scheme's ink ends at white and a
+  dark one's at black, the opposite of its texts. For the prover:
+  `readable`'s own contract gives the clauses over `spec_all_as_little`,
+  and the bounds need `lemma_hs7_luminance_rises` and the linear values
+  of 85 and 170 (908 and 4020), the second of which no lemma of
+  `rich_text` gives yet.
+
+### 2026-12-26, Strengthened colour schemes, verified
+
+- **Component and properties**:
+  [172. Strengthened colour schemes](verification.md#172-strengthened-colour-schemes),
+  in `kyubi-core::strong_scheme`, against the specification frozen in
+  `43f10c6f`. Attempted and proved: HC-1 to HC-7. Not proved: none. No
+  public signature, specification function, `ensures` or lemma statement
+  of the frozen text changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry before.
+  - Bodies and proof: `claude-opus-5-6`, at a reasoning-effort setting
+    of 8, as the verus-prover, a subagent (Claude Code harness, in a
+    cloud container). No switch of model and no escalation to the
+    specifier.
+
+- **Size**: `strong_scheme.rs` has 678 lines without blank and comment
+  lines, counted by a script: 43 of exec bodies, 59 of invariants and
+  proof steps in them, 92 of signatures and contracts of exec functions,
+  113 of specification functions, 159 of the lemmas' statements, 177 of
+  their proofs, and 35 of types, imports and attributes. New are four
+  private exec functions, four private specification functions and seven
+  private lemmas. `rich_text.rs` gained one lemma, a table of 24 linear
+  values. `theme_lookup.rs` gained one, that a colour is mixed channel
+  by channel, and `lemma_steps_passed` became visible to the crate with
+  its contract unchanged.
+
+- **Effort**: one session of about 35 minutes, with Verus in the cloud
+  container and not on CI, as the task asked. The module ran in a crate
+  root of seven modules, with `registry::same_text` copied in, in 5
+  seconds a run. Two runs until every obligation had gone through:
+  1. 19 verified, 4 errors. The contrast of white or black at 4.5:1 had
+     no trigger (`lemma_hc5_black_or_white_reads_on_the_grounds`); the
+     lemma on a moved grey did not see that white fails where black is
+     taken; and `lemma_what_reads_stays` asked for `spec_reads_on`,
+     which is closed to this module, and now asks for the contrasts.
+  2. 23 verified, 0 errors.
+
+  A scripted trim pass over 123 assertions and lemma calls, each cut run
+  with three seeds, took 13 out in ten minutes. The final text of the
+  module verified with six more seeds, the largest proof at 1.6 of 30
+  million rlimit units. `rich_text` and `theme_lookup` verified as well
+  (269 verified). The gate, `cargo verus verify -p kyubi-core` with
+  `--no-cheating`: 9628 verified, 0 errors, in 6 min 42 s. Clippy with
+  warnings denied, rustdoc, `cargo check --all-targets`,
+  `verusfmt --check` and the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. Both kinds of failure
+  lacked a hint.
+
+- **Second statements**: as in the entry before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the row "Strengthened colour schemes" of
+  *Property tests in the shell* describes it, for neither Verus role
+  (D77). `kyubi-core` holds no tests, so none was added there.
+
+- **Human help**: none. The specifier's notes named the lemmas to build
+  on and the linear values that were missing.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor passed the specification before the
+  proof, as the task said. The proof found nothing to change.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 172 lists under "Not proved".
+
+- **Notes**: one lemma, `lemma_passed`, carries every worked value: the
+  search passes over all steps up to one at which neither mix has the
+  contrast on some ground, since a mix of fewer steps lies between the
+  two in every channel. Each example then needs only the step before the
+  answer and the answer, for the red as for the greys, and the ink that
+  no mix can help is the case of 255 steps. `strengthen` looks at each
+  colour's mixes up to the first that reads, so at most 512 mixes on
+  each ground or fill.
+
 ### 2026-12-23, The taskbar's icon, not verified
 
 - **Component and properties**:
@@ -69539,6 +70520,43 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: until the proof lands, `request` gives none for a file, so
   no font is handed over.
 
+### 2026-12-26, The decoding process, answers that are files, verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  in `kyubi-core::decoding`: DC-11 to DC-13, and DC-1, DC-3 and DC-4 as
+  the entry below changed them. Verified.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: audit, `claude-opus-5-6`, as the verus-auditor,
+  a subagent; proof, `claude-opus-5-6` in the session that builds the
+  shell itself and not as the verus-prover, since two bodies of five
+  lines were left (Claude Code harness, cloud container).
+- **Size**: two bodies, 11 lines, and one line of proof, the type
+  invariant of `Request` in `file_fits`.
+- **Effort**: two runs of the module, 2 minutes 30 s each: 47 verified
+  and 1 error without the invariant, on the clause that any answer has
+  at most 64 MiB; then 48 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements** and **mutants**: those of the entry below, and
+  17 wrong bodies that the auditor wrote before reading it, all
+  rejected.
+- **Second check**: none yet, as before (the `TODO.md` item "The tests
+  of the decoding process's decisions").
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the audit found nothing that blocks the proof. Three
+  weak points, all settled in the documents and none in the contract:
+  nothing said what follows a whole file that kyubi's own look refuses
+  (now: it counts as `Refused`), that `File` is asked for a theme's font
+  alone is held by the shell and not by the core (stated under "Not
+  proved"), and section 153 still told how it was before D1005.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the cleaner and the look at its answer
+  (`kyubi-fonts`), which the entry below lists.
+
 ### 2026-12-26, Fonts a theme brings, not verified
 
 - **Component and properties**:
@@ -69612,6 +70630,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   section 173 lists under *Not proved*.
 - **Notes**: nothing calls the module yet. Until the proof lands every
   folder is refused, no font is asked about, and no name means a font.
+
+### 2026-12-26, Fonts a theme brings, verified
+
+- **Component and properties**:
+  [173. Fonts a theme brings](verification.md#173-fonts-a-theme-brings),
+  in `kyubi-core::theme_fonts`: FT-1 to FT-6. Verified.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: audit, `claude-opus-5-6`, as the verus-auditor,
+  a subagent; proof, `claude-opus-5-6` in the session that builds the
+  shell itself and not as the verus-prover, since three small bodies
+  were left (Claude Code harness, cloud container).
+- **Size**: three bodies, 45 lines, of which 12 are proof, and one new
+  lemma of 15 lines, that a list's beginning has no more than the whole.
+- **Effort**: one run, on a scratch crate that holds the module alone
+  (1.5 s): 21 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements** and **mutants**: those of the entry below.
+- **Second check**: none yet. The property test is an item of `TODO.md`
+  ("The property test of the fonts a theme brings").
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the audit found the three contracts right and two
+  sentences that D1006 had gained after the spec decided nowhere: which
+  names a folder can have, and what follows where no cleaner starts.
+  Both are now said in section 173 as the caller's, the first as reading
+  a file name (EX-5), the second as part of `Underway`. No contract
+  changed; the texts on `Cleaning` did.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the caller, `kyubi-ui`'s theme code.
 
 ### 2026-12-23, Person panel (blocking one device), not verified
 
@@ -70149,623 +71199,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `keys.enc` the harness wins, which D392 does not say.
 
 - **Human help**: none.
-
-### 2026-12-25, Theme lookup, not verified
-
-- **Component and properties**:
-  [156. Theme lookup](verification.md#156-theme-lookup), in
-  `kyubi-core::theme_lookup`, a new module and a new component.
-  Attempted: TV-1 to TV-9 (names, the chain, why it stops, the order for
-  a part, the merge, the mix, the contrast, making a colour readable,
-  totality). Specified and frozen; not proved.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6`, at a
-  reasoning-effort setting of 8, as the verus-specifier, a subagent
-  (Claude Code harness, in a cloud container). The auditor and the
-  prover are separate agents.
-- **Size**: one file, `theme_lookup.rs`: six types, four public
-  functions with stub bodies, 22 specification functions and nine lemmas
-  with empty bodies. Four lemmas about HS-7's table were added to
-  `rich_text.rs` with their proofs, and none of its contracts changed.
-- **Effort**: one session. The module type-checked on its first run, in
-  the container: 9 verified and 13 errors, the four stubs and the nine
-  lemmas, all expected; about three minutes a run. Clippy then refused
-  the names of `Contrast`'s variants, which were changed. The four
-  lemmas about HS-7's table in `rich_text.rs` verified on their first
-  run.
-- **Exec bugs a failed proof exposed**: none. No body is written.
-- **Second statements**: TV-1 `spec_is_named` and
-  `lemma_tk1_a_changed_copy_extends_the_bundled_one`; TV-2
-  `spec_is_chain` in the contract of `theme_chain`, and
-  `lemma_tk3_eight_and_no_more`; TV-3 the same two and
-  `lemma_tk3_circles`; TV-4 the clause of `part_order` that writes the
-  order in three pieces, the three clauses after it, and
-  `lemma_tk4_in_values`; TV-5 the last three clauses of `merge_layers`;
-  TV-6 `lemma_tk6_a_mix_is_the_nearest` and `lemma_tk6_mixes_in_values`;
-  TV-7 `lemma_tk7_as_the_theme_check_counts` and the greys of
-  `lemma_tk8_greys_in_values`; TV-8 the last four clauses of `readable`,
-  `lemma_tk8_greys_in_values` and `lemma_tk8_black_and_white_at_seven`;
-  TV-9 the signatures.
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Misreadings (M), each applied to the specification function and
-  the body together, and slips in the body (S):
-  - TV-1. M: the bundled theme comes before the user's own (in
-    `spec_named`, `false` before `true`): `spec_is_named`. M: the user's
-    own `x` that extends `x` names itself (drop `!itself`): the lemma on
-    a changed copy. M: every theme skips the user's own when it extends
-    its own id, a bundled one too (drop `themes[place].own` from
-    `itself`): `spec_is_named`. S: the last entry with the id counts.
-  - TV-2. M: a chain has at most eight themes beside the one asked for
-    (`> MAX_CHAIN`): `chain.len() <= 8`. S: the last theme is left out.
-  - TV-3. M: the length is looked at before the circle:
-    `lemma_tk3_eight_and_no_more`. M: an id met again is a circle, so a
-    changed copy of a bundled theme is one: the lemma on a changed copy.
-    M: a chain that stopped early is thrown away: `spec_is_chain`. S: a
-    missing first theme gives `None` as the fault.
-  - TV-4. M: a theme counts where it comes last (`spec_first_times`
-    drops the earlier one): the clause in three pieces. M: the chosen
-    theme before the one the part is taken from: the same. M: Kyubi's
-    theme always stands last: the same, and `lemma_tk4_in_values`. S:
-    `chosen` and `from` change places in the answer. S: a `kyubi` past
-    the end is pushed all the same.
-  - TV-5. M: the last layer wins: the clause on a value. M: a row that
-    is too short ends the search: the clause on a layer that sets every
-    key. S: the answer has as many places as the first row.
-  - TV-6. M: a mix is rounded down (drop `+ 127`): both lemmas. M: steps
-    of 1/256 (256 for 255): `lemma_tk6_mixes_in_values`. S: the blue
-    channel is mixed from the green one.
-  - TV-7. M: 7:1 as 6:1 (60 for 70): the greys. M: the contrast without
-    the 0.05: `lemma_tk7_as_the_theme_check_counts`. S: 4.5:1 answers
-    for 7:1.
-  - TV-8. M: enough on one background and not on every one (`exists` in
-    `spec_reads_on`): `lemma_tk8_black_and_white_at_seven`. M: black on
-    a tie: the clause with `exists|steps|`. M: white is tried to the end
-    before black: the same clause. M: the search ends before 255 steps:
-    the clause on one background. S: the search starts at one step. S:
-    the search goes on from the last mix and not from the colour.
-- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
-  ("The property test of the theme lookup"), for neither Verus role
-  (D77).
-- **Human help**: none.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: the specifier held it against D880 to D883 and the
-  plan. A scratch model in Python, not committed, compared the two
-  statements of a chain over 6,000 random lists of up to five themes,
-  with a limit of two or three themes in place of eight: the link by
-  link statement allowed exactly one answer for each, and it was the
-  walk's. Another took the greys of `lemma_tk8_greys_in_values` from
-  HS-7's table. The caller is being written at the same time and was not
-  there to read; section 156 says what it is to do. The verus-auditor's
-  audit (D89) is due before the proof. Not reviewed by a person. The
-  component is not on the high-stakes list, though `readable` decides
-  how a security mark is drawn (Q1170).
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the bodies and the lemmas, the prover's; and what
-  section 156 lists under "Not proved".
-- **Notes**: the task named the prefix `TF-`, which component 124 has
-  had since 2026-12-23; `TV-` was free.
-
-### 2026-12-25, Theme lookup amended after its audit, not verified
-
-- **Component and properties**:
-  [156. Theme lookup](verification.md#156-theme-lookup), in
-  `kyubi-core::theme_lookup`. The specification frozen in `339fdb84` was
-  changed before any proof of it began. TV-4 changed, TV-10 (the colour
-  of a security mark) is new, and the others stand as they were. Not
-  proved.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6`, at a
-  reasoning-effort setting of 8, as the verus-specifier, a subagent
-  (Claude Code harness, in a cloud container). The auditor and the
-  prover are separate agents.
-- **Size**: `theme_lookup.rs` only. `part_order` takes Kyubi's id for a
-  place in the list. New: one public function with a stub body, three
-  specification functions and three lemmas with empty bodies.
-- **Effort**: one session. The module type-checked on its first run: 9
-  verified and 17 errors, the five stubs and the twelve lemmas, all
-  expected.
-- **Exec bugs a failed proof exposed**: none. No body is written.
-- **What changed and why**
-  ([D885](architecture.md#decision-records)):
-  - `part_order(.., kyubi: usize)` is `part_order(.., kyubi: &str)`. The
-    caller had to know which entry is Kyubi's bundled theme, and a
-    user's own theme of that name, given by mistake, would have been the
-    last one and need not set every value. The core now takes the first
-    bundled entry with the id. Nothing is weaker for it: the old clauses
-    hold with that entry's place for `kyubi`, and one is new, that a
-    theme of the user's own is in the order only where a chain has it.
-  - `mark_colour` is new, for `readable` can answer `None`, and what the
-    caller then draws, the theme's text colour, could hide a lock.
-- **Second statements**: TV-4 the clause of `part_order` in three
-  pieces, now over `spec_is_kyubis`, which says of the entry itself that
-  it is Kyubi's; the four clauses after it; `lemma_tk4_in_values`; and
-  `lemma_tk4_the_last_theme_is_the_bundled_one`, which also holds D885's
-  rule on a theme that extends Kyubi's. TV-10 the clauses of
-  `mark_colour` after the first, `lemma_tk10_white_or_black_can_be_read`
-  and `lemma_tk10_marks_in_values`. The rest as in the entry before.
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Those of the entry before stand, but for TV-4's slip on a `kyubi`
-  past the end, which has no input any more. New, misreadings (M)
-  applied to the specification function and the body together, and slips
-  in the body (S):
-  - TV-4. M: the last theme is the one that the id names in the user's
-    settings, so the user's own first (in `spec_kyubi`,
-    `spec_named(themes, None, kyubi)` for `spec_first_of(..)`): the
-    clause over `spec_is_kyubis`, and
-    `lemma_tk4_the_last_theme_is_the_bundled_one`. M: with no bundled
-    one the user's own stands in for it (`spec_kyubi` falls back to
-    `spec_first_of(themes, kyubi, true, 0)`): the clause on
-    `!spec_has(..)`, the one on the user's own themes, and the lemma. M:
-    Kyubi's theme brings what it extends (`spec_chain` of its id): the
-    clause over `spec_is_kyubis`. S: the last bundled entry with the id
-    counts. S: nothing is added when the list's first entry is Kyubi's
-    (place 0 taken for "none").
-  - TV-10. M: a mark needs 3:1, as what is not text does (`Three` for
-    `FourAndAHalf` in `spec_mark_colour`): the clause on 4.5:1. M: high
-    contrast asks for no more than the rest (drop `strict`): the clause
-    on 7:1. M: where 7:1 is out of reach the mark is white or black,
-    whichever has more, as Q1170's (b) had it: the last clause, and
-    `#5a5a5a` on itself in `lemma_tk10_marks_in_values`. M: high
-    contrast goes for 7:1 only where the mark lacks 4.5:1: the clause on
-    7:1, and `#767676` on white in the same lemma. S: `high_contrast` is
-    read the wrong way round. S: the colours of the mark and of the
-    surface change places. S: where 7:1 is out of reach the colour is
-    answered unchanged.
-- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
-  ("The property test of the theme lookup") now covers `mark_colour`,
-  for neither Verus role (D77).
-- **Human help**: none.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: the `verus-auditor`, a subagent (`fable` at `high` by
-  its definition), on 2026-12-25, on `339fdb84`. Its report reached the
-  specifier through the agent that ran it. It found nothing that
-  contradicts the design, and two gaps, both of which the caller would
-  have had to close. (1) Which entry is Kyubi's own was the caller's to
-  say. Answer: the core finds it. (2) A security mark could be left
-  without a readable colour, Q1170, and no record gave its ratio.
-  Answer: `mark_colour`. D885 decides both. The amended specification
-  was not audited again when this was written. The specifier held it
-  against D880 to D885. A scratch model in Python, not committed, with
-  HS-7's table read from `rich_text.rs`, found white or black at 4.5:1
-  for every luminance between 0.174 and 0.185, outside of which one of
-  them plainly has it; found the two statements of a mark's colour to
-  agree on 40,000 random cases, a mark in the colour of its surface
-  among them; and gave the greys of `lemma_tk10_marks_in_values`. Not
-  reviewed by a person. The caller is being written at the same time and
-  was not there to read.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the bodies and the lemmas, the prover's; and what
-  section 156 lists under "Not proved", first of all that the caller
-  takes a mark's colour from nowhere but the bundled theme.
-- **Notes**: Q1172 is new: a see-through surface has no one colour to
-  give to `mark_colour`.
-
-### 2026-12-26, See-through surfaces, not verified
-
-- **Component and properties**:
-  [171. See-through surfaces](verification.md#171-see-through-surfaces),
-  in `kyubi-core::see_through`, a new module and a new component.
-  Attempted: TW-1 to TW-8 (what a window is drawn with, what allows it,
-  what is seen, readable whatever is behind, the cover, more cover never
-  hurts, a colour that can be read there, totality). Specified and
-  frozen; not proved.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6`, at a
-  reasoning-effort setting of 8, as the verus-specifier, a subagent
-  (Claude Code harness, in a cloud container). The auditor and the
-  prover are separate agents.
-- **Size**: one file, `see_through.rs`: five types, three public
-  functions with stub bodies, 17 specification functions and ten lemmas
-  with empty bodies. `theme_lookup.rs` and `rich_text.rs` are unchanged.
-- **Effort**: one session. The module type-checked on its first run, in
-  the container and only this module: 10 verified and 10 errors. The
-  errors are the three stubs and seven lemmas, all expected; the plan's
-  table and the two lemmas of TW-3 pass with empty bodies.
-- **Exec bugs a failed proof exposed**: none. No body is written.
-- **Second statements**: TW-1 the clauses of `window_effect` on a
-  wallpaper and on a blur, and `lemma_tw1_the_plans_table`; TW-2 the
-  last four clauses of `window_effect` and the same lemma; TW-3
-  `spec_shows` with `lemma_tw3_seen_is_less_than_a_step_away`, and
-  `lemma_tw3_seen_in_values`; TW-4 the clause of `cover` over
-  `spec_shows`, `lemma_tw4_black_and_white_decide`,
-  `lemma_tw4_anything_between_can_be_seen` and
-  `lemma_tw4_a_middle_grey_is_hidden`; TW-5 the clauses of `cover` after
-  the first, and `lemma_tw5_covers_in_values`; TW-6
-  `lemma_tw6_more_cover_never_hurts`, which is itself a relation; TW-7
-  the clauses of `readable_through` after the first,
-  `lemma_tw7_colours_in_values` and
-  `lemma_tw7_a_mark_among_the_inks_stays`; TW-8 the signatures.
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Misreadings (M), each applied to the specification function and
-  the body together, and slips in the body (S):
-  - TW-1. M: a wallpaper that the system lacks is drawn solid (drop the
-    `can.blur` arm under `Wallpaper`): the clause on a blur, and the
-    table. M: glass or a blur becomes a wallpaper where there is no
-    blur: the clause on a wallpaper. S: `can.wallpaper` and `can.blur`
-    change places.
-  - TW-2. M: `Unknown` forbids as `Off` does (`!(transparency is On)`):
-    the clause on a wallpaper, and the table. M: high contrast forbids
-    only where the system's transparency is off too (`&&` for `||`): the
-    clause on `high_contrast`. S: `high_contrast` is not looked at for
-    `Blur`.
-  - TW-3. M: the mix is rounded to the nearest and to nothing else
-    (`(hundredfold + 50) / 100`): both lemmas of TW-3. M: the percentage
-    is what is behind and not the ground (`percent` and `100 - percent`
-    change places in `spec_seen_channel`): the same, and TW-6. M: the
-    percentage is over 255: `lemma_tw3_seen_in_values`. S: the lightest
-    colour is rounded down.
-  - TW-4. M: contrast over black and over white is enough (in
-    `spec_reads_over`, only those two for `behind`; the body without its
-    test of the side): the clause of `cover` over `spec_shows`,
-    `lemma_tw4_black_and_white_decide`, and 99 percent for `#767676` on
-    black. M: only the worse end is looked at, white behind a dark
-    ground and black behind a light one: the same clause. S: the test of
-    the side takes the darkest for the lightest.
-  - TW-5. M: one readable ink is enough (`exists` in `spec_all_read`):
-    the clause over `spec_shows`. M: where no cover helps, the answer is
-    the one wanted: the clause on an ink that the ground itself hides.
-    M: an ink that the ground itself hides is left out: the same. M:
-    always solid once the wanted cover is not enough: the clause over
-    `spec_hides`, and 82 percent. S: the search starts one percent above
-    the one wanted. S: it ends at 99.
-  - TW-6. M: as TW-3's second; the lemma fails with the two shares
-    changed. The property has no body of its own.
-  - TW-7. M: the covers are not looked at (`spec_percent` is 100): the
-    clause over `spec_shows` if `spec_percent` is left alone and
-    `spec_reads_through` passes 100, and `#9b9b9b` at 80 percent. M:
-    enough on one ground: the same clause, and the pair of grounds in
-    the values. M: black before white on a tie: the clause with
-    `exists|steps|`, and the clause on `readable`. M: white is tried to
-    the end before black: the same two. S: a cover above 100 is not cut.
-    S: the search starts at one step.
-- **Second check**: none yet; the row "See-through surfaces" of
-  *Property tests in the shell* describes it. Its `TODO.md` item was
-  left to the agent that ordered the specification, which held that file
-  back.
-- **Human help**: none.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: the specifier held it against D883 to D885 and the
-  plan. A scratch model in Python, not committed, with HS-7's table read
-  from `rich_text.rs`: on 3,000 random inks, grounds, covers and ratios
-  the values a channel can take were exactly the whole numbers between
-  the darkest and the lightest, and the test of TW-4's lemma agreed with
-  a search for a colour that hides the ink; on 3,000 more a greater
-  cover never hid what a lower one left readable; and it gave the values
-  of the two lemmas in values. The largest ratio between neighbouring
-  colours is 1.015, so no ink can have 3:1 on two neighbours from
-  different sides, which is why the two ends and the side decide. The
-  same model held TW-3 against GPUI's targets of 8 bits a channel
-  (section 171, "How a system mixes"). No caller is written yet; section
-  171 says what it is to do. The verus-auditor's audit (D89) is due
-  before the proof. Not reviewed by a person. The component is not on
-  the high-stakes list, though how a security mark is seen depends on
-  it.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the bodies and the lemmas, the prover's; and what
-  section 171 lists under "Not proved".
-- **Notes**: the task named the prefix `SE-`, which the settings search
-  has; `TW-` was free. The proof needs two facts from outside the
-  module, each a lemma to add there or to make visible, with no contract
-  changed: that a luminance rises with each channel (`rich_text`, from
-  `lemma_hs7_linear_rises`), and TV-7's ratios written out
-  (`theme_lookup::lemma_contrasts_are`). For the last clause of
-  `readable_through` it can call `readable` or show in `theme_lookup`
-  that TV-8's clauses determine its answer. By the scratch model, the
-  text, muted text and mark colours of Kyubi's own theme at 4.5:1 ask
-  for 83 to 92 percent of its surface and background, light and dark;
-  the text alone for 53 to 64.
-
-### 2026-12-26, See-through surfaces over known shades, not verified
-
-- **Component and properties**:
-  [171. See-through surfaces](verification.md#171-see-through-surfaces),
-  in `kyubi-core::see_through`, widened so that what is behind a ground
-  can be a picture whose shades are known (D1004). Attempted: TW-3 to
-  TW-8 with the shades in them, and TW-9 to TW-11, which are new (what
-  can be behind, known shades need less, known shades lose no colour).
-  Specified and frozen; not proved. TW-1 and TW-2 are as they were.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, at a
-  reasoning-effort setting of 8, as the verus-specifier, a subagent
-  (Claude Code harness, in a cloud container). The auditor and the
-  prover are separate agents.
-
-- **Size**: `see_through.rs` gained a type (`Behind`), a constant
-  (`ANYTHING`), a field of `Ground`, an argument of `cover`, four
-  specification functions and nine lemmas with empty bodies. No other
-  file of the core changed. The proofs that hold were kept, with the new
-  argument passed on.
-
-- **Effort**: one session, in the container and only this module: 51
-  verified and 18 with open obligations, all expected. Open are:
-  - two exec bodies, `darkest` and `lightest`, which are stubs that
-    answer as over black and over white. That is right for `ANYTHING`,
-    which is all the shell passes yet, and for a picture covers more
-    than it needs;
-  - seven lemmas whose statements got the shades and whose bodies do not
-    do for them: `lemma_the_ends_are_in_order`, `lemma_channel_reached`,
-    `lemma_what_can_be_seen`, `lemma_more_cover_shows_less`,
-    `lemma_what_a_cover_does` (most likely only its new last part, on
-    the ground's own colour), `lemma_tw4_anything_between_can_be_seen`
-    and `lemma_tw6_more_cover_never_hurts`;
-  - `lemma_tw7_colours_in_values` and
-    `lemma_tw7_a_mark_among_the_inks_stays`, which need a hint each;
-  - seven of the nine new lemmas:
-    `lemma_tw6_a_ground_outside_the_shades`, `lemma_tw9_over_anything`,
-    the three of TW-10 and the two of TW-11.
-
-  `lemma_no_step_changes_sides` and `lemma_beside_the_two` hold as they
-  are, because they speak of any two ends. So do the bodies of the three
-  public functions and of TW-4's `lemma_tw4_the_two_ends_decide` (until
-  now `lemma_tw4_black_and_white_decide`), given the lemmas they call.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: TW-3 to TW-8 as in the entry "See-through
-  surfaces, not verified", with the shades in them; TW-6 also
-  `lemma_tw6_a_ground_outside_the_shades`; TW-9
-  `lemma_tw9_shades_in_values`, `lemma_tw9_the_ends_of_the_shades` and
-  `lemma_tw9_over_anything`; TW-10
-  `lemma_tw10_fewer_shades_never_need_more`, which is itself a relation,
-  the last clause of `cover` with
-  `lemma_tw10_its_own_colour_needs_no_cover`, and
-  `lemma_tw10_covers_over_a_picture_in_values`; TW-11
-  `lemma_tw11_fewer_shades_lose_no_colour`, itself a relation, and
-  `lemma_tw11_colours_over_a_picture_in_values`.
-
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Those of the first entry stay. New misreadings (M), applied to
-  the specification function and the body together, and slips in the
-  body (S):
-  - TW-9. M: only the two ends can be behind and nothing between them
-    (`value == darkest || value == lightest` in `spec_channel_behind`):
-    the values of TW-9. M: crossed ends are put in order: the values of
-    TW-9, 85 percent for the crossed pattern in TW-10's values and
-    `#9b9b9b` for the crossed shades in TW-11's. M: a crossed channel
-    makes the other two anything as well: the values of TW-9. S:
-    `darkest` takes the lightest shade in one channel. S: a crossed
-    channel counts as white in `darkest`.
-  - TW-4. M: the ink is tested over the two ends and not for its side,
-    now that both are known: `lemma_tw4_the_two_ends_decide`, the clause
-    of `cover` over `spec_shows`, and the half-covered white of
-    `lemma_tw6_a_ground_outside_the_shades`.
-  - TW-5. M: an ink that the ground hides gives 100 whatever is behind:
-    the last line of `lemma_tw6_a_ground_outside_the_shades`, and the
-    clause over `spec_hides`. M: such an ink is left out: the clause on
-    an ink that the ground itself hides.
-  - TW-6. M: the shades are widened to the ground before they are used,
-    which would make TW-6 hold everywhere: the first and the last line
-    of `lemma_tw6_a_ground_outside_the_shades`.
-  - TW-10. M: the shades are looked at only for the darkest or only for
-    the lightest end, the other staying black or white: 66 and 62
-    percent, and the clause on the ground's own colour. S: `cover` asks
-    with `ANYTHING` and not with `behind`.
-  - TW-11. M: `readable_through` takes the shades of the first ground
-    for all: the clause over `spec_shows`. S: it asks with `ANYTHING`.
-
-- **Second check**: none yet; the row "See-through surfaces" of
-  *Property tests in the shell* now describes it for known shades too,
-  and its `TODO.md` item names them.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: the specifier held it against D1000, D1002 and D1004.
-  A scratch model in Python, not committed, with HS-7's table read from
-  `rich_text.rs`: on 20,000 random channels and shades the values that
-  can be seen were exactly the whole numbers between the two ends; on
-  6,000 random inks, grounds, shades, covers and ratios the test of
-  TW-4's lemma agreed with a search for a colour that hides the ink,
-  through every colour where there were few shades and along the way
-  between the two ends and at random where there were many; on 1,500
-  more a smaller set of shades never needed more cover, anything needed
-  the most, and a greater cover never hid an ink where the ground was
-  among the shades; and it gave every value of the lemmas in values. The
-  first draft had TW-6, and with it the answer 100 for an ink that the
-  ground hides, for all shades; both are false where the ground is not
-  among them, and now say so. The verus-auditor's audit (D89) is due
-  before the proof. Not reviewed by a person. The component is not on
-  the high-stakes list.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the two bodies and the open lemmas, the prover's;
-  and what section 171 lists under "Not proved".
-
-- **Notes**: with `ANYTHING` behind, each contract says what it said.
-  The rest for the prover: the values of TW-10 need linear values that
-  `lemma_hs7_linear_under_see_through_surfaces` does not list, those of
-  `13 14 17 18 1b 1d 27 2d 2e 32 36 3a 3b 3c 3d 3e 3f 42 4b 58 5e 9c aa b0 c9 ca cb dc e4 e5 fb fc`;
-  TW-6's of `20 30 7f 80`; TW-11's of `0b`. The grounds of TW-10's
-  values are all among their shades, so `lemma_one_ink_needs` does for
-  them. The lemma on TW-6's limit has no ground among its shades, and
-  its covers of 0 follow from what is seen at 0, by unfolding
-  `spec_cover_from` once.
-
-### 2026-12-26, See-through surfaces with a picture, partly verified
-
-- **Component and properties**:
-  [171. See-through surfaces](verification.md#171-see-through-surfaces),
-  in `kyubi-core::see_through`: a change to the frozen specification of
-  the entry before (`916fb184`). A picture behind everything in the
-  window is one more reason for a solid window (D1004). Attempted and
-  proved: TW-1 and TW-2, as changed. Not attempted: TW-3 to TW-11, whose
-  statements and open proofs are as they were.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification and the one condition of the
-  body, `claude-opus-5-6`, at a reasoning-effort setting of 8, as the
-  verus-specifier, a subagent (Claude Code harness, in a cloud
-  container). The task asked for the body too where it is trivial, so
-  here specification and code come from one mind.
-- **Size**: an argument of `window_effect` and of `spec_drawn`, one
-  condition in each, one new clause and two changed ones in the
-  contract, and two new lines in `lemma_tw1_the_plans_table`. No proof
-  step.
-- **Effort**: one session and one run, in the container and only this
-  module, in 1 min 47 s: 51 verified and 18 with open obligations, the
-  same numbers as before. `window_effect` and
-  `lemma_tw1_the_plans_table` are among the verified. The 18 are two
-  exec bodies and 16 lemmas, which the entry before lists.
-- **Exec bugs a failed proof exposed**: none.
-- **Second statements**: TW-1 the clauses of `window_effect` on a
-  wallpaper and on a blur, which now name the picture, and the last two
-  lines of `lemma_tw1_the_plans_table`; TW-2 the clause
-  `picture ==> r is Solid` and the same two lines.
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Those of the earlier entries stay. New misreadings (M), applied
-  to `spec_drawn` and the body together, and slips in the body (S):
-  - TW-1. M: a picture forbids the wallpaper alone, and a blur is still
-    drawn: the clause on a blur, and the last line of the table. M: a
-    picture takes the place of a wallpaper alone, so that `Wallpaper`
-    becomes a blur: the clause on a blur, and the line before the last.
-    S: `picture` is not looked at.
-  - TW-2. M: a picture forbids only in high contrast
-    (`high_contrast && picture`): the clause on `high_contrast`, and the
-    one on `picture`. S: `!picture` for `picture`.
-  - That `high_contrast` and `picture` change places changes no answer,
-    in the core or at the caller.
-- **Second check**: none yet; the row "See-through surfaces" of
-  *Property tests in the shell* now asks for 192 inputs of
-  `window_effect`, and its `TODO.md` item stands.
-- **Human help**: none.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: the verus-auditor audited `916fb184` and accepted it
-  with one finding, as the task said, which did not name the auditor's
-  model: D1004 has a window with a picture solid, and `window_effect`
-  and `spec_drawn` did not know of a picture. Answer: agreed, and
-  changed here. D1004 did not say what a picture is that is still being
-  decoded or could not be. It now says that a picture counts as drawn
-  only once its shades are known, and that the window is until then what
-  it would be without one. The core is told a `bool` and cannot check
-  that; it is the caller's part and stands there in section 171. This
-  change was not audited again when this was written. Not reviewed by a
-  person. The component is not on the high-stakes list.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the open bodies and lemmas of the entry before,
-  the prover's; and what section 171 lists under "Not proved".
-- **Notes**: the caller, `theme/window.rs`, passes `false`, since it
-  draws no picture yet. A see-through window turns solid when its
-  picture is ready, so the change can be seen once at the start.
-
-### 2026-12-26, Strengthened colour schemes, not verified
-
-- **Component and properties**:
-  [172. Strengthened colour schemes](verification.md#172-strengthened-colour-schemes),
-  in `kyubi-core::strong_scheme`, a new module and a new component, for
-  [D1003](architecture.md#decision-records). Attempted: HC-1 to HC-7
-  (the grounds, texts, lines, fills and the text on them, that it always
-  works, places, totality). Specified and frozen; not proved.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6`, at a
-  reasoning-effort setting of 8, as the verus-specifier, a subagent
-  (Claude Code harness, in a cloud container). The auditor and the
-  prover are to be separate agents.
-- **Size**: one file, `strong_scheme.rs`: two types, one constant, one
-  public function with a stub body, 12 specification functions and six
-  lemmas with empty bodies. Of the rest of the crate only `lib.rs`
-  changed, by the module's name.
-- **Effort**: one session. The module type-checked on its first run, in
-  the container and only this module (2 min 4 s): 1 verified and 7
-  errors. The errors are the stub and the six lemmas, all expected.
-- **Exec bugs a failed proof exposed**: none. No body is written.
-- **Second statements**: HC-1 the clause of `strengthen` over
-  `spec_a_third_is_left`, `lemma_hc1_grounds_in_values` and
-  `lemma_hc1_a_ground_is_light_or_dark`; HC-2 and HC-3 the clauses over
-  `spec_all_have` and `spec_all_as_little`, and
-  `lemma_hc5_the_hardest_grounds_in_values`; HC-4 the four clauses over
-  the same two (and `spec_as_little` for the ink) on `r.fills`, and the
-  same lemma; HC-5 the clauses over `spec_all_have`,
-  `lemma_hc5_black_or_white_reads_on_the_grounds` and
-  `lemma_hc5_white_or_black_reads_on_the_fills`; HC-6 the clauses place
-  by place; HC-7 the last clause of `strengthen` and
-  `lemma_hc7_without_a_ground_in_values`.
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Misreadings (M), each applied to the specification function and
-  the body together, and slips in the body (S):
-  - HC-1. M: two thirds of the ground stay (`SHARE` is 85): the clause
-    in thirds, both lemmas of HC-1, and those of HC-5. M: white and
-    black change places in `spec_pole`: the same. M: two thirds of 256
-    (`SHARE` is 171): the clause in thirds. S: one ground is left out of
-    the mix. S: one channel is mixed the other way.
-  - HC-2. M: a text is held to 4.5:1 (`Contrast::FourAndAHalf` for the
-    texts, in the contract's first clause and the body): the clause at
-    70 tenths. M: a text is held to the theme's own grounds
-    (`scheme.grounds` for `r.grounds`): the same. M: a text always goes
-    to black or white: the clauses over `spec_all_as_little`, and the
-    red text. M: black before white on a tie needs a change in
-    `theme_lookup` and is TV-8's. S: the search leaves out the last
-    ground.
-  - HC-3. M: a line is held to 3:1, as in an ordinary scheme: the clause
-    at 45 tenths. M: to 7:1: the clause over `spec_all_as_little`, and
-    `#3f3f3f`. S: lines and texts change places in the answer.
-  - HC-4. M: a fill is held to 4.5:1, as something that is no text: its
-    clause at 70 tenths. M: the ink is held to the theme's own fill: the
-    clause on the ink. M: the ink is held to the grounds as well: the
-    clause over `spec_as_little`. M: the ink is held to the first colour
-    of its fill alone: the clause on the ink. S: every ink is moved for
-    the first fill.
-  - HC-5. M: half of the way is enough (`SHARE` is 128): the lemmas of
-    HC-5 and the clauses over `spec_all_have`. M: where no mix has the
-    contrast the answer is white (in `spec_moved`): the last lemma, of
-    HC-7. S: a colour that reaches it only after 255 steps is left as it
-    was.
-  - HC-6. S: a colour that comes up twice is given once. S: the answer's
-    fills are in the reverse order.
-  - HC-7. M: without a ground texts go to the end they would have in
-    that mode: the last clause.
-- **Second check**: none yet; the row "Strengthened colour schemes" of
-  *Property tests in the shell* describes it, and it is an open item of
-  `TODO.md`.
-- **Human help**: none. The shape of the interface and the arithmetic of
-  HC-5 were suggested by the agent that ordered the specification.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: the specifier held it against D1003, D883 and D400,
-  and against `Tokens` in `kyubi-ui`, where `on_accent` is written on
-  two colours, so a fill takes several. A scratch model in Python, not
-  committed, with HS-7's table read from `rich_text.rs`: over all 256
-  values of a channel the clause in thirds is what 170 steps give, and
-  the bounds are 170 (luminance 40,200,000) and 85 (9,080,000); on 3,000
-  random schemes with one to four grounds and one to three fills under
-  one ink, with channels of 0, 128 and 255 frequent, every search had an
-  answer and white, or black, had 7:1 on every fill; and it gave the
-  values of the lemmas in values. By hand: 45.2 over 5 is 9.04 and 105
-  over 14.08 is 7.457; what has 7:1 on a ground of a light scheme has,
-  with the 0.05, at most 105 / 7 = 15 hundredths of luminance, and in a
-  dark one at least 7 * 5 = 35, and 105 / 15 and 35 / 5 are both exactly
-  7. The model also found what section 172 says under "How much room
-  there is" and "Not proved". No caller is written yet; section 172
-  says what it is to do. The verus-auditor's audit (D89) is due
-  before the proof. Not reviewed by a person. The component is not on
-  the high-stakes list.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the body and the lemmas, the prover's; and what
-  section 172 lists under "Not proved".
-- **Notes**: `HC-` was free. A light scheme's ink ends at white and a
-  dark one's at black, the opposite of its texts. For the prover:
-  `readable`'s own contract gives the clauses over `spec_all_as_little`,
-  and the bounds need `lemma_hs7_luminance_rises` and the linear values
-  of 85 and 170 (908 and 4020), the second of which no lemma of
-  `rich_text` gives yet.

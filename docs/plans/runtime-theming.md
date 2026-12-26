@@ -1,7 +1,7 @@
 # Plan: themes
 
 Status: **decided** in outline
-([D880 to D884](../architecture.md#decision-records)), approved by the
+([D880 to D889](../architecture.md#decision-records)), approved by the
 owner on 2026-12-25, and being built in the five steps below. Researched
 2026-12-08 and 2026-12-25. The first version of this plan, with one file
 for one mode, is in this file's history. Tracked in
@@ -49,11 +49,11 @@ accent = "persimmon"
 link = "oklch(0.79 0.10 268)"
 
 [shape]
-corner = 10
-gap = 8
+corners = 10
+gaps = 8
 
 [fonts]
-interface = { file = "fonts/ZenKakuGothicNew.ttf" }
+interface = "zen-kaku" # the folder fonts/zen-kaku
 
 [window]
 material = "solid"
@@ -63,8 +63,8 @@ grain = 0.09
 - **Schemes.** `[light]`, `[dark]`, `[light_high_contrast]` and
   `[dark_high_contrast]` each hold the tokens of
   [ui-and-keyboard.md](../ui-and-keyboard.md#theme-files-and-tokens). A
-  theme need not set all four. Until step 5, a high-contrast scheme that
-  it leaves out comes from what it extends.
+  theme need not set all four: a high-contrast scheme that it leaves out
+  is made from its ordinary one (D1003).
 - **Colours** are `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from
   the theme's own `[palette]`. All are opaque.
 - **Everything is optional** but `name`. What a theme leaves out comes
@@ -79,8 +79,9 @@ grain = 0.09
 
 ## Which value wins
 
-1. The user's own value, `appearance.custom.<part>.<name>`, with the
-   names of a theme file.
+1. The user's own value: a colour in `appearance.custom`, with the names
+   of a theme file, and for the rest the setting itself, such as
+   `appearance.shape.corners` (D886).
 2. The theme that part is taken from, `appearance.from.<part>`, with
    what it extends.
 3. The chosen theme, `appearance.theme`, with what it extends.
@@ -105,7 +106,7 @@ A theme may come from a stranger, so it is treated like received media
   colours always come from Kyubi, so that no theme can make an
   unencrypted room look encrypted. They are no values of a theme file.
 - **No disguised addresses.** User IDs, room addresses and server names
-  keep Kyubi's code face unless the user chooses another.
+  keep Kyubi's code face, whatever font is chosen (D888).
 - **No unreadable window.** Sizes, gaps and opacity have bounds.
 - **Images and fonts are checked** in the locked-down process that
   decodes received pictures. For fonts that is new work.
@@ -137,9 +138,13 @@ Read in the locked sources on 2026-12-25; the first row was read on
 
 GPUI's acrylic uses the undocumented `SetWindowCompositionAttribute`.
 Windows documents `DWMSBT_TRANSIENTWINDOW`, which GPUI does not offer
-and Kyubi can set through the window's handle. Both are to be tried.
-Microsoft keeps acrylic for flyouts and menus and Mica for a window's
-base
+and Kyubi can set through the window's handle. Tried on Windows Server
+2025 on 2026-12-26, the first is black there, and so are the second and
+Mica until `DwmExtendFrameIntoClientArea` extends the frame, which GPUI
+0.3.0 does not do. So Kyubi sets both itself (B915, B916). The machine
+has no graphics card, where Windows draws one colour instead of a blur;
+the blur itself has not been seen yet. Microsoft keeps acrylic for
+flyouts and menus and Mica for a window's base
 ([materials](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/materials),
 read 2026-12-25), so `wallpaper` is what the bundled system theme uses.
 
@@ -162,8 +167,8 @@ on Linux, where a value out of range means that none is set.
 A panel in the right dock beside the live interface, so that each change
 shows at once in the user's own rooms.
 
-- **Pick and mix.** The tabs are Colours, Shape, Text, Icons and Window.
-  Each can take its part from another theme.
+- **Pick and mix.** The tabs are Colours, Shape, Text and Icons, and
+  Window with step 4. Each can take its part from another theme.
 - **Point at a colour.** A click in the interface opens the colour that
   the element is drawn with.
 - **Contrast in place.** A colour that is hard to read says so and
@@ -171,13 +176,41 @@ shows at once in the user's own rooms.
 - **The editor stays readable.** It corrects its own text, so that a bad
   choice can always be taken back.
 - **Saving** a bundled theme writes the user's own copy, which is used
-  in its place. Deleting the copy brings the original back. "Save as
-  new" makes a separate theme.
-- **The file is equal.** "Open the file" shows the theme as text, and
-  Kyubi reads it again when it is saved there. A file with a mistake
-  keeps the last good version on screen and names the line.
+  in its place. Putting the copy aside brings the original back. "Save
+  as a new theme" makes a separate one.
+- **The file is equal.** "Open the folder" shows the theme's files, and
+  Kyubi reads one again when it is saved (with D530; until then "Read
+  your themes again" does it). A file with a mistake keeps the last good
+  version on screen and names the line.
 - **By keyboard and by mouse.** Every control is a named action (D25).
   "Use Kyubi's own theme" always works, whatever is on screen.
+
+## Fonts from a theme
+
+A font file is hostile input: DirectWrite, Core Text or FreeType parses
+it inside Kyubi's own process, and it can hold a program (hinting
+instructions). So a theme's font goes through a cleaner in the process
+that also decodes received pictures (D841), and only its output is given
+to GPUI. *Built 2026-12-26* with fontsan (D1005, D1006). What was
+weighed:
+
+- [fontsan](https://docs.rs/crate/fontsan/0.8.0) 0.8.0 (BSD-3-Clause),
+  Servo's wrapper of the
+  [OpenType Sanitizer](https://github.com/khaledhosny/ots). It is C++,
+  in a process without rights.
+- [verilith-font](https://docs.rs/crate/verilith-font/0.1.0) 0.1.0,
+  verified Rust. It flattens variable fonts, drops colour tables,
+  refuses CFF2 and passes hinting instructions on unchecked, so it takes
+  fewer fonts.
+
+Hinting (`fpgm`, `prep`, `cvt` and the instructions of each glyph) is
+removed after either. The system still parses the cleaned font in
+Kyubi's process, so the risk gets smaller and does not go away, which is
+why a downloaded theme's fonts are asked about once.
+
+fontsan can drop whole tables (`TableAction::Drop`), and with them the
+shared hinting programs. The sanitizer keeps the instructions of each
+glyph, so `write-fonts` 0.56.0 takes those out in a second step.
 
 ## Themes to bundle
 
@@ -189,20 +222,28 @@ shows at once in the user's own rooms.
 | Easier to see | Clear Sight, and a low-glare theme |
 | Made from colour theory | Aizome, and one each with neighbouring hues, three even hues, and greys |
 
-The names are working names. Each has all four schemes and passes the
-contrast tests of the built-in theme. A port that has no light or no
-dark side gets one made for it. A port's licence is checked, and its
-notice kept, before it goes in.
+Each passes the contrast tests of the built-in theme in all four
+schemes; those from Dracula on leave the high-contrast ones to Kyubi
+(D1003). A port that has no light or no dark side gets one made for it.
+A port's licence is checked, and its notice kept, before it goes in.
 
 ## Steps
 
 1. **Colours.** Theme directories, the schema, four schemes, the user's
-   own values, the picker, reload on save, and the first four ports.
-2. **Shape, fonts and icons.** The corners, spacing and shadows that are
-   constants in `kyubi-ui` today come from the theme.
-3. **The editor.**
+   own values, the picker, and the first four ports. *Built 2026-12-25.*
+   A theme is read again when a file of it is saved, its pictures and
+   fonts too (2026-12-26).
+2. **Shape, fonts and icons.** *Built 2026-12-26* (D886 to D888):
+   corners, spacing, gaps, lines, shadows, raised edges, icons, and
+   fonts by the name of an installed one, and font files that a theme
+   brings, which are cleaned in the locked-down process before the
+   system reads them ([above](#fonts-from-a-theme)).
+3. **The editor.** *Built 2026-12-26* (D889,
+   [how it works](../ui-and-keyboard.md#the-theme-editor)).
 4. **See-through windows, accent colour, grain and images.**
+   *Built 2026-12-26* (D1000 to D1002, D1004).
 5. **The other themes**, and high-contrast schemes made from the others.
+   *Built 2026-12-26* (D1003).
 
 Left for later: Liquid Glass, a place to share themes, a converter for
 [design tokens](https://www.designtokens.org/tr/2025.10/format/), and

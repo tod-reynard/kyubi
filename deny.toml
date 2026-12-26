@@ -160,6 +160,9 @@ allow-build-scripts = [
   "erased-serde",
   "figment",
   "filetime",
+  # D1005 (2026-12-26): compiles the C++ sources it ships (OTS, LZ4) with `cc`;
+  # no network, no other input (build.rs read).
+  "fontsan",
   "freetype-sys",
   "generator",
   "generic-array",
@@ -265,6 +268,8 @@ allow-build-scripts = [
   "windows_x86_64_gnullvm",
   "windows_x86_64_msvc",
   "wit-bindgen",
+  # Below fontsan: hands on the path of the headers it ships (build.rs read).
+  "wuff-capi",
   "xa11y-macos",
   "yeslogic-fontconfig-sys",
   "zed-font-kit",

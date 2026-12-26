@@ -12,7 +12,7 @@
 //! the status line.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Hsla, Role, SharedString, div};
+use gpui::{AnyElement, Context, Div, Role, SharedString, div};
 use kyubi_matrix::account::rows::{RowPool, SendState, TimelineRow};
 
 use super::head_line::HeadText;
@@ -22,7 +22,7 @@ use super::trust_mark::{self, Level};
 use super::{Workspace, head_line, row_actions};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
-use crate::theme::{Tokens, scaled};
+use crate::theme::{Mark, Tokens, mark_icon, scaled};
 
 /// The size of a note's icon, in design pixels.
 const MARK: f32 = 11.;
@@ -110,15 +110,21 @@ impl Kind {
         }
     }
 
-    /// The icon's colour. A security note keeps a colour that is seen at
-    /// a glance: the red shield the theme's danger colour, the key pool's
-    /// and a file's the warning colour; every other note is muted.
-    pub(super) const fn colour(self, t: &Tokens) -> Hsla {
-        match self {
-            Self::Shield(Level::Red, _) => t.danger,
-            Self::Pool | Self::Exposed => t.warning,
-            _ => t.text_muted,
-        }
+    /// The icon as it is drawn. A security note keeps a colour that is seen
+    /// at a glance and is Kyubi's own in every theme (D885): the red shield
+    /// that of what is broken, the key pool's and a file's that of what needs
+    /// care. Every other note is muted.
+    fn drawn(self, t: &Tokens) -> AnyElement {
+        let mark = match self {
+            Self::Shield(Level::Red, _) => Mark::Broken,
+            Self::Pool | Self::Exposed => Mark::Careful,
+            _ => {
+                return icon(self.icon(), MARK)
+                    .text_color(t.text_muted)
+                    .into_any_element();
+            }
+        };
+        mark_icon(t, self.icon(), MARK, mark, &t.row_grounds())
     }
 }
 
@@ -164,7 +170,7 @@ impl Note {
             .flex()
             .items_center()
             .debug_selector(move || format!("row-{p}-{key}-{name}"))
-            .child(icon(self.kind.icon(), MARK).text_color(self.kind.colour(t)))
+            .child(self.kind.drawn(t))
             .into_any_element()
     }
 }

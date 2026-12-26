@@ -697,9 +697,10 @@ Each sanctioned function carries
   elsewhere are the decoders themselves (`kyubi-media`'s `decode.rs`),
   or read a file the user sends (`kyubi-media`'s `item.rs` and
   `process.rs`, `kyubi_matrix::account::attachments::picture`) or a PNG
-  kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). One reads received
-  files: `file_facts.rs`, until its TODO.md item is done. `kyubi-e2e`'s
-  inventory test lists every site.
+  kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). The font files of a
+  theme are cleaned in the same process, by `kyubi_decoder::clean_font`
+  (D1005). One reads received files: `file_facts.rs`, until its TODO.md
+  item is done. `kyubi-e2e`'s inventory test lists every site.
 - **Sockets that must fail** (since 2026-12-25, D850):
   `kyubi_platform::reach` tries to bind and connect one in the confined
   process.
@@ -719,8 +720,10 @@ Each sanctioned function carries
   opener, which asks `kyubi-core` whether the account's network policy
   allows leaving through the browser. Built 2026-12-07:
   `kyubi_ui::workspace::link_opener::open_in_browser` calls `open_url`
-  only on the core's `Confirm` (`link_action_for`), and nothing calls
-  `open_with_system` ([D6](../architecture.md#decision-records),
+  only on the core's `Confirm` (`link_action_for`). `open_with_system`
+  is called once, by `workspace::commands::show_folder`, with the folder
+  of the user's themes, which Kyubi made (2026-12-25)
+  ([D6](../architecture.md#decision-records),
   [D16](../architecture.md#decision-records)).
 - **Leaving a room** (D281, 2026-12-22): `Room::leave`, which follows
   the `predecessor` a room's creator wrote and leaves those rooms too,
@@ -822,6 +825,7 @@ commit with its reason:
 |---|---|---|
 | `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); starting the decoding process with nothing but its two pipes, confining it (a restricted token, an integrity level, a job and mitigations on Windows, `seccomp` and `setrlimit` on Linux, a sandbox profile on macOS) and its attempts at what must fail (`confined.rs`, D850); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); the locked pages that hold keys (`mmap`, `mlock` and `madvise` on Unix, `VirtualAlloc` and `VirtualLock` on Windows; D639, 2026-12-25); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12); the taskbar button's picture and flashing on Windows (`ITaskbarList3::SetOverlayIcon`, `ITaskbarList::ActivateTab`, `FlashWindowEx`, `GetForegroundWindow`, and a window subclass that hears `TaskbarButtonCreated`; 2026-12-23) | [D832](../architecture.md#decision-records), [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions), [received media](../privacy-and-security.md#received-media), [keys in memory](../privacy-and-security.md#keys-in-memory) |
 | `kyubi-sqlite` | `sqlite3_auto_extension`, `sqlite3_db_filename` and `sqlite3_key_v2`, which `rusqlite` has no safe form of, and the function SQLite calls for each new connection (2026-12-23) | [the SDK's databases](../privacy-and-security.md#the-sdks-databases), [D631](../architecture.md#decision-records) |
+| `kyubi-platform`, for the window's look | What Windows 11 draws behind a see-through window (`DwmSetWindowAttribute`, `DwmExtendFrameIntoClientArea`; 2026-12-26) | [D1001](../architecture.md#decision-records) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
 

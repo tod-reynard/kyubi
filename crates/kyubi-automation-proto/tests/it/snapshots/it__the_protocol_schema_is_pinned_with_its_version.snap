@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 79,
+  "protocol_version": 80,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2809,6 +2809,66 @@ expression: schema
               "tasks",
               "active",
               "missed"
+            ]
+          },
+          {
+            "description": "The theme editor (D889).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "theme_editor"
+              },
+              "theme": {
+                "description": "The id of the theme that the tab's part comes from.",
+                "type": "string"
+              },
+              "own": {
+                "description": "Whether that is the user's own.",
+                "type": "boolean"
+              },
+              "tab": {
+                "description": "`colours`, `shape`, `text` or `icons`.",
+                "type": "string"
+              },
+              "slider": {
+                "description": "The slider the keys move: `lightness`, `colourfulness` or `hue`.",
+                "type": "string"
+              },
+              "open": {
+                "description": "`field`, `choices` or `name`, while one is open.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pointing": {
+                "description": "Whether a click in the window selects the colour drawn there.",
+                "type": "boolean"
+              },
+              "unsaved": {
+                "description": "How many changes are not saved.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "rows": {
+                "description": "The values of the tab, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ThemeRowSnapshot"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "theme",
+              "own",
+              "tab",
+              "slider",
+              "pointing",
+              "unsaved",
+              "rows"
             ]
           },
           {
@@ -5869,6 +5929,44 @@ expression: schema
           "not_sent",
           "open",
           "offers"
+        ]
+      },
+      "ThemeRowSnapshot": {
+        "description": "One value of the theme editor.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "What `theme_editor::Select` takes.",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is called.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value as text.",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Whether it is changed and not saved.",
+            "type": "boolean"
+          },
+          "hard_to_read": {
+            "description": "Whether it is a colour that is hard to read.",
+            "type": "boolean"
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "value",
+          "changed",
+          "hard_to_read",
+          "selected"
         ]
       },
       "PrivacyAccountSnapshot": {

@@ -53,7 +53,7 @@ use super::staged::InPlace as _;
 use super::{OpenKind, PanelKind, Workspace, labels};
 use crate::assets::{Icon, icon};
 use crate::snapshot::MetadataSnap;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The widest the details and the warning are drawn, in design pixels.
 const WIDEST: f32 = 460.;
@@ -744,9 +744,9 @@ impl Workspace {
             .flex_col()
             .gap(scaled(6.))
             .px(scaled(10.))
-            .py(scaled(8.))
+            .py(spaced(8.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.surface_raised)
             .text_size(scaled(12.5))

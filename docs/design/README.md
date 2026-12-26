@@ -1,7 +1,7 @@
 # Kyubi design specification
 
 This directory holds Kyubi's **living design specification**: brand
-assets, canonical theme files, chrome and avatar rules, a token showcase
+assets, theme files, chrome and avatar rules, a token showcase
 ([index.html](index.html)), and an interactive offline workspace mockup
 ([mockups/workspace.html](mockups/workspace.html)).
 
@@ -83,16 +83,18 @@ name, icon URL, device display name, or custom User-Agent over the wire.
 
 ## Colour tokens and built-in themes
 
-Canonical theme definitions live in [themes/](themes/):
+Kyubi's own colours are in its
+[theme.toml](../../crates/kyubi-ui/assets/themes/kyubi/theme.toml), the
+file the app itself reads ([D880](../architecture.md#decision-records)).
+Its `light` and `dark` schemes are held to WCAG 2.2 AA (`>= 4.5:1` text,
+`>= 3.0:1` UI) and the two high-contrast ones to AAA (`>= 7.0:1` text,
+`>= 4.5:1` UI). The ports of other themes are beside it. Two sketches
+stay in [themes/](themes/):
 
-| File | Role | Contrast target |
+| File | Role | Builds on |
 |---|---|---|
-| [themes/kyubi-dark.toml](themes/kyubi-dark.toml) | Built-in dark mode (default, D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
-| [themes/kyubi-light.toml](themes/kyubi-light.toml) | Built-in light mode (D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
-| [themes/kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml) | Built-in high-contrast dark mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
-| [themes/kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml) | Built-in high-contrast light mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
-| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Sketch in the first form of theme files, which D880 replaced (cards & bubbles) | Inherits `kyubi-dark` |
-| [themes/iron-98.toml](themes/iron-98.toml) | Sketch in the first form of theme files, which D880 replaced (inset bevels) | Inherits `kyubi-light` |
+| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Sketch in the first form of theme files, which D880 replaced (cards & bubbles) | `kyubi-dark` |
+| [themes/iron-98.toml](themes/iron-98.toml) | Sketch in the first form of theme files, which D880 replaced (inset bevels) | `kyubi-light` |
 
 ### Account colours
 
@@ -104,9 +106,9 @@ are in this file's history.
 
 ### Computed WCAG 2.2 contrast ratios
 
-Checked on 2026-12-17 directly from the four built-in TOML files in
-[themes/](themes/) (every figure is a worst-case minimum across the
-applicable surfaces):
+Checked on 2026-12-17 from the four files that Kyubi's `theme.toml`
+replaced on 2026-12-25 with the same values (every figure is a
+worst-case minimum across the applicable surfaces):
 
 | Check | `kyubi-dark` | `kyubi-light` | `hc-dark` | `hc-light` |
 |---|---|---|---|---|

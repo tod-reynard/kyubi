@@ -4,7 +4,7 @@
 //! which answers of it are believed, and what follows when it fails.
 //!
 //! Component 153 of [verification.md](../../../docs/verification.md), "The
-//! decoding process", properties DC-1 to DC-13, for D841, D850 and D888 of
+//! decoding process", properties DC-1 to DC-13, for D841, D850 and D1005 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). All
 //! received media is hostile, and so is a font file that a theme brings, so
 //! each is read in a confined process, and that process counts as hostile too
@@ -342,7 +342,7 @@ pub enum Bound {
     /// one frame of an animation.
     Longer(u32),
     /// Not a picture: a file of at most so many bytes. Only a cleaned font is
-    /// asked for so (D888), and the system reads it afterwards, so this is not
+    /// asked for so (D1005), and the system reads it afterwards, so this is not
     /// for received media.
     File(u64),
 }
@@ -526,8 +526,13 @@ impl Request {
             // DC-12. The most of it, whatever was asked.
             fits ==> 1 <= length <= 67_108_864,
     {
-        let _ = (self, length);
-        false
+        proof {
+            use_type_invariant(self);
+        }
+        match self.bound {
+            Bound::File(most) => length != 0 && length <= most,
+            Bound::Shorter(_) | Bound::Longer(_) => false,
+        }
     }
 }
 
@@ -753,11 +758,11 @@ pub fn request(permit: DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Req
     }
     let _ = permit;
     let fits = match bound {
-        Bound::Shorter(side) => side <= MOST_SHORTER_SIDE,
-        Bound::Longer(side) => side <= MOST_LONGER_SIDE,
-        Bound::File(_) => false,
+        Bound::Shorter(side) => side <= MOST_SHORTER_SIDE && bytes <= MOST_FILE_BYTES,
+        Bound::Longer(side) => side <= MOST_LONGER_SIDE && bytes <= MOST_FILE_BYTES,
+        Bound::File(most) => most <= MOST_CLEAN_BYTES && bytes <= MOST_TO_CLEAN_BYTES,
     };
-    if fits && bytes <= MOST_FILE_BYTES {
+    if fits {
         Some(Request { bound, bytes, again: false })
     } else {
         None
