@@ -36,6 +36,9 @@ use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 /// The height of a row.
 const ROW_HEIGHT: f32 = 44.;
 
+/// The height of the row of an account that a deletion asks about.
+const ACCOUNT_HEIGHT: f32 = 44.;
+
 /// What the switcher is asking for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Asking {
@@ -1039,7 +1042,7 @@ impl Switcher {
                 }),
             )
             .w_full()
-            .h(scaled(ROW_HEIGHT))
+            .h(scaled(ACCOUNT_HEIGHT))
             .flex_none()
             .flex()
             .flex_col()
