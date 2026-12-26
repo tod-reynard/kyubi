@@ -8020,6 +8020,7 @@ impl fmt::Debug for crate::quiet::Reason {
         match self {
             Self::Rule(silence) => f.debug_tuple("Rule").field(silence).finish(),
             Self::Quiet(quiet) => f.debug_tuple("Quiet").field(quiet).finish(),
+            Self::OnScreen => f.write_str("OnScreen"),
         }
     }
 }
@@ -9126,6 +9127,13 @@ debug_variants!(crate::levels::LevelFrom {
     Homeserver,
     Direct,
     Outer
+});
+debug_variants!(crate::levels::everyone::RoomMentions { Mention, Ordinary });
+debug_variants!(crate::levels::sign::Sign {
+    All,
+    Mentions,
+    Quiet,
+    Silent
 });
 debug_variants!(crate::levels::Matched {
     Nothing,

@@ -11024,6 +11024,139 @@ Which marks they are is `kyubi-core`'s (`level_marks`, `total_marks`,
 Reason: who keeps several rooms open looks at the tabs, and had to find
 each room in the list to see that something was written there.
 
+### D506. `@room` is a mention, or an ordinary message where the user says so (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 to tell `@room` apart from being mentioned
+oneself: some rooms use it for everything, and only muting such a room
+helped, which silences what is meant for the user too.
+
+- **The setting** is `notifications.room_mentions`, with the values
+  `mention` (the default) and `message`, and the scopes of
+  `notifications.level` (D500): a room, a space, an account, a profile
+  and all profiles, each deferring outward. It is kyubi's own, like the
+  level: the push rules on the homeserver stay as they are.
+- **It stands beside the level**, and is no fifth level (**proposed**):
+  it goes with `mentions` and with `quiet` alike, and can be changed for
+  every room at once without touching any room's level.
+- **At `message`** a message with `@room` is what it would be without:
+  it notifies at `all` and not at `mentions` or `quiet`, leaves a dot
+  and no number, and a reply with it in a thread is left to
+  `threads.notify`. One that names the user as well, or holds one of the
+  user's keywords, is what its other rule makes of it, a mention. The
+  push rules are asked a second time for that, without their two for
+  `@room`, since they stop at the first that matches.
+- **It holds everywhere a mention counts:** the notification, the number
+  on a room, a space, a tab and the taskbar's icon, the inbox, the
+  colour of the message in the room, and "Did this notify?".
+- **The number.** matrix-sdk's `num_unread_mentions` counts both kinds
+  together. So kyubi counts, among the messages that count is made of,
+  those to everyone alone, and takes them off where `@room` is an
+  ordinary message. The two are told apart when they are counted, not by
+  the setting, so a change of it shows at once.
+- **The two are told apart in words** (**proposed**), where a message is
+  to everyone in the room and nothing else in it is a mention or a
+  keyword. A row of the inbox says "To everyone" whatever the setting. A
+  notification says who wrote "to everyone" while that is a mention, and
+  names nobody where the user hides the sender. "Did this notify?" says
+  it too, with a way to the setting.
+- **Where it is set** (D25, D200). The dialog of D500 has a checkbox
+  under its levels, "@room counts as a mention", for a room or a space.
+  A press changes it and leaves the dialog open. It is ticked back to
+  what the room follows by keeping no value of its own. The menu of a
+  message that used `@room` offers the change too, which is where one
+  notices (**proposed**), and `notifications::SetRoomMentions`
+  (`space q e`) makes it for the room in front. The settings editor has
+  it for each scope, and so for an account and for all of them.
+
+Which answer of the push rules counts, and how many mentions a room has
+by that, are `kyubi-core`'s (`kyubi_core::levels::everyone`, component
+117 of [verification.md](verification.md), NL-8 and NL-9).
+
+Reason: a mention of one person and a call to a whole room ask for
+different things, and the push rules already tell them apart; only the
+count did not.
+
+### D507. The room list shows which rooms have a level of their own (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for icons in the room list where a room
+overrides the notification settings, with a picture of Sable's list,
+which has a faint icon at the end of such a row.
+
+- **An icon for the level that is set for the room** (**proposed**
+  drawings): a ringing bell for "All messages", an `@` for "Mentions and
+  keywords", an eye struck through for "Mentions and keywords, no unread
+  dot" and the bell struck through for "Mute". It is faint, and stands
+  where the bell of a muted room stood already (D451), before the open
+  lock and what is unread.
+- **Set for the room** is what the user set for it in kyubi, or what
+  another client set for it on the homeserver, which applies until kyubi
+  has a value (D500). It shows also where it is the level the room would
+  have without: it is then still kept when that changes.
+- **A room that follows** its space, its account or the default has no
+  icon, and neither has a direct room for the default of direct
+  messages. A silent room keeps the struck-out bell whatever level
+  silences it, and while a timed mute of the room holds (D340), since
+  that explains missing marks. A timed mute of the whole account shows
+  on the account alone, as before.
+- **What `@room` counts as** (D506) has no icon of its own
+  (**proposed**): the dialog says it.
+- **In words and by hand** (D25, D200). The tooltip says the level and
+  whether it is set for the room, here or in another client. The row's
+  label says the level. A press on the icon selects the room and opens
+  "Notifications…", as the room's menu and `space q n` do.
+
+Which icon a room has is `kyubi-core`'s
+(`kyubi_core::levels::sign::room_sign`, component 117 of
+[verification.md](verification.md), NL-10).
+
+Reason: a level set once for a room is forgotten, and the list looks the
+same whether a room is quiet because nothing happens there or because of
+its setting.
+
+### D508. A message that is on screen already is not notified (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for no desktop notification for messages
+that are on screen already, above all in the focused room. Until then
+nothing looked at the screen: every message that the level lets through
+notified.
+
+- **On screen** (**proposed** in its details) is a message whose room or
+  thread is open in the window the user is in, in the shown tab of any
+  split, focused or not, standing at the newest message, with nothing
+  over it such as a dialog or the media viewer. What notifies is what
+  the user would otherwise not see: a room behind another tab or
+  scrolled up, every room while another program is in front, also where
+  kyubi can be seen beside it, and every room of a profile the window
+  does not show.
+- **Whichever account shows it.** Several accounts of a profile can be
+  in one room. A message is on screen for all of them where one shows
+  it. A reply in a thread is on screen in the thread's own panel, or in
+  the room's timeline of an account that does not keep threads apart.
+- **Being away** (**proposed**). A window left in front says nothing
+  about who sits there. Once no key, click or movement of the pointer
+  reached it for five minutes, everything notifies again. It is kyubi's
+  own input, by the clock that goes on while the computer sleeps, as the
+  automatic lock has it (D630 to D637). Element does the same with two
+  minutes
+  ([`UserActivity.ts`](https://github.com/element-hq/element-web/blob/develop/apps/web/src/UserActivity.ts),
+  read 2026-12-26). Five suit somebody who reads along without touching
+  anything.
+- **What goes** is the notification with its sound, and the flash that
+  comes with it. The inbox, the numbers and the dots are as before: they
+  go when the message is read (D61), and a message on screen in a split
+  without the focus stays unread.
+- **The setting** `notifications.when_on_screen`, at most for one
+  account and off by default, notifies all the same.
+- **"Did this notify?"** says that the message was on screen, and leads
+  to the setting.
+
+What the user can see, and what follows, are `kyubi-core`'s
+(`kyubi_core::quiet::on_screen`, component 101 of
+[verification.md](verification.md), QT-13 and QT-14).
+
+Reason: a notification tells of what one would miss. For a message in
+view it only covers a part of the screen and makes a sound.
+
 ### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for stickers and custom emoji, reactions

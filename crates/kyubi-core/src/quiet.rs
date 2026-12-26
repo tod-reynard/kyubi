@@ -5,7 +5,7 @@
 //! of the total, and why a message or a room does or does not notify.
 //!
 //! Component 101 of [verification.md](../../../docs/verification.md),
-//! properties QT-1 to QT-12 (D340 to D342). It wraps component 10
+//! properties QT-1 to QT-14 (D340 to D342, D508). It wraps component 10
 //! ([`crate::notify`]) and changes nothing of it:
 //!
 //! - [`decide_with_quiet`] asks [`decide_notification`] first, and turns what
@@ -20,7 +20,9 @@
 //!   [`account_counts`];
 //! - [`why_message`] and [`room_outlook`] answer "Does this notify?", from
 //!   the outcome [`keep_outcome`] keeps of an event decided twice, and from
-//!   what [`classify_rule`] and [`classify_room`] say the push rules mean.
+//!   what [`classify_rule`] and [`classify_room`] say the push rules mean;
+//! - [`on_screen`] takes back what would be shown of a message that the user
+//!   can see already.
 //!
 //! Times are milliseconds since the Unix epoch by this machine's wall clock,
 //! never by the executor clock of [`dnd_holds`]. The user or the system can
@@ -40,6 +42,8 @@ use crate::notify::{
     spec_account_counts, spec_capped, spec_notify, spec_sum, spec_unmuted_highlights,
 };
 use vstd::prelude::*;
+
+pub mod on_screen;
 
 verus! {
 
@@ -451,6 +455,9 @@ pub enum Reason {
     Rule(Silence),
     /// It would show something, and this is quiet.
     Quiet(Quiet),
+    /// It would show something, and the user can see the message already
+    /// ([`on_screen`], QT-14).
+    OnScreen,
 }
 
 /// The answer of [`decide_with_quiet`], as the specification reads it.

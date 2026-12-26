@@ -100,7 +100,9 @@
 //! saved or renamed as typed, and which one a name means ([`saved_layouts`]).
 //! For a room's notifications: which level applies in it, which messages that
 //! lets through, and which unread marks the room and its space show under it
-//! ([`levels`]).
+//! ([`levels`]); what a message to everyone in the room counts as
+//! ([`levels::everyone`]); and which icon the room list shows for the level
+//! ([`levels::sign`]).
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
