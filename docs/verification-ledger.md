@@ -67185,3 +67185,183 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   settings leave the list to their profiles. A `z3` that a killed run
   leaves behind goes on by itself, and some of them never end: kill them
   too.
+
+### 2026-12-26, Patterns, `--yes` and a task that deletes messages, verified
+
+- **Component and properties**: amendments of three components that were
+  proved before. MO-9 of
+  [115. Moderation](verification.md#115-moderation), and CL-22 of
+  [114. The command language](verification.md#114-the-command-language),
+  for [D466](architecture.md#decision-records): `--yes` answers for a
+  pattern, and a word of `*` alone is one. BT-7, BT-16 and BT-17 of
+  [138. Background tasks](verification.md#138-background-tasks), for
+  [D468](architecture.md#decision-records): the kind `Messages`.
+  Attempted and proved: all of them. Nothing else of the three changed:
+  MO-8 (a pattern still asks), MO-7 (what cannot be taken back is asked
+  behind `--yes` too) and CL-18 (`names_everybody`) stand.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent of the session that writes the shell (Claude Code harness, a
+  cloud container, Verus run there), at a reasoning-effort setting of 8.
+  The bodies are its own as well, since each is one condition more or
+  less: no verus-prover worked on them. No switch of model.
+- **Size**: 184 lines added and 66 taken out in three modules, comments
+  included. New are `all_stars` with its loop, and two lemmas in values,
+  `lemma_mo9_yes_answers_for_a_pattern` and
+  `lemma_cl22_a_star_alone_in_values`.
+- **Effort**: one session, together with the entry below. The proofs
+  went through on the first run but for `lemma_cl22_people_in_values`,
+  which needed to be told that `@` is no `*`. The three modules and
+  `sweep` in one focused run: 448 verified and 6 errors, the stubs of
+  the entry below, in 2 min 49 s. The whole crate was not run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: MO-9, the literal clause of `act_step` that
+  behind `--yes` nothing asks but what is lasting, new, beside the one
+  that nothing is done unasked, `lemma_mo8_what_asks_first`,
+  `lemma_mo9_yes_answers_for_a_pattern` and
+  `lemma_mo10_what_a_permit_stands_for`. CL-22, the literal clause of
+  `target` and `lemma_cl22_a_star_alone_in_values`. BT-7, the clauses of
+  `left` and `offers` and `lemma_bt7_what_is_offered_again_by_kind`;
+  BT-16, those of `can` and `quiet` and `lemma_bt16_kinds_in_values`;
+  BT-17, those of `kept` and `lemma_bt17_kept_in_values`.
+- **Mutants**: each run in a copy outside the repository, the
+  misreadings in the body and the specification function together. All
+  refused. MO-9: the rule until today, that `--yes` is none for a
+  pattern (`act_step`, `lemma_mo8_what_asks_first`,
+  `lemma_mo9_yes_answers_for_a_pattern`); `--yes` answers what is
+  lasting too (those and `lemma_mo10_what_a_permit_stands_for`); a
+  pattern asks nothing (`act_step` and the lemmas of MO-8 and MO-10);
+  and the slip that `--yes` counts for many alone (`answered`). CL-22:
+  only one `*` is a pattern; any word with a `*` is one; and the rule
+  until today (each by `target` and
+  `lemma_cl22_a_star_alone_in_values`); and the slip that an empty word
+  is one (`all_stars`). BT: messages are kept over a restart (`kept`,
+  `lemma_bt17_kept_in_values`); only what failed of them is asked about
+  again, as of a broadcast (`left`, `offers`, the lemmas of BT-5 and
+  BT-7); they are quiet (`quiet`, `lemma_bt16_kinds_in_values`); and the
+  slip that they cannot be paused (`can`).
+- **Second check**: as the three rows of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  say. The test of the command language is built and has the old rule in
+  its own table: it calls `*` bare, so it fails until somebody who plays
+  neither Verus role gives it the new one. The tests of moderation and
+  of background tasks are open items of [TODO.md](../TODO.md), which do
+  not name the new cases yet.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D466, D468, D461,
+  D470 and D680 to D682. Not audited yet (D89). All three components are
+  on the high-stakes list; the owner decided the change of MO-9 and of
+  CL-22 in their request of 2026-12-26 and has not read the clauses.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what the three sections list. The shell still
+  refuses a pattern that names everybody (`kyubi-feature-api`'s
+  `command_line.rs`), which D466 ends.
+- **Notes**: the ledger entries of before describe `--yes` and patterns
+  as they were then.
+
+### 2026-12-26, Deleting many messages, not verified
+
+- **Component and properties**:
+  [176. Deleting many messages](verification.md#176-deleting-many-messages),
+  a new component, DL-1 to DL-9, for
+  [D467 and D468](architecture.md#decision-records), in a new module,
+  `kyubi-core::sweep` (`span_ms`, `range`, `Sweep`, `delete_step`).
+  Specified and frozen. Not proved: the bodies of `span_ms`, `range`,
+  `Sweep::begin`, `Sweep::look`, `Sweep::over` and `delete_step` are
+  stubs. Every lemma is proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification and the proofs of its lemmas,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that writes the shell (Claude Code harness, a cloud container, Verus
+  run there), at a reasoning-effort setting of 8. The agent definition
+  names Opus 5.5 at `high`. No switch of model; no subagent was started.
+  That session proposed the functions, their arguments, and most of the
+  second statements over whole runs.
+- **Size**: `sweep.rs` has 1,795 lines, by `wc`, documentation included.
+  And the `Debug` impls in `fmt.rs`: a sweep prints whether it is over,
+  a permit its place.
+- **Effort**: one session, with the entry above. The frozen module: 46
+  verified and 6 errors, each a stub, in 7 s in a harness of the module
+  and `message_edit`. The heaviest lemma, `lemma_dl3_ranges_in_values`,
+  takes 6.6 million of the 30 million resource units, and the module
+  holds under three other seeds. Failed runs on the way: a `nat` where
+  an `int` was meant (two); a digit's test over a sequence that
+  `compute_only` does not decide (`compute` does); one proof over a join
+  of five texts that ran out of resources, and another that failed now
+  and then, both cut in two.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: named under each property in verification.md.
+  Those of DL-5 and DL-6 speak of the room's events alone and not of the
+  sweep's state: `lemma_dl5_what_a_run_takes` and
+  `lemma_dl6_when_a_run_is_over`.
+- **Mutants**: the specifier wrote throw-away bodies outside the
+  repository, which the prover is not to read. On them every contract
+  verified but that of `span_ms`, whose body was not written; of its
+  clauses a proof showed that they follow from the first one. The
+  misreadings were then applied to the specification function and the
+  body together, and Verus refused each. For the independent mutation
+  pass (D84) to run again on the proved bodies:
+  - DL-1: (1) the units come in any order; (2) a unit comes twice; (3)
+    `m` is a month; (4) a span of 0 is one; (5) a number's digits are
+    added up. `lemma_dl1_spans_in_values` refuses each. These five were
+    applied to the specification function alone.
+  - DL-2: (6) `--last 0` is taken (`range`,
+    `lemma_dl2_numbers_in_values`).
+  - DL-3: (7) `--all` stands beside `--last`; (8) no flag means
+    everything; (9) `--last` is read before `--past`; (10) a span longer
+    than the clock starts now and not at 0. `lemma_dl3_ranges_in_values`
+    refuses each, and `range` all but (10).
+  - DL-4: (11) the first millisecond of the span is not in it; (12)
+    `--type` narrows the messages in place of naming other events; (13)
+    a setting of the room goes where its type is named; (14) an edit
+    goes alone with `--past` and `--last` together. The clauses of
+    `look` and `lemma_dl5_what_a_run_takes` refuse each.
+  - DL-5: (15) an edit counts towards `--last`; (16) a message that was
+    deleted before does. The clauses of `look` and
+    `lemma_dl5_the_last_two_in_values` refuse both.
+  - DL-6: (17) old events are counted in all and not in a row; (18) only
+    those of the people named are; (19) only an event that counts starts
+    the count anew. The clauses of the functions are over `spec_moved`
+    here, so these three are refused only through
+    `lemma_dl6_when_a_run_is_over`. (20) 100 events end the run, and
+    (21) one does (`over` too).
+  - DL-7: (22) the two rights are exchanged; (23) `--yes` alone is not
+    enough. `delete_step` and `lemma_dl7_deletions_in_values` refuse
+    both.
+  - *Slips* in the body, all refused by the function's own clauses: what
+    is left is not counted down; `Alone` and `WithItsMessage` exchanged;
+    `over` without the age; `look` going on once `--last` is reached; a
+    value of `--last` that is none taken for no value; a permit for
+    place 0; `Gone` and `NotAllowed` exchanged.
+- **Second check**: none yet. The row "Deleting many messages" in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what is owed, by neither Verus role (D77). `TODO.md` has no item
+  for it yet: this specifier was to change nothing outside
+  `crates/kyubi-core` and `docs/`, and reported it.
+- **Human help**: none.
+- **Unsupported features met**: `compute_only` does not decide a
+  `forall` over a sequence's places.
+- **Trusted assumptions added**: none, and none is needed.
+- **Spec review**: checked by the specifier against D467, D468, D461,
+  D470, D681 and ME-8, and against `Room::messages` of matrix-sdk 0.20.1
+  for how the events come. The readings, twelve, are listed in the
+  section. The component is on the high-stakes list. Not audited yet
+  (D89), and the owner has not read it.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 176 lists under *Not proved*.
+- **Notes** for the prover: `lemma_read_back` and `lemma_counted_digits`
+  give what the literal clauses of `span_ms` need, by induction over the
+  pairs. Once a number, a product or the sum passes `u64` the answer is
+  none, whatever the rest of the text is, so the body may stop there:
+  `spec_pairs` gives a rest that is no span none, and every other rest
+  adds to the sum. `delete_step` is plainest over
+  `message_edit::deletion`, whose contract has both forms of ME-8.
+  `spec_number` of a text that is no number makes Verus warn of an
+  integer out of range in `lemma_dl2_numbers_in_values`; it is asked for
+  behind `spec_all_digits` only.

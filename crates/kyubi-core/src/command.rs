@@ -4,8 +4,8 @@
 //! what the word at the caret is, and whom a word or a pattern names.
 //!
 //! Component 114 of [verification.md](../../../docs/verification.md),
-//! properties CL-1 to CL-22 but for CL-19, which is retired (D460, D461,
-//! D462).
+//! properties CL-1 to CL-22 but for CL-19, which is retired (D460 to D462,
+//! D466).
 //! [`split_draft`](crate::composer::split_draft) separates `/name` from the
 //! rest (SL-3); this module reads the rest by the command's [`Table`]. The
 //! shell asks:
@@ -3633,7 +3633,8 @@ pub fn matches_pattern(pattern: &[u8], id: &[u8]) -> (r: bool)
 }
 
 /// Says whether a pattern would match every user ID, however it is written:
-/// `*`, `**`, `@*`, `@*:*`, `*:*` and so on. Such a pattern is refused.
+/// `*`, `**`, `@*`, `@*:*`, `*:*` and so on. Such a pattern names everybody and
+/// is taken (D466); the words of the question say so.
 ///
 /// CL-18: it does exactly where it matches the two IDs `@x:y` and `@z:w`,
 /// which share nothing but the two signs. CL-20: no precondition and no panic.
@@ -3659,7 +3660,8 @@ pub fn names_everybody(pattern: &[u8]) -> (r: bool)
 /// mention names what the mention does.
 ///
 /// CL-22: a word that starts with `@` and holds a `*` is a pattern, also where
-/// it would be an old user ID; a whole user ID is one that
+/// it would be an old user ID, and so is a word of `*` alone, one or more, which
+/// stands for everybody (D466); a whole user ID is one that
 /// [`UserId::parse`](crate::ids::UserId::parse) takes; a whole room is one that
 /// [`RoomAlias::parse`](crate::ids::RoomAlias::parse) or
 /// [`RoomId::parse`](crate::ids::RoomId::parse) takes; and anything else is a
@@ -3668,10 +3670,12 @@ pub fn target(word: &str) -> (r: Target)
     ensures
         r == spec_target(encode_utf8(word@)),
         // CL-22. In plain terms.
-        r is Pattern <==> encode_utf8(word@).len() > 0 && encode_utf8(word@)[0] == b'@' && (exists|
-            i: int,
-        |
-            0 <= i < encode_utf8(word@).len() && #[trigger] encode_utf8(word@)[i] == b'*'),
+        r is Pattern <==> {
+            ||| encode_utf8(word@).len() > 0 && encode_utf8(word@)[0] == b'@' && (exists|i: int|
+                0 <= i < encode_utf8(word@).len() && #[trigger] encode_utf8(word@)[i] == b'*')
+            ||| encode_utf8(word@).len() > 0 && (forall|i: int|
+                0 <= i < encode_utf8(word@).len() ==> #[trigger] encode_utf8(word@)[i] == b'*')
+        },
         r is User ==> user_id_acceptable(encode_utf8(word@)),
         r is Room <==> room_alias_ok(encode_utf8(word@)) || room_id_ok(encode_utf8(word@)),
         r is Bare ==> !user_id_acceptable(encode_utf8(word@)),
@@ -5115,6 +5119,36 @@ pub proof fn lemma_cl22_people_in_values()
 {
     lemma_short_name(seq![b'@', b'a', b':', b'b'], b'@');
     let pattern = seq![b'@', b'*', b':', b'b'];
+    let sign = seq![b'@'];
+    assert(sign[0] != b'*');
+}
+
+/// CL-22, in values: `*` and `**` are patterns, and CL-18 says of whom: of
+/// everybody. A `*` among anything else that does not start with `@` is none,
+/// so `*:b` and `a*` stay bare names, and a room is not found by one either.
+pub proof fn lemma_cl22_a_star_alone_in_values()
+    ensures
+// `*`.
+
+        spec_target(seq![b'*']) is Pattern,
+        spec_names_everybody(seq![b'*']),
+        // `**`.
+        spec_target(seq![b'*', b'*']) is Pattern,
+        spec_names_everybody(seq![b'*', b'*']),
+        // `*:b`.
+        spec_target(seq![b'*', b':', b'b']) is Bare,
+        // `a*`.
+        spec_target(seq![b'a', b'*']) is Bare,
+        // `#*`.
+        spec_target(seq![b'#', b'*']) is Bare,
+{
+    lemma_cl18_everybody_in_values();
+    let other = seq![b'*', b':', b'b'];
+    assert(other[1] != b'*');
+    let bare = seq![b'a', b'*'];
+    assert(bare[0] != b'*');
+    let room = seq![b'#', b'*'];
+    assert(room[0] != b'*');
 }
 
 /// CL-22, in values: a whole address, a room ID with and without a server, a

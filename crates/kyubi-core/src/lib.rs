@@ -156,6 +156,10 @@
 //! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
 //! the inch, and where the amount of a conversion ends ([`sums`]).
 //!
+//! For deleting many messages: how far back a room is read, which of its events
+//! are deleted, when enough was read, and whether one message is deleted, asked
+//! about or left ([`sweep`]).
+//!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
 //! kind and caption ([`long_message`]).

@@ -87,11 +87,12 @@ broadcast's message in its room's send queue (component 91) is
 Key badges (component 154) are in `keys`, in its `badges` module. The
 message a reply answers (component 139) is `replied`'s. Vim keys
 (component 123) are `vim`'s. How a sum is spelled (component 164) is
-`sums`'s. Long messages (component 135) are `long_message`'s. Beyond the
-two crates, [D18](../architecture.md#decision-records) has agents also
-try *verified islands*: synchronous kernels inside shell crates that
-touch library types. The principle is **decided**; the mechanics and the
-four candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
+`sums`'s. Long messages (component 135) are `long_message`'s. Deleting
+many messages (component 176) is `sweep`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
+*verified islands*: synchronous kernels inside shell crates that touch
+library types. The principle is **decided**; the mechanics and the four
+candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
 `kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
@@ -283,6 +284,7 @@ From
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`DL-`** is the prefix of deleting many messages (component 176).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -336,7 +338,8 @@ connect gate), `EgressPermit` (a route off the machine),
 file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 `HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
 edit of a space's children), `LeavePermit` (leaving one room, one way),
-`ActPermit` (one act on one person in one room), `EditPermit` (one edit
+`ActPermit` (one act on one person in one room), `DeletePermit` (the
+deletion of the message at one place of a list), `EditPermit` (one edit
 of a room's settings), `LevelsPermit` (one edit of its power levels),
 `AclPermit` (one server access list for one room), `RevealPermit`
 (something the automation endpoint shows in clear), `ReplacePermit` (the
@@ -1823,6 +1826,9 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
+Component 176 (deleting many messages) is on it too: DL-3, that the
+whole history is read only where it was asked for, DL-4 to DL-6, which
+messages are deleted, and DL-7 and DL-8, when one is.
 
 ### Checking a spec by mutating it
 
