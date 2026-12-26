@@ -222,7 +222,7 @@ impl Uploading {
                 send_as: SendAs::new(started.acct),
                 room,
                 thread: None,
-                body: String::new(),
+                body: String::new().into(),
                 file: Some(ReviewedFile {
                     item: Reviewed::new("lines.txt".to_owned(), item),
                     keep_name: false,

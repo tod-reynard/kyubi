@@ -297,7 +297,7 @@ impl Pins {
                     .and_then(|e| e.event_id())
                     .is_some_and(|e| *e == *id)
             })
-            .map(|i| self.keys.row(room, generation, &i.unique_id().0))
+            .map(|i| self.keys.row(room, generation, i))
     }
 
     /// The event an entry of the room's open pinned-events list names, for
@@ -507,7 +507,7 @@ async fn find(
         .items()
         .await
         .iter()
-        .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+        .find(|i| keys.row(room, generation, i) == row)
         .and_then(|i| i.as_event().cloned())
 }
 
@@ -545,7 +545,7 @@ impl ForwardList {
             .filter(|i| i.as_event().is_some())
             .map(|i| rows::row(&self.keys, self.room, self.generation, i, None))
             .collect();
-        tracing::info!(name: log_events::ACCOUNT_PINS_LISTED, rows = rows.len());
+        tracing::debug!(name: log_events::ACCOUNT_PINS_LISTED, rows = rows.len());
         self.events
             .send(AccountEvent::Pins(PinEvent::List {
                 room: self.room,

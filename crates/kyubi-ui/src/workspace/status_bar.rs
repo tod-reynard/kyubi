@@ -38,6 +38,7 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit, Target};
 
 use self::actions::Part;
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::identity::Element;
@@ -195,6 +196,8 @@ pub(super) enum Lead {
     Send,
     /// Back to the messages.
     Messages,
+    /// To Vim's Normal mode.
+    Normal,
     /// Opens the selected room.
     Open,
     /// Opens the selected thread.
@@ -207,12 +210,13 @@ pub(super) enum Lead {
 
 impl Lead {
     /// In the order they are named.
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Write,
         Self::WriteInThread,
         Self::Reply,
         Self::Send,
         Self::Messages,
+        Self::Normal,
         Self::Open,
         Self::OpenThread,
         Self::Filter,
@@ -227,6 +231,9 @@ impl Lead {
             Self::Reply => Box::new(accounts::Reply),
             Self::Send => Box::new(accounts::composer::Send::default()),
             Self::Messages => Box::new(accounts::composer::Leave),
+            Self::Normal => Box::new(super::vim_actions::Press {
+                keys: "escape".to_owned(),
+            }),
             Self::Open => Box::new(nav_actions::Open),
             Self::Filter => Box::new(nav_actions::FocusFilter),
             Self::Hints => Box::new(super::hints::actions::Start),
@@ -242,6 +249,7 @@ impl Lead {
             Self::Reply => "reply",
             Self::Send => "send",
             Self::Messages => "messages",
+            Self::Normal => "normal",
             Self::Open | Self::OpenThread => "open",
             Self::Filter => "filter",
             Self::Hints => "hints",
@@ -256,6 +264,7 @@ impl Lead {
             Self::Reply => "Reply to the selected message",
             Self::Send => "Send the message",
             Self::Messages => "Go to the messages",
+            Self::Normal => "Go to Vim's Normal mode",
             Self::Open => "Open the selected room",
             Self::OpenThread => "Open the selected thread",
             Self::Filter => "Filter the rooms",
@@ -282,8 +291,8 @@ fn route_words(policy: NetworkPolicy) -> (&'static str, &'static str) {
     }
 }
 
-/// What the bar says of an account that does not sync.
-fn state_words(state: AccountState) -> &'static str {
+/// What the window says of an account that does not sync.
+pub(super) fn state_words(state: AccountState) -> &'static str {
     match state {
         AccountState::Syncing => "connected",
         AccountState::Starting => "connecting",
@@ -417,6 +426,8 @@ impl Workspace {
         let Some(handle) = handle else {
             return Vec::new();
         };
+        // `enter` and `escape` are the modes' own keys in a composer.
+        let shown = self.vim_shown(window, cx);
         Lead::ALL
             .into_iter()
             .filter(|lead| match lead {
@@ -430,7 +441,7 @@ impl Workspace {
                 _ => true,
             })
             .filter_map(|lead| {
-                let action = lead.action(cx)?;
+                let action = shown.action_of(lead, cx)?;
                 Some((a11y::shortcut(&*action, &handle, window, cx)?, lead))
             })
             .collect()
@@ -460,6 +471,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(6.))
             .child(self.status_view(focused))
+            .children(self.status_mode())
             .map(|d| match message {
                 Some(message) => d.child(self.status_message(message)),
                 // The keys have what the place leaves.
@@ -573,13 +585,37 @@ impl Workspace {
             .pressable("kyubi.status.view", move |event, window, cx| {
                 window.dispatch_action(Box::new(open(Some(at_click(event)))), cx);
             })
-            .tooltip(self.key_tip(
+            .key_tipped(self.badge_tip(
                 Words::say("What this panel can do"),
                 None,
                 Box::new(OpenMenu::default()),
             ))
             .cursor_pointer();
         chip(button).into_any_element()
+    }
+
+    /// The mode of the field that has the keyboard, with Vim's keys, and the
+    /// keys of a command that is not complete, or a count.
+    fn status_mode(&self) -> Option<AnyElement> {
+        let shown = self.frame_keys.vim();
+        let mode = shown.mode_words();
+        if mode.is_none() && shown.keys.is_empty() {
+            return None;
+        }
+        let keys = (!shown.keys.is_empty()).then(|| self.key_cap(&shown.keys));
+        Some(
+            div()
+                .debug_selector(|| "kyubi.status.mode".to_owned())
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(5.))
+                .text_color(self.tokens.text)
+                .children(mode)
+                .children(keys)
+                .into_any_element(),
+        )
     }
 
     /// The room of the focused panel and the account that acts there, or
@@ -640,7 +676,7 @@ impl Workspace {
             "Show in the room list",
             a11y::click_handler(None, action()),
         )
-        .tooltip(self.key_tip(Words::say("Show in the room list"), None, action()))
+        .key_tipped(self.badge_tip(Words::say("Show in the room list"), None, action()))
         .max_w_full()
         .child(place)
         .into_any_element()
@@ -724,7 +760,7 @@ impl Workspace {
         let action = || Box::new(crate::notify::actions::DoNotDisturb::default());
         let says = "Do not disturb is on; turn it off";
         self.status_button("quiet", says, a11y::click_handler(None, action()))
-            .tooltip(self.key_tip(Words::say(says), None, action()))
+            .key_tipped(self.badge_tip(Words::say(says), None, action()))
             .child(icon(Icon::BellOff, 13.).text_color(self.tokens.text_muted))
             .child("Do not disturb")
             .into_any_element()
@@ -749,11 +785,11 @@ impl Workspace {
         toggle: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
         let shown = self.press_on(view) != ViewPress::Open;
-        let tip = self.key_tip(Words::say(tip), None, toggle.boxed_clone());
+        let tip = self.badge_tip(Words::say(tip), None, toggle.boxed_clone());
         self.status_button(id, label, a11y::click_handler(None, toggle))
             .aria_toggled(shown.into())
             .when(shown, |d| d.bg(self.tokens.selection))
-            .tooltip(tip)
+            .key_tipped(tip)
     }
 
     /// What a press on `view`'s button does now: the core's answer (BA-10,
@@ -819,7 +855,7 @@ impl Workspace {
             let action = || Box::new(workspace_actions::OpenAccountManager);
             let says = format!("{} more accounts", drawn.more);
             self.status_button("more", says.clone(), a11y::click_handler(None, action()))
-                .tooltip(self.key_tip(Words::say(says), None, action()))
+                .key_tipped(self.badge_tip(Words::say(says), None, action()))
                 .child(format!("+{}", drawn.more))
         });
         div()
@@ -906,7 +942,7 @@ impl Workspace {
 }
 
 /// Where a click was, for the menu it opens; a hint's is its button.
-fn at_click(event: &gpui::ClickEvent) -> At {
+pub(super) fn at_click(event: &gpui::ClickEvent) -> At {
     let at = event.position();
     At {
         x: at.x.into(),

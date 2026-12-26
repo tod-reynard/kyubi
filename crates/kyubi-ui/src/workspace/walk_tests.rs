@@ -67,13 +67,14 @@ use kyubi_matrix::account::actor::{
 use kyubi_matrix::account::rows::{RoomKey, TimelineRow, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 use proptest::prelude::*;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
 
 use super::drag_tests::entry;
+use super::session_file::WindowsFile;
 use super::session_plan::Saving;
 use super::view_tests::{message_row, model};
 use super::{PanelKind, Workspace, contract_tests, node_name, region_name};
@@ -520,6 +521,11 @@ pub(super) fn settings(case: u64) -> Settings {
 /// two running at once are given one settings directory.
 static CASE: AtomicU64 = AtomicU64::new(0);
 
+/// An empty settings store that no other test of the process shares.
+pub(super) fn settings_of_its_own() -> Settings {
+    settings(CASE.fetch_add(1, Ordering::Relaxed))
+}
+
 /// A record of the walk, at `level`, in no account's span.
 pub(super) fn record(n: u64) -> Record {
     let level = ["info", "warn", "error", "debug"][usize::try_from(n % 4).unwrap_or(0)];
@@ -535,7 +541,7 @@ pub(super) fn record(n: u64) -> Record {
 }
 
 impl Running {
-    fn start(preset: KeymapPreset, seed: u64) -> Self {
+    fn start(preset: impl Into<Keymap>, seed: u64) -> Self {
         let case = CASE.fetch_add(1, Ordering::Relaxed);
         let app = TestAppContext::build(TestDispatcher::new(seed), None);
         let faults = Rc::new(Faults::default());
@@ -1213,7 +1219,35 @@ impl Running {
 
     /// Saves the workspace, restores the save and saves again: the two
     /// saves are the same.
+    ///
+    /// A message's own panel and its source name a row, which only this run
+    /// knows, and a restore leaves them out (D268). With one of them open,
+    /// what the restore gave is compared.
     fn round_trip(&mut self) {
+        let left_out = self.workspace.clone().update(&mut self.cx, |ws, _| {
+            ws.layout.panels().into_iter().any(|p| {
+                matches!(
+                    ws.panel_kind(p),
+                    PanelKind::Event(..) | PanelKind::Source(..)
+                )
+            })
+        });
+        if left_out {
+            let _without_them = self.save_and_restore();
+        }
+        let Some((first, second)) = self.save_and_restore() else {
+            return;
+        };
+        if first != second {
+            self.fail(&format!(
+                "save, restore, save gives another file:\nfirst:  {first:?}\nsecond: {second:?}"
+            ));
+        }
+    }
+
+    /// What the workspace saves, and what it saves once that is restored.
+    /// `None` where it saves nothing.
+    fn save_and_restore(&mut self) -> Option<(WindowsFile, WindowsFile)> {
         let workspace = self.workspace.clone();
         let first = workspace.update(&mut self.cx, |ws, _| {
             for a in 0..ws.accounts.len() {
@@ -1242,12 +1276,8 @@ impl Running {
             }
             ws.session_file()
         });
-        let Some((first, _, _)) = first else {
-            return;
-        };
-        let Some(window) = first.windows.first().cloned() else {
-            return;
-        };
+        let (first, _, _) = first?;
+        let window = first.windows.first().cloned()?;
         workspace.update_in(&mut self.cx, |ws, window_, cx| {
             let _restored = ws.restore_window(&window, window_, cx);
             for ask in ws.find_asks() {
@@ -1285,11 +1315,7 @@ impl Running {
         let Some((second, _, _)) = second else {
             self.fail("the restored workspace does not save");
         };
-        if first != second {
-            self.fail(&format!(
-                "save, restore, save gives another file:\nfirst:  {first:?}\nsecond: {second:?}"
-            ));
-        }
+        Some((first, second))
     }
 }
 
@@ -1363,9 +1389,9 @@ impl StateMachineTest for Walk {
 
     fn init_test(model: &Model) -> Running {
         let preset = if model.vim {
-            KeymapPreset::VimLike
+            Keymap::vim(KeymapPreset::Standard)
         } else {
-            KeymapPreset::Kyubi
+            Keymap::plain(KeymapPreset::Kyubi)
         };
         Running::start(preset, model.seed)
     }
@@ -1488,7 +1514,7 @@ fn a_press_in_a_new_tab_panel_leaves_the_keys_with_its_filter() {
 /// an element no frame draws.
 #[test]
 fn hint_mode_started_twice_goes_back_where_it_began() {
-    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
     act(&mut running, Box::new(super::hints::actions::Start));
     act(&mut running, Box::new(super::hints::actions::Start));
     take(&mut running, &Step::Key("j"));
@@ -1533,7 +1559,7 @@ fn a_list_at_a_new_width_keeps_its_scroll_bar() {
 /// no panel, so a new tab over the form left the keys with its hidden field.
 #[test]
 fn the_form_for_a_new_account_closes_the_switcher() {
-    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
     act(&mut running, Box::new(crate::actions::switcher::Open));
     act(&mut running, Box::new(super::add_account::actions::Add));
     let workspace = running.workspace.clone();
@@ -1574,7 +1600,7 @@ fn the_palette_names_the_keys_of_the_panel_that_has_the_focus() {
 /// row, its border crossing the row's edge.
 #[test]
 fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
-    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
     act(&mut running, Box::new(crate::actions::NewTab));
     act(
         &mut running,
@@ -1590,7 +1616,7 @@ fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
 /// in strips just outside its overlay mark, across the two panels' edge.
 #[test]
 fn the_palette_over_two_panels_is_an_overlay() {
-    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
     take(&mut running, &Step::Key(":"));
     act(
         &mut running,
@@ -1634,7 +1660,7 @@ fn a_tooltip_over_two_panels_is_an_overlay() {
 /// its filter field, which no frame drew.
 #[test]
 fn the_navigator_filter_takes_focus_only_from_the_navigator() {
-    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
     act(&mut running, Box::new(crate::actions::Close));
     act(
         &mut running,
@@ -1715,5 +1741,34 @@ fn the_pointer_on_a_space_tab_draws_it() {
     for y in [122, 121, 140] {
         take(&mut running, &Step::Move(5, y));
     }
+    end(running);
+}
+
+/// B599, as the walk found it: hint mode ran while a dialog opened in the
+/// panel it began in, and gave the keys back to the panel instead of the
+/// dialog's field.
+#[test]
+fn hint_mode_gives_the_keys_to_a_dialog_that_opened_meanwhile() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(
+        &mut running,
+        Box::new(crate::workspace::hints::actions::SetTarget),
+    );
+    act(
+        &mut running,
+        Box::new(crate::workspace::create_join::actions::OpenCreateJoin),
+    );
+    take(&mut running, &Step::Race(Event::Reorder(0), 0, 0));
+    take(&mut running, &Step::Key("enter"));
+    end(running);
+}
+
+/// `reason::Leave` run by name leaves the keys where they are when they are
+/// in no question's field, here a new tab's filter (B528).
+#[test]
+fn leaving_a_reason_that_is_not_there_moves_no_keys() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::NewTab));
+    act(&mut running, Box::new(super::reason_field::actions::Leave));
     end(running);
 }

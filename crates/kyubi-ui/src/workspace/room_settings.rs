@@ -37,7 +37,7 @@ use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
-use crate::settings_editor::{EditorState, Message, RoomWrite, STILL_SAVING, Subject};
+use crate::settings_editor::{self, EditorState, Message, RoomWrite, STILL_SAVING, Subject};
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -148,16 +148,16 @@ fn lost(cx: &gpui::App) -> BTreeSet<String> {
 }
 
 /// The account's answer to a command on a room's settings.
-type Answer = oneshot::Receiver<Result<(), RoomSettingsError>>;
+pub(super) type Answer = oneshot::Receiver<Result<(), RoomSettingsError>>;
 
 /// An answer as the editor says it.
-fn in_words(
+pub(super) fn in_words(
     answer: Result<Result<(), RoomSettingsError>, oneshot::error::RecvError>,
 ) -> Result<(), String> {
     match answer {
         Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => Err(format!("Refused: {e}")),
-        Err(_gone) => Err("Refused: the account has stopped".to_owned()),
+        Err(_gone) => Err("Refused: the account is not connected".to_owned()),
     }
 }
 
@@ -267,7 +267,7 @@ impl Workspace {
 
     /// Sends the account the command that `with` makes, whose answer comes
     /// back.
-    fn ask_room(
+    pub(super) fn ask_room(
         &self,
         account: usize,
         with: impl FnOnce(oneshot::Sender<Result<(), RoomSettingsError>>) -> Command,
@@ -327,7 +327,11 @@ impl Workspace {
                 let _reported = report.await;
             }
             let _updated = this.in_place(cx, |ws, window, cx| {
-                let subject = ws.subject(SettingsOf::Room(account, room), cx);
+                let subject = ws.subject(
+                    SettingsOf::Room(account, room),
+                    settings_editor::Tab::Itself,
+                    cx,
+                );
                 let in_file = matches!(subject, Ok(Subject::Room(report)) if report.in_file());
                 if let Some(editor) = ws.asker(panel, asker) {
                     editor.answered(saved(in_file), answer);
@@ -359,7 +363,7 @@ impl Workspace {
         }
         let panel = self.layout.focused_panel().raw();
         if let Some(editor) = self.editors.get_mut(&panel) {
-            editor.mode = crate::settings_editor::Mode::Rows;
+            editor.mode = settings_editor::Mode::Rows;
             editor.message = None;
             editor.resetting = true;
         }

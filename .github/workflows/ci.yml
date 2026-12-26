@@ -61,7 +61,8 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: .github/scripts/ci-plan.sh | tee -a "$GITHUB_OUTPUT"
 
-  # Markdown, the skill mirror, REUSE and Rust formatting: Linux only.
+  # Markdown, the skill mirror, REUSE, the list of what waits on other projects
+  # and Rust formatting: Linux only.
   fmt:
     needs: plan
     if: needs.plan.outputs.run == 'all' || needs.plan.outputs.run == 'docs'
@@ -72,7 +73,7 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,verusfmt@0.7.4
-      - run: just md-check skills-check reuse
+      - run: just md-check skills-check reuse upstream-lint upstream-test
       # The one test that reads documents when it runs: it uses std alone,
       # so rustc builds it in seconds without the workspace. With code to
       # check, the `test` jobs run it.
@@ -195,6 +196,14 @@ jobs:
           [ -n "$socket" ] || { cat "$XDG_RUNTIME_DIR/sway.log"; exit 1; }
           WAYLAND_DISPLAY=$socket wayland-info | grep -i data_control || true
           DISPLAY= WAYLAND_DISPLAY=$socket read_back
+      # The taskbar's count over a real session bus (D832), with a listener
+      # in the dock's place: kyubi's ignored launcher test, on a bus that
+      # dbus-run-session makes for it.
+      - name: The unread count over a session bus
+        if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- cargo nextest run --workspace --locked --run-ignored only \
+            --no-tests=fail -E 'test(/^launcher::tests::/)'
 
   # The GPUI view tests again, each under 50 seeds of GPUI's test dispatcher,
   # so the wiring tests' async drains run in 50 orders

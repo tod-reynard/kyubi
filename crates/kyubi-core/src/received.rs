@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Received files: what opening a message does, whether the media viewer
-//! fetches an image whole and which body it accepts, and the viewer's zoom.
+//! fetches an image whole and which body it accepts, the viewer's zoom, and
+//! the permit for what may happen to a received file's bytes.
 //!
 //! Component 97 of [verification.md](../../../docs/verification.md),
-//! "Received files", properties RF-1 to RF-11, for D301 of
+//! "Received files", properties RF-1 to RF-17, for D301 and D841 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). The
 //! viewer shows the image itself and never a thumbnail, so its question is
 //! smaller than the preview's ([`crate::egress::preview_fetch`]): opening it
@@ -21,17 +22,27 @@
 //! is not fetched again (RF-5).
 //!
 //! [`message_opens`] says what `enter` or `o` does on a message: an image is
-//! shown, another file is saved, and a message without a file has its first
-//! link opened. [`zoom_stepped`] and [`zoom_clicked`] give the viewer's next
+//! shown, and so is a file that claims to be text (D570), another file is
+//! saved, and a message without a file has its first link opened. [`zoom_stepped`] and [`zoom_clicked`] give the viewer's next
 //! [`ViewZoom`], in whole thousandths of a device pixel for each image pixel.
 //! The shell measures the scale the image has and the one that fits it, and
 //! keeps the geometry in floating point: the fit itself, the zoom round the
 //! pointer and the bounds of a moved image.
 //!
-//! Saving a file has no decision here: D300 sets no limit of size. Stepping
-//! from one image to the next is [`crate::navigator::move_selection`], over
-//! the images the panel has loaded.
+//! [`file_permit`] says whether the bytes of a received file may be kept in
+//! the account's media store, saved, opened in another program or sent on
+//! (RF-12 to RF-17; D841), and gives a [`FilePermit`] for it or the reason
+//! against it. The function that does one of the four takes the permit and
+//! asks [`FilePermit::allows`] first. No other place has a [`FileUse`], so
+//! none can be asked for: no temporary file, no cache beside the store, not
+//! the clipboard, not the system's notifications.
+//!
+//! Saving a file has no limit of size (D300), so none is decided here.
+//! Stepping from one image to the next is
+//! [`crate::navigator::move_selection`], over the images the panel has loaded.
 use vstd::prelude::*;
+
+use crate::key_pool::AcctId;
 
 verus! {
 
@@ -42,6 +53,9 @@ pub enum MessageFile {
     None,
     /// An image, which the viewer can show.
     Image,
+    /// A file that claims to be text ([`crate::text_file::text_claim`]), which
+    /// the viewer can show (D570).
+    Text,
     /// Any other file: a video, sound or a plain file.
     Other,
 }
@@ -49,7 +63,7 @@ pub enum MessageFile {
 /// What `enter` or `o` on a message does.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Opens {
-    /// It opens the media viewer on the message's image.
+    /// It opens the media viewer on the message's image or text file.
     Viewer,
     /// It saves the message's file (D300).
     Save,
@@ -74,7 +88,7 @@ pub enum ViewZoom {
 /// its links only when it has none.
 pub closed spec fn spec_message_opens(file: MessageFile, links: bool) -> Opens {
     match file {
-        MessageFile::Image => Opens::Viewer,
+        MessageFile::Image | MessageFile::Text => Opens::Viewer,
         MessageFile::Other => Opens::Save,
         MessageFile::None => if links {
             Opens::Link
@@ -397,21 +411,22 @@ pub proof fn lemma_rf4_the_limit_in_values()
 /// Decides what `enter` or `o` does on a message, from the file it carries
 /// and whether it holds a link.
 ///
-/// - RF-7: an image opens the viewer; any other file is saved; without a file
-///   the first link opens when there is one, and nothing happens otherwise. A
-///   file decides alone: a link in its caption does not matter.
+/// - RF-7: an image and a file that claims to be text (D570) open the viewer;
+///   any other file is saved; without a file the first link opens when there
+///   is one, and nothing happens otherwise. A file decides alone: a link in
+///   its caption does not matter.
 /// - RF-6: the function has no precondition and never panics.
 pub fn message_opens(file: MessageFile, links: bool) -> (opens: Opens)
     ensures
         opens == spec_message_opens(file, links),
         // RF-7. Each answer, exactly when.
-        opens == Opens::Viewer <==> file == MessageFile::Image,
+        opens == Opens::Viewer <==> file == MessageFile::Image || file == MessageFile::Text,
         opens == Opens::Save <==> file == MessageFile::Other,
         opens == Opens::Link <==> file == MessageFile::None && links,
         opens == Opens::Nothing <==> file == MessageFile::None && !links,
 {
     match file {
-        MessageFile::Image => Opens::Viewer,
+        MessageFile::Image | MessageFile::Text => Opens::Viewer,
         MessageFile::Other => Opens::Save,
         MessageFile::None if links => Opens::Link,
         MessageFile::None => Opens::Nothing,
@@ -548,7 +563,8 @@ pub fn zoom_clicked(zoom: ViewZoom, fit: u32) -> (clicked: ViewZoom)
 
 /// RF-7. The links of a message with a file change nothing, and those of a
 /// message without one are all that matters: no message without a file opens
-/// the viewer or saves.
+/// the viewer or saves. A text file is opened as an image is, and never as
+/// another file; and in values, each kind.
 pub proof fn lemma_rf7_a_file_wins_over_links(file: MessageFile, links: bool)
     ensures
         !(file is None) ==> spec_message_opens(file, links) == spec_message_opens(file, !links),
@@ -557,6 +573,20 @@ pub proof fn lemma_rf7_a_file_wins_over_links(file: MessageFile, links: bool)
             file,
             links,
         ) is Nothing,
+        spec_message_opens(MessageFile::Text, links) == spec_message_opens(
+            MessageFile::Image,
+            links,
+        ),
+        spec_message_opens(MessageFile::Text, links) != spec_message_opens(
+            MessageFile::Other,
+            links,
+        ),
+        spec_message_opens(MessageFile::Text, true) == Opens::Viewer,
+        spec_message_opens(MessageFile::Text, false) == Opens::Viewer,
+        spec_message_opens(MessageFile::Image, true) == Opens::Viewer,
+        spec_message_opens(MessageFile::Other, true) == Opens::Save,
+        spec_message_opens(MessageFile::None, true) == Opens::Link,
+        spec_message_opens(MessageFile::None, false) == Opens::Nothing,
 {
 }
 
@@ -792,6 +822,479 @@ pub proof fn lemma_rf11_a_click_goes_between_two(zoom: ViewZoom, fit: u32)
         spec_zoom_clicked(ViewZoom::Scale(999), 120) == ViewZoom::Fit,
         spec_zoom_clicked(ViewZoom::Scale(50), 120) == ViewZoom::Fit,
         spec_zoom_clicked(ViewZoom::Scale(8000), 1000) == ViewZoom::Fit,
+{
+}
+
+/// What is known of the SHA-256 that the event of an encrypted file gives for
+/// the whole of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HashCheck {
+    /// These bytes were not compared with it: the file has none, or is not all
+    /// here yet, or nobody looked.
+    NotChecked,
+    /// These bytes, all of them, have it.
+    Matched,
+    /// They do not have it: whoever served the file changed it.
+    Mismatched,
+}
+
+/// What is known of a received file's bytes when something is to be done with
+/// them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ReceivedFacts {
+    /// The account whose file it is, since a key names one file in one account.
+    pub acct: AcctId,
+    /// Which file it is: a key the shell gives it, never its URI. The
+    /// function that spends the permit names the same key.
+    pub file: u64,
+    /// Whether these are the account's own file that is still being sent,
+    /// read from its own store: the same fact as [`ReceivedImage::pending`].
+    /// A file the account sent earlier, or from another device, is not one.
+    pub pending: bool,
+    /// Whether the event gives the file as encrypted, and so with a hash.
+    pub encrypted: bool,
+    /// Whether every byte of the file is here, the parts that seeking skipped
+    /// included.
+    pub whole: bool,
+    /// What is known of its hash. Bytes read from the account's store count as
+    /// `Matched` only once they were compared again, or where nothing but
+    /// checked bytes can lie: that they are in the store does not say so.
+    pub hash: HashCheck,
+}
+
+/// What is to be done with a received file, with the fact that speaks for it.
+/// There is no other use, so no permit can be asked for one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FileUse {
+    /// Keep it in the account's own media store.
+    Keep {
+        /// Whether that store writes nothing to the disk unencrypted: it was
+        /// opened with the account's store key, or lives in memory alone.
+        encrypted: bool,
+    },
+    /// Save it to a file.
+    Save {
+        /// Whether the user chose that file, in the dialog or by its path.
+        chosen: bool,
+    },
+    /// Open it in another program, by way of a file that program reads.
+    Open {
+        /// Whether the user asked for that.
+        asked: bool,
+    },
+    /// Send it on to another room, by way of that room's attachment review.
+    SendOn {
+        /// Whether the user asked for that.
+        asked: bool,
+    },
+}
+
+/// What a [`FilePermit`] is for: a [`FileUse`] without its fact.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FilePurpose {
+    /// To keep the file in the account's own media store.
+    Keep,
+    /// To save it to the file the user chose.
+    Save,
+    /// To open it in another program.
+    Open,
+    /// To send it on.
+    SendOn,
+}
+
+/// Why a received file gets no permit. Of several reasons the first of this
+/// list is given: what no waiting cures comes before what it does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FileRefusal {
+    /// The file does not have the hash its event gives. The user is warned,
+    /// and nothing is ever done with these bytes.
+    Altered,
+    /// The account's store would write it unencrypted.
+    StoreNotEncrypted,
+    /// The user did not ask for this, or chose no file.
+    NotAsked,
+    /// Not every byte is here yet.
+    Incomplete,
+    /// Its hash has not been compared yet.
+    NotChecked,
+}
+
+/// RF-12 to RF-15. The first reason against a use of a received file, and
+/// none where it may be done.
+pub closed spec fn spec_file_refusal(facts: ReceivedFacts, asked: FileUse) -> Option<FileRefusal> {
+    if facts.hash is Mismatched {
+        Some(FileRefusal::Altered)
+    } else if asked == (FileUse::Keep { encrypted: false }) {
+        Some(FileRefusal::StoreNotEncrypted)
+    } else if asked == (FileUse::Save { chosen: false }) || asked == (FileUse::Open {
+        asked: false,
+    }) || asked == (FileUse::SendOn { asked: false }) {
+        Some(FileRefusal::NotAsked)
+    } else if !facts.whole {
+        Some(FileRefusal::Incomplete)
+    } else if facts.encrypted && !facts.pending && facts.hash is NotChecked {
+        Some(FileRefusal::NotChecked)
+    } else {
+        None
+    }
+}
+
+/// RF-16. What a permit given for a use is for.
+pub closed spec fn spec_file_purpose(asked: FileUse) -> FilePurpose {
+    match asked {
+        FileUse::Keep { .. } => FilePurpose::Keep,
+        FileUse::Save { .. } => FilePurpose::Save,
+        FileUse::Open { .. } => FilePurpose::Open,
+        FileUse::SendOn { .. } => FilePurpose::SendOn,
+    }
+}
+
+/// The permission to do one thing, once, with the bytes of one received file.
+/// Its fields are private and it cannot be copied: the only way to one is
+/// [`file_permit`], and the function that does the thing takes it by value
+/// and asks [`FilePermit::allows`] (RF-16).
+pub struct FilePermit {
+    /// The account whose file it is.
+    acct: AcctId,
+    /// The file.
+    file: u64,
+    /// What may be done with it.
+    purpose: FilePurpose,
+    /// What was known of the file, and what was asked for, when the permit was
+    /// issued. It is ghost state, erased from the built code; the underscore
+    /// tells rustc the field is unread there on purpose.
+    _issued: Ghost<(ReceivedFacts, FileUse)>,
+}
+
+impl FilePermit {
+    /// RF-16. What was known of the file when the permit was issued.
+    pub closed spec fn facts(self) -> ReceivedFacts {
+        self._issued@.0
+    }
+
+    /// RF-16. The use the permit was issued for.
+    pub closed spec fn asked(self) -> FileUse {
+        self._issued@.1
+    }
+
+    /// RF-16. A permit exists only for a file and a use with nothing against
+    /// them, and names both.
+    #[verifier::type_invariant]
+    spec fn issued_with_nothing_against_it(self) -> bool {
+        &&& spec_file_refusal(self._issued@.0, self._issued@.1) is None
+        &&& self.acct == self._issued@.0.acct
+        &&& self.file == self._issued@.0.file
+        &&& self.purpose == spec_file_purpose(self._issued@.1)
+    }
+
+    /// Spends the permit: says whether it allows `purpose` for `file`. The
+    /// function that writes the bytes, or hands them on, asks before it does
+    /// anything else, with its own purpose and the account and key of the file
+    /// whose bytes it holds, and does nothing where the answer is no.
+    ///
+    /// - RF-16: it does exactly for the file and the purpose it was issued
+    ///   for, and then the file was whole, checked where it had to be, and not
+    ///   altered.
+    /// - RF-17: the function has no precondition and never panics.
+    #[must_use]
+    pub fn allows(self, acct: AcctId, file: u64, purpose: FilePurpose) -> (allowed: bool)
+        ensures
+            allowed <==> self.facts().acct == acct && self.facts().file == file
+                && spec_file_purpose(self.asked()) == purpose,
+            // RF-16. Each purpose, by the use it was asked for with its fact.
+            purpose is Keep ==> (allowed <==> self.facts().acct == acct && self.facts().file == file
+                && self.asked() == (FileUse::Keep { encrypted: true })),
+            purpose is Save ==> (allowed <==> self.facts().acct == acct && self.facts().file == file
+                && self.asked() == (FileUse::Save { chosen: true })),
+            purpose is Open ==> (allowed <==> self.facts().acct == acct && self.facts().file == file
+                && self.asked() == (FileUse::Open { asked: true })),
+            purpose is SendOn ==> (allowed <==> self.facts().acct == acct && self.facts().file
+                == file && self.asked() == (FileUse::SendOn { asked: true })),
+            // RF-16. What held of the file, in every permit.
+            self.facts().whole,
+            !(self.facts().hash is Mismatched),
+            self.facts().encrypted && !self.facts().pending ==> self.facts().hash is Matched,
+    {
+        proof {
+            use_type_invariant(&self);
+        }
+        let same_purpose =
+            matches!(
+            (self.purpose, purpose),
+            (FilePurpose::Keep, FilePurpose::Keep)
+                | (FilePurpose::Save, FilePurpose::Save)
+                | (FilePurpose::Open, FilePurpose::Open)
+                | (FilePurpose::SendOn, FilePurpose::SendOn)
+        );
+        self.acct.same(acct) && self.file == file && same_purpose
+    }
+}
+
+/// Decides whether something may be done with the bytes of a received file.
+/// The answer is a permit for that alone, or the first reason against it.
+///
+/// - RF-12: a file whose hash does not match is refused as `Altered`,
+///   whatever else is known of it and whatever is asked.
+/// - RF-13: otherwise a file must be whole, and one that its event gives as
+///   encrypted must have been compared with its hash, unless it is the
+///   account's own that is still being sent.
+/// - RF-14: it is kept only in a store that writes nothing unencrypted, saved
+///   only to a file the user chose, and opened or sent on only when they
+///   asked.
+/// - RF-15: of several reasons the first of [`FileRefusal`]'s order is given,
+///   so `Incomplete` and `NotChecked` say that waiting helps.
+/// - RF-16: the permit names the file and the use.
+/// - RF-17: the function has no precondition and never panics.
+///
+/// # Errors
+///
+/// The first of [`FileRefusal`]'s reasons that holds.
+pub fn file_permit(facts: ReceivedFacts, asked: FileUse) -> (answer: Result<
+    FilePermit,
+    FileRefusal,
+>)
+    ensures
+        answer is Ok <==> spec_file_refusal(facts, asked) is None,
+        answer matches Err(why) ==> spec_file_refusal(facts, asked) == Some(why),
+        // RF-12 to RF-14. A permit, exactly when.
+        answer is Ok <==> {
+            &&& facts.hash != HashCheck::Mismatched
+            &&& facts.whole
+            &&& facts.pending || !facts.encrypted || facts.hash == HashCheck::Matched
+            &&& match asked {
+                FileUse::Keep { encrypted } => encrypted,
+                FileUse::Save { chosen } => chosen,
+                FileUse::Open { asked } => asked,
+                FileUse::SendOn { asked } => asked,
+            }
+        },
+        // RF-12, RF-15. Each reason, exactly when it is the first that holds.
+        (answer matches Err(FileRefusal::Altered)) <==> facts.hash == HashCheck::Mismatched,
+        (answer matches Err(FileRefusal::StoreNotEncrypted)) <==> {
+            &&& facts.hash != HashCheck::Mismatched
+            &&& asked == (FileUse::Keep { encrypted: false })
+        },
+        (answer matches Err(FileRefusal::NotAsked)) <==> {
+            &&& facts.hash != HashCheck::Mismatched
+            &&& match asked {
+                FileUse::Keep { .. } => false,
+                FileUse::Save { chosen } => !chosen,
+                FileUse::Open { asked } => !asked,
+                FileUse::SendOn { asked } => !asked,
+            }
+        },
+        (answer matches Err(FileRefusal::Incomplete)) <==> {
+            &&& facts.hash != HashCheck::Mismatched
+            &&& !facts.whole
+            &&& match asked {
+                FileUse::Keep { encrypted } => encrypted,
+                FileUse::Save { chosen } => chosen,
+                FileUse::Open { asked } => asked,
+                FileUse::SendOn { asked } => asked,
+            }
+        },
+        (answer matches Err(FileRefusal::NotChecked)) <==> {
+            &&& facts.hash == HashCheck::NotChecked
+            &&& facts.whole && facts.encrypted && !facts.pending
+            &&& match asked {
+                FileUse::Keep { encrypted } => encrypted,
+                FileUse::Save { chosen } => chosen,
+                FileUse::Open { asked } => asked,
+                FileUse::SendOn { asked } => asked,
+            }
+        },
+        // RF-16. The permit is for this file, as it was known, and this use.
+        answer matches Ok(permit) ==> permit.facts() == facts && permit.asked() == asked,
+{
+    if matches!(facts.hash, HashCheck::Mismatched) {
+        return Err(FileRefusal::Altered);
+    }
+    let purpose = match asked {
+        FileUse::Keep { encrypted: false } => return Err(FileRefusal::StoreNotEncrypted),
+        FileUse::Save { chosen: false }
+        | FileUse::Open { asked: false }
+        | FileUse::SendOn { asked: false } => return Err(FileRefusal::NotAsked),
+        FileUse::Keep { encrypted: true } => FilePurpose::Keep,
+        FileUse::Save { chosen: true } => FilePurpose::Save,
+        FileUse::Open { asked: true } => FilePurpose::Open,
+        FileUse::SendOn { asked: true } => FilePurpose::SendOn,
+    };
+    if !facts.whole {
+        return Err(FileRefusal::Incomplete);
+    }
+    if facts.encrypted && !facts.pending && matches!(facts.hash, HashCheck::NotChecked) {
+        return Err(FileRefusal::NotChecked);
+    }
+    Ok(FilePermit { acct: facts.acct, file: facts.file, purpose, _issued: Ghost((facts, asked)) })
+}
+
+/// RF-12. An altered file is refused alike whatever else is known of it and
+/// whatever is asked, and no other file gets that answer. In values: a file
+/// that is not encrypted, the account's own that is still being sent, and one
+/// for whom everything else speaks against it too.
+pub proof fn lemma_rf12_an_altered_file_is_refused_for_that(
+    facts: ReceivedFacts,
+    asked: FileUse,
+    other: ReceivedFacts,
+    also: FileUse,
+)
+    ensures
+        facts.hash is Mismatched && other.hash is Mismatched ==> spec_file_refusal(facts, asked)
+            == spec_file_refusal(other, also),
+        facts.hash is Mismatched && !(other.hash is Mismatched) ==> spec_file_refusal(facts, asked)
+            != spec_file_refusal(other, also),
+        ({
+            let altered = |pending: bool, encrypted: bool, whole: bool, asked: FileUse|
+                spec_file_refusal(
+                    ReceivedFacts {
+                        acct: facts.acct,
+                        file: 7,
+                        pending,
+                        encrypted,
+                        whole,
+                        hash: HashCheck::Mismatched,
+                    },
+                    asked,
+                ) == Some(FileRefusal::Altered);
+            &&& altered(false, true, true, FileUse::Save { chosen: true })
+            &&& altered(false, false, true, FileUse::Keep { encrypted: true })
+            &&& altered(true, true, true, FileUse::SendOn { asked: true })
+            &&& altered(false, true, false, FileUse::Open { asked: false })
+            &&& altered(false, true, false, FileUse::Keep { encrypted: false })
+        }),
+{
+}
+
+/// RF-13. Every file that is not altered, in values, to be saved where the
+/// user chose. The account's own file that is still being sent is answered as
+/// one that is not encrypted, so nothing but the check is spared it.
+pub proof fn lemma_rf13_whole_and_checked_in_values(facts: ReceivedFacts, asked: FileUse)
+    ensures
+        ({
+            let saved = |pending: bool, encrypted: bool, whole: bool, hash: HashCheck|
+                spec_file_refusal(
+                    ReceivedFacts { acct: facts.acct, file: 7, pending, encrypted, whole, hash },
+                    FileUse::Save { chosen: true },
+                );
+            // Encrypted, from the server or from the store.
+            &&& saved(false, true, true, HashCheck::Matched) is None
+            &&& saved(false, true, true, HashCheck::NotChecked) == Some(FileRefusal::NotChecked)
+            &&& saved(false, true, false, HashCheck::NotChecked) == Some(FileRefusal::Incomplete)
+            &&& saved(false, true, false, HashCheck::Matched) == Some(
+                FileRefusal::Incomplete,
+            )
+            // Not encrypted.
+            &&& saved(false, false, true, HashCheck::NotChecked) is None
+            &&& saved(false, false, true, HashCheck::Matched) is None
+            &&& saved(false, false, false, HashCheck::NotChecked) == Some(FileRefusal::Incomplete)
+            &&& saved(false, false, false, HashCheck::Matched) == Some(
+                FileRefusal::Incomplete,
+            )
+            // The account's own, still being sent.
+            &&& saved(true, true, true, HashCheck::NotChecked) is None
+            &&& saved(true, true, true, HashCheck::Matched) is None
+            &&& saved(true, false, true, HashCheck::NotChecked) is None
+            &&& saved(true, false, true, HashCheck::Matched) is None
+            &&& saved(true, true, false, HashCheck::NotChecked) == Some(FileRefusal::Incomplete)
+            &&& saved(true, true, false, HashCheck::Matched) == Some(FileRefusal::Incomplete)
+            &&& saved(true, false, false, HashCheck::NotChecked) == Some(FileRefusal::Incomplete)
+            &&& saved(true, false, false, HashCheck::Matched) == Some(FileRefusal::Incomplete)
+        }),
+        spec_file_refusal(ReceivedFacts { pending: true, ..facts }, asked) == spec_file_refusal(
+            ReceivedFacts { encrypted: false, ..facts },
+            asked,
+        ),
+{
+}
+
+/// RF-14. The four uses ask the same of a file: with its own fact given, each
+/// is answered as the others are. Without it none is allowed for any file, in
+/// values for a checked file and for one of a room that is not encrypted.
+pub proof fn lemma_rf14_each_use_needs_its_own_fact(facts: ReceivedFacts)
+    ensures
+        ({
+            let keep = spec_file_refusal(facts, FileUse::Keep { encrypted: true });
+            &&& spec_file_refusal(facts, FileUse::Save { chosen: true }) == keep
+            &&& spec_file_refusal(facts, FileUse::Open { asked: true }) == keep
+            &&& spec_file_refusal(facts, FileUse::SendOn { asked: true }) == keep
+        }),
+        !(spec_file_refusal(facts, FileUse::Keep { encrypted: false }) is None),
+        !(spec_file_refusal(facts, FileUse::Save { chosen: false }) is None),
+        !(spec_file_refusal(facts, FileUse::Open { asked: false }) is None),
+        !(spec_file_refusal(facts, FileUse::SendOn { asked: false }) is None),
+        ({
+            let checked = ReceivedFacts {
+                acct: facts.acct,
+                file: 7,
+                pending: false,
+                encrypted: true,
+                whole: true,
+                hash: HashCheck::Matched,
+            };
+            let plain = ReceivedFacts {
+                acct: facts.acct,
+                file: 7,
+                pending: false,
+                encrypted: false,
+                whole: true,
+                hash: HashCheck::NotChecked,
+            };
+            &&& spec_file_refusal(checked, FileUse::Keep { encrypted: false }) == Some(
+                FileRefusal::StoreNotEncrypted,
+            )
+            &&& spec_file_refusal(plain, FileUse::Keep { encrypted: false }) == Some(
+                FileRefusal::StoreNotEncrypted,
+            )
+            &&& spec_file_refusal(checked, FileUse::Save { chosen: false }) == Some(
+                FileRefusal::NotAsked,
+            )
+            &&& spec_file_refusal(plain, FileUse::Open { asked: false }) == Some(
+                FileRefusal::NotAsked,
+            )
+            &&& spec_file_refusal(plain, FileUse::SendOn { asked: false }) == Some(
+                FileRefusal::NotAsked,
+            )
+        }),
+{
+}
+
+/// RF-15. What waiting does, once every byte is here and has the hash: a file
+/// that was `Incomplete` or `NotChecked` gets its permit, one that had it has
+/// it still, and any other refusal stays what it was, but for an altered file,
+/// which no check makes good. In values: two and three reasons at once.
+pub proof fn lemma_rf15_what_waiting_cures(facts: ReceivedFacts, asked: FileUse)
+    ensures
+        ({
+            let now = spec_file_refusal(facts, asked);
+            let later = spec_file_refusal(
+                ReceivedFacts { whole: true, hash: HashCheck::Matched, ..facts },
+                asked,
+            );
+            &&& now is None ==> later is None
+            &&& now == Some(FileRefusal::Incomplete) ==> later is None
+            &&& now == Some(FileRefusal::NotChecked) ==> later is None
+            &&& now == Some(FileRefusal::StoreNotEncrypted) ==> later == now
+            &&& now == Some(FileRefusal::NotAsked) ==> later == now
+        }),
+        ({
+            let streaming = ReceivedFacts {
+                acct: facts.acct,
+                file: 7,
+                pending: false,
+                encrypted: true,
+                whole: false,
+                hash: HashCheck::NotChecked,
+            };
+            &&& spec_file_refusal(streaming, FileUse::Save { chosen: true }) == Some(
+                FileRefusal::Incomplete,
+            )
+            &&& spec_file_refusal(streaming, FileUse::Save { chosen: false }) == Some(
+                FileRefusal::NotAsked,
+            )
+            &&& spec_file_refusal(streaming, FileUse::Keep { encrypted: false }) == Some(
+                FileRefusal::StoreNotEncrypted,
+            )
+        }),
 {
 }
 

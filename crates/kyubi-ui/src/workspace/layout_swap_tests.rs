@@ -14,6 +14,7 @@ use gpui::{ClipboardItem, Entity, Image, ImageFormat, TestAppContext, VisualTest
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget};
+use kyubi_matrix::account::long_messages::LongMessage;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadError, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -120,6 +121,57 @@ fn an_answer_goes_to_the_panel_it_was_sent_from(cx: &mut TestAppContext) {
     open_named(cx, "previous");
     assert_eq!(draft(&workspace, cx).as_deref(), Some(""), "it went out");
     assert_eq!(waiting(&workspace, cx), (vec![], vec![]));
+}
+
+/// The question about a long message goes to the panel it was sent from too,
+/// though a layout opens while the account is still asked where the setting
+/// comes from (D670); and it cannot be asked where that panel has closed.
+#[gpui::test]
+fn the_question_about_a_long_message_goes_where_it_was_sent(cx: &mut TestAppContext) {
+    let (one, two) = (
+        Rooms::new(AcctId::new_random()),
+        Rooms::new(AcctId::new_random()),
+    );
+    let (workspace, cx) = started(cx, vec![Arc::clone(&one), two]);
+    let long = || {
+        Err(SendError::Long(LongMessage {
+            characters: 5000,
+            lines: 1,
+            message: true,
+            loses: None,
+        }))
+    };
+    let report = |cx: &mut VisualTestContext| {
+        let asked = one.take(|c| matches!(c, Command::ReportRoomSettings { .. }));
+        let Some(Command::ReportRoomSettings { done, .. }) = asked else {
+            panic!("the account is asked about the setting");
+        };
+        done.send(Ok(())).expect("it is waited for");
+        cx.run_until_parked();
+    };
+    alike(&workspace, 1, cx);
+    write(&workspace, "hello", cx);
+    send(&workspace, cx);
+    let from = focused(&workspace, cx).raw();
+    sent(&one, long(), cx);
+    assert_eq!(waiting(&workspace, cx).0, Vec::<u64>::new(), "not yet");
+
+    open_named(cx, "other");
+    assert_eq!(focused(&workspace, cx).raw(), from, "the same number");
+    report(cx);
+    assert_eq!(waiting(&workspace, cx), (vec![], vec![]), "not its panel");
+    assert!(says(&workspace, cx).contains("previous layout"));
+
+    open_named(cx, "previous");
+    assert_eq!(waiting(&workspace, cx), (vec![from], vec![]));
+    assert_eq!(draft(&workspace, cx).as_deref(), Some("hello"));
+    workspace.update_in(cx, Workspace::send_confirm_cancel);
+    send(&workspace, cx);
+    sent(&one, long(), cx);
+    run(cx, actions::Close);
+    report(cx);
+    assert!(says(&workspace, cx).starts_with("Not sent"));
+    assert_eq!(waiting(&workspace, cx).0, Vec::<u64>::new());
 }
 
 /// A message on its way whose room goes along into the layout that opens: the
@@ -257,6 +309,62 @@ fn a_thread_keeps_its_reply(cx: &mut TestAppContext) {
     assert_eq!(reply(&workspace, cx), "a reply");
     let panel = thread_panel(&workspace, cx);
     cx.update(|_, cx| assert!(workspace.read(cx).thread_send_confirming(panel.raw())));
+}
+
+/// What a reaction to a thread's message asks waits with its thread in a
+/// workspace that was replaced (D614). An answer that comes while the thread
+/// is not shown asks nothing and says that the reaction was not sent.
+#[gpui::test]
+fn a_waiting_reaction_goes_with_its_thread(cx: &mut TestAppContext) {
+    let rooms = Rooms::new(AcctId::new_random());
+    let (workspace, cx) = started(cx, vec![Arc::clone(&rooms)]);
+    open(&workspace, 0, 1, cx);
+    let from = focused(&workspace, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_thread(from, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    cx.run_until_parked();
+    let panel = thread_panel(&workspace, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        let at = ws.messages_at(panel).expect("a thread");
+        let row = super::view_tests::message_row(2, false);
+        ws.react_at(at, "+".to_owned(), &row, window, cx);
+    });
+    cx.run_until_parked();
+    let answer = |cx: &mut VisualTestContext| {
+        let sent = rooms.take(|c| matches!(c, Command::React { .. }));
+        let Some(Command::React { done, .. }) = sent else {
+            panic!("a reaction is on its way");
+        };
+        done.send(Err(SendError::ConfirmSend))
+            .expect("it is waited for");
+        cx.run_until_parked();
+    };
+    let asks = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).thread_send_confirming(panel.raw()))
+    };
+    answer(cx);
+    assert!(asks(cx));
+
+    open(&workspace, 0, 1, cx);
+    run(cx, actions::ResetLayout);
+    assert!(!asks(cx), "the thread is not shown");
+    open_named(cx, "previous");
+    assert_eq!(thread_panel(&workspace, cx), panel);
+    assert!(asks(cx));
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.activate_panel(panel.raw(), window, cx);
+    });
+    cx.dispatch_action(crate::accounts::send_as::Confirm);
+    cx.run_until_parked();
+    assert!(!asks(cx));
+    open(&workspace, 0, 1, cx);
+    run(cx, actions::ResetLayout);
+    answer(cx);
+    assert_eq!(says(&workspace, cx), super::send_as::PANEL_GONE);
+    open_named(cx, "previous");
+    assert!(!asks(cx));
 }
 
 /// A question, and an answer that would ask one, stay with the panel they are

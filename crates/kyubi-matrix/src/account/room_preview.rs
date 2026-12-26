@@ -25,12 +25,13 @@
 //! receipt, typing notice or membership is sent.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use eyeball_im::VectorDiff;
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Fuse, FusedFuture as _};
+use kyubi_core::replied::QuoteShown;
 use kyubi_core::room_preview::{
     Act, Answer, Class, Drawn, Kind, Preview, PreviewPermit, Request, Says, Seen, drawn,
 };
@@ -61,8 +62,8 @@ use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
 use super::focused::FocusEvent;
 use super::rows::{
-    self, ContentKind, FallbackText, Keys, ReplyPreview, RoomKey, RowContent, Said, SendState,
-    TimelineRow, Utd,
+    self, ContentKind, FallbackText, Keys, QuoteText, ReplyPreview, RoomKey, RowContent, Said,
+    SendState, TimelineRow, Utd, Whose,
 };
 use super::spaces::{JoinRule, join_rule};
 use crate::log_events;
@@ -239,6 +240,10 @@ struct Met {
     room: Arc<OnceLock<OwnedRoomId>>,
 }
 
+/// The rooms of an account's previews, by the previews' numbers.
+#[derive(Default)]
+pub(super) struct Previewed(HashMap<u64, Met>);
+
 /// An open preview.
 struct Open {
     commands: mpsc::UnboundedSender<(Told, BusyGuard)>,
@@ -290,7 +295,7 @@ pub struct RoomPreviews {
     /// The rooms of the previews, those of closed ones too: a panel that is
     /// opened again asks for the room that was read, and so does a join,
     /// wherever an alias points by then.
-    met: HashMap<u64, Met>,
+    met: Arc<Mutex<Previewed>>,
     /// The tasks of the open previews, and of others until they ended.
     tasks: JoinSet<()>,
 }
@@ -309,9 +314,21 @@ impl RoomPreviews {
             events,
             busy,
             open: HashMap::new(),
-            met: HashMap::new(),
+            met: Arc::default(),
             tasks: JoinSet::new(),
         }
+    }
+
+    /// With the rooms the account's earlier actor met, so that a panel it
+    /// left can be loaded again.
+    pub(super) fn with_rooms(mut self, met: Arc<Mutex<Previewed>>) -> Self {
+        self.met = met;
+        self
+    }
+
+    /// The rooms, whatever became of a thread that held them.
+    fn rooms(&self) -> MutexGuard<'_, Previewed> {
+        self.met.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Opens preview `preview` of `target`, which answers `done`.
@@ -352,12 +369,13 @@ impl RoomPreviews {
         };
         let task = self.tasks.spawn(reader.run(told).in_current_span());
         self.open.insert(preview, Open { commands, task });
-        self.met.insert(preview, Met { target, room });
+        self.rooms().0.insert(preview, Met { target, room });
     }
 
     /// The room of preview `preview`, by its ID once that is known.
     pub(super) fn target(&self, preview: u64) -> PreviewOutcome<Target> {
-        self.met
+        self.rooms()
+            .0
             .get(&preview)
             .map(|met| met.target.of_room(met.room.get()))
             .ok_or(PreviewError::Closed)
@@ -706,23 +724,28 @@ impl Held {
         });
         let Some((sender, text)) = found.and_then(|(e, text)| Some((e.sender.as_ref()?, text)))
         else {
-            return ReplyPreview {
-                sender: None,
-                sender_name: String::new(),
-                face: Face::default(),
-                body: None,
-            };
+            // Nobody looks for one that is not loaded: a preview asks for
+            // whole pages, and only for the user (D731).
+            return ReplyPreview::default();
         };
-        let (sender_name, _, face) = self.person(keys, sender);
+        let (sender_name, sender_id, face) = self.person(keys, sender);
+        let text = match text.says.said() {
+            Said::Message(message) => Some(QuoteText::of_message(message)),
+            Said::Sticker(sticker) => Some(QuoteText::of_sticker(sticker)),
+            Said::Nothing => None,
+        };
         ReplyPreview {
+            shown: if text.is_some() {
+                QuoteShown::Own
+            } else {
+                QuoteShown::Undecryptable
+            },
             sender: Some(keys.user(sender)),
             sender_name,
+            named_by_id: sender_id.is_none(),
             face,
-            body: match text.says.said() {
-                Said::Message(message) => Some(rows::quoted_text(message)),
-                Said::Sticker(sticker) => Some(sticker.body.clone()),
-                Said::Nothing => None,
-            },
+            text,
+            ..ReplyPreview::default()
         }
     }
 
@@ -757,12 +780,17 @@ impl Held {
         let source = rows::raw_source(
             keys,
             text.says.said(),
+            Whose {
+                event: Some(id),
+                own: keys.is_own(sender),
+                echo: false,
+            },
             Arc::clone(&event.json),
             edited.then(|| Arc::clone(&text.json)),
             utd,
         );
         Some(TimelineRow {
-            key: keys.row(room, PREVIEW_ROW_SPACE + number, id.as_str()),
+            key: keys.row_named(room, PREVIEW_ROW_SPACE + number, id.as_str(), None),
             sender: Some(keys.user(sender)),
             sender_name,
             sender_id,

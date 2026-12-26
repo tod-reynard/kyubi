@@ -35,6 +35,7 @@ use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::room::reply::{EnforceThread, Reply};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
@@ -62,6 +63,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, SendError};
 use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
+use super::long_messages::Composed;
 use super::mentions::DraftText;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
@@ -84,10 +86,16 @@ pub struct ThreadKey(pub u64);
 /// timeline's items would otherwise share keys with its room's.
 const THREAD_ROW_SPACE: u64 = 1 << 40;
 
-/// The generation a thread timeline's row keys are made with, in the
-/// thread timelines' own key space.
-pub fn row_generation(thread: ThreadKey) -> u64 {
-    THREAD_ROW_SPACE + thread.0
+/// The generation the row keys of the `opened`th thread timeline are made
+/// with, in the thread timelines' own key space. No two have the same, nor
+/// has one that is built again (B614).
+pub(super) const fn generation(opened: u64) -> u64 {
+    THREAD_ROW_SPACE + opened
+}
+
+/// Whether `generation` is a thread timeline's.
+pub(super) const fn is_thread(generation: u64) -> bool {
+    generation & !(THREAD_ROW_SPACE - 1) == THREAD_ROW_SPACE
 }
 
 /// What is known of one thread, as plain data: the core's inputs
@@ -269,19 +277,33 @@ pub enum ThreadError {
     NeedsConfirmation,
 
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 
 /// What is sent in a thread.
 #[derive(Debug)]
-pub(crate) enum ThreadMessage {
+pub enum ThreadMessage {
     /// A message, made of the text the user wrote.
     Text(Box<RoomMessageEventContentWithoutRelation>),
     /// A file the user reviewed, under its permit.
-    File(AttachmentPermit, Reviewed),
+    File(AttachmentPermit, Reviewed, Mentions),
     /// A sticker.
     Sticker(Box<StickerEventContent>),
+}
+
+impl ThreadMessage {
+    /// What `composed` is sent to a thread of `room` as, a file under the
+    /// core's permit for it.
+    pub(crate) fn of(composed: Composed, acct: AcctId, room: RoomKey) -> Result<Self, SendError> {
+        match composed {
+            Composed::Message(message) => Ok(Self::Text(message)),
+            Composed::File(file) => {
+                let (permit, item, mentions) = file.permit(acct, room)?;
+                Ok(Self::File(permit, item, mentions))
+            }
+        }
+    }
 }
 
 impl From<RoomMessageEventContentWithoutRelation> for ThreadMessage {
@@ -325,10 +347,10 @@ impl ThreadCommand {
         }
     }
 
-    /// The text of a command that sends one.
-    pub fn text(&self) -> Option<&DraftText> {
+    /// The room and the text of a command that sends one.
+    pub(crate) fn message(&self) -> Option<(RoomKey, &DraftText)> {
         match self {
-            Self::Send { body, .. } => Some(body),
+            Self::Send { room, body, .. } => Some((*room, body)),
             _ => None,
         }
     }
@@ -618,6 +640,8 @@ impl ThreadMemory {
 /// An open thread timeline.
 struct OpenThread {
     timeline: Arc<Timeline>,
+    /// What its rows' keys are made with.
+    generation: u64,
     forward: JoinHandle<()>,
 }
 
@@ -641,6 +665,8 @@ pub struct Threads {
     /// `hide`, shared with the notification task (`super::notify`).
     active: super::notify::ThreadsActive,
     timelines: HashMap<(RoomKey, ThreadKey), OpenThread>,
+    /// How many thread timelines were built.
+    opened: u64,
     lists: HashMap<RoomKey, OpenList>,
     /// The poll relations a thread timeline's poll row carries, as the
     /// room timelines' rows carry them.
@@ -674,6 +700,7 @@ impl Threads {
             hide: false,
             active: super::notify::ThreadsActive::default(),
             timelines: HashMap::new(),
+            opened: 0,
             lists: HashMap::new(),
             polls: None,
             seat: None,
@@ -695,6 +722,13 @@ impl Threads {
     #[must_use]
     pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
         self.seat = seat;
+        self
+    }
+
+    /// Goes on with the thread interner of the account's last actor (D541).
+    #[must_use]
+    pub(crate) fn with_ids(mut self, ids: ThreadKeys) -> Self {
+        self.ids = ids;
         self
     }
 
@@ -734,13 +768,13 @@ impl Threads {
         self.hide
     }
 
-    /// The open timeline of a thread, for the automatic read receipt
-    /// (`super::receipts`), which sends on it so the receipt's thread
-    /// follows the timeline's focus.
-    pub fn open_timeline(&self, room: RoomKey, thread: ThreadKey) -> Option<Arc<Timeline>> {
+    /// The open timeline of a thread and the generation of its row keys. The
+    /// automatic read receipt (`super::receipts`) is sent on it, so that the
+    /// receipt's thread follows the timeline's focus.
+    pub fn open_timeline(&self, room: RoomKey, thread: ThreadKey) -> Option<(Arc<Timeline>, u64)> {
         self.timelines
             .get(&(room, thread))
-            .map(|open| Arc::clone(&open.timeline))
+            .map(|open| (Arc::clone(&open.timeline), open.generation))
     }
 
     /// Carries out one command.
@@ -752,7 +786,7 @@ impl Threads {
         &mut self,
         command: ThreadCommand,
         main: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
-        send: Option<(SendPermit, RoomMessageEventContentWithoutRelation)>,
+        send: Option<(SendPermit, ThreadMessage)>,
     ) {
         match command {
             ThreadCommand::HideThreaded { hide } => {
@@ -838,7 +872,7 @@ impl Threads {
         let items = timeline.items().await;
         let event = items
             .iter()
-            .find(|i| self.keys.row(room, generation, &i.unique_id().0) == row)?
+            .find(|i| self.keys.row(room, generation, i) == row)?
             .as_event()?
             .clone();
         let root = match event.content().thread_root() {
@@ -898,10 +932,13 @@ impl Threads {
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        tracing::info!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        tracing::debug!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        self.opened += 1;
+        let generation = generation(self.opened);
         let forward = ForwardThread {
             room,
             thread,
+            generation,
             root: root.clone(),
             room_id: sdk_room.room_id().to_owned(),
             polls: self.polls.clone(),
@@ -934,6 +971,7 @@ impl Threads {
             (room, thread),
             OpenThread {
                 timeline,
+                generation,
                 forward: task,
             },
         );
@@ -992,7 +1030,7 @@ impl Threads {
         &self,
         permit: SendPermit,
         thread: ThreadKey,
-        message: RoomMessageEventContentWithoutRelation,
+        message: ThreadMessage,
         confirmed: bool,
         main: Option<(Arc<Timeline>, u64)>,
     ) -> ThreadOutcome {
@@ -1033,7 +1071,7 @@ impl Threads {
             ThreadMessage::Sticker(sticker) => Box::pin(open.timeline.send((*sticker).into()))
                 .await
                 .map_err(|e| ThreadError::Queue(Box::new(e)))?,
-            ThreadMessage::File(file, item) => {
+            ThreadMessage::File(file, item, mentions) => {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
                 let reply = || threaded(newest.clone().unwrap_or_else(|| root.clone()));
@@ -1043,9 +1081,16 @@ impl Threads {
                 Box::pin(room.make_reply_event(empty, reply()))
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e.into())))?;
-                Box::pin(upload(room, Some(reply()), permit, file, item.item()))
-                    .await
-                    .map_err(ThreadError::SendAs)?
+                Box::pin(upload(
+                    room,
+                    Some(reply()),
+                    permit,
+                    file,
+                    item.item(),
+                    mentions,
+                ))
+                .await
+                .map_err(ThreadError::SendAs)?
             }
         };
         // The user replied in the thread: they took part in it (TH-2).
@@ -1111,7 +1156,7 @@ impl Threads {
             .mark_as_read(receipt)
             .await
             .map_err(|e| ThreadError::Request(Box::new(e)))?;
-        tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
+        tracing::debug!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
         self.send_info(room, thread).await;
         Ok(())
     }
@@ -1655,7 +1700,11 @@ impl ForwardList {
             self.service.pagination_state(),
             ThreadListPaginationState::Idle { end_reached: true }
         );
-        tracing::info!(name: log_events::ACCOUNT_THREADS_PAGED, ok, end);
+        log_events::ended!(
+            ok, debug | warn,
+            name: log_events::ACCOUNT_THREADS_PAGED,
+            ok, end
+        );
         // What is queued is ready at once; unconstrained, so tokio's
         // co-operative budget cannot report it as not ready.
         while let Some(Some(diffs)) = tokio::task::unconstrained(stream.next()).now_or_never() {
@@ -1817,6 +1866,7 @@ async fn convert_diff(
 struct ForwardThread {
     room: RoomKey,
     thread: ThreadKey,
+    generation: u64,
     root: OwnedEventId,
     room_id: OwnedRoomId,
     /// The actor's poll store, so a poll row carries its relations.
@@ -1840,13 +1890,7 @@ impl ForwardThread {
             .seat
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
-        let mut row = rows::row(
-            &self.keys,
-            self.room,
-            row_generation(self.thread),
-            item,
-            pool,
-        );
+        let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
         if let Some(polls) = &self.polls {
             polls.attach(&self.room_id, item, &mut row);
         }
@@ -1959,6 +2003,8 @@ impl ForwardThread {
         // sent after a row is converted would leave it stale.
         let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // And a change to a message that a row answers (D690).
+        let mut quotes = Some(self.keys.quotes().changes());
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
@@ -2045,6 +2091,12 @@ impl ForwardThread {
                     if changed.is_none() {
                         break;
                     }
+                }
+                changed = super::actor::quoted_in(&mut quotes, &self.room_id) => {
+                    if changed && !self.resend(&mirror, &mut shown) {
+                        break;
+                    }
+                    continue;
                 }
                 change = super::actor::next_change(&mut pool_changes) => {
                     match change {
@@ -2146,6 +2198,7 @@ mod tests {
         let forward = ForwardThread {
             room: keys.room(fixture.room.room_id()),
             thread: ThreadKey(1),
+            generation: super::generation(1),
             root: fixture.event.clone(),
             room_id: fixture.room.room_id().to_owned(),
             polls: None,

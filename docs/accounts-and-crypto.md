@@ -46,12 +46,14 @@ source for this document. Claims marked *[inferred]* were not.
   - [What each account owns](#what-each-account-owns)
   - [Building an account's Client](#building-an-accounts-client)
   - [Store configuration with many accounts](#store-configuration-with-many-accounts)
+  - [One kyubi per data directory](#one-kyubi-per-data-directory)
 - [Account lifecycle](#account-lifecycle)
   - [States](#states)
   - [Adding an account](#adding-an-account)
   - [Restoring at startup](#restoring-at-startup)
   - [Token refresh and server-side sign-out](#token-refresh-and-server-side-sign-out)
   - [Removing an account](#removing-an-account)
+  - [Editing an account](#editing-an-account)
   - [Signing out everywhere](#signing-out-everywhere)
 - [Several accounts in one window](#several-accounts-in-one-window)
   - [Account markers](#account-markers)
@@ -238,8 +240,9 @@ Notes, each checked in
   [http_client/native.rs L242](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/http_client/native.rs#L242)
   *[source]*), with no version or OS. A test compares it with that value
   in the pinned SDK source, so an SDK bump that changes it is noticed.
-  TLS and the other headers stay as matrix-sdk's default feature set
-  produces them ([D23][dr], [Q105](open-questions.md#for-the-user)).
+  The other headers and TLS stay as matrix-sdk's default feature set
+  produces them ([D23][dr]), but for the key exchange, which is
+  `network.key_exchange`'s ([D720][dr]).
 - The recipient strategy and decryption settings exist only as builder
   methods (L560, L567). `Client::decryption_settings()` is a getter. A
   change to either therefore restarts the account actor with a rebuilt
@@ -269,9 +272,18 @@ answered).
 
 The SDK's default cross-process store lock
 (`CrossProcessLockConfig::MultiProcess`, holder `"main"`) stays as it
-is. kyubi runs one process per data directory and takes a
-single-instance lock on `<data>` at startup, so two kyubi processes
-never sync the same account.
+is.
+
+### One kyubi per data directory
+
+kyubi runs one process per data directory. At startup, before it reads
+the settings or asks for a key, it takes the operating system's lock on
+`<data>/kyubi.lock` and holds it until its accounts have ended, so two
+kyubi processes never sync the same account or write over each other's
+account list ([D790](architecture.md#decision-records), built
+2026-12-23: `kyubi_platform::hold_instance`). A start that finds the
+lock held waits eight seconds for a kyubi that may be quitting, then
+says that kyubi is already running and ends.
 
 ## Account lifecycle
 
@@ -286,9 +298,10 @@ stateDiagram-v2
     [*] --> Starting: registry entry, session restored
     Locked --> Starting: unlocked
     Starting --> WaitingForTor: network policy tor
-    WaitingForTor --> Syncing: bridge ready
-    Starting --> Syncing: direct or proxy
+    WaitingForTor --> Starting: bridge ready
+    Starting --> Syncing: sync runs
     Starting --> Unsupported: no MSC4186 (D13)
+    Syncing --> WaitingForTor: bridge down
     Syncing --> Offline: network error
     Offline --> Syncing: retry
     Syncing --> Error: another error
@@ -297,7 +310,7 @@ stateDiagram-v2
     Syncing --> Paused: user pauses
     Paused --> Starting: user resumes
     Syncing --> SoftLoggedOut: UnknownToken, soft_logout
-    SoftLoggedOut --> Syncing: re-authenticated, same device
+    SoftLoggedOut --> Starting: re-authenticated, same device
     Syncing --> SignedOut: UnknownToken, hard
     SignedOut --> [*]: removed or logged in again as a new device
 ```
@@ -318,19 +331,20 @@ verified 2026-12-05): a sync report moves only an account that syncs or
 sends, a rejected token signs out an account in any state, and a
 signed-out account stays signed out through later sync reports and
 through a stop. The account actor publishes the core's answers since
-2026-12-05. The edges for unlocking, pausing and resuming and signing in
-again are not built; the Tor bridge and an unsupported server are taken
-only by the restore at application start (2026-12-07). The core decides
-them since 2026-12-07 (specified then, and proved the same day;
+2026-12-05. The edges for unlocking and signing in again are not built;
+the Tor bridge and an unsupported server are taken only by the restore
+at application start (2026-12-07). The core decides them since
+2026-12-07 (specified then, and proved the same day;
 [verification.md §18](verification.md#18-account-state), AS-9 to AS-15),
 with a start decision beside them: an entry that is not `enabled` starts
 `Paused`, and one whose keys cannot be read starts `Locked`. Where the
-diagram and that section differ, the section lists the reading and
-[Q192](open-questions.md#for-the-user) asks: a ready bridge and a login
-after a soft sign-out lead to `Starting`, not straight to `Syncing`; a
-helper that exits sends a running `tor` account back to `WaitingForTor`
-([Restart](privacy-and-security.md#restart)); and a pause is taken from
-every state but the signed-out two.
+diagram and that section differ, the section decides
+([Q192](open-questions.md#for-the-user)). Since 2026-12-23 the diagram
+shows that a ready bridge and a login after a soft sign-out lead to
+`Starting`, and that a helper that exits sends a running `tor` account
+back to `WaitingForTor` ([Restart](privacy-and-security.md#restart)). It
+does not show that a pause is taken from every state but the signed-out
+two.
 
 Since 2026-12-07 a restored account starts where the core's `at_restore`
 says, and its restore asks `after_bridge` and `after_server_check`
@@ -379,6 +393,25 @@ account's network is cut and restored at the harness relay, and it shows
 `Error` and comes back; a wake, also one the platform reported, comes
 back before its delay; a signed-out account sends no sync again; and
 after a long outage the next one starts again from the shortest delay.
+
+*Pausing, built 2026-12-25* ([D594, D595][dr]; the core's
+`connect_when`,
+[verification.md §146](verification.md#146-when-an-account-is-connected)).
+`Manager::pause` writes that the account rests into the registry, ends
+its actor and leaves its entry, its session and its stores as they are.
+`Manager::connect` starts the same account again in its place, with the
+policy, the proxy and the settings of its own that it has then. Its
+panels stay open with what they show. A pause by hand is kept in the
+registry as `enabled = false` and stands until the user connects the
+account; `accounts.start_mode` says what an account that was not paused
+by hand does when its profile is connected, and an `on-demand` account
+pauses by itself after `accounts.idle_pause_minutes` without use. What
+waits to be sent holds the first press of a pause back, and any pause by
+itself. It is counted from the store, since the SDK's send queue starts
+to send when it is asked, and a message that was refused for good does
+not count. If the registry can't be written, the account pauses all the
+same; the status line and the account's page say that the next start
+does not know of it, and pausing it again saves it.
 
 ### Adding an account
 
@@ -582,9 +615,11 @@ holds nothing back. Then the keys are read when the window opens, before
 the delays: each account's real state, as `at_restore` gives it (AS-9),
 comes as its first event, so a locked account shows as locked before any
 delay ends, and its user ID comes with the second answer. Only the
-accounts the core puts in `Starting` are scheduled. A paused entry's
-keys are not read. The restore runs once per run: a second call gives no
-answer, and the window then neither restores nor saves its layout
+accounts the core puts in `Starting` are scheduled. The keys of an
+account that rests give its name and nothing else, and are dropped at
+once ([D597](architecture.md#decision-records)). The restore runs once
+per run: a second call gives no answer, and the window then neither
+restores nor saves its layout
 ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)). Each scheduled
 account then waits its delay, counted from the schedule's start, before
 its connect gate is asked (`after_bridge`; no account holds a lease from
@@ -737,25 +772,39 @@ directories, the question of step 6 is asked in the dialog before
 anything is done, and step 7 is what the key pool does by itself when
 the actor stops.
 
+### Editing an account
+
+**Status: decided** ([D540 to D544][dr], 2026-12-23), with the choices
+those records call proposed. The account manager's page of an account
+edits it. The core's part is component 121
+([verification.md](verification.md#121-editing-an-account)).
+
+- **Restarting in place.** `Manager::restart` serves a changed
+  connection and a new Tor circuit. It stops the actor and waits for its
+  answer, which comes after the account's runtime and Tor slots have
+  ended; writes `network` to the registry if it changes; and starts the
+  account from the registry as at application start, without a delay.
+  The key table (`KeyTable`: the interners of rooms, people, threads and
+  files, without the rows) goes from the old actor to the new one. The
+  window ignores what the old actor still says.
+- **Devices.** `account/devices.rs` asks `Client::devices()`, joins the
+  answer with what the crypto store says of each device, and gives the
+  window numbers, not device IDs. Renaming is `Client::rename_device`,
+  signing out `Client::delete_devices`.
+- **Deactivating** is `Account::deactivate`, on the account's own
+  client, with no identity server named.
+- **The server's challenge.** `delete_devices` and `deactivate` may
+  answer the first request with a user-interactive challenge. Only the
+  password stage is answered; a server that offers none is said to need
+  another client.
+
 ### Signing out everywhere
 
-**Status: proposed.** "Sign out everywhere" applies to one account and
-is never fanned out to several ([D11][dr]). It ends every session of
-that account, then removes the account from kyubi.
-
-- **Password accounts.** List devices with `client.devices()`, then
-  `client.delete_devices(&others, auth)` (L3529). The first call returns
-  a UIA challenge, and kyubi asks for the password. The account's
-  dehydrated device, if any, is deleted with
-  `dehydrated_devices().delete()`. Then
-  [remove the account](#removing-an-account).
-- **OAuth accounts.** Sessions are managed by the authorization server.
-  kyubi opens its account-management URL with the sessions-list action
-  (`AuthorizationServerMetadata::account_management_url_with_action()`,
-  per the
-  [OAuth module docs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L137)),
-  in the browser, with the same Tor caveat as login. Then it removes the
-  account.
+**Status: proposed** ([D543][dr]). "Sign out everywhere" applies to one
+account and is never fanned out to several ([D11][dr]). It is two steps
+of the account's page: sign out all other devices, then
+[remove the account](#removing-an-account), which signs out this one.
+The account's dehydrated device is one of the devices listed.
 
 ## Several accounts in one window
 
@@ -856,7 +905,9 @@ order the core returns.
 - Invites carry the invited account's marker in bold, because accepting
   an invite as the wrong account is hard to undo. Since 2026-12-22 the
   invitation's page names the account that way beside its buttons
-  ([D280](architecture.md#decision-records)).
+  ([D280](architecture.md#decision-records)), and since 2026-12-23 so
+  does its row in the inbox, where several accounts are live
+  ([D437](architecture.md#decision-records)).
 
 ### A room joined by two local accounts
 
@@ -971,7 +1022,10 @@ sends from the wrong account.
    `never`) has a timeline or thread panel of another account ask before
    that text is pasted there ([D351](architecture.md#decision-records)).
    By default only accounts of different profiles ask. When to ask is
-   the core's `CopyNote`.
+   the core's `CopyNote`. Vim's registers belong to one account, so text
+   gets from one account to another through the clipboard alone, and a
+   put from it asks as a paste does
+   ([D562](architecture.md#decision-records)).
 
 *Built, 2026-12-22 (items 6 and 7, D350 and D351, both proposed).* The
 gate is `kyubi_matrix::account::read_only`, whose `match` names every
@@ -995,17 +1049,32 @@ settings and plain event facts ([D15][dr]). The shell posts what the
 core returns.
 
 - **Per account.** Unread and highlight counts come from each account's
-  own room data. Each account has its own mute and do-not-disturb, set
-  at account scope.
-- **Totals.** The window title and taskbar badge show the sum of
-  highlight counts over accounts that are not muted. Hovering the badge,
-  or opening the account manager, breaks the total down by account.
+  own room data. Each account has its own mute, which is its
+  notification level ([D504](architecture.md#decision-records)), and its
+  own do-not-disturb, both set at account scope.
+- **Totals.** The window's title and the badge on the taskbar's icon
+  show how many unread messages notify, over every profile whose
+  accounts run or, with `notifications.badge_profiles` at `shown`, the
+  one the window shows ([D830](architecture.md#decision-records)). A
+  room that several accounts of a profile are in counts once. The
+  profile switcher shows each profile's mentions, those of muted rooms
+  and accounts left out; a room with a louder level of its own counts in
+  a muted account too (D504). Opening the account manager breaks the
+  total down by account (not built).
+- **The icon** shows the total as a number or a dot, or nothing
+  (`notifications.badge`), and flashes when a notification is shown
+  while no window of kyubi is active (`notifications.flash`,
+  [D831](architecture.md#decision-records)). How each desktop is told is
+  [D832](architecture.md#decision-records).
 - **OS notifications** show the account's user ID by default
   (`notifications.show_account`; one that several accounts share names
   them by their labels, so that no single record ties their user IDs,
   [D96](architecture.md#decision-records)). The body follows the privacy
-  defaults: no content for encrypted rooms
-  ([privacy-and-security.md](privacy-and-security.md)). Activating a
+  defaults: "New message", without the sender or the text.
+  `notifications.content` at `full` shows the text, that of encrypted
+  messages included unless `notifications.show_encrypted_text` is off
+  ([D503](architecture.md#decision-records),
+  [privacy-and-security.md](privacy-and-security.md)). Activating a
   notification opens the panel in the notifying account's context.
 - **Deduplication.** When two local accounts receive the same event
   (same event ID in a shared room), kyubi shows one notification with
@@ -1032,17 +1101,27 @@ the core's `do_not_disturb`, and the loop that serves the actors'
 settings lookups ends a timed one whose minutes are over before it
 resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
-line says when a timed one has ended. GPUI has no taskbar badge, and
-mute has no setting yet ([Q148](open-questions.md#for-the-user)).
+line says when a timed one has ended. Mute has no setting yet
+([Q148](open-questions.md#for-the-user)).
+*Built (2026-12-23, [D830 to D832][dr]):* the badge and the flash. The
+stage counts again whenever a workspace, the settings or what the window
+shows changes, and sets the title; `kyubi_ui::taskbar` holds the state
+of the one icon and tells the system in a task of its own.
 *Built (2026-12-23, [D432][dr]):* where several messages of a room
 arrive at once, the sync brings the newest alone and says that it was
 cut short. The account then asks for the others
 (`GET /rooms/{roomId}/messages`, by the event cache) and reports them as
 if the sync had brought them, before the newest (NT-27 to NT-29). It
 asks about one room at a time, and only in rooms the session heard of
-before and that are not known to be muted. *Built (2026-12-05):* nothing
-that an account's first sync of a session delivers is reported, so the
-backlog of that sync does not notify (NT-10 of
+before and that are not known to be muted.
+*Built (2026-12-23, [D434][dr]):* once a session, after its first sync,
+each account looks for the messages that waited since before it, in the
+rooms that may hold one, back to where the user stopped reading. What it
+finds goes to the inbox alone and notifies nobody. What the account
+sends itself, from any device, counts as having read up to there
+([D433][dr]). *Built (2026-12-05):* nothing that an account's first sync
+of a session delivers is reported, so the backlog of that sync does not
+notify (NT-10 of
 [verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is
@@ -1059,7 +1138,9 @@ that cannot be read reports nothing, as NT-12 does for the others. The
 window reads it with the account's marker, so the badge total leaves the
 account out (NT-5); there a value that cannot be read counts as not
 muted and the status line says so. Its push rules on the homeserver are
-not touched. *Built (2026-12-22, [D430, D431][dr]):* the inbox
+not touched. *Superseded 2026-12-23 ([D504][dr]):* `notifications.muted`
+is gone, and an account is muted by `notifications.level` at `mute`.
+*Built (2026-12-22, [D430, D431][dr]):* the inbox
 ([ui-and-keyboard.md](ui-and-keyboard.md#the-inbox)) keeps the same
 facts in the window, whether or not they notified. Each actor also
 reports, from its own sync and store and with no request, how far the
@@ -1070,6 +1151,34 @@ inbox sends: a receipt for each room named, and one for each of its
 threads with a message in the inbox or a reply newer than the rest of
 the room. A time ahead of this machine's clock counts as now, or one
 message dated years ahead would make all later ones count as read.
+
+#### Levels
+
+**Status: decided** ([D500, D501 and D502][dr]). How much a room
+notifies is `notifications.level`, resolved for the room as every
+setting is: its own value, its space's, the account's, the profile's,
+that of all profiles, then the default, "Mentions and keywords". A push
+rule that another client set for the room counts where the room has no
+value in kyubi, and a direct room without either has
+`notifications.direct_level`.
+
+- **What notifies.** For each message the actor asks the push rules as
+  they would stand without rules for that room and with the default ones
+  for ordinary messages on, and gives the core what they say. The core
+  says whether the level lets it through, before the notification
+  decision above. So the homeserver's own defaults hide nothing from a
+  room at "All messages", and a room at "Mentions and keywords" stays
+  quiet though the homeserver would notify.
+- **What came before its key.** A message that cannot be decrypted yet
+  waits (`account/late_keys.rs`) where the level would let it through
+  only if it mentions the user. matrix-sdk decrypts it when the key
+  arrives and says so, and the push rules are asked again.
+- **What is marked.** A number counts mentions and keywords, a dot says
+  that something else is unread; "no unread dot" leaves the dot out and
+  "Mute" both. A space sums up the rooms in it, each once.
+- **What is sent.** Nothing. The level is a setting of this computer,
+  sealed for a room or a space (D146), and the push rules are read from
+  the local store.
 
 #### Timed mutes, quiet hours and reasons
 
@@ -1091,8 +1200,9 @@ actions and keys are in
   badge total, and so are those of an account whose timed mute holds.
   Quiet hours take nothing out.
 - **"Does this notify?"** answers for a message with what was decided
-  when it came, and with the push rule that matches it where nothing was
-  decided; for a room, with what would happen to a new message now.
+  when it came, and with the room's level or the push rule that leaves
+  it out where nothing was decided; for a room, with what would happen
+  to a new message now.
 
 ### No side effects across accounts
 
@@ -1978,9 +2088,14 @@ the share is `invite_user_by_id`; one without it, which only
 under the invite's key, also when the room or the user is no longer
 known, so a failed send is always reported as
 `AccountEvent::InviteFailed` and kept. An invite gets its key when the
-user asks for it. A retry or an invite without history for a key that
-names no failed invite is answered with `CryptoError::UnknownInvite` and
-sends nothing.
+user asks for it. A reason ([D463][dr], since 2026-12-23) is kept with
+that key for the retries. `invite_user_by_id` takes none, so after a
+send with the share the actor sends `room::invite_without_history` with
+the reason, which replaces the invitation; where that fails, the person
+is invited and the answer is `CryptoError::ReasonNotSent`, which offers
+no retry. A retry or an invite without history for a key that names no
+failed invite is answered with `CryptoError::UnknownInvite` and sends
+nothing.
 
 *Built, 2026-12-13 (M6): the invite dialog and the failed-invite notice*
 (`kyubi_ui::workspace`'s `invites.rs`). `space i u` (`invite::Open`) in
@@ -2588,6 +2703,8 @@ mitigations in this document:
 |---|---|
 | Application start | One profile's accounts start, and no other's ([D134][dr], D241). |
 | Activating or disconnecting a profile | At the user's own time. Its accounts start or stop at once, except those with `privacy.timing.within_profile`, each after its own independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30). An account on Kyubi's own Tor also waits at its gate, with or without the setting, by an independent random delay with the same bound ([TODO.md](../TODO.md), "The first wait of a profile's accounts on Kyubi's own Tor"). |
+| Two profiles that must not be seen together | `privacy.timing.apart` ([D596][dr]): they never run at the same time, and a random wait, by default of 5 to 30 minutes, lies between the end of one and the start of the other. It doesn't hide that one goes when the other comes, nor what both do over weeks. |
+| Using one account of a profile only now and then | `accounts.start_mode` ([D595][dr]): the account connects when the user turns to it, or only when they connect it. |
 | Quitting with several active profiles | One profile at a time, in a random order with random gaps, within a bounded total. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
@@ -2629,6 +2746,8 @@ in
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
 | `accounts.marker_tag` | account | replace | empty: the marker shows the user ID |
+| `accounts.start_mode` | account (safety order `paused` ⊑ `on-demand` ⊑ `auto`) | replace | `auto` |
+| `accounts.idle_pause_minutes` | account | replace | `0` (never) |
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |
 | `composer.confirm_send` | room | replace | `never` |
@@ -2636,7 +2755,6 @@ in
 | `composer.paste_check` | room (safety order `other-account` ⊑ `other-profile` ⊑ `never`) | replace | `other-profile` |
 | `notifications.show_account` | account | replace | `true` |
 | `notifications.from_own_accounts` | room | replace | `false` |
-| `notifications.muted` | account | replace | `false` ([D66][dr]) |
 | `encryption.send_to` | account | tighten-only | `cross-signed-devices` |
 | `encryption.receive_from` | account | tighten-only | `cross-signed-or-legacy` |
 | `encryption.strict_shields` | account | tighten-only | `false` |

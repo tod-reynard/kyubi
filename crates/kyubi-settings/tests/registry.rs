@@ -33,6 +33,8 @@ fn inventory_collects_every_first_setting() {
         "keymap.preset",
         "keyboard.hint_alphabet",
         "accounts.marker_tag",
+        "accounts.start_mode",
+        "accounts.idle_pause_minutes",
         "application.start_profile",
         "composer.confirm_send",
         "composer.send_key",
@@ -45,6 +47,8 @@ fn inventory_collects_every_first_setting() {
         "privacy.device_name",
         "privacy.media.autoload",
         "privacy.media.autoload_other_servers",
+        "privacy.media.check_own",
+        "privacy.media.mark_exposed",
         "privacy.receipts.public",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
@@ -57,6 +61,9 @@ fn inventory_collects_every_first_setting() {
         "privacy.clipboard.mark_messages",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.within_profile",
+        "privacy.timing.apart",
+        "privacy.timing.apart_min_minutes",
+        "privacy.timing.apart_max_minutes",
         "profile.label",
         "privacy.typing.send",
         "encryption.backup_download",
@@ -65,18 +72,23 @@ fn inventory_collects_every_first_setting() {
         "key_pool.enabled",
         "network.require_tor",
         "network.direct.ipv4_only",
+        "network.key_exchange",
         "network.tor.detect_environment",
         "notifications.enabled",
         "notifications.content",
+        "notifications.show_encrypted_text",
+        "notifications.show_room",
         "notifications.images",
         "notifications.show_account",
         "notifications.from_own_accounts",
-        "notifications.muted",
         "notifications.quiet_hours",
         "notifications.quiet_from",
         "notifications.quiet_to",
         "notifications.quiet_days",
         "notifications.quiet_whole_days",
+        "notifications.badge",
+        "notifications.badge_profiles",
+        "notifications.flash",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
     }
@@ -127,8 +139,12 @@ fn defaults_are_the_documented_ones() {
         ("appearance.identity_colours.status_bar_avatar", json!(true)),
         ("appearance.identity_colours.account_marker", json!(true)),
         ("keymap.preset", json!("kyubi")),
+        ("keymap.modal", json!("none")),
+        ("keymap.modal_scope", json!("everywhere")),
         ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
         ("accounts.marker_tag", json!("")),
+        ("accounts.start_mode", json!("auto")),
+        ("accounts.idle_pause_minutes", json!(0)),
         ("application.start_profile", json!("last")),
         ("composer.confirm_send", json!("never")),
         ("composer.send_key", json!("enter")),
@@ -141,6 +157,8 @@ fn defaults_are_the_documented_ones() {
         ("privacy.device_name", json!("")),
         ("privacy.media.autoload", json!("joined")),
         ("privacy.media.autoload_other_servers", json!(true)),
+        ("privacy.media.check_own", json!("downloaded")),
+        ("privacy.media.mark_exposed", json!(false)),
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
@@ -155,6 +173,9 @@ fn defaults_are_the_documented_ones() {
         ("privacy.clipboard.mark_messages", json!(false)),
         ("privacy.timing.startup_delay_max_secs", json!(30)),
         ("privacy.timing.within_profile", json!(false)),
+        ("privacy.timing.apart", json!([])),
+        ("privacy.timing.apart_min_minutes", json!(5)),
+        ("privacy.timing.apart_max_minutes", json!(30)),
         ("profile.label", json!("")),
         ("privacy.typing.send", json!(false)),
         ("encryption.backup_download", json!("once")),
@@ -165,14 +186,17 @@ fn defaults_are_the_documented_ones() {
         ("network.require_tor", json!(false)),
         ("network.direct.ipv4_only", json!(false)),
         ("network.default_policy", json!("direct")),
+        // D720.
+        ("network.key_exchange", json!("post-quantum")),
         ("network.tor.detect_environment", json!(true)),
         ("network.tor.bridges", json!([])),
         ("notifications.enabled", json!(true)),
         ("notifications.content", json!("generic")),
+        ("notifications.show_encrypted_text", json!(true)),
+        ("notifications.show_room", json!(false)),
         ("notifications.images", json!(false)),
         ("notifications.show_account", json!(true)),
         ("notifications.from_own_accounts", json!(false)),
-        ("notifications.muted", json!(false)),
         ("notifications.quiet_hours", json!(false)),
         ("notifications.quiet_from", json!("22:00")),
         ("notifications.quiet_to", json!("08:00")),
@@ -189,6 +213,9 @@ fn defaults_are_the_documented_ones() {
             ]),
         ),
         ("notifications.quiet_whole_days", json!([])),
+        ("notifications.badge", json!("number")),
+        ("notifications.badge_profiles", json!("active")),
+        ("notifications.flash", json!("brief")),
     ];
     for (key, value) in expect {
         assert_eq!(defaults.get(key), Some(&value), "default of {key}");
@@ -200,7 +227,7 @@ fn documented_scopes_and_merge_kinds() {
     let reg = registry();
     let meta = |k: &str| reg.get(k).expect("registered");
     // D145: `application` is only for what the process has one of or what
-    // must hold across profiles, and `keymap.preset` until GPUI's one
+    // must hold across profiles, and those of `keymap` until GPUI's one
     // keymap can hold several. The test binary's own settings have none.
     let application: Vec<&str> = reg
         .settings()
@@ -210,11 +237,24 @@ fn documented_scopes_and_merge_kinds() {
     let mut expected = [
         "log.filter",
         "keymap.preset",
+        "keymap.modal",
+        "keymap.modal_scope",
         "application.start_profile",
         "network.tor.bridges",
         "network.tor.detect_environment",
+        "notifications.badge",
+        "notifications.badge_profiles",
+        "notifications.flash",
         "privacy.attachments.ffmpeg_path",
         "privacy.timing.startup_delay_max_secs",
+        "privacy.timing.apart",
+        "privacy.timing.apart_min_minutes",
+        "privacy.timing.apart_max_minutes",
+        "privacy.at_rest.key_storage",
+        "privacy.at_rest.auto_lock_minutes",
+        "privacy.at_rest.lock_on_screen_lock",
+        "privacy.at_rest.lock_on_sleep",
+        "privacy.logs.to_file",
     ];
     expected.sort_unstable();
     assert_eq!(application, expected);
@@ -232,6 +272,7 @@ fn documented_scopes_and_merge_kinds() {
         assert_eq!(meta(key).max_scope, Scope::Profile, "{key}");
     }
     assert_eq!(meta("network.direct.ipv4_only").max_scope, Scope::Account);
+    assert_eq!(meta("network.key_exchange").max_scope, Scope::Account);
     // D134: a profile or one account turns the delays on.
     assert_eq!(
         meta("privacy.timing.within_profile").max_scope,
@@ -267,6 +308,8 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(schema.get("type"), Some(&json!("string")));
     assert_eq!(schema.get("maxLength"), None, "no bound before Q261");
     assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
+    // D595: each account has a start mode of its own.
+    assert_eq!(meta("accounts.start_mode").max_scope, Scope::Account);
     assert_eq!(meta("encryption.backup_download").max_scope, Scope::Account);
     // accounts-and-crypto.md, MSC4153: account scope, tighten-only, the
     // values in their safety order.
@@ -308,6 +351,8 @@ fn documented_scopes_and_merge_kinds() {
         meta("privacy.media.autoload_other_servers").max_scope,
         Scope::Room
     );
+    assert_eq!(meta("privacy.media.check_own").max_scope, Scope::Room);
+    assert_eq!(meta("privacy.media.mark_exposed").max_scope, Scope::Room);
     assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
     assert_eq!(meta("broadcast.confirm_accounts").max_scope, Scope::Profile);
     assert_eq!(meta("broadcast.preselect").max_scope, Scope::Profile);
@@ -315,12 +360,16 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("notifications.content").max_scope, Scope::Room);
     assert_eq!(meta("notifications.images").max_scope, Scope::Room);
     assert_eq!(
+        meta("notifications.show_encrypted_text").max_scope,
+        Scope::Room
+    );
+    assert_eq!(meta("notifications.show_room").max_scope, Scope::Room);
+    assert_eq!(
         meta("notifications.from_own_accounts").max_scope,
         Scope::Room
     );
     assert_eq!(meta("notifications.show_account").max_scope, Scope::Account);
     // D66: an account's mute is set at account scope.
-    assert_eq!(meta("notifications.muted").max_scope, Scope::Account);
     // D341: quiet hours can be set for one room, and a more specific set of
     // days replaces the wider one.
     for key in [

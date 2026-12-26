@@ -1,0 +1,428 @@
+# What kyubi waits for in other projects, and how a script can tell that it has
+# come (D760). `just upstream` checks every entry, upstream.yml does each
+# Monday, and docs/testing-and-automation.md, "What kyubi waits for in other
+# projects", says what to do then.
+#
+# [name]       small letters, digits and hyphens; the entries are in the order
+#              of their names. The open item, question or comment that waits
+#              names it as "upstream wait `name`" (`just upstream-lint`).
+# for          what has to happen there
+# holds_up     what kyubi goes without, or works around, until then
+# then         what to do here once it has
+# check        a list; the wait is over when each holds:
+#   { crate = "x", after = "1.2.3" }   a newer release, a week old or more
+#       + file, has or lacks           whose source file matches the pattern,
+#                                      or does not; `within` narrows the text
+#       + dependency, allows           which takes this version of a dependency
+#       + dependency                   which no longer has the dependency
+#   { page = "https://...", has or lacks, within }   the same for a page
+#   { issue = "https://..." }          closed as done, or merged; an issue or
+#                                      pull request of GitHub or GitLab
+#   { date = 2027-01-31 }              the day to look by hand
+# report       "not sent" where nobody has told the project; the owner sends
+#              reports
+# nice         true where nothing here is held up. It needs no item that names
+#              it, and is reported after the others.
+#
+# Take an entry out when its work here is done. If a step has come and another
+# has not, such as a fix that GPUI has not taken yet, change the check.
+
+[accesskit-article-selection]
+for = "AccessKit's Windows side letting an Article be selected or invoked"
+holds_up = "nothing here: UI Automation reads timeline rows and does not select them (D81)"
+then = "see what the change allows, and look at D81 again"
+nice = true
+check = [
+  { crate = "accesskit_windows", after = "0.34.0", file = "src/node.rs", within = '(?s)fn is_selection_item_pattern_supported.*?\n    \}', has = "Role::Article" },
+]
+
+[accesskit-editable-text]
+for = "a GPUI release on accesskit_unix 0.24 or later, whose AT-SPI side has EditableText"
+holds_up = "`kyubi-ctl a11y set-value` cannot write text on Linux; the tier types through the keymap (Q89)"
+then = "bump GPUI, and let the Linux a11y tier set the value as the Windows one does"
+check = [{ crate = "gpui_platform_linux", after = "0.3.0", dependency = "accesskit_unix", allows = "0.24.0" }]
+
+[accesskit-splitter]
+for = "AccessKit counting a Splitter among the roles that can be changed (its issue 866)"
+holds_up = "no Windows accessibility client can move a split divider (Q314)"
+then = "if GPUI's release does not take this accesskit_consumer yet, wait for that instead; then bump it and drop the refusal the Windows a11y test expects"
+check = [
+  { crate = "accesskit_consumer", after = "0.38.0", file = "src/node.rs", within = '(?s)fn is_read_only_supported.*?\n    \}', has = "Role::Splitter" },
+]
+
+[arti-exit]
+for = "arti no longer ending the process on an obsolete consensus (its issue 1932)"
+holds_up = "arti runs in a helper process, kyubi-tor, and not in kyubi (D5, Q6)"
+then = "decide on D5 again, and see whether arti and matrix-sdk take one rusqlite by then"
+check = [{ issue = "https://gitlab.torproject.org/tpo/core/arti/-/issues/1932" }]
+
+[arti-rsa]
+for = "arti on rsa 0.10"
+holds_up = "RUSTSEC-2023-0071 is ignored in deny.toml until 2027-03-01, and GitHub's update job for it fails on each push"
+then = "bump tor/, take the ignore out of deny.toml and close the TODO.md item"
+check = [
+  { crate = "tor-llcrypto", after = "0.49.0", dependency = "rsa", allows = "0.10.0" },
+  { crate = "tor-key-forge", after = "0.49.0", dependency = "rsa", allows = "0.10.0" },
+]
+
+[arti-rustls]
+for = "an arti that asks for rustls 0.23.48 or later"
+holds_up = "`tor/` stays at rustls 0.23.46, or the helper would start its connections to relays unlike other arti clients (D720)"
+then = "read what the helper's ClientHello becomes, and bump rustls in `tor/` with arti"
+check = [
+  { crate = "tor-rtcompat", after = "0.49.0", file = "Cargo.toml", within = '(?s)\[dependencies\.rustls-dont-use\]\nversion = "[^"]*"', has = '"0\.23\.(4[89]|[5-9][0-9])|"0\.2[4-9]' },
+]
+
+[cargo-checksum-freshness]
+for = "cargo telling a changed file by its checksum, not its time"
+holds_up = "nothing here: a build may count a file as unchanged, and CI builds afresh"
+then = "turn it on in .cargo/config.toml"
+nice = true
+check = [{ issue = "https://github.com/rust-lang/cargo/issues/14136" }]
+
+[ffmpeg-tiled-heif]
+for = "FFmpeg reading a tiled HEIF picture from a pipe"
+holds_up = "nothing here: such a picture goes through a temporary file (D52)"
+then = "once a release has it, look at D52 again"
+nice = true
+check = [{ page = "https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/libavformat/mov.c", lacks = "grid box with non seekable input" }]
+
+[gpui-attention-end]
+for = "GPUI having a call that takes a window's request for attention back"
+holds_up = "on X11 the taskbar's mark stays when the messages were read elsewhere (D832)"
+then = "bump GPUI and end it with the flash"
+check = [{ crate = "gpui", after = "0.3.0", file = "src/platform.rs", has = '(?i)fn (?:cancel|clear|end|stop|withdraw|unset)\w*attention\w*' }]
+report = "not sent"
+
+[gpui-attention-wayland]
+for = "GPUI asking for attention on Wayland, through xdg-activation"
+holds_up = "Sway and others like it do not mark kyubi's window (D832)"
+then = "bump GPUI and see the mark there"
+check = [{ crate = "gpui_platform_linux", after = "0.3.0", file = "src/linux/wayland/window.rs", lacks = 'fn request_attention\(&self\) \{\}' }]
+report = "not sent"
+
+[gpui-cached-views]
+for = "GPUI keeping the accessibility nodes of a view drawn with `.cached()` (its issue 200, once Zed's 66690)"
+holds_up = "kyubi may not cache any view that a screen reader or a test must see"
+then = "once a GPUI release has it, allow `.cached()` in docs/implementation/gpui.md"
+check = [{ issue = "https://github.com/zed-industries/gpui/issues/200" }]
+
+[gpui-clipboard-types]
+for = "GPUI telling which types the clipboard holds"
+holds_up = "on Linux a copied file comes as its path in text, and a spreadsheet's cells as a picture"
+then = "bump GPUI, and choose by the types what a paste attaches"
+report = "not sent"
+check = [{ crate = "gpui", after = "0.3.0", file = "src/platform.rs", has = '(?i)fn \w*(?:clipboard\w*(?:type|format)|(?:type|format)\w*clipboard)' }]
+
+[gpui-component-1-1]
+for = "gpui-component 1.1.0 being a week old"
+holds_up = "the last part of the move to GPUI 0.3 (D137)"
+then = "bump gpui-component and gpui-base in one commit, as docs/dependencies.md says"
+check = [{ crate = "gpui-component", after = "1.0.0" }]
+
+[gpui-component-live-region]
+for = "a live region in the pinned gpui-component"
+holds_up = "kyubi keeps an announcer of its own (Q66)"
+then = "try `LiveRegion` in place of the announcer, and answer Q66"
+check = [{ crate = "gpui-component", after = "0.11.0", file = "src/live_region.rs", has = "pub struct LiveRegion" }]
+
+[gpui-hover-style]
+for = "GPUI repainting an element that came under a resting pointer once the pointer leaves (its pull request 427 is about elements without an ID, its issue 838 about their layout)"
+holds_up = "such a row stays highlighted (B69), and the workspace walk works around it"
+then = "run the walk without `pointer_rests`; if it still fails, set `after` to the release you tried"
+report = "not sent"
+check = [{ crate = "gpui", after = "0.3.0" }]
+
+[gpui-notification-dismissed]
+for = "GPUI on Windows telling of a notification that was dismissed or expired"
+holds_up = "the record of such a notification is not dropped"
+then = "bump GPUI and drop the record on dismissal and expiry"
+check = [{ crate = "gpui_platform_windows", after = "0.3.0", file = "src/system_notifications.rs", has = "Dismissed" }]
+
+[gpui-notification-image]
+for = "GPUI's system notifications taking an image"
+holds_up = "`notifications.images` does nothing"
+then = "bump GPUI and build the setting"
+check = [
+  { crate = "gpui", after = "0.3.0", file = "src/platform.rs", within = '(?s)pub struct SystemNotification \{.*?\n\}', has = '\bpub \w*(?:image|icon|picture)\w*:' },
+]
+
+[gpui-notification-reboot]
+for = "GPUI on Windows letting a notification end at a restart (ExpiresOnReboot)"
+holds_up = "notifications outlive a restart in the action centre (D62)"
+then = "bump GPUI and set it"
+check = [{ crate = "gpui_platform_windows", after = "0.3.0", file = "src/system_notifications.rs", has = "ExpiresOnReboot" }]
+
+[gpui-root-bounds]
+for = "a GPUI release whose root accessibility node has bounds; its main branch has them"
+holds_up = "Orca's flat review reaches nothing in kyubi's window (Q131)"
+then = "bump GPUI and run the orca-linux workflow: its flat review should speak timeline rows"
+check = [{ crate = "gpui", after = "0.3.0", file = "src/window/a11y.rs", has = "root_bounds" }]
+
+[gpui-unicode-properties]
+for = "a GPUI release that no longer pins unicode-properties to 0.1.3; its main branch does not"
+holds_up = "kyubi lists the characters of Emoji 17 and 18 itself (D212)"
+then = "bump GPUI and unicode-properties, and drop `kyubi_ui::emoji::NEWER`"
+check = [{ crate = "gpui_platform_web", after = "0.3.0", dependency = "unicode-properties", allows = "0.1.5" }]
+
+[kani-windows]
+for = "Kani for Windows (its issue 1954)"
+holds_up = "nothing here: the harnesses run on Linux in CI (D105)"
+then = "see whether kyubi-platform's Windows code can have harnesses"
+nice = true
+check = [{ issue = "https://github.com/model-checking/kani/issues/1954" }]
+
+[livekit-client-fields]
+for = "LiveKit's client leaving out the system's version and the device's model, or taking a switch for it"
+holds_up = "a calls module would have to patch its signalling crate (Q80)"
+then = "read what it sends now, and answer Q80"
+report = "not sent"
+check = [{ crate = "livekit-signaling", after = "0.4.2", file = "src/lib.rs", lacks = 'append_pair\("device_model"' }]
+
+[matrix-post-quantum]
+for = "post-quantum key agreement in Matrix (matrix-spec's issues 2491 and 2492) and in vodozemac (its pull request 120)"
+holds_up = "nothing here: kyubi has the encryption that Matrix has"
+then = "read what it needs of clients, and plan it"
+nice = true
+check = [
+  { issue = "https://github.com/matrix-org/matrix-spec/issues/2491" },
+  { issue = "https://github.com/matrix-org/matrix-spec/issues/2492" },
+  { issue = "https://github.com/matrix-org/vodozemac/pull/120" },
+]
+
+[matrix-spec-next]
+for = "the Matrix specification after 1.20"
+holds_up = "polls and sliding sync use unstable names while no released specification has them (D49, Q63)"
+then = "go through the table of docs/features-and-mscs.md for what it took in, then set the check to the version after it"
+check = [{ page = "https://spec.matrix.org/latest/changelog/", has = '/changelog/v1\.21/' }]
+
+[matrix-thread-names]
+for = "the proposal for names of threads (MSC4558)"
+holds_up = "names of threads stay on this machine"
+then = "read the merged proposal, and decide on sending names"
+check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4558" }]
+
+[matrix-thread-subscriptions]
+for = "the proposals for thread subscriptions (MSC4306 and MSC4308)"
+holds_up = "kyubi uses their unstable names where the server has them (D49)"
+then = "read what changed before the merge, and take the stable names once the SDK has them"
+check = [
+  { issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4306" },
+  { issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4308" },
+]
+
+[matrix-threads-in-sync]
+for = "the proposal for threads in sliding sync (MSC4360)"
+holds_up = "threads of a room that was not opened are not heard of"
+then = "see whether the SDK and the servers have it, and build the unread threads on it"
+check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4360" }]
+
+[ruma-empty-path]
+for = "ruma no longer panicking on a matrix.to link with an empty part in its path"
+holds_up = "nothing here: kyubi reads links itself, and its differential test records the panic"
+then = "run `uri_differential` with that ruma; if it still panics, set `after` to the release you tried"
+report = "not sent"
+nice = true
+check = [{ crate = "ruma-common", after = "0.21.0" }]
+
+[ruma-rtc-events]
+for = "ruma having the event types of calls, m.rtc.member first"
+holds_up = "a calls module would define them itself (Q65)"
+then = "use ruma's types when calls are built, and answer Q65"
+check = [{ crate = "ruma-events", after = "0.36.0", file = "src/rtc.rs", has = '(?m)^pub mod member' }]
+
+[rust-contracts]
+for = "contracts in Rust itself (its tracking issue 128044)"
+holds_up = "nothing here: the shells have no contracts that a tool reads"
+then = "see which of Kani and Miri read them, and try them on kyubi-platform"
+nice = true
+check = [{ issue = "https://github.com/rust-lang/rust/issues/128044" }]
+
+[rust-move-trait]
+for = "values in Rust that cannot be dropped by accident (its tracking issue 149607)"
+holds_up = "nothing here: a permit that is dropped unused gives a warning at most"
+then = "see whether the permits can be such values"
+nice = true
+check = [{ issue = "https://github.com/rust-lang/rust/issues/149607" }]
+
+[rust-pattern-types]
+for = "types in Rust for a range of a number (its tracking issue 123646)"
+holds_up = "nothing here: ports and markers have wrapper types"
+then = "see whether they make a wrapper needless"
+nice = true
+check = [{ issue = "https://github.com/rust-lang/rust/issues/123646" }]
+
+[sdk-backup-download]
+for = "matrix-sdk downloading a large key backup in parts"
+holds_up = "the one download of a large backup may fail, and nothing says so (Q122)"
+then = "bump matrix-sdk, measure a large backup and answer Q122"
+check = [
+  { crate = "matrix-sdk", after = "0.20.1", file = "src/encryption/backups/mod.rs", lacks = "doesn't work for any sizeable account" },
+]
+
+[sdk-custom-reactions]
+for = "the proposal for custom emoji as reactions (MSC4027), whose name the SDK's timeline does not give out"
+holds_up = "a reaction with a custom emoji has no name"
+then = "see whether the SDK's timeline gives the name out, and wait for that if not"
+check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4027" }]
+
+[sdk-device-code]
+for = "matrix-sdk logging in with a code that is typed on another device"
+holds_up = "no login through a browser elsewhere, such as Tor Browser (Q64)"
+then = "bump matrix-sdk to 0.21 as docs/plans/matrix-sdk-0.21.md says, answer Q64 and build the login"
+check = [
+  { crate = "matrix-sdk", after = "0.20.1", file = "src/authentication/oauth/mod.rs", has = "pub (?:async )?fn login_with_device_code" },
+]
+
+[sdk-event-focused-lookup]
+for = "matrix-sdk telling whether a key is held from a later index only, or finding events of an event-focused view"
+holds_up = "such a view does not ask the backup for that key (KS-42, KS-45)"
+then = "look for a public call in the release; if there is none, set `after` to it"
+report = "not sent"
+check = [{ crate = "matrix-sdk", after = "0.21.0" }]
+
+[sdk-first-key-query]
+for = "matrix-sdk asking for devices again after the first sync's answer"
+holds_up = "another user's device that was added in that moment stays unknown (B457)"
+then = "read the order in the release; if it is the same, set `after` to it"
+report = "not sent"
+check = [{ crate = "matrix-sdk", after = "0.21.0" }]
+
+[sdk-history-bundle]
+for = "matrix-sdk keeping a bundle of shared history until it knows who sent it (its issue 5770)"
+holds_up = "an account that trusts only verified devices gets no history on an invite from someone new (Q123)"
+then = "bump matrix-sdk, and let the test invite without a shared room"
+check = [
+  { crate = "matrix-sdk-crypto", after = "0.20.1", file = "src/olm/account.rs", within = '(?s)fn is_from_verified_device_or_allowed_type.*?\n    \}', has = "room_key_bundle" },
+]
+
+[sdk-late-verification]
+for = "matrix-sdk taking a verification message that is decrypted late, or comes from a new device (its issues 7490 and 5007)"
+holds_up = "kyubi reads the room again to find such a request, and still misses some (Q247, B1)"
+then = "once a release has both, bump matrix-sdk, and drop the second reading if the test passes without it"
+check = [
+  { issue = "https://github.com/matrix-org/matrix-rust-sdk/issues/7490" },
+  { issue = "https://github.com/matrix-org/matrix-rust-sdk/issues/5007" },
+]
+
+[sdk-leave-room]
+for = "a matrix-sdk whose `Room::leave` is as D281 needs it"
+holds_up = "kyubi leaves rooms with a call of its own (B220)"
+then = "read `Room::leave` in the release; if it is the same, set `after` to it"
+report = "not sent"
+check = [{ crate = "matrix-sdk", after = "0.21.0" }]
+
+[sdk-raw-account-data]
+for = "matrix-sdk keeping account data that it cannot read"
+holds_up = "a media setting of the wrong form counts as none, and media loads (B270). Kyubi could keep the event itself"
+then = "read the account data processor in the release; if it is the same, set `after` to it"
+report = "not sent"
+check = [{ crate = "matrix-sdk-base", after = "0.21.0" }]
+
+[sdk-redaction-retry]
+for = "matrix-sdk letting the caller say how long a deletion is repeated"
+holds_up = "a deletion the server refuses for a while holds up its room without a word (B208)"
+then = "read `Room::redact` in the release; if it is the same, set `after` to it"
+report = "not sent"
+check = [{ crate = "matrix-sdk", after = "0.21.0" }]
+
+[sdk-sqlite-page-key]
+for = "matrix-sdk-sqlite having a way to key a database as it opens"
+holds_up = "kyubi patches in a libsqlite3-sys of its own (D630)"
+then = "see whether the patch can go, with SQLite3MultipleCiphers from a released crate"
+report = "not sent"
+check = [
+  { crate = "matrix-sdk-sqlite", after = "0.20.1", file = "src/lib.rs", has = 'pub fn \w*(?:on_connect|page_key|cipher)\w*' },
+]
+
+[sdk-stable-polls]
+for = "matrix-sdk-ui reading polls with stable names"
+holds_up = "kyubi sends polls with unstable names, and counts the stable ones itself (Q63)"
+then = "bump matrix-sdk, drop kyubi's own counting and answer Q63"
+check = [
+  { crate = "matrix-sdk-ui", after = "0.20.1", file = "src/timeline/event_handler.rs", has = "MessageLikeEventContent::PollStart" },
+]
+
+[sdk-sync-stop]
+for = "matrix-sdk-ui's `SyncService::stop` always returning"
+holds_up = "kyubi asks again every 100 ms, and a test still hung on it twice"
+then = "read the stop in the release; if it is the same, set `after` to it"
+report = "not sent"
+check = [{ crate = "matrix-sdk-ui", after = "0.21.0" }]
+
+[syntect-bincode]
+for = "a syntect without bincode 1, which nobody maintains"
+holds_up = "RUSTSEC-2025-0141 is ignored in deny.toml until 2027-06-01"
+then = "bump syntect and two-face, and take the ignore out of deny.toml"
+check = [{ crate = "syntect", after = "5.3.0", dependency = "bincode" }]
+
+[unmaintained-chrono]
+for = "nom-exif and oauth2 without chrono, which nobody maintains"
+holds_up = "RUSTSEC-2026-0543 stays in the graph (Q363)"
+then = "bump both"
+check = [
+  { crate = "nom-exif", after = "3.8.0", dependency = "chrono" },
+  { crate = "oauth2", after = "5.0.0", dependency = "chrono" },
+]
+
+[unmaintained-humantime]
+for = "arti without humantime, which nobody maintains"
+holds_up = "the crate stays in tor/ (Q363)"
+then = "bump tor/"
+check = [{ crate = "arti-client", after = "0.49.0", dependency = "humantime" }]
+
+[unmaintained-paste]
+for = "lofty, rav1e and arti without paste, which nobody maintains"
+holds_up = "the crate stays in both graphs (Q363)"
+then = "bump them, and see what else in the lockfiles needs it"
+check = [
+  { crate = "lofty", after = "0.25.5", dependency = "paste" },
+  { crate = "rav1e", after = "0.8.0", dependency = "paste" },
+  { crate = "tor-error", after = "0.49.0", dependency = "paste" },
+]
+
+[unmaintained-ttf-parser]
+for = "GPUI without ttf-parser, which nobody maintains"
+holds_up = "the crate stays in the graph (Q363)"
+then = "bump GPUI, and see what else in the lockfile needs it"
+check = [
+  { crate = "gpui", after = "0.3.0", dependency = "ttf-parser" },
+  { crate = "gpui_renderer_wgpu", after = "0.3.0", dependency = "ttf-parser" },
+]
+
+[unmaintained-zvariant]
+for = "AccessKit without the zvariant of zbus 5, which nobody maintains"
+holds_up = "zbus 5 and its crates stay in the graph (Q363)"
+then = "wait for the GPUI release that takes it, then bump GPUI"
+check = [{ crate = "accesskit_atspi_common", after = "0.19.1", dependency = "zvariant", allows = "6.0.0" }]
+
+[verus-argument-file]
+for = "Verus's driver reading the file that cargo passes long arguments in"
+holds_up = "`just verify-heavy` rests on a private variable of cargo on Windows"
+then = "with the next Verus bump, drop the variable from the recipe and see it pass on Windows"
+report = "not sent"
+check = [
+  { page = "https://raw.githubusercontent.com/verus-lang/verus/main/source/rust_verify/src/driver.rs", within = '(?s)pub fn run\(.*?\n\}', lacks = 'if !rustc_args\.iter\(\)\.any\(\|a\| a\.starts_with\("--edition"\)\)' },
+]
+
+[verus-async]
+for = "Verus reading `async` functions"
+holds_up = "nothing here: async code is an exception (EX-4) and its decisions are in the core (D18)"
+then = "read what can be stated about them, and look at EX-4 again"
+nice = true
+check = [
+  { page = "https://raw.githubusercontent.com/verus-lang/verus/main/source/docs/guide/src/features.md", within = '(?s)<td>Async functions</td>.*?</tr>', lacks = "Not supported" },
+]
+
+[wiremock-drop]
+for = "a wiremock that does not block a thread of tokio as a server is dropped"
+holds_up = "the tests drop each mock server on a thread of its own"
+then = "read `Drop` in the release; if it no longer uses `block_on`, drop the thread, or else set `after` to it"
+report = "not sent"
+check = [{ crate = "wiremock", after = "0.6.5" }]
+
+[yaml-edit-indentation]
+for = "a yaml-edit that keeps the indentation of what it changes"
+holds_up = "settings files in YAML cannot be edited in the app (Q8, D40)"
+then = "run the round-trip test with the release; if it still fails, set `after` to it"
+check = [{ crate = "yaml-edit", after = "0.3.6" }]

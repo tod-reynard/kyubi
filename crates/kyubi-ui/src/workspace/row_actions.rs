@@ -40,6 +40,9 @@ use crate::clipboard;
 pub(super) struct TimelineUi {
     /// The selected row.
     pub(super) selected: Option<RowKey>,
+    /// The row that was selected before `escape` in the composer or a jump
+    /// to an end chose another, for `timeline::ReturnToRow` (D863).
+    pub(super) earlier: Option<RowKey>,
     /// Where the pointer is among the rows.
     pub(super) pointed: Pointed,
     /// The row the composer's next message replies to, whether the user
@@ -55,9 +58,9 @@ pub(super) struct TimelineUi {
     pub(super) confirm: Option<Pending>,
     /// A link's question that waits for the user (`link_opener.rs`).
     pub(super) link: Option<super::link_opener::LinkAsk>,
-    /// The open card of who reacted to the selected row, by how far it is
-    /// scrolled (`who_reacted.rs`, D267).
-    pub(super) reacted: Option<gpui::ScrollHandle>,
+    /// The open card about the selected row: who reacted to it, or its emoji
+    /// (`who_reacted.rs`, D267, D514).
+    pub(super) card: Option<super::who_reacted::Card>,
     /// The rows whose spoilers are revealed (`timeline::ToggleSpoilers`).
     pub(super) spoilers: std::collections::HashSet<RowKey>,
     /// The `details` blocks shown open, by row and place among the row's
@@ -78,7 +81,10 @@ impl TimelineUi {
 
     /// Whether it asks about sending the draft.
     pub(super) const fn asks_to_send(&self) -> bool {
-        matches!(self.send_confirm, Some(PendingSend::Text { .. }))
+        matches!(
+            self.send_confirm,
+            Some(PendingSend::Text { .. } | PendingSend::Long { .. })
+        )
     }
 }
 
@@ -313,6 +319,9 @@ impl Workspace {
             self.leave_pinned(panel);
             self.status = None;
         } else {
+            // What a press does next is for that message, so it finds none
+            // selected rather than the one before (B615).
+            self.timeline_ui.entry(panel.raw()).or_default().selected = None;
             self.status = Some("Refused: that message is not here any more".into());
         }
         cx.notify();
@@ -353,11 +362,6 @@ impl Workspace {
             return;
         }
         self.carry_out(panel, account, room, act, row, false, window, cx);
-    }
-
-    /// `timeline::React`: reacts with `key` to the selected message.
-    pub(super) fn react(&mut self, key: String, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.row_action(Act::React(key), window, cx);
     }
 
     /// The focused timeline's selected row.
@@ -407,26 +411,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `timeline::ToggleNthReaction`: adds or takes back the selected row's
-    /// `nth` reaction, from 1, as a click on it does.
-    pub(super) fn toggle_nth_reaction(
-        &mut self,
-        nth: usize,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some(row) = self.chosen_row(cx) else {
-            return;
-        };
-        let reaction = nth.checked_sub(1).and_then(|i| row.reactions.get(i));
-        if let Some(reaction) = reaction {
-            self.row_action(Act::React(reaction.key.clone()), window, cx);
-        } else {
-            self.status = Some("Refused: the message has no reaction at that place".into());
-            cx.notify();
-        }
-    }
-
     /// Whether `act` on `row` waits for the user's confirmation, which the
     /// core decides (`needs_confirmation`, KS-24; D46, D56). When it does,
     /// the panel's confirmation is set, and `confirm_continue` carries the
@@ -459,6 +443,18 @@ impl Workspace {
         else {
             return;
         };
+        // The draft still answers a message its timeline has not loaded: the
+        // next send of it carries the user's word (D692).
+        if matches!(pending.act, Act::Reply)
+            && self
+                .drafts
+                .confirm_quote(account, super::send_as::whole(room), pending.row)
+        {
+            self.focus_composer(window, cx);
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
         let row = self
             .accounts
             .get(account)
@@ -621,7 +617,7 @@ impl Workspace {
                         )
                         .is_err()
                 {
-                    self.status = Some("Refused: the account has stopped".into());
+                    self.status = Some("Refused: the account is not connected".into());
                 }
             }
         }

@@ -27,6 +27,7 @@ use kyubi_core::thread_rules::{self, Subscription, ThreadFilter};
 use kyubi_matrix::account::rows::{Person, RoomKey};
 use kyubi_matrix::account::threads::{ThreadEntry, ThreadKey, subscription_name};
 
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
@@ -126,7 +127,7 @@ impl Workspace {
         action: Box<dyn Action>,
     ) -> gpui::Stateful<Div> {
         let t = &self.tokens;
-        let tip = self.key_tip(
+        let tip = self.badge_tip(
             super::key_tip::Words::say(label),
             Some(panel),
             action.boxed_clone(),
@@ -137,7 +138,7 @@ impl Workspace {
             .aria_label(label)
             .debug_selector(|| id.clone())
             .pressable(id, a11y::click_handler(Some(panel), action))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(8.))
@@ -210,6 +211,11 @@ impl Workspace {
                     .flex_none()
                     .px(scaled(14.))
                     .child(self.ask_send(p, &id, text, model))
+            })
+            .or_else(|| {
+                let id = format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm");
+                let long = self.render_long_ask(p, &id)?;
+                Some(div().flex_none().px(scaled(14.)).child(long))
             });
         let composer = self
             .threads
@@ -251,13 +257,17 @@ impl Workspace {
             .children(self.render_emoji_picker(p, false))
             .children(
                 // As wide as the composer they ask for.
-                self.render_link_ask(p)
+                self.render_link_ask(p, false)
                     .into_iter()
+                    .chain(self.render_who_reacted(panel))
+                    .chain(self.render_emoji_card(panel))
                     .chain(self.render_rooms_question(p, THREAD_VIEW))
                     .chain(self.render_paste_ask(THREAD_VIEW, panel))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
-            .children(if self.reads_only(panel) {
+            .children(if self.is_out_of(panel) {
+                self.render_put_out(THREAD_VIEW, panel)
+            } else if self.reads_only(panel) {
                 Some(self.render_read_only(THREAD_VIEW, p, account))
             } else {
                 composer

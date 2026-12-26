@@ -183,6 +183,8 @@ pub(super) struct ReactionKey {
     /// What it is called: an emoji or a text itself, a picture `:name:`.
     pub(super) name: SharedString,
     face: Face,
+    /// Whether it is a picture of somebody's, drawn or not.
+    custom: bool,
 }
 
 /// What of a reaction is drawn.
@@ -203,15 +205,42 @@ impl ReactionKey {
         let address = key
             .get(..4)
             .is_some_and(|start| start.eq_ignore_ascii_case(b"mxc:"));
-        let name = if reaction.image.is_some() || address {
-            NO_NAME.into()
+        if reaction.image.is_some() || address {
+            Self {
+                name: NO_NAME.into(),
+                face: Face::Text,
+                custom: true,
+            }
         } else {
-            reaction.key.clone().into()
-        };
+            Self::text(reaction.key.clone())
+        }
+    }
+
+    /// An emoji of Unicode's, or a text.
+    pub(super) fn text(name: impl Into<SharedString>) -> Self {
+        Self {
+            name: name.into(),
+            face: Face::Text,
+            custom: false,
+        }
+    }
+
+    /// The custom emoji `name`, of whose picture `shown` is there.
+    pub(super) fn custom(name: SharedString, shown: Shown) -> Self {
         Self {
             name,
-            face: Face::Text,
+            face: match shown {
+                Shown::Loading => Face::Coming,
+                Shown::Picture(picture) => Face::Picture(picture),
+                Shown::Held | Shown::TooLarge | Shown::Failed => Face::Text,
+            },
+            custom: true,
         }
+    }
+
+    /// Whether it is a picture of somebody's, drawn or not.
+    pub(super) const fn is_custom(&self) -> bool {
+        self.custom
     }
 
     /// Whether a picture is drawn, or on its way.
@@ -353,15 +382,10 @@ impl Workspace {
         let Some(picture) = reaction.image else {
             return ReactionKey::named(reaction);
         };
-        let shown = self.pack_picture(account, room, picture);
-        ReactionKey {
-            name: self.picture_name(account, room, picture),
-            face: match shown {
-                Shown::Loading => Face::Coming,
-                Shown::Picture(picture) => Face::Picture(picture),
-                Shown::Held | Shown::TooLarge | Shown::Failed => Face::Text,
-            },
-        }
+        ReactionKey::custom(
+            self.picture_name(account, room, picture),
+            self.pack_picture(account, room, picture),
+        )
     }
 
     /// What is shown for a pack's `picture` in `room`, which is asked for if

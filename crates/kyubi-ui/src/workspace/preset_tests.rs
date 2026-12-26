@@ -5,7 +5,7 @@
 //! ([ui-and-keyboard.md, The standard preset](../../../../docs/ui-and-keyboard.md#the-standard-preset),
 //! D50): each of its chords for the common `space` actions runs its action,
 //! typed from the composer, since the chords work in text too; and every
-//! action the vim-like preset binds that `standard` leaves without a
+//! action Vim's keys bind that `standard` leaves without a
 //! binding is listed by the palette, the actions with arguments through
 //! their preset entries.
 
@@ -17,7 +17,7 @@ use kyubi_core::layout::{Dest, OpenKind, PanelId, Region};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker};
@@ -57,9 +57,10 @@ pub(super) fn account_one() -> AccountModel {
         label: "Account 1".to_owned(),
         profile: "default".to_owned(),
         marker: Marker::default(),
-        muted: false,
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
+        levels: std::collections::HashMap::new(),
+        muted_by_level: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -70,6 +71,7 @@ pub(super) fn account_one() -> AccountModel {
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
+        out: Vec::new(),
         tab_rooms_for: Some(Tab::Outside),
         space_children: Vec::new(),
         own_profile: None,
@@ -104,7 +106,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
 /// account, `Account 1`, that has joined room 1.
 pub(super) fn workspace_with(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -281,8 +283,7 @@ fn a_preset_entry_runs_its_action_with_its_arguments(cx: &mut TestAppContext) {
     assert_eq!(visibility(cx), kyubi_core::layout::Visibility::Hidden);
 }
 
-/// The start panel names the keys of the keymap in force, not the vim-like
-/// preset's: `secondary-k` finds a room in `kyubi` (D119).
+/// The start panel names the keys of the keymap in force: `secondary-k` finds a room in `kyubi` (D119).
 #[gpui::test]
 fn the_start_panel_names_the_presets_own_keys(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace_with(cx, KeymapPreset::Kyubi);

@@ -192,7 +192,7 @@ impl Problem {
             Self::Address => "Enter an address such as #room:example.org or \
                               @name:example.org, or a matrix.to link."
                 .into(),
-            Self::Stopped => "The account has stopped. Nothing was sent.".into(),
+            Self::Stopped => "The account is not connected. Nothing was sent.".into(),
             Self::Create(error) => match error {
                 CreateError::Request => "The request could not be written. Nothing was sent.",
                 CreateError::NotAllowed => "The homeserver does not let this account create it.",
@@ -516,6 +516,7 @@ impl Workspace {
             href,
             // The dialog's button is the question (LA-9).
             confirmed: true,
+            reason: None,
             done,
         });
         if !self.send_from_dialog(account, command) {

@@ -624,3 +624,49 @@ fn a_room_joined_meanwhile_is_gone_to(cx: &mut TestAppContext) {
         assert!(matches!(at, PanelKind::Timeline(0, INVITED)));
     });
 }
+
+/// The account's connection was replaced: what was read stays, nothing is
+/// asked for it, and only loading again brings the way in back.
+#[gpui::test]
+fn a_preview_waits_for_the_user_after_a_new_connection(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    open_room(&workspace, cx, INVITED);
+    press(cx, "p");
+    let number = found(&workspace, cx, opening(&inbox), INVITED);
+    // The invitation was taken back, so the way in is the room's own.
+    list(&workspace, cx, vec![entry(HOME, Membership::Joined)]);
+    let mut shown = state(number, Says::Shown);
+    shown.older = true;
+    tell(&workspace, cx, shown.clone());
+    take(&inbox);
+
+    workspace.update(cx, |ws, cx| {
+        ws.focused_again(0);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(said(&inbox), Vec::<String>::new());
+    let (preview, _, rows) = focused(&workspace, cx).unwrap();
+    assert_eq!(
+        (preview.says, preview.older, preview.way_in),
+        ("shown", false, None)
+    );
+    assert_eq!(rows, 2);
+
+    press(cx, "a");
+    press(cx, "shift-o");
+    assert_eq!(said(&inbox), Vec::<String>::new());
+
+    press(cx, "r");
+    let (again, of, done) = opening(&inbox);
+    assert_eq!((again, of), (number, PreviewOf::Again));
+    done.send(Ok(Found {
+        room: INVITED,
+        joined: false,
+    }))
+    .expect("somebody waits");
+    cx.run_until_parked();
+    assert_eq!(said(&inbox), [format!("show {number}")]);
+    tell(&workspace, cx, shown);
+    assert_eq!(focused(&workspace, cx).unwrap().0.way_in, Some("join"));
+}

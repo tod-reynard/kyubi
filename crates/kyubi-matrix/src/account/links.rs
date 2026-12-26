@@ -31,7 +31,8 @@
 //!   the core's answer is asked again over what the client holds then: a
 //!   room joined meanwhile opens, and otherwise the core answers `Join` or
 //!   `Chat`. A join goes over the link's routing servers
-//!   (`Client::join_room_by_id_or_alias`; inventory row 29), and a chat is
+//!   (`Client::join_room_by_id_or_alias`; inventory row 29), with the
+//!   user's reason where they gave one (D463), and a chat is
 //!   the SDK's direct room with the user (`Client::create_dm`; inventory
 //!   row 47).
 //!
@@ -50,7 +51,7 @@
 //! server (inventory row 10).
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
@@ -60,19 +61,22 @@ use kyubi_core::wrong_account::Act;
 use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::alias::get_alias;
+use matrix_sdk::ruma::api::client::membership::join_room_by_id_or_alias;
 use matrix_sdk::ruma::{
     EventId, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
     OwnedUserId, RoomId, UserId,
 };
 use matrix_sdk::{Room, RoomState};
-use matrix_sdk_ui::timeline::Timeline;
+use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
 use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
 use super::room_preview::{PreviewError, PreviewOutcome, Target};
 use super::rows::{Keys, RoomKey, RowKey};
+use super::threads::ThreadKey;
 use crate::log_events;
+use crate::reason::Reason;
 
 /// A link command from the UI.
 #[derive(Debug)]
@@ -84,6 +88,9 @@ pub enum LinkCommand {
         href: String,
         /// Whether the user was asked about this link and agreed (LA-9).
         confirmed: bool,
+        /// Why the user joins, which everyone in the room can read (D463).
+        /// Only a join sends it.
+        reason: Option<Reason>,
         /// Answered with what the link opens, or why it opens nothing.
         done: oneshot::Sender<LinkOutcome>,
     },
@@ -98,6 +105,17 @@ pub enum LinkCommand {
         /// know the event as one of that room.
         done: oneshot::Sender<Option<LinkedEvent>>,
     },
+    /// Find the message a row of the room's live timeline replies to, for
+    /// the UI to go to it (`timeline::GoToReplied`, D521).
+    Replied {
+        /// The room.
+        room: RoomKey,
+        /// The reply's row.
+        row: RowKey,
+        /// Answered with where the message is, or nothing where the row is
+        /// not there or is no reply.
+        done: oneshot::Sender<Option<LinkedEvent>>,
+    },
     /// Write the `matrix.to` permalink of a row of the room's live
     /// timeline, for the UI to copy (`timeline::CopyPermalink`).
     Permalink {
@@ -108,6 +126,67 @@ pub enum LinkCommand {
         /// Answered with the permalink, or why there is none.
         done: oneshot::Sender<PermalinkOutcome>,
     },
+}
+
+/// Go to an event the profile's interner has named where it stands
+/// ([D435](../../../docs/architecture.md#decision-records)): in its room's
+/// open live timeline, or in the open timeline of its thread. Older rows are
+/// loaded until the timeline holds it, for [`REACH_PAGES`] pages at most,
+/// and only while somebody waits for the answer.
+#[derive(Debug)]
+pub struct Reach {
+    /// The room, as this account's key.
+    pub room: RoomKey,
+    /// The thread whose timeline to look in; `None` for the room's own.
+    pub thread: Option<ThreadKey>,
+    /// The event.
+    pub event: SharedEvent,
+    /// Answered with where it is, or nothing where the account does not know
+    /// the event as one of that room.
+    pub done: oneshot::Sender<Option<LinkedEvent>>,
+}
+
+/// How many pages of older rows a [`Reach`] loads.
+pub const REACH_PAGES: usize = 10;
+
+/// The item that shows `event`, if the UI has it:
+/// matrix-sdk-ui 0.20.1 holds more items of a live timeline than it hands to
+/// those who subscribed, and `Timeline::items` has them all. Those come one
+/// page after another, as older ones from the homeserver do.
+async fn shown(timeline: &Timeline, event: &EventId) -> Option<Arc<TimelineItem>> {
+    let (items, _changes) = timeline.subscribe().await;
+    let item = items.iter().find(|item| {
+        item.as_event()
+            .and_then(|held| held.event_id())
+            .is_some_and(|held| held == event)
+    })?;
+    Some(Arc::clone(item))
+}
+
+/// The item that shows `event`, once the UI has it.
+pub(super) async fn reach<T>(
+    timeline: &Timeline,
+    event: &EventId,
+    page: u16,
+    done: &oneshot::Sender<T>,
+) -> Option<Arc<TimelineItem>> {
+    let mut pages = 0;
+    loop {
+        if let Some(item) = shown(timeline, event).await {
+            return Some(item);
+        }
+        if pages == REACH_PAGES || done.is_closed() {
+            return None;
+        }
+        pages += 1;
+        // At the start there is nothing older: what this page brought is
+        // looked at once more, and then no other is asked for.
+        match timeline.paginate_backwards(page).await {
+            Ok(true) => pages = REACH_PAGES,
+            Ok(false) => {}
+            Err(_) => return None,
+        }
+    }
 }
 
 /// Why a row has no permalink. The messages name no identifier.
@@ -196,6 +275,14 @@ pub enum LinkError {
     /// The homeserver did not let the account join the room.
     #[error("the room could not be joined")]
     JoinFailed,
+    /// The account is invited to the room, and a join that takes up an
+    /// invitation cannot carry a reason (D463). Nothing was sent.
+    #[error("you are invited to this room, and an invitation is accepted without a reason")]
+    ReasonForInvitation,
+    /// The account is in the room, so there is no join to give a reason for
+    /// (D463). Nothing was sent.
+    #[error("you are in this room already, so there is no join to give a reason for")]
+    ReasonForJoined,
     /// The homeserver did not create the direct chat.
     #[error("the chat could not be started")]
     ChatFailed,
@@ -212,6 +299,8 @@ impl LinkError {
             Self::NotMatrix => "not_matrix",
             Self::Identifier => "identifier",
             Self::JoinFailed => "join_failed",
+            Self::ReasonForInvitation => "reason_for_invitation",
+            Self::ReasonForJoined => "reason_for_joined",
             Self::ChatFailed => "chat_failed",
             Self::HeldBack(why) => why.name(),
         }
@@ -227,9 +316,12 @@ pub fn link_reply() -> (oneshot::Sender<LinkOutcome>, oneshot::Receiver<LinkOutc
 }
 
 /// The events links named that the room's live timeline had not loaded,
-/// by the number the event panel asks for them with.
+/// by the number the event panel asks for them with. Clones share them.
+#[derive(Clone, Default)]
+pub(super) struct Links(Arc<Mutex<LinksInner>>);
+
 #[derive(Default)]
-pub(super) struct Links {
+struct LinksInner {
     events: HashMap<u64, (RoomKey, OwnedEventId)>,
     next: u64,
 }
@@ -237,21 +329,25 @@ pub(super) struct Links {
 impl Links {
     /// The number of `event` in `room`, made on first sight.
     pub(super) fn number(&mut self, room: RoomKey, event: OwnedEventId) -> u64 {
-        if let Some((key, _)) = self
+        let mut links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((key, _)) = links
             .events
             .iter()
             .find(|(_, (r, e))| *r == room && *e == event)
         {
             return *key;
         }
-        self.next += 1;
-        self.events.insert(self.next, (room, event));
-        self.next
+        links.next += 1;
+        let key = links.next;
+        links.events.insert(key, (room, event));
+        key
     }
 
     /// The event number `key` names, if it was made here for `room`.
     pub(crate) fn event(&self, key: u64, room: RoomKey) -> Option<OwnedEventId> {
-        self.events
+        let links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        links
+            .events
             .get(&key)
             .filter(|(r, _)| *r == room)
             .map(|(_, e)| e.clone())
@@ -269,12 +365,13 @@ pub(super) async fn command(
     live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     command: LinkCommand,
 ) {
-    let (href, confirmed, done) = match command {
+    let (href, confirmed, reason, done) = match command {
         LinkCommand::Open {
             href,
             confirmed,
+            reason,
             done,
-        } => (href, confirmed, done),
+        } => (href, confirmed, reason, done),
         LinkCommand::Locate { room, event, done } => {
             let named = ids
                 .and_then(|ids| ids.event_id(event))
@@ -286,11 +383,19 @@ pub(super) async fn command(
             let _gone = done.send(answer);
             return;
         }
+        LinkCommand::Replied { room, row, done } => {
+            let answer = match replied_to(keys, live(room), room, row).await {
+                Some(event) => Some(locate(keys, links, &live, room, event).await),
+                None => None,
+            };
+            let _gone = done.send(answer);
+            return;
+        }
         LinkCommand::Permalink { room, row, done } => {
             let answer = permalink(client, keys, live(room), room, row).await;
             match &answer {
                 Ok(_) => {
-                    tracing::info!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
+                    tracing::debug!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
                 }
                 Err(e) => tracing::info!(
                     name: log_events::ACCOUNT_PERMALINK_REFUSED,
@@ -302,16 +407,21 @@ pub(super) async fn command(
             return;
         }
     };
-    let answer = carry_out(client, keys, links, read_only, &live, &href, confirmed).await;
+    let link = Followed {
+        href: &href,
+        confirmed,
+        reason: reason.as_ref(),
+    };
+    let answer = carry_out(client, keys, links, read_only, &live, link).await;
     match &answer {
         Ok(LinkTarget::Room { .. }) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
         }
         Ok(LinkTarget::AskJoin) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
         }
         Ok(LinkTarget::AskChat) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
         }
         Err(e) => {
             tracing::info!(name: log_events::ACCOUNT_LINK_REFUSED, reason = e.reason(), "link refused");
@@ -335,18 +445,28 @@ async fn decide(
     Ok((uri, answer))
 }
 
-/// Carries out the core's answer for `href`.
+/// A link the user follows.
+#[derive(Clone, Copy)]
+struct Followed<'a> {
+    href: &'a str,
+    /// Whether the user was asked and agreed.
+    confirmed: bool,
+    /// Why they join.
+    reason: Option<&'a Reason>,
+}
+
+/// Carries out the core's answer for `link`.
 async fn carry_out(
     client: &Client,
     keys: &Keys,
     links: &mut Links,
     read_only: &ReadOnly,
     live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
-    href: &str,
-    confirmed: bool,
+    link: Followed<'_>,
 ) -> LinkOutcome {
-    let (uri, answer) = decide(client, keys, href, confirmed).await?;
+    let (uri, answer) = decide(client, keys, link.href, link.confirmed).await?;
     match answer {
+        LinkOpens::Room { .. } if link.reason.is_some() => Err(LinkError::ReasonForJoined),
         LinkOpens::Room { room, event } => {
             let room = RoomKey(room);
             let event = if event {
@@ -361,9 +481,13 @@ async fn carry_out(
         LinkOpens::AskChat => Ok(LinkTarget::AskChat),
         LinkOpens::Join => {
             read_only.check_account(Act::Join).await?;
-            let joined = join(client, &uri).await;
-            tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = joined.is_ok());
-            let room = keys.room(joined?.room_id());
+            let joined = join(client, &uri, link.reason).await;
+            log_events::ended!(
+                joined.is_ok(), info | warn,
+                name: log_events::ACCOUNT_LINK_JOINED,
+                ok = joined.is_ok()
+            );
+            let room = keys.room(&joined?);
             // A room joined just now has no live timeline yet: its event
             // opens in the event panel.
             let event = event_id(&uri)?.map(|id| LinkedEvent::NotLoaded(links.number(room, id)));
@@ -373,7 +497,11 @@ async fn carry_out(
             // A chat about to be made has no room to read the setting for.
             read_only.check_account(Act::NewRoom).await?;
             let started = start_chat(client, &uri).await;
-            tracing::info!(name: log_events::ACCOUNT_LINK_CHAT_STARTED, ok = started.is_ok());
+            log_events::ended!(
+                started.is_ok(), info | warn,
+                name: log_events::ACCOUNT_LINK_CHAT_STARTED,
+                ok = started.is_ok()
+            );
             Ok(LinkTarget::Room {
                 room: keys.room(started?.room_id()),
                 event: None,
@@ -441,7 +569,11 @@ async fn resolve(client: &Client, alias: OwnedRoomAliasId) -> Option<Room> {
         .send(get_alias::v3::Request::new(alias))
         .with_request_config(config)
         .await;
-    tracing::info!(name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED, ok = answer.is_ok());
+    log_events::ended!(
+        answer.is_ok(), debug | warn,
+        name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED,
+        ok = answer.is_ok()
+    );
     client.get_room(&answer.ok()?.room_id)
 }
 
@@ -470,31 +602,52 @@ pub(super) async fn locate(
     room: RoomKey,
     event: OwnedEventId,
 ) -> LinkedEvent {
-    if let Some((timeline, generation)) = live(room) {
-        let row = timeline
-            .items()
-            .await
-            .iter()
-            .find(|i| {
-                i.as_event()
-                    .and_then(|e| e.event_id())
-                    .is_some_and(|e| *e == *event)
-            })
-            .map(|i| keys.row(room, generation, &i.unique_id().0));
-        if let Some(row) = row {
-            return LinkedEvent::Row(row);
-        }
+    if let Some((timeline, generation)) = live(room)
+        && let Some(item) = shown(&timeline, &event).await
+    {
+        return LinkedEvent::Row(keys.row(room, generation, &item));
     }
     LinkedEvent::NotLoaded(links.number(room, event))
 }
 
+/// The event that row `row` of `room`'s live timeline replies to.
+async fn replied_to(
+    keys: &Keys,
+    live: Option<(Arc<Timeline>, u64)>,
+    room: RoomKey,
+    row: RowKey,
+) -> Option<OwnedEventId> {
+    let (timeline, generation) = live?;
+    let items = timeline.items().await;
+    let item = items
+        .iter()
+        .find(|i| keys.row(room, generation, i) == row)?;
+    let reply = item.as_event()?.content().in_reply_to()?;
+    Some(reply.event_id)
+}
+
 /// Joins the room the link names, over its routing servers (inventory row
-/// 29), on the account's own client.
-async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
+/// 29), on the account's own client. With a `reason` this module sends the
+/// request itself, since the SDK's join has no place for one (D463).
+///
+/// # Errors
+///
+/// [`LinkError::Identifier`] where ruma refuses the link's identifier,
+/// [`LinkError::ReasonForInvitation`], [`LinkError::ReasonForJoined`], or
+/// [`LinkError::JoinFailed`].
+pub async fn join(
+    client: &Client,
+    uri: &MatrixUri,
+    reason: Option<&Reason>,
+) -> Result<OwnedRoomId, LinkError> {
     let (id, via) = room_named(uri)?;
+    if let Some(reason) = reason {
+        return join_with_reason(client, id, via, reason).await;
+    }
     client
         .join_room_by_id_or_alias(&id, &via)
         .await
+        .map(|room| room.room_id().to_owned())
         .map_err(|_failed| LinkError::JoinFailed)
 }
 
@@ -522,6 +675,56 @@ fn room_named(uri: &MatrixUri) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerNam
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok((id, via))
+}
+
+/// How long a room that was joined with a reason may take to come with the
+/// sync. The account has joined it all the same, and carries out no other
+/// command meanwhile.
+const ARRIVES_WITHIN: Duration = Duration::from_secs(10);
+
+/// Joins a room and says why. What the SDK's join does beyond the request
+/// is for an invitation: it marks a direct chat and takes the history the
+/// inviter shared, in steps that cannot be called apart (matrix-sdk 0.20.1,
+/// `Client::finish_join_room`). So a room the account is invited to is
+/// refused here. The room is there once a sync brings it.
+async fn join_with_reason(
+    client: &Client,
+    id: OwnedRoomOrAliasId,
+    via: Vec<OwnedServerName>,
+    reason: &Reason,
+) -> Result<OwnedRoomId, LinkError> {
+    let room = match OwnedRoomId::try_from(id.clone()) {
+        Ok(room) => room,
+        // As the SDK's join asks first, too.
+        Err(alias) => {
+            client
+                .resolve_room_alias(&alias)
+                .await
+                .map_err(|_failed| LinkError::JoinFailed)?
+                .room_id
+        }
+    };
+    match client.get_room(&room).map(|room| room.state()) {
+        Some(RoomState::Invited) => return Err(LinkError::ReasonForInvitation),
+        Some(RoomState::Joined) => return Err(LinkError::ReasonForJoined),
+        _ => {}
+    }
+    let mut request = join_room_by_id_or_alias::v3::Request::new(id);
+    request.via = via;
+    request.reason = Reason::field(Some(reason));
+    let joined = client
+        .send(request)
+        .await
+        .map_err(|_failed| LinkError::JoinFailed)?
+        .room_id;
+    let came = async {
+        let room = client.await_room_remote_echo(&joined).await;
+        // A room the account was in before is there already, as left.
+        let mut changes = room.subscribe_info();
+        while room.state() != RoomState::Joined && changes.next().await.is_some() {}
+    };
+    let _late = tokio::time::timeout(ARRIVES_WITHIN, came).await;
+    Ok(joined)
 }
 
 /// Starts a direct chat with the user the link names (inventory row 47):
@@ -564,7 +767,7 @@ pub async fn permalink(
         .items()
         .await
         .iter()
-        .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+        .find(|i| keys.row(room, generation, i) == row)
         .and_then(|i| i.as_event().cloned())
         .ok_or(PermalinkError::NoSuchRow)?;
     let event_id = event.event_id().ok_or(PermalinkError::NotSent)?.to_owned();

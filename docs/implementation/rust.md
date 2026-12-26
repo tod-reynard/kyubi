@@ -164,7 +164,7 @@ Versions as read on 2026-11-28 for
 | Async | tokio 1.54.1, one multi-thread runtime owned by the `kyubi` binary, bridged to GPUI through `gpui_tokio`, and one for each running account | the bridge decided ([runtimes and threads](../architecture.md#runtimes-and-threads)), a runtime for each account proposed ([D233](../architecture.md#decision-records)); vendoring `gpui_tokio` proposed ([dependencies.md](../dependencies.md#gpui_tokio-vendored)) |
 | Matrix | matrix-sdk and matrix-sdk-ui 0.20.1 from crates.io, one `Client` per account | decided, [D4](../architecture.md#decision-records) |
 | HTTP | reqwest 0.13.5 in `kyubi-net` only, `default-features = false` plus `rustls`, `socks`, `http2`, `gzip`, `stream` | decided boundary, [D16](../architecture.md#decision-records), [D20](../architecture.md#decision-records) ([features](../dependencies.md#kyubi-net-http)) |
-| TLS | rustls with aws-lc-rs, exactly as matrix-sdk's defaults leave it | decided for the root workspace by [D23](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
+| TLS | rustls with aws-lc-rs, as matrix-sdk's defaults leave it but for the key exchange (`network.key_exchange`, in `kyubi-net`'s `tls.rs`) | decided for the root workspace by [D23](../architecture.md#decision-records) and [D720](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
 | Errors | thiserror 2 in library crates; anyhow 1.0.105 in the two binaries' startup code, tests, and at GPUI's `anyhow` boundary; miette only in the `kyubi config check` CLI | proposed ([Errors and panics](#errors-and-panics)) |
 | Logging | tracing 0.1.44; kyubi's own JSON Lines layer that redacts through `kyubi-core` before serializing; never tracing-subscriber's `json` feature | proposed, [D22](../architecture.md#decision-records) |
 | Tests | cargo-nextest 0.9.152 plus `cargo test --doc`; proptest 1.12.0; insta 1.49.0; `FakeAccount` behind `AccountHandle`; matrix-sdk's `MatrixMockServer` | the `AccountHandle` boundary is decided; the rest proposed ([Testing](#testing)) |
@@ -214,17 +214,14 @@ Versions as read on 2026-11-28 for
 
 The root workspace holds `crates/`; `tor/` holds `kyubi-tor` and
 `kyubi-socks` (**decided**, [D5](../architecture.md#decision-records)),
-because arti-client 0.48 and matrix-sdk 0.20 link incompatible
-`libsqlite3-sys` versions
+because arti-client and matrix-sdk each bring a SQLite of their own
 ([dependencies.md](../dependencies.md#two-workspaces-and-the-libsqlite3-sys-conflict)).
 So, while D5 stands:
 
-- Never add matrix-sdk, matrix-sdk-sqlite or anything else that pulls
-  rusqlite 0.41 to `tor/`, and never add arti-client or a `tor-*` crate
-  to the root workspace. Either one puts two `libsqlite3-sys` versions
-  that both declare `links = "sqlite3"` in one graph, which Cargo
-  refuses to resolve. D5 says when to revisit this: once arti releases
-  its widened rusqlite range (the helper process stays either way).
+- Never add matrix-sdk or matrix-sdk-sqlite to `tor/`, and never add
+  arti-client or a `tor-*` crate to the root workspace. Both link
+  `sqlite3`, of which a graph can hold one alone, and the root's is
+  patched to encrypt ([D761](../architecture.md#decision-records)).
 - Each workspace has its own `Cargo.lock` (both committed), its own
   `[workspace.lints]` block (`tor/Cargo.toml` repeats the root's) and
   its own complete `clippy.toml`. Workspace lints do not cross
@@ -622,7 +619,7 @@ disallowed-methods = [
   # Room keys never move between accounts (D46); export and import are the user's own, one account at a time.
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own export of one account" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own import into one account" },
-  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114)" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690)" },
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
@@ -666,9 +663,11 @@ Each sanctioned function carries
   `KeyPoolPermit`
   ([accounts-and-crypto.md](../accounts-and-crypto.md#which-accounts-are-asked)),
   and by the requesting account in its own client under an
-  `OwnReadPermit` (KS-45, D114). `clippy.toml` holds the entry since
-  2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with the second
-  use in its reason since D114.
+  `OwnReadPermit` (KS-45, D114), and by an account in its own client for
+  a replied-to message it fetched, once a key of its own came
+  (`read_quoted`, D690). `clippy.toml` holds the entry since 2026-12-02
+  (path `matrix_sdk::Room::decrypt_event`), with the second use in its
+  reason since D114 and the third since D690.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and
   attachment method (`Timeline::send_attachment`,
   `Timeline::edit_with_attachment`, `Room::send_attachment`,
@@ -720,10 +719,11 @@ Each sanctioned function carries
   `kyubi-ctl` and in the T1b test's `pause`, and (2026-12-07) between
   two tries of a removal's directory deletion in
   `kyubi_matrix::account::removal`, which runs on a blocking thread of
-  the runtime while the stopped account's SQLite connections close, and
+  the runtime while the stopped account's SQLite connections close;
   (2026-12-23) between two tries of the lock of sealed settings in
-  `kyubi_matrix::storage::account_settings`, for two seconds at most.
-  Not network sites.
+  `kyubi_matrix::storage::account_settings`, for two seconds at most;
+  and (2026-12-23) in a Windows test of `kyubi-platform` that plays the
+  system waiting for a program before it sleeps. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the
@@ -742,6 +742,18 @@ on any `#[expect]` or `#[allow]` of `clippy::disallowed_methods` or
 outgoing socket in any other file, and on an egress inventory row whose
 code path does not exist
 ([privacy-and-security.md](../privacy-and-security.md#rows-with-a-code-path)).
+
+### Files kyubi writes
+
+Nothing of received media is on disk in the clear but what the user
+saves ([D637](../architecture.md#decision-records)). So the same test
+lists every source file outside the tests that makes or writes a file
+(`WRITERS`), with what it writes, and fails on one that is not listed. A
+new writer goes there in the same change, and a reviewer reads its
+reason. Not listed but refused by `clippy.toml`: matrix-sdk's
+`Media::get_media_file`, which writes the decrypted file to a temporary
+directory. What a dependency writes by itself no list shows; the test
+`media_on_disk` of `kyubi-matrix` looks for that on the disk.
 
 A canary outside `kyubi-net` calls `reqwest::Client::new()` and CI
 asserts clippy rejects it
@@ -782,7 +794,7 @@ commit with its reason:
 
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
-| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12) | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
+| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); the locked pages that hold keys (`mmap`, `mlock` and `madvise` on Unix, `VirtualAlloc` and `VirtualLock` on Windows; D639, 2026-12-25); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12); the taskbar button's picture and flashing on Windows (`ITaskbarList3::SetOverlayIcon`, `ITaskbarList::ActivateTab`, `FlashWindowEx`, `GetForegroundWindow`, and a window subclass that hears `TaskbarButtonCreated`; 2026-12-23) | [D832](../architecture.md#decision-records), [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions), [keys in memory](../privacy-and-security.md#keys-in-memory) |
 | `kyubi-sqlite` | `sqlite3_auto_extension`, `sqlite3_db_filename` and `sqlite3_key_v2`, which `rusqlite` has no safe form of, and the function SQLite calls for each new connection (2026-12-23) | [the SDK's databases](../privacy-and-security.md#the-sdks-databases), [D631](../architecture.md#decision-records) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
@@ -1127,13 +1139,14 @@ implementer needs:
 | Static step names | Message bodies, display names, topics, any user-written text |
 | Variants of kyubi's own error types | `to_string()` of a foreign error chain |
 
-- **Levels**, with kyubi examples: `error` for a failure the user sees
-  (an actor exited, a store failed to open, the bridge refused every
-  request); `warn` for degraded operation or a security refusal (a
-  setting ignored above its max scope, a pooled result hidden by trust,
-  a disallowed scope); `info` for lifecycle (account started, Tor
-  bootstrap at 100%); `trace` for loop internals (each `VectorDiff`
-  batch's size).
+- **Levels** ([D770](../architecture.md#decision-records)): the table in
+  `kyubi-matrix`'s `log_events.rs` decides. In short, `error` for what
+  stopped or was lost for good, `warn` for every other failure and every
+  safety refusal, `info` for changes of state and what the user did that
+  lasts, `debug` for the steps of ordinary work, `trace` for the items
+  inside one. What repeats while kyubi is merely used is never `info`.
+  An event that reports an outcome is declared with two levels
+  (`debug|warn`) and emitted through `log_events::ended!`.
 - **Default filter** (**proposed**): `info` for kyubi's crates; `warn`
   for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. It comes
   from the `log.filter` setting, the `--log-filter` flag over it, and

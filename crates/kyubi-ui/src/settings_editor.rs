@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The settings editor: a panel for one context (D11) that lists every
-//! registered setting with its value there and where the value came from,
-//! and edits one value at a time in a chosen scope file through
-//! `Settings::write`
+//! The settings editor: one panel for the window (D660) that lists every
+//! registered setting with its value and where the value came from, and
+//! edits one value at a time through `Settings::write` in the file of the
+//! scope whose tab is shown: all profiles, the window's profile, or one of
+//! the profile's accounts ([`Tab`])
 //! ([configuration.md, The settings UI](../../docs/configuration.md#the-settings-ui);
 //! [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#settingseditor)).
 //!
@@ -55,8 +56,8 @@ use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
 use kyubi_settings::shape::{Shape, one_line};
 use kyubi_settings::store::{
-    Context, FileId, Inspection, LayerReport, Origin, Place, Role as LayerRole, Settings,
-    SettingsError,
+    Context, ContextStack, FileId, Inspection, LayerReport, Origin, Place, Role as LayerRole,
+    Settings, SettingsError,
 };
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use kyubi_settings::{Scope, SettingGroup, SettingMeta};
@@ -64,6 +65,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::palette::fold;
 use crate::settings::SettingsGlobal;
@@ -71,7 +73,7 @@ use crate::workspace::move_in;
 
 mod render;
 
-pub use render::{Asked, Drawing, render};
+pub use render::{Asked, Drawing, TabView, render};
 
 gpui::actions!(
     settings_editor,
@@ -147,27 +149,102 @@ pub struct Set {
 pub enum TargetArg {
     /// The application file.
     Application,
-    /// The profile's file: the window's, or the account's own (D37).
+    /// The window's profile's file.
     Profile,
-    /// The account's file, top level.
+    /// An account's file, top level.
     Account,
 }
 
-/// Edit in one scope file of the editor's context.
+/// Edit in one scope file.
 #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = settings_editor)]
 pub struct SetTarget {
     /// Which scope.
     pub scope: TargetArg,
+    /// Which account, by its position on the rail from 1, for the scope
+    /// `account`. It may be left out where the profile has only one.
+    #[serde(default)]
+    pub account: Option<usize>,
 }
 
-/// What a settings editor panel is for.
+/// A scope tab of the editor (D660).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    /// The application's file, under the profiles.
+    Application,
+    /// The window's profile's, which an edit goes to first (D145).
+    #[default]
+    Profile,
+    /// An account's of the profile, by its index in the workspace, which no
+    /// other account ever gets.
+    Account(usize),
+    /// The one tab of a room's or a space's editor.
+    Itself,
+}
+
+impl Tab {
+    /// Its number, no other tab's.
+    fn number(self) -> u64 {
+        match self {
+            Self::Application => 0,
+            Self::Profile => 1,
+            Self::Itself => 2,
+            Self::Account(account) => u64::try_from(account).unwrap_or(u64::MAX).saturating_add(3),
+        }
+    }
+
+    /// Where it stands among `tabs`, if it does.
+    pub fn place(self, tabs: &[Self]) -> Option<usize> {
+        let numbers: Vec<u64> = tabs.iter().map(|tab| tab.number()).collect();
+        selection_after(&numbers, Some(self.number()))
+    }
+
+    /// Its name in the snapshot, where a profile's has the profile's name
+    /// and an account is `acct:<n>`; never an `acct-id`.
+    pub fn name(self, subject: &Subject) -> String {
+        match self {
+            Self::Account(account) => account_name(account + 1),
+            tab => subject
+                .targets()
+                .get(tab.target(subject))
+                .map_or_else(String::new, target_name),
+        }
+    }
+
+    /// The scope it edits, as an index into [`Subject::targets`] of the
+    /// `subject` it shows.
+    pub fn target(self, subject: &Subject) -> usize {
+        match self {
+            Self::Application => 0,
+            _ => subject.targets().len().saturating_sub(1),
+        }
+    }
+}
+
+/// An account as a snapshot names it, by its position on the rail from 1.
+pub fn account_name(position: usize) -> String {
+    format!("{ACCOUNT}{position}")
+}
+
+/// What stands before an account's position in its name.
+const ACCOUNT: &str = "acct:";
+
+/// The name of an account that is not of the window's profile.
+const ELSEWHERE: &str = "elsewhere";
+
+/// The accounts of the window's profile: each one's position on the rail,
+/// from 1, and its `acct-id`.
+pub type Accounts = Rc<[(usize, String)]>;
+
+/// What a settings editor lists the values of: what its tab stands for.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Subject {
     /// A window of a profile: the values no account changes.
     Window {
         /// The window's profile.
         profile: String,
+        /// The profile's accounts, which may each change them.
+        accounts: Accounts,
     },
     /// One account, account-wide, resolved with its own profile (D37).
     Account {
@@ -175,6 +252,8 @@ pub enum Subject {
         acct: String,
         /// The profile it belongs to.
         profile: String,
+        /// The profile's accounts, itself among them.
+        accounts: Accounts,
     },
     /// One room or space of an account: the settings it can hold, by the
     /// store's last report of them, which names no room (D146).
@@ -198,8 +277,10 @@ impl Subject {
     /// user's lock file wait (TODO.md).
     pub fn targets(&self) -> Vec<Target> {
         match self {
-            Self::Window { profile } => vec![Target::Application, Target::Profile(profile.clone())],
-            Self::Account { acct, profile } => vec![
+            Self::Window { profile, .. } => {
+                vec![Target::Application, Target::Profile(profile.clone())]
+            }
+            Self::Account { acct, profile, .. } => vec![
                 Target::Application,
                 Target::Profile(profile.clone()),
                 Target::Account(acct.clone()),
@@ -212,13 +293,27 @@ impl Subject {
     /// made already.
     pub fn context(&self) -> Option<Context<'_>> {
         match self {
-            Self::Window { profile } => Some(Context::Window { profile }),
+            Self::Window { profile, .. } => Some(Context::Window { profile }),
             Self::Account { acct, .. } => Some(Context::Account {
                 account: acct,
                 place: Place::Account,
             }),
             Self::Room(_) => None,
         }
+    }
+
+    /// The name of the account `acct` in this editor: `account` is the one
+    /// whose tab is shown.
+    fn account_named(&self, acct: &str) -> String {
+        let accounts = match self {
+            Self::Account { acct: own, .. } if own == acct => return "account".to_owned(),
+            Self::Window { accounts, .. } | Self::Account { accounts, .. } => accounts,
+            Self::Room(_) => return "account".to_owned(),
+        };
+        accounts
+            .iter()
+            .find(|(_, a)| a == acct)
+            .map_or_else(|| ELSEWHERE.to_owned(), |(n, _)| account_name(*n))
     }
 }
 
@@ -233,18 +328,6 @@ pub fn target_name(target: &Target) -> String {
         Target::Room { .. } => "room".to_owned(),
         Target::UserPolicy => "policy".to_owned(),
     }
-}
-
-/// The argument's target among `targets`.
-pub fn target_index(targets: &[Target], arg: TargetArg) -> Option<usize> {
-    targets.iter().position(|t| {
-        matches!(
-            (arg, t),
-            (TargetArg::Application, Target::Application)
-                | (TargetArg::Profile, Target::Profile(_))
-                | (TargetArg::Account, Target::Account(_))
-        )
-    })
 }
 
 /// The layer origin a target's file section is read as.
@@ -280,8 +363,9 @@ fn named_layer(layer: &LayerReport, origin: &str) -> String {
     }
 }
 
-/// A target as the editor names it to a reader.
-fn target_label(target: &Target) -> String {
+/// A target as the editor names it to a reader, but for an account's, whose
+/// tab has the account's own name.
+pub fn target_label(target: &Target) -> String {
     match target {
         Target::Application => "All profiles".to_owned(),
         Target::Profile(name) => format!("Profile: {name}"),
@@ -306,14 +390,25 @@ fn whom(target: &Target) -> String {
 
 /// A layer or file section's name, as [`Origin::name`] and
 /// [`section_name`] give it, as the editor says it to a reader.
-fn layer_label(name: &str) -> String {
+fn layer_label(name: &str, reader: Reader, names: &Names) -> String {
     if let Some(lost) = name.strip_prefix(UNREAD) {
-        return format!("{} (could not be read)", layer_label(lost));
+        return format!("{} (could not be read)", layer_label(lost, reader, names));
     }
     if let Some((condition, file)) = name.rsplit_once("] in ") {
-        return format!("{condition}] for {}", layer_label(file));
+        return format!("{condition}] for {}", layer_label(file, reader, names));
+    }
+    if name.starts_with(ACCOUNT) {
+        let named = names.iter().find(|(n, _)| n == name).map(|(_, text)| text);
+        return named.map_or_else(
+            || "another account".to_owned(),
+            |text| match reader {
+                Reader::Eye => text.drawn.clone(),
+                Reader::Tree => text.label.clone(),
+            },
+        );
     }
     match name {
+        ELSEWHERE => "an account outside this profile".to_owned(),
         "application" => "all profiles".to_owned(),
         "account" => "this account".to_owned(),
         "policy" => "your policy file".to_owned(),
@@ -329,16 +424,15 @@ fn layer_label(name: &str) -> String {
     }
 }
 
-/// One scope tab of the editor.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TargetView {
-    /// Its name, as [`target_name`] gives it.
-    pub name: String,
-    /// What its tab says.
-    pub label: String,
-    /// Whether it is the edited scope.
-    pub selected: bool,
+/// Which scope a layer is, as the editor says it to a reader. It names no
+/// account: a room's or a space's layers are of its own account.
+pub(crate) fn layer_words(layer: &LayerReport) -> String {
+    layer_label(&layer_name(layer), Reader::Eye, &[])
 }
+
+/// Each account of the profile, by its name in a row (`acct:<n>`), with
+/// what a reader knows it by.
+pub type Names = [(String, Text)];
 
 /// What the registry says about a setting, in the form the editor uses. It
 /// never changes, so it is made once for each setting.
@@ -463,7 +557,9 @@ pub struct RowView {
     /// Why no scope file of the editor may hold the setting, as the core's
     /// reason code; `None` when one may.
     pub refusal: Option<&'static str>,
-    /// Later layers that win over the value of `here` ("Overridden by").
+    /// Later layers that win over the value of `here` ("Overridden by"):
+    /// for the profile and all profiles, also each account of the profile
+    /// that has a value of its own in its place.
     pub overridden_by: Vec<String>,
     /// Met layers whose meet changed the value or whose own value was
     /// clamped ("Limited by"). A layer whose meet gave its own value is the
@@ -502,7 +598,7 @@ impl RowView {
         if let Some(policy) = &self.managed_by {
             return Some(format!(
                 "Managed by {}: it cannot be changed here",
-                layer_label(policy)
+                layer_label(policy, Reader::Tree, &[])
             ));
         }
         self.refusal
@@ -517,10 +613,12 @@ impl RowView {
         }
     }
 
-    /// What the row says under its widget, each a short phrase.
-    pub fn notes(&self) -> Vec<String> {
-        let list = |names: &[String]| {
-            names
+    /// What the row says to `reader` under its widget, each a short phrase,
+    /// with the accounts called by their `names`.
+    pub fn notes(&self, reader: Reader, names: &Names) -> Vec<String> {
+        let layer_label = |name: &str| layer_label(name, reader, names);
+        let list = |layers: &[String]| {
+            layers
                 .iter()
                 .map(|n| layer_label(n))
                 .collect::<Vec<_>>()
@@ -619,8 +717,9 @@ impl ModuleNotes {
 /// The editor's contents for one context, edited scope and search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditorView {
-    /// The scope tabs.
-    pub targets: Vec<TargetView>,
+    /// The names of the scopes [`RowView::set_in`] and
+    /// [`RowView::reset_in`] stand for, as [`target_name`] gives them.
+    pub targets: Vec<String>,
     /// The edited scope's file format: the file's own, or the one a new
     /// file gets.
     pub format: FileFormat,
@@ -705,12 +804,12 @@ fn target_file(target: &Target) -> FileId {
 }
 
 /// A file section's name for "Also set in", without an identifier.
-fn section_name(id: &FileId, section: &kyubi_settings::read::Section) -> String {
+fn section_name(id: &FileId, section: &kyubi_settings::read::Section, subject: &Subject) -> String {
     let file = match id {
         FileId::Application => "application".to_owned(),
         FileId::Profile(name) => format!("profile:{name}"),
-        FileId::Account(_) | FileId::Rooms(_) => match section.table {
-            kyubi_settings::read::Table::Top => "account".to_owned(),
+        FileId::Account(acct) | FileId::Rooms(acct) => match section.table {
+            kyubi_settings::read::Table::Top => subject.account_named(acct),
             kyubi_settings::read::Table::Room(_) => "room".to_owned(),
             kyubi_settings::read::Table::Space(_) => "space".to_owned(),
         },
@@ -801,6 +900,14 @@ pub fn view(
     if let Subject::Room(report) = subject {
         metas.retain(|meta| report.settings.contains_key(meta.key));
     }
+    let mut theirs = Theirs {
+        settings,
+        accounts: match subject {
+            Subject::Window { accounts, .. } => accounts,
+            Subject::Account { .. } | Subject::Room(_) => &[],
+        },
+        stacks: HashMap::new(),
+    };
     let mut all = Vec::with_capacity(metas.len());
     for (meta, number) in metas.iter().zip(0..) {
         let found = match (subject, &stack) {
@@ -810,7 +917,9 @@ pub fn view(
                 };
                 Found::in_room(setting, report.space)
             }
-            (_, Some(stack)) => Found::in_files(settings, stack, meta, &targets, edited)?,
+            (_, Some(stack)) => {
+                Found::in_files(settings, stack, meta, subject, edited, &mut theirs)?
+            }
             (_, None) => continue,
         };
         all.push(row(settings, meta, number, found, notes));
@@ -841,20 +950,62 @@ pub fn view(
         .filter_map(|i| all.get_mut(i)?.take())
         .collect();
     Ok(EditorView {
-        targets: targets
-            .iter()
-            .enumerate()
-            .map(|(i, t)| TargetView {
-                name: target_name(t),
-                label: target_label(t),
-                selected: i == edited,
-            })
-            .collect(),
+        targets: targets.iter().map(target_name).collect(),
         format,
         notice: (format == FileFormat::Yaml).then_some(YAML_NOTICE),
         rows,
         order: metas.iter().map(|m| m.key).collect(),
     })
+}
+
+/// The accounts that may override what a window's tabs show, with the
+/// layers of each that was asked about.
+struct Theirs<'a> {
+    settings: &'a Settings,
+    accounts: &'a [(usize, String)],
+    /// By position; none for an account the store does not know.
+    stacks: HashMap<usize, Option<ContextStack<'a>>>,
+}
+
+impl Theirs<'_> {
+    /// The names of the accounts whose own value of `key` is the one they
+    /// use, of those whose file is among its `occurrences`.
+    fn overriding(
+        &mut self,
+        key: &str,
+        occurrences: &[(FileId, kyubi_settings::read::Section)],
+    ) -> Result<Vec<String>, SettingsError> {
+        let mut names = Vec::new();
+        for (n, acct) in self.accounts {
+            let sets = |(id, section): &(FileId, kyubi_settings::read::Section)| {
+                matches!(id, FileId::Account(a) if a == acct)
+                    && section.table == kyubi_settings::read::Table::Top
+            };
+            if !occurrences.iter().any(sets) {
+                continue;
+            }
+            let settings = self.settings;
+            let stack = self.stacks.entry(*n).or_insert_with(|| {
+                let place = Place::Account;
+                settings
+                    .stack(&Context::Account {
+                        account: acct,
+                        place,
+                    })
+                    .ok()
+            });
+            let Some(stack) = stack else {
+                continue;
+            };
+            let wins = |l: &LayerReport| {
+                l.role == LayerRole::Winner && matches!(&l.origin, Origin::Account(a) if a == acct)
+            };
+            if stack.inspect(key)?.layers.iter().any(wins) {
+                names.push(account_name(*n));
+            }
+        }
+        Ok(names)
+    }
 }
 
 /// What the store says of one setting in the editor's context, and which of
@@ -872,16 +1023,20 @@ struct Found {
     applies_to: Option<String>,
     refusal: Option<&'static str>,
     also_set_in: Vec<String>,
+    /// The accounts whose own value stands in for `here`.
+    overriding: Vec<String>,
 }
 
 impl Found {
     fn in_files(
         settings: &Settings,
-        stack: &kyubi_settings::store::ContextStack<'_>,
+        stack: &ContextStack<'_>,
         meta: &'static SettingMeta,
-        targets: &[Target],
+        subject: &Subject,
         edited: usize,
+        theirs: &mut Theirs<'_>,
     ) -> Result<Self, SettingsError> {
+        let targets = subject.targets();
         let inspection = stack.inspect(meta.key)?;
         let occurrences = settings.occurrences(meta.key);
         let holds = |target: &Target| {
@@ -912,6 +1067,29 @@ impl Found {
         let shown_section = reset_in
             .and_then(|i| targets.get(i))
             .map(|t| (target_file(t), FileSection::top()));
+        let mut also_set_in: Vec<String> = occurrences
+            .iter()
+            .filter(|place| shown_section.as_ref() != Some(*place))
+            .map(|(id, section)| section_name(id, section, subject))
+            .collect();
+        // Several accounts of other profiles go by one name, said last.
+        let outside = |name: &String| {
+            name.strip_suffix(ELSEWHERE)
+                .is_some_and(|b| b.is_empty() || b.ends_with("] in "))
+        };
+        let mut elsewhere: Vec<String> = also_set_in.extract_if(.., |n| outside(n)).collect();
+        elsewhere.sort_unstable();
+        elsewhere.dedup();
+        also_set_in.append(&mut elsewhere);
+        let overriding = match own {
+            Some(_) => theirs.overriding(meta.key, &occurrences)?,
+            None => Vec::new(),
+        };
+        also_set_in.retain(|name| {
+            !overriding
+                .iter()
+                .any(|o| name == o || name.ends_with(&format!(" in {o}")))
+        });
         Ok(Self {
             names: inspection.layers.iter().map(layer_name).collect(),
             own,
@@ -930,11 +1108,8 @@ impl Found {
                     .get(edited)
                     .and_then(|t| refused(meta, target_scope(t))),
             },
-            also_set_in: occurrences
-                .iter()
-                .filter(|place| shown_section.as_ref() != Some(*place))
-                .map(|(id, section)| section_name(id, section))
-                .collect(),
+            also_set_in,
+            overriding,
             inspection,
         })
     }
@@ -969,6 +1144,7 @@ impl Found {
             applies_to: None,
             refusal: None,
             also_set_in,
+            overriding: Vec::new(),
         }
     }
 }
@@ -985,13 +1161,14 @@ fn row(
     let winner = layers()
         .find(|(l, _)| l.role == LayerRole::Winner)
         .map(|(_, name)| name.clone());
-    let overridden_by = found.own.map_or_else(Vec::new, |own| {
+    let mut overridden_by = found.own.map_or_else(Vec::new, |own| {
         layers()
             .skip(own + 1)
             .filter(|(l, _)| l.role == LayerRole::Winner)
             .map(|(_, name)| name.clone())
             .collect()
     });
+    overridden_by.extend(found.overriding);
     let limited_by = layers()
         .filter(|(l, _)| l.role.name() == "limited")
         .map(|(_, name)| name.clone())
@@ -1063,8 +1240,9 @@ pub struct EditorState {
     /// The key last selected. A search may leave it out, so read the
     /// selected row from [`EditorView::place`].
     pub selected: Option<&'static str>,
-    /// The edited scope, as an index into [`Subject::targets`].
-    pub target: usize,
+    /// The scope tab shown. Its account may have left the window since it
+    /// was chosen: [`Tab::place`] says.
+    pub tab: Tab,
     /// What the keys act on.
     pub mode: Mode,
     /// What the editor last said.
@@ -1082,6 +1260,12 @@ pub struct EditorState {
     reveal: Cell<Reveal>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
+    /// Whether the user scrolled the list since it last went to the
+    /// selected row: the list of sections then marks the one in view
+    /// (D661).
+    scrolled: Rc<Cell<bool>>,
+    /// The section last drawn as marked.
+    marked: Cell<Option<&'static str>>,
     /// The change that waits for the account, by the value field it was
     /// typed in ([`Self::opened`]). Another one is refused until the row
     /// shows what the first did.
@@ -1111,29 +1295,32 @@ enum Reveal {
 const OVERDRAW: f32 = 400.;
 
 impl EditorState {
-    /// A fresh editor of `subject`, editing for its profile, or for the room
-    /// when there is none yet: `input` is its value field and `search` its
-    /// search field, whose edits `searching` reports to
+    /// A fresh editor that shows `tab`: `input` is its value field and
+    /// `search` its search field, whose edits `searching` reports to
     /// [`EditorState::searched`].
     pub fn new(
-        subject: Option<&Subject>,
+        tab: Tab,
         input: Entity<InputState>,
         search: Entity<InputState>,
         searching: Subscription,
     ) -> Self {
+        let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
+        let scrolled = Rc::new(Cell::new(false));
+        let wheel = Rc::clone(&scrolled);
+        list.set_scroll_handler(move |_, _, _| wheel.set(true));
         Self {
             selected: None,
-            target: subject
-                .and_then(|s| target_index(&s.targets(), TargetArg::Profile))
-                .unwrap_or(0),
+            tab,
             mode: Mode::Rows,
             message: None,
             input,
             search,
-            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            list,
             items: RefCell::default(),
             reveal: Cell::default(),
             sections: ScrollHandle::new(),
+            scrolled,
+            marked: Cell::default(),
             saving: None,
             opened: 0,
             resetting: false,
@@ -1176,6 +1363,12 @@ impl EditorState {
         }
     }
 
+    /// The section the list of sections last marked.
+    #[cfg(test)]
+    pub(crate) fn marked(&self) -> Option<&'static str> {
+        self.marked.get()
+    }
+
     /// Measures the rows again: every height changed with the interface zoom
     /// (D170).
     pub fn remeasure(&self) {
@@ -1207,6 +1400,14 @@ impl EditorState {
     pub fn searched(&mut self) {
         self.mode = Mode::Rows;
         self.reveal.set(Reveal::Row);
+    }
+
+    /// Shows `tab`, and closes what was open on a row of the one before, so
+    /// that a value typed for one scope is never written to another.
+    pub fn show(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.mode = Mode::Rows;
+        self.message = None;
     }
 
     /// Selects `key`'s row and closes what was open on another, so that the
@@ -1249,6 +1450,7 @@ pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when Kyubi is 
 /// until then.
 const AT_LAUNCH: &[&str] = &[
     "network.direct.ipv4_only",
+    "network.key_exchange",
     "encryption.send_to",
     "encryption.receive_from",
     "encryption.backup_download",
@@ -1270,10 +1472,6 @@ pub enum EditorAction {
     Section(Step),
     /// Select the first row of this section.
     SelectSection(String),
-    /// Move to another scope file.
-    Target(Step),
-    /// Edit in this scope file.
-    SetTarget(TargetArg),
     /// Change the selected row with its widget.
     Edit,
     /// Write the value field's text or the selected choice.
@@ -1367,7 +1565,8 @@ pub fn act(
     // modules are inactive.
     let notes = ModuleNotes::installed(cx, &|_| false);
     let targets = subject.targets();
-    let view = match view(settings, subject, state.target, &query, &notes) {
+    let target = state.tab.target(subject);
+    let view = match view(settings, subject, target, &query, &notes) {
         Ok(view) => view,
         Err(e) => {
             state.fail(None, e.to_string());
@@ -1394,7 +1593,12 @@ pub fn act(
         },
         EditorAction::Section(step) => {
             let sections = view.sections();
-            let now = place.and_then(|p| sections.iter().rposition(|s| s.first <= p));
+            // From the section that is marked, so from the one in view after
+            // a scroll (D661).
+            let marked = state.marked.get().filter(|_| state.scrolled.get());
+            let now = marked
+                .and_then(|name| sections.iter().position(|s| s.name == name))
+                .or_else(|| place.and_then(|p| sections.iter().rposition(|s| s.first <= p)));
             let to = move_in(now, sections.len(), step).and_then(|i| sections.get(i));
             state.select(key_at(to.map(|s| s.first)));
             state.reveal.set(Reveal::Section);
@@ -1408,19 +1612,6 @@ pub fn act(
                 None => state.fail(None, "No section listed has this name"),
             }
         }
-        EditorAction::Target(step) => {
-            state.target = move_in(Some(state.target), targets.len(), step).unwrap_or(0);
-            state.mode = Mode::Rows;
-            state.message = None;
-        }
-        EditorAction::SetTarget(arg) => match target_index(&targets, arg) {
-            Some(i) => {
-                state.target = i;
-                state.mode = Mode::Rows;
-                state.message = None;
-            }
-            None => state.fail(None, "This editor's context has no such scope"),
-        },
         EditorAction::Edit => {
             let Some(row) = row else {
                 return Outcome::default();
@@ -1476,7 +1667,7 @@ pub fn act(
         EditorAction::Set { key, value } => {
             // The search does not matter here: every setting has a row
             // without it.
-            let all = self::view(settings, subject, state.target, "", &notes);
+            let all = self::view(settings, subject, target, "", &notes);
             let Some(row) = all.iter().flat_map(|v| &v.rows).find(|r| r.key == key) else {
                 state.fail(None, "No setting has this key");
                 return Outcome::default();
@@ -1679,10 +1870,16 @@ mod tests {
         settings
     }
 
+    /// The profile's only account, first on the rail.
+    fn accounts() -> Accounts {
+        Rc::from([(1, ACCT.to_owned())])
+    }
+
     fn account() -> Subject {
         Subject::Account {
             acct: ACCT.to_owned(),
             profile: "default".to_owned(),
+            accounts: accounts(),
         }
     }
 
@@ -1693,7 +1890,25 @@ mod tests {
     fn window() -> Subject {
         Subject::Window {
             profile: "default".to_owned(),
+            accounts: accounts(),
         }
+    }
+
+    /// The names of accounts, as [`Names`] has them.
+    fn names(of: &[(&str, &str, &str)]) -> Vec<(String, Text)> {
+        let named = |(name, drawn, label): &(&str, &str, &str)| {
+            let text = Text {
+                drawn: (*drawn).to_owned(),
+                label: (*label).to_owned(),
+            };
+            ((*name).to_owned(), text)
+        };
+        of.iter().map(named).collect()
+    }
+
+    /// What a row says to a screen reader, where no account is named.
+    fn said(row: &RowView) -> Vec<String> {
+        row.notes(Reader::Tree, &[])
     }
 
     /// The editor's contents without modules' notes.
@@ -1727,7 +1942,7 @@ mod tests {
         assert_eq!(tor.value, "true");
         assert_eq!(tor.origin, "unread:application");
         assert_eq!(
-            tor.notes().first().map(String::as_str),
+            said(tor).first().map(String::as_str),
             Some("The settings for all profiles could not be read, so the safest value is used")
         );
         // The value that stands in is not the file's: nothing to reset.
@@ -1736,7 +1951,7 @@ mod tests {
         assert_eq!(capture.origin, "unread:profile:default");
         assert_eq!((capture.reset_in, capture.here.as_deref()), (None, None));
         assert_eq!(
-            layer_label("unread:[dm] in account"),
+            layer_label("unread:[dm] in account", Reader::Tree, &[]),
             "[dm] for this account (could not be read)"
         );
         assert_eq!(row(&view, "composer.send_key").origin, "default");
@@ -1771,18 +1986,7 @@ mod tests {
         // The application file is the edited scope.
         let view = shown_in(&settings, &subject, 0, "");
         assert_eq!(keys(&view), view.order, "no search lists every setting");
-        assert_eq!(
-            view.targets
-                .iter()
-                .map(|t| (t.name.as_str(), t.label.as_str()))
-                .collect::<Vec<_>>(),
-            [
-                ("application", "All profiles"),
-                ("profile:default", "Profile: default"),
-                ("account", "This account")
-            ]
-        );
-        assert!(view.targets[0].selected);
+        assert_eq!(view.targets, ["application", "profile:default", "account"]);
         assert_eq!(view.format, FileFormat::Jsonc);
         assert_eq!(view.notice, None);
         let send = row(&view, "composer.send_key");
@@ -1791,7 +1995,7 @@ mod tests {
         assert_eq!(send.here.as_deref(), Some("\"ctrl-enter\""));
         assert_eq!(send.current, serde_json::json!("ctrl-enter"));
         assert_eq!(send.overridden_by, ["command-line"]);
-        assert_eq!(send.notes(), ["Overridden by the command line"]);
+        assert_eq!(said(send), ["Overridden by the command line"]);
         assert_eq!(send.locked(), None);
         let shown = row(&view, "timeline.show_membership_events");
         assert_eq!(shown.managed_by.as_deref(), Some("policy"));
@@ -1803,7 +2007,7 @@ mod tests {
         assert_eq!(tag.here, None);
         assert_eq!(tag.also_set_in, ["account"]);
         // It says so once.
-        assert_eq!(tag.notes(), ["Set for this account"]);
+        assert_eq!(said(tag), ["Set for this account"]);
         // The account file is the edited scope: the tag is its own value.
         let view = shown_in(&settings, &subject, 2, "");
         let tag = row(&view, "accounts.marker_tag");
@@ -1811,6 +2015,118 @@ mod tests {
         assert_eq!(tag.applies_to, None);
         assert_eq!(tag.also_set_in, Vec::<String>::new());
         let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The tabs of the profile and of all profiles name each account that
+    /// has a value of its own: one that wins over the tab's own value, and
+    /// one that is set where the tab has none. An account of another profile
+    /// is not named, and no name holds an `acct-id` (D660).
+    #[test]
+    fn a_shared_tab_names_the_accounts_that_differ() {
+        const SECOND: &str = "acct-00000000-0000-4000-8000-000000000002";
+        const OTHER: &str = "acct-00000000-0000-4000-8000-000000000003";
+        // Sorts before the others.
+        const FIRST: &str = "acct-00000000-0000-4000-8000-000000000000";
+        let file = |acct: &str| format!("accounts/{acct}/settings.jsonc");
+        let quiet = "{ \"privacy.typing.send\": false }";
+        let dir = config(
+            "differ",
+            &[
+                (
+                    "profiles/default/settings.jsonc",
+                    "{ \"composer.send_key\": \"enter\" }",
+                ),
+                (
+                    &file(ACCT),
+                    "{ \"composer.send_key\": \"ctrl-enter\", \"privacy.typing.send\": false }",
+                ),
+                (&file(SECOND), quiet),
+                (&file(OTHER), quiet),
+                (&file(FIRST), quiet),
+            ],
+        );
+        let mut settings = load(&dir);
+        for (acct, profile) in [(SECOND, "default"), (OTHER, "work")] {
+            let info = AccountInfo {
+                profile: profile.to_owned(),
+                network: NetworkPolicy::Direct,
+            };
+            settings.set_account(acct, info);
+        }
+        let accounts: Accounts = Rc::from([(1, ACCT.to_owned()), (3, SECOND.to_owned())]);
+        let subject = Subject::Window {
+            profile: "default".to_owned(),
+            accounts: Rc::clone(&accounts),
+        };
+        let names = names(&[
+            ("acct:1", "@a:example.org", "Account 1"),
+            ("acct:3", "@b:example.org", "Account 3"),
+        ]);
+        let shared = shown_in(&settings, &subject, 1, "");
+        let send = row(&shared, "composer.send_key");
+        assert_eq!(send.overridden_by, ["acct:1"]);
+        assert_eq!(send.also_set_in, Vec::<String>::new(), "it is said once");
+        assert_eq!(
+            send.notes(Reader::Eye, &names),
+            ["Overridden by @a:example.org"]
+        );
+        assert_eq!(
+            send.notes(Reader::Tree, &names),
+            ["Overridden by Account 1"]
+        );
+        let typing = row(&shared, "privacy.typing.send");
+        assert_eq!(typing.also_set_in, ["acct:1", "acct:3", "elsewhere"]);
+        assert_eq!(
+            typing.notes(Reader::Tree, &names),
+            ["Also set for Account 1, Account 3, an account outside this profile"]
+        );
+        // On the first account's own tab the value is its own, and the other
+        // accounts are still named.
+        let own = Subject::Account {
+            acct: ACCT.to_owned(),
+            profile: "default".to_owned(),
+            accounts,
+        };
+        let view = shown_in(&settings, &own, 2, "");
+        let typing = row(&view, "privacy.typing.send");
+        assert_eq!(typing.here.as_deref(), Some("false"));
+        assert_eq!(typing.overridden_by, Vec::<String>::new());
+        assert_eq!(typing.also_set_in, ["acct:3", "elsewhere"]);
+        for view in [&shared, &view] {
+            assert!(!format!("{view:?}").contains("acct-"));
+        }
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A tab stands where it is among the tabs, and one of an account that
+    /// left has no place, whatever the numbers of the others are (D660).
+    #[test]
+    fn a_tab_has_its_own_place() {
+        let tabs = [
+            Tab::Application,
+            Tab::Profile,
+            Tab::Account(0),
+            Tab::Account(4),
+        ];
+        for (i, tab) in tabs.iter().enumerate() {
+            assert_eq!(tab.place(&tabs), Some(i));
+        }
+        assert_eq!(Tab::Account(1).place(&tabs), None);
+        assert_eq!(Tab::Itself.place(&tabs), None);
+        let named = tabs.map(|tab| {
+            let subject = match tab {
+                Tab::Account(_) => account(),
+                _ => window(),
+            };
+            (tab.name(&subject), tab.target(&subject))
+        });
+        let expected = [
+            ("application", 0),
+            ("profile:default", 1),
+            ("acct:1", 2),
+            ("acct:5", 2),
+        ];
+        assert_eq!(named, expected.map(|(name, at)| (name.to_owned(), at)));
     }
 
     /// A setting the edited file may not hold is changed in the nearest
@@ -1833,6 +2149,11 @@ mod tests {
             let whom = (target != 0).then_some("all profiles");
             assert_eq!(filter.applies_to.as_deref(), whom);
         }
+        // No setting is an account's alone, which the profile's tab could
+        // only refuse.
+        let refused = shown_in(&settings, &window(), 1, "").rows.into_iter();
+        let refused: Vec<_> = refused.filter(|r| r.refusal.is_some()).collect();
+        assert!(refused.is_empty(), "{refused:?}");
         // An unset one has nothing to reset.
         let view = shown_in(&settings, &account(), 1, "");
         assert_eq!(row(&view, "composer.send_key").reset_in, None);
@@ -1957,6 +2278,7 @@ mod tests {
                 "encryption.receive_from",
                 "encryption.send_to",
                 "network.direct.ipv4_only",
+                "network.key_exchange",
             ]
         );
         assert_eq!(keys(|r| r.off_at_launch), ["network.require_tor"]);

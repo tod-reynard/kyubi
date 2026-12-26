@@ -429,6 +429,14 @@ async fn a_closed_preview_is_silent_and_its_room_is_remembered() {
     assert_eq!(rig.asked().await.len(), 1);
     assert_eq!(rig.previews.target(1).unwrap().id.as_str(), ROOM);
     assert!(matches!(rig.previews.target(2), Err(PreviewError::Closed)));
+
+    // The account's next actor knows the room too, and has nothing open.
+    let (client, met) = (rig.previews.client.clone(), Arc::clone(&rig.previews.met));
+    let (events, _none) = mpsc::unbounded_channel();
+    let next =
+        RoomPreviews::new(client, rig.keys.clone(), events, rig.busy.clone()).with_rooms(met);
+    assert_eq!(next.target(1).unwrap().id.as_str(), ROOM);
+    assert_eq!(next.join(1).await, Err(PreviewError::Closed));
 }
 
 /// The messages of somebody the account ignores are left out.

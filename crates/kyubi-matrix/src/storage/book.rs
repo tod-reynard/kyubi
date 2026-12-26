@@ -245,6 +245,44 @@ impl AccountBook {
     /// When the registry cannot be written, in which case the entry keeps
     /// its profile in memory too.
     pub fn set_profile(&self, acct: AcctId, profile: &str) -> Result<bool, BookError> {
+        self.set(acct, |entry| profile.clone_into(&mut entry.profile))
+    }
+
+    /// Gives the account's entry the connection `network` and writes the
+    /// registry (D541). Answers whether it is there. Blocking: call it from
+    /// `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry cannot be written, in which case the entry keeps
+    /// its connection in memory too.
+    pub fn set_network(&self, acct: AcctId, network: &NetworkPolicy) -> Result<bool, BookError> {
+        self.set(acct, |entry| entry.network = network.clone())
+    }
+
+    /// Has the account's entry say whether the account is `enabled`, and
+    /// writes the registry where that is something else (D594). Answers
+    /// whether it is there. Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry cannot be written, in which case the entry stays as
+    /// it was in memory too.
+    pub fn set_enabled(&self, acct: AcctId, enabled: bool) -> Result<bool, BookError> {
+        let registry = self.registry()?;
+        match registry.accounts.iter().find(|entry| entry.acct == acct) {
+            Some(entry) if entry.enabled == enabled => Ok(true),
+            Some(_) => self.set(acct, |entry| entry.enabled = enabled),
+            None => Ok(false),
+        }
+    }
+
+    /// Changes the account's entry and writes the registry.
+    fn set(
+        &self,
+        acct: AcctId,
+        change: impl FnOnce(&mut RegistryEntry),
+    ) -> Result<bool, BookError> {
         let mut registry = self
             .registry
             .lock()
@@ -253,7 +291,7 @@ impl AccountBook {
         let Some(entry) = next.accounts.iter_mut().find(|e| e.acct == acct) else {
             return Ok(false);
         };
-        profile.clone_into(&mut entry.profile);
+        change(entry);
         next.save(&self.data, &self.key)
             .map_err(BookError::Registry)?;
         *registry = next;

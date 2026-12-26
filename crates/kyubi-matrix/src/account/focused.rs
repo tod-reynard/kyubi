@@ -223,7 +223,7 @@ impl Focused {
             events: self.events.clone(),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_FOCUS_OPENED,
             context = u64::from(CONTEXT_EVENTS)
         );
@@ -352,7 +352,7 @@ impl Forward {
     }
 
     /// Converts every item again and returns a `Set` for each row that
-    /// changed: after the key pool's results changed.
+    /// changed: after the key pool's results or a replied-to message did.
     fn reconvert(
         &self,
         mirror: &Vector<Arc<TimelineItem>>,
@@ -369,6 +369,17 @@ impl Forward {
         out
     }
 
+    /// Converts every item again and sends the rows that changed.
+    fn resend(&self, mirror: &Vector<Arc<TimelineItem>>, shown: &mut Vector<TimelineRow>) -> bool {
+        let diffs = self.reconvert(mirror, shown);
+        diffs.is_empty()
+            || self.send(FocusEvent::Timeline {
+                focus: self.focus,
+                diffs,
+                target: self.target_row(mirror, shown),
+            })
+    }
+
     async fn run(
         self,
         items: Vector<Arc<TimelineItem>>,
@@ -382,6 +393,8 @@ impl Forward {
         // sent after a row is converted would leave it stale.
         let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // And a change to a message that a row answers (D690).
+        let mut quotes = Some(self.keys.quotes().changes());
         let mut mirror = items;
         let mut shown: Vector<TimelineRow> = mirror.iter().map(|i| self.convert(i)).collect();
         for item in &mirror {
@@ -425,13 +438,12 @@ impl Forward {
                             continue;
                         }
                     }
-                    let out = self.reconvert(&mirror, &mut shown);
-                    if out.is_empty() {
-                        continue;
+                    if !self.resend(&mirror, &mut shown) {
+                        break;
                     }
-                    let target = self.target_row(&mirror, &shown);
-                    let event = FocusEvent::Timeline { focus: self.focus, diffs: out, target };
-                    if !self.send(event) {
+                }
+                changed = super::actor::quoted_in(&mut quotes, &self.room_id) => {
+                    if changed && !self.resend(&mirror, &mut shown) {
                         break;
                     }
                 }

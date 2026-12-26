@@ -95,6 +95,9 @@ pub(super) struct PreviewPanel {
     state: Option<PreviewState>,
     /// Why a preview that was brought back did not load.
     gone: Option<PreviewError>,
+    /// Whether the account has another connection than the one that read
+    /// what is shown, which stays until the user loads it again.
+    cut: bool,
     /// Whether a join is under way.
     joining: bool,
 }
@@ -110,6 +113,9 @@ impl PreviewPanel {
         match (self.gone, &self.state) {
             (Some(PreviewError::NoSuchRoom), _) => Says::NoSuchRoom,
             (Some(_), _) => Says::SummaryFailed,
+            // What it waited for does not come any more.
+            (None, Some(state)) if self.cut && state.says == Says::Loading => Says::SummaryFailed,
+            (None, None) if self.cut => Says::SummaryFailed,
             (None, Some(state)) => state.says,
             (None, None) => Says::Loading,
         }
@@ -117,12 +123,12 @@ impl PreviewPanel {
 
     /// The request under way.
     fn asking(&self) -> Option<Request> {
-        self.state.as_ref()?.asking
+        self.state.as_ref()?.asking.filter(|_| !self.cut)
     }
 
     /// Whether older messages may be asked for.
     fn older(&self) -> bool {
-        self.gone.is_none() && self.state.as_ref().is_some_and(|state| state.older)
+        self.gone.is_none() && !self.cut && self.state.as_ref().is_some_and(|state| state.older)
     }
 }
 
@@ -478,6 +484,15 @@ impl Workspace {
         .detach();
     }
 
+    /// The account of preview `number` has another actor, which holds nothing
+    /// of it. Nothing is asked for it before the user does (D731).
+    pub(super) fn preview_cut(&mut self, number: u64) {
+        if let Some(panel) = self.focused.preview_mut(number) {
+            panel.cut = true;
+            panel.joining = false;
+        }
+    }
+
     /// Takes how a preview stands from account `index`'s actor.
     pub(super) fn preview_event(&mut self, index: usize, state: PreviewState) {
         if self.focused.account_of(state.preview) != Some(index) {
@@ -550,7 +565,7 @@ impl Workspace {
         }
         self.status = None;
         // Its task ended when nothing could be learnt of the room.
-        if panel.gone.is_some() {
+        if panel.gone.is_some() || panel.cut {
             self.ask_preview_again(account, focus, cx);
             return;
         }
@@ -581,6 +596,8 @@ impl Workspace {
         };
         match (panel.says(), panel.about().map(|about| about.join_rule)) {
             (Says::NoSuchRoom, _) | (_, None) => WayIn::None,
+            // The actor that would join knows nothing of the preview yet.
+            (_, Some(_)) if panel.cut => WayIn::None,
             (_, Some(JoinRule::Public | JoinRule::Restricted | JoinRule::KnockRestricted)) => {
                 WayIn::Join
             }
@@ -812,7 +829,12 @@ impl Workspace {
         } else {
             preview.says()
         };
-        let line = says_text(says).map(|text| {
+        let text = if preview.cut && says != Says::Joined {
+            Some("The account has a new connection. Load the messages again to go on.")
+        } else {
+            says_text(says)
+        };
+        let line = text.map(|text| {
             div()
                 .id(gpui::SharedString::from(format!("preview-{p}-says")))
                 .role(Role::Status)

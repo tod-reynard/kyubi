@@ -88,20 +88,15 @@ impl Workspace {
         if self.sending_at(at) {
             return self.refuse("Refused: the last message is still being sent", cx);
         }
-        // Sent now, it would not answer the message the draft was written to.
-        if self.drafts.reply_waits(at) {
-            return self.refuse(
-                "Refused: the message this draft answers is not loaded yet; escape drops it",
-                cx,
-            );
-        }
-        let ui = self.timeline_ui.get(&at.panel.raw());
+        // Sent now, it might not answer the message the draft was written to.
+        let reply = match self.answered_by_draft(at) {
+            Ok(reply) => reply,
+            Err(why) => return self.refuse(why, cx),
+        };
         let sticker = Sticker {
             at,
             image: Box::new(image),
-            reply: ui
-                .and_then(|ui| ui.reply_to)
-                .filter(|_| at.thread.is_none()),
+            reply: reply.filter(|_| at.thread.is_none()),
             root_confirmed: at
                 .thread
                 .is_some_and(|thread| self.threads.root_confirmed(at.account, at.room, thread)),
@@ -146,7 +141,7 @@ impl Workspace {
             done,
         });
         if model.handle.command(command).is_err() {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         }
         // Sending from a preview keeps it (D99).
         self.keep_preview(at.panel.raw(), cx);
@@ -177,7 +172,12 @@ impl Workspace {
         // number shows something else.
         let here = self.messages_at(at.panel) == Some(at);
         match outcome {
-            Ok(()) => self.draft_sent(at.account, at.place(), None, answered, cx),
+            Ok(()) => {
+                if here {
+                    self.sent_from(at.panel.raw(), cx);
+                }
+                self.draft_sent(at.account, at.place(), None, answered, cx);
+            }
             Err(SendError::ConfirmSend | SendError::NeedsConfirmation) if !here => {
                 self.status = Some(StatusLine::failed(PANEL_GONE));
             }
