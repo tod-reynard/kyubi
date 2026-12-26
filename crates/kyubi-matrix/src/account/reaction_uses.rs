@@ -165,9 +165,9 @@ impl ReactionUses {
 /// Logs whether the store took what was asked of it.
 fn note(taken: bool) {
     if taken {
-        tracing::debug!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN);
+        tracing::debug!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN, "counts kept");
     } else {
-        tracing::warn!(name: log_events::ACCOUNT_REACTION_USES_FAILED);
+        tracing::warn!(name: log_events::ACCOUNT_REACTION_USES_FAILED, "counts not kept");
     }
 }
 
