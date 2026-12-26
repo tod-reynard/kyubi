@@ -41131,8 +41131,10 @@ WRONG, two in doubt and one weak. All four were accepted and the frozen
 spec amended for them before any proof (ledger entry "How a sum is
 spelled, not verified"). Proved the same day, SU-1 to SU-7, with no
 assumption and no change to the spec (ledger entry "How a sum is
-spelled, verified"). Its mutants have not run (D84); it is tested in
-`kyubi-ui` (D77).
+spelled, verified"). The independent mutation pass (D84) ran on
+2026-12-26: ten misreadings of SU-2 got through, and twelve examples now
+refuse them (ledger entry "Misreadings of /delete, of the own member
+event and of the sums"). It is tested in `kyubi-ui` (D77).
 
 *Sketch (as frozen):*
 
@@ -41183,7 +41185,8 @@ are compared with case.
   or an operator or a closing bracket follows it. So `3/8 in %`,
   `(10 m/s) in (km/h)` and `(5 ft) in "` convert, and get no edit.
   Second statements: `lemma_su2_inches_by_example`, with each of those
-  signs, and the clause of `spelled` on the bytes an edit covers.
+  signs, `lemma_su2_inches_by_every_sign`, with what the first leaves
+  out, and the clause of `spelled` on the bytes an edit covers.
 - SU-3. The fluid ounce. The word `fl`, one space or more and the word
   `oz` are one edit over all of it. Second statements: the clause of
   `spelled` on its bytes, and `lemma_su3_fluid_ounces_by_example`.
@@ -41481,8 +41484,10 @@ many messages, not verified"). Proved the same day, DL-1 to DL-9, with
 no assumption and no change to the spec (ledger entry "Deleting many
 messages, verified"). Amended the same day after its audit (D89): DL-3,
 DL-4 and DL-7 changed and DL-10 is new, all proved again (ledger entry
-"`*` as the first person, and the list of a deletion"). Its mutants have
-not run (D84); it is tested in `kyubi-matrix` (D77). It decides what is
+"`*` as the first person, and the list of a deletion"). The independent
+mutation pass (D84) ran on 2026-12-26 and every misreading was refused
+(ledger entry "Misreadings of /delete, of the own member event and of
+the sums"); it is tested in `kyubi-matrix` (D77). It decides what is
 deleted for good, so it is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
@@ -41724,10 +41729,12 @@ core makes them: `kyubi-core::own_member`.
 with no assumption (ledger entry "The account's own name and picture in
 one room, verified"). Audited on 2026-12-26 (D89): no clause was wrong,
 and D469 now names the three fields that `carries` leaves behind. The
-specifier's own mutants were all refused; the independent pass (D84) has
-not run; it is tested in `kyubi-matrix` (D77). That the shell writes the
-field it was asked to change, and no other, is shown by its tests alone.
-It decides whether an account may come to join a room, so it is on the
+specifier's own mutants were all refused, and so were those of the
+independent pass (D84) on 2026-12-26 (ledger entry "Misreadings of
+/delete, of the own member event and of the sums"); it is tested in
+`kyubi-matrix` (D77). That the shell writes the field it was asked to
+change, and no other, is shown by its tests alone. It decides whether an
+account may come to join a room, so it is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (each function also has the clauses below):*

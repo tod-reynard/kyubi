@@ -68668,6 +68668,63 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the ledger's sketch of 2026-12-07 already allowed another
   sort, since MB-5 fixes the answer.
 
+### 2026-12-26, Misreadings of /delete, of the own member event and of the sums
+
+- **Component and properties**: an independent mutation pass (D84) over
+  [164. How a sum is spelled](verification.md#164-how-a-sum-is-spelled),
+  [176. Deleting many messages](verification.md#176-deleting-many-messages)
+  and
+  [182. The account's own name and picture in one room](verification.md#182-the-accounts-own-name-and-picture-in-one-room).
+  No contract, specification function or body changed. SU-2 has one more
+  second statement, `lemma_su2_inches_by_every_sign`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container, at a reasoning-effort setting of 8), in the session that
+  built the commands. It was neither the specifier nor the prover of the
+  three. It wrote the new lemma too, where D84 sends a survivor to the
+  specifier, since the lemma only adds examples of the frozen rule.
+- **How**: a crate outside the tree with the three modules and what they
+  borrow, where each run takes 2 to 11 seconds. A misreading went into
+  the specification function and the body together, and the whole module
+  was verified.
+- **Mutants**: 50 misreadings.
+  - *Component 176*, 13, all refused: a unit twice, units in any order,
+    `--last 007`, the first millisecond outside, `--type` without edits,
+    reactions without `--type`, a deleted event again, one place more
+    than was agreed to, an edit whose message was left; and for the
+    count of 200: only events of the people named, or none of the room's
+    settings, count, or an event of nobody named, or a setting, in the
+    span leaves the count as it is. These last four are refused by
+    `lemma_state_of_a_run` alone.
+  - *Component 182*, 3, all refused: `is_direct` left behind, a no-break
+    space is blank, the way back to the own value always written.
+  - *Component 164*, 34. Refused by the frozen spec were 22, the
+    specifier's planned (1) to (9) and (11) to (18) among them, (8) for
+    `^` alone and (15) without `"`. Planned (10), no space between `fl`
+    and `oz`, changes nothing: `floz` is one word already.
+  - *Got through*, 10, all of SU-2: `5. in` converts; `-` is no
+    operator, and an opening bracket no sign that an inch follows; `in`
+    before a closing bracket is no target; `_`, a capital, or a sign
+    outside ASCII is no letter; a carriage return is no space; `in2` is
+    the word `in`; a full stop alone starts a target. An eleventh, a
+    vertical tab as a space, was refused only because a proof ran out of
+    its resource limit. With the new lemma each of the 11 makes an
+    example false, and so does the last of the 34, `+` as no operator,
+    which the frozen spec was not tried on.
+  - *Slips* were not run here: 67 wrong bodies failed the property tests
+    of the same day, and each contract gives the whole result.
+- **Effort**: the lemma's twelve examples went through at the first run;
+  module `sums` 48 verified, 0 errors. The whole crate is CI's.
+- **Exec bugs a failed proof exposed**: none. The bodies were right in
+  all ten cases, which the property test of the same day shows, too.
+- **Second check**: `tests/core/sums.rs` in `kyubi-ui`,
+  `tests/sweep_properties.rs` and `tests/own_member_properties.rs` in
+  `kyubi-matrix`, by the same session.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+
 ### 2026-12-26, Search in all accounts, specified
 
 - **Component and properties**: MS-15 to MS-21 of

@@ -1339,14 +1339,6 @@ What M6 built is under Done. What is left of the rules in
       0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
       where the client holds no create event.
 
-- [ ] The independent mutation pass (D84) of deleting many messages
-      (DL-1 to DL-10, component 176) and of the account's own name and
-      picture in one room (OM-1 to OM-6, component 182): wrong readings
-      of each property, in the specification function and the body
-      together, that a second statement must refuse. Done when each is
-      refused by Verus, or the statement that lets it through is made
-      stronger. Their property tests are built (2026-12-26).
-
 - [ ] A message that is deleted one at a time leaves the text of its
       edits on the homeserver: each edit is an event of its own, and
       only `/delete` takes them along
@@ -3426,15 +3418,6 @@ What M6 built is under Done. What is left of the rules in
       Verus role (D77), and the mutants the ledger entry "Where a closed
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
-
-- [ ] Mutate the spec of how a sum is spelled, component 164 (SU-1 to
-      SU-7;
-      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled)).
-      It was audited ([D89](docs/architecture.md#decision-records)) and
-      proved on 2026-12-25, ledger entry "How a sum is spelled,
-      verified"; the entry before it, "not verified", holds the plan of
-      25 mutants. What remains is the independent mutation pass (D84).
-      Done when it has run with each survivor fixed or explained.
 
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
@@ -6269,6 +6252,14 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The independent mutation pass (D84) of deleting many messages
+      (component 176), of the account's own name and picture in one room
+      (182) and of how a sum is spelled (164), done 2026-12-26: 50
+      misreadings, all refused now. Ten of the sums had got through; the
+      lemma `lemma_su2_inches_by_every_sign` refuses them (ledger entry
+      "Misreadings of /delete, of the own member event and of the
+      sums").
 
 - [x] The property test of how a sum is spelled, component 164 (SU-1 to
       SU-7), by neither Verus role (D77), done 2026-12-26:

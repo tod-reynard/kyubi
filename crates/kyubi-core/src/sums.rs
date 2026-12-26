@@ -1159,6 +1159,48 @@ pub proof fn lemma_su2_inches_by_example()
     assert(!spec_inch(seq![b'5', b' ', b'I', b'n'], 2)) by (compute_only);
 }
 
+/// SU-2, in values, for each sign that the examples above leave out. Added after
+/// the mutation pass of 2026-12-26, which found that they could be forgotten.
+pub proof fn lemma_su2_inches_by_every_sign()
+    ensures
+// `5. in to m`: behind a full stop.
+
+        spec_inch(seq![b'5', b'.', b' ', b'i', b'n', b' ', b't', b'o', b' ', b'm'], 3),
+        // `3 + in`, `3 - in` and `(in)`: nothing before it to convert.
+        spec_inch(seq![b'3', b' ', b'+', b' ', b'i', b'n'], 4),
+        spec_inch(seq![b'3', b' ', b'-', b' ', b'i', b'n'], 4),
+        spec_inch(seq![b'(', b'i', b'n', b')'], 1),
+        // `(1 in in)`: the second is a target before the bracket too.
+        !spec_inch(seq![b'(', b'1', b' ', b'i', b'n', b' ', b'i', b'n', b')'], 3),
+        // `5 in _`, `5 in K` and `5 in °`: each is a letter, and so a target.
+        !spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'_'], 2),
+        !spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'K'], 2),
+        !spec_inch(seq![b'5', b' ', b'i', b'n', b' ', 0xc2, 0xb0], 2),
+        // Every space is passed over, and a vertical tab is none.
+        !spec_inch(seq![b'5', b' ', b'i', b'n', b'\t', b'\n', 0x0c, b'\r', b'm'], 2),
+        spec_inch(seq![b'5', b' ', b'i', b'n', 0x0b, b'm'], 2),
+        // `5 in .`: a full stop alone is no target.
+        spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'.'], 2),
+        // `in2`: with a digit behind it, no word `in`.
+        !spec_inch(seq![b'i', b'n', b'2'], 0),
+{
+    assert(spec_inch(seq![b'5', b'.', b' ', b'i', b'n', b' ', b't', b'o', b' ', b'm'], 3))
+        by (compute_only);
+    assert(spec_inch(seq![b'3', b' ', b'+', b' ', b'i', b'n'], 4)) by (compute_only);
+    assert(spec_inch(seq![b'3', b' ', b'-', b' ', b'i', b'n'], 4)) by (compute_only);
+    assert(spec_inch(seq![b'(', b'i', b'n', b')'], 1)) by (compute_only);
+    assert(!spec_inch(seq![b'(', b'1', b' ', b'i', b'n', b' ', b'i', b'n', b')'], 3))
+        by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'_'], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'K'], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', 0xc2, 0xb0], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b'\t', b'\n', 0x0c, b'\r', b'm'], 2))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', 0x0b, b'm'], 2)) by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'.'], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'i', b'n', b'2'], 0)) by (compute_only);
+}
+
 /// SU-3, in values.
 pub proof fn lemma_su3_fluid_ounces_by_example()
     ensures
