@@ -4,8 +4,10 @@
 //! The pinned log event names (testing-and-automation.md, layer 7; D22):
 //! the declared list against a checked-in file, the form of every name and
 //! field, and a walk over kyubi's sources that every tracing event takes
-//! its name from a `log_events` module.
+//! its name from a `log_events` module and has the level and the fields it
+//! declares there.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use kyubi_matrix::log_events::{ACCOUNT_SPAN, EVENTS};
@@ -45,7 +47,7 @@ fn declared_events_match_the_pinned_list() {
 /// every field type is a JSON type.
 #[test]
 fn names_and_fields_have_the_required_form() {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for event in EVENTS {
         assert!(seen.insert(event.name), "{} is declared twice", event.name);
         let parts: Vec<&str> = event.name.split('.').collect();
@@ -58,7 +60,10 @@ fn names_and_fields_have_the_required_form() {
             event.name
         );
         assert!(
-            ["trace", "debug", "info", "warn", "error"].contains(&event.level),
+            event
+                .level
+                .split('|')
+                .all(|level| ["trace", "debug", "info", "warn", "error"].contains(&level)),
             "{} has a level",
             event.name
         );
@@ -87,11 +92,82 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// `text` from its first character to the bracket that closes the one before
+/// it: what a macro was called with. Brackets inside a string
+/// are paired in kyubi's calls, so strings are not told apart.
+fn arguments(text: &str) -> &str {
+    let mut depth = 1_usize;
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return text.get(..at).unwrap_or_default();
+        }
+    }
+    text
+}
+
+/// The arguments one by one, without what stands around them.
+fn split(arguments: &str) -> Vec<&str> {
+    let (mut depth, mut from, mut out) = (0_usize, 0, Vec::new());
+    for (at, c) in arguments.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(arguments.get(from..at).unwrap_or_default().trim());
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(arguments.get(from..).unwrap_or_default().trim());
+    out.retain(|argument| !argument.is_empty());
+    out
+}
+
+/// The events by the names of their constants, read from the two
+/// `log_events` modules.
+fn by_constant() -> BTreeMap<String, (&'static str, Vec<&'static str>)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let declared: Vec<(&str, &str, Vec<&str>)> = EVENTS
+        .iter()
+        .map(|e| (e.name, e.level, e.fields.iter().map(|(n, _)| *n).collect()))
+        .chain(
+            kyubi_net::log_events::EVENTS
+                .iter()
+                .map(|e| (e.name, e.level, e.fields.iter().map(|(n, _)| *n).collect())),
+        )
+        .collect();
+    let mut found = BTreeMap::new();
+    for module in ["kyubi-matrix", "kyubi-net"] {
+        let file = crates.join(module).join("src/log_events.rs");
+        let text = std::fs::read_to_string(file).expect("the module");
+        for constant in text.split("pub const ").skip(1) {
+            let Some((name, rest)) = constant.split_once(": &str") else {
+                continue;
+            };
+            let value = rest.split('"').nth(1).unwrap_or_default();
+            if let Some((_, level, fields)) = declared.iter().find(|(name, ..)| *name == value) {
+                found.insert(name.to_owned(), (*level, fields.clone()));
+            }
+        }
+    }
+    assert_eq!(found.len(), declared.len(), "every event has its constant");
+    found
+}
+
 /// Every tracing event in kyubi's own crates names itself with a
-/// constant from a `log_events` module: no string literal, no `format!`,
-/// no missing `name:`. Test and dependency code is not walked.
+/// constant from a `log_events` module (no string literal, no `format!`,
+/// no missing `name:`), at a level that constant's event declares and with
+/// the fields it declares, no more and no fewer (D770). An event with two
+/// levels goes through `log_events::ended!` with both, or names one of them
+/// where it stands. Test and dependency code is not walked.
 #[test]
-fn every_event_call_site_uses_a_declared_name() {
+fn every_event_call_site_is_as_declared() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
     for entry in std::fs::read_dir(&crates)
@@ -105,33 +181,70 @@ fn every_event_call_site_uses_a_declared_name() {
         }
     }
     assert!(!files.is_empty(), "the walk found sources");
+    let events = by_constant();
     let macros = [
-        "tracing::trace!(",
-        "tracing::debug!(",
-        "tracing::info!(",
-        "tracing::warn!(",
-        "tracing::error!(",
-        "tracing::event!(",
+        ("tracing::trace!(", "trace"),
+        ("tracing::debug!(", "debug"),
+        ("tracing::info!(", "info"),
+        ("tracing::warn!(", "warn"),
+        ("tracing::error!(", "error"),
+        ("tracing::event!(", ""),
+        ("log_events::ended!(", ""),
     ];
-    let mut checked = 0;
+    let mut used = BTreeSet::new();
+    let mut wrong = Vec::new();
     for file in files {
+        // The module that defines `ended!` shows a call of it.
+        if file.ends_with("log_events.rs") {
+            continue;
+        }
         let text = std::fs::read_to_string(&file).expect("a source file");
         // Tests may emit events of their own; they sit after `mod tests`.
         let text = text.split("mod tests {").next().unwrap_or_default();
-        for mac in macros {
+        for (mac, level) in macros {
             for (at, _) in text.match_indices(mac) {
-                let call = text.get(at..).unwrap_or_default();
-                let head: String = call.chars().take(160).collect();
-                let compact: String = head.split_whitespace().collect();
-                let wanted = format!("{mac}name:log_events::");
-                assert!(
-                    compact.starts_with(&wanted),
-                    "{}: a tracing event without a declared name",
-                    file.display()
-                );
-                checked += 1;
+                let line = text.get(..at).unwrap_or_default().lines().count();
+                let place = format!("{}:{line}", file.display());
+                let mut given =
+                    split(arguments(text.get(at + mac.len()..).unwrap_or_default())).into_iter();
+                let levels: String = if mac.ends_with("ended!(") {
+                    let _went_well = given.next();
+                    given.next().unwrap_or_default().split(' ').collect()
+                } else {
+                    level.to_owned()
+                };
+                let constant = given
+                    .next()
+                    .and_then(|name| name.strip_prefix("name:"))
+                    .and_then(|name| name.trim().strip_prefix("log_events::"));
+                let Some((constant, (declared, fields))) =
+                    constant.and_then(|constant| events.get_key_value(constant))
+                else {
+                    wrong.push(format!("{place}: a tracing event without a declared name"));
+                    continue;
+                };
+                used.insert(constant.clone());
+                if levels != *declared && !declared.split('|').any(|one| one == levels) {
+                    wrong.push(format!("{place}: {constant} is {declared}, not {levels}"));
+                }
+                let mut emitted: Vec<&str> = given
+                    // A static message is no field.
+                    .filter(|field| !field.starts_with('"'))
+                    .map(|field| field.split('=').next().unwrap_or_default().trim())
+                    .map(|field| field.trim_start_matches(['%', '?']))
+                    .collect();
+                let mut fields = fields.clone();
+                emitted.sort_unstable();
+                fields.sort_unstable();
+                if emitted != fields {
+                    wrong.push(format!(
+                        "{place}: {constant} has the fields {fields:?}, not {emitted:?}"
+                    ));
+                }
             }
         }
     }
-    assert!(checked > 0, "the walk found kyubi's own events");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let unused: Vec<&String> = events.keys().filter(|name| !used.contains(*name)).collect();
+    assert!(unused.is_empty(), "declared and never emitted: {unused:?}");
 }

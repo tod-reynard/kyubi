@@ -698,6 +698,11 @@ constant before its outline is trusted.
   that is a path into that crate's `log_events` module. A string
   literal, a `format!` or a missing `name:` fails, and so does a field
   set at the call site that the declaration does not list.
+  *Built 2026-12-23* for levels and fields too
+  ([D770](architecture.md#decision-records)), over the source's text
+  rather than with `syn`: `every_event_call_site_is_as_declared` in
+  `crates/kyubi-matrix/tests/log_events.rs`. A declared event that
+  nothing emits fails as well.
 - **Declared fields match emitted fields.** The integration tests run
   with a capturing layer (`tracing::subscriber::with_default` on a
   current-thread runtime, as the rust skill's

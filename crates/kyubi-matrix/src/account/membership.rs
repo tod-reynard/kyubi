@@ -778,13 +778,14 @@ pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
         _ => Confirmed::No,
     };
     let outcome = change(client, keys, room, ask, confirmed, reason.as_ref()).await;
-    tracing::info!(
+    log_events::ended!(
+        outcome.is_ok(), info | warn,
         name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
         ask = ask.name(),
         outcome = match &outcome {
             Ok(change) => change.name(),
             Err(error) => error.name(),
-        },
+        }
     );
     let _gone = done.send(outcome);
 }

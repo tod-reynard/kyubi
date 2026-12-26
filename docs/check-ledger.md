@@ -7118,3 +7118,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `an_unused_account_pauses_by_itself` missed the last second, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests with 50 rounds each, in the landing
+  of 1a3ded14, on Windows.
+- **Change under test**: four features, none of which touches pausing.
+- **What failed**: "nobody asks what waits", in the round with seed 28.
+- **Cause**: an unused account pauses after its limit and a random time
+  of up to a quarter of it on top (CW-6), here at most two minutes. The
+  test let those two minutes pass a second at a time and looked before
+  each second, so not after the last one. The random time is the
+  operating system's and not the seed's, so the seed does not repeat it.
+  One round in 120 falls into that second, which stops about every
+  second landing: each runs 100 rounds.
+- **Bug**: none.
+- **Follow-up**: the test looks after the last second too. 1,200 rounds
+  pass, where three tries before had failed within 200.
+- **Model**: Claude Opus 5.6 in Claude Code.
