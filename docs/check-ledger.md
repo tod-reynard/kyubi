@@ -7649,8 +7649,8 @@ Backfilled on 2026-12-19 (issue 2).
   (D243, D244).
 - **What failed**: `needless_pass_by_value` in `kyubi-settings`'
   `write.rs`.
-- **Cause**: a function was split in two while the merge was settled, and
-  only the tests were run on it before the push.
+- **Cause**: a function was split in two while the merge was settled,
+  and only the tests were run on it before the push.
 - **Bug**: none.
 - **Follow-up**: the argument is a reference.
 - **Model**: `claude-opus-5-6`, in Claude Code.
