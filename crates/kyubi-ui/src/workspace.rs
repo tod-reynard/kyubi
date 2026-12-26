@@ -4067,7 +4067,7 @@ impl Render for Workspace {
         let centre_root = zoomed.or_else(|| self.layout.root(Region::Centre));
         let centre = centre_root.map(|root| self.render_node(root, None, win, cx));
         self.time_message(window, cx);
-        Self::rail_root(Self::drag_root(div().id("workspace"), cx), cx)
+        Self::drag_root(div().id("workspace"), cx)
             // The digits of a count, wherever no field takes them (D563).
             .on_key_down(cx.listener(|this, event, window, cx| {
                 if this.count_key_down(event, window, cx) {

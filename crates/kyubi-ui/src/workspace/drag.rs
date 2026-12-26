@@ -197,6 +197,7 @@ impl Workspace {
     /// The handlers of the whole window: what is being dragged, and letting
     /// go of it.
     pub(super) fn drag_root(root: Stateful<Div>, cx: &Context<'_, Self>) -> Stateful<Div> {
+        let root = Self::rail_root(root, cx);
         root.on_drag_move(cx.listener(|this, event: &DragMoveEvent<Dragging>, _, cx| {
             let dragging = event.drag(cx);
             if this.drag.what != Some(dragging.what) {
