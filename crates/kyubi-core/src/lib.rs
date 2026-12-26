@@ -121,6 +121,8 @@
 //! which message it opens and how long that one is looked for, where the line
 //! over the new ones stands, when its panel may count as showing the newest,
 //! and what the buttons over the messages show and lead to ([`reading`]). For
+//! the commands bots describe in a room: which are offered, which one a name
+//! means, and which parameter each word behind it is for ([`bot_command`]). For
 //! the feature modules' switches: whether a module without one or with one
 //! runs, whether what it shows in a room is offered there, and that an event of
 //! a module that is not active leaves a trace ([`switch`]). For the privacy
@@ -199,6 +201,8 @@ pub mod announce;
 pub mod appearance;
 
 pub mod attachment;
+
+pub mod bot_command;
 
 pub mod broadcast;
 
