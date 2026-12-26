@@ -694,7 +694,8 @@ fn answered(now: ActQuestion, asked: Asked) -> (is_answered: bool)
 /// - MO-1: outside the room nothing is done, and to oneself nothing but
 ///   setting one's level.
 /// - MO-2: nothing is done to a creator, but that one who is not in the room
-///   can be invited.
+///   can be invited. An invitation is never refused with `Creator`: for one
+///   who is in the room the reason is MO-3's.
 /// - MO-3: an act with nothing to do is refused, with the reason.
 /// - MO-4: the account's power reaches the level the room asks for, for
 ///   lifting a ban both a ban's and a removal's.

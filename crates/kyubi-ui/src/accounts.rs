@@ -177,6 +177,16 @@ pub struct React {
     pub key: String,
 }
 
+/// React to the selected row with the `nth` of your quick reactions, the
+/// setting `timeline.quick_reactions`, or take that reaction back. A row
+/// decrypted with another account's keys asks first.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct QuickReact {
+    /// Its place in the list, from 1.
+    pub nth: usize,
+}
+
 /// Select the root of the thread the row replies in: the given row, or
 /// else the selected one. The root must be loaded.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
@@ -207,37 +217,8 @@ pub struct SelectRow {
 }
 
 fn thumbs_up() -> String {
-    QUICK_REACTIONS[0].reaction.to_owned()
+    "\u{1f44d}".to_owned()
 }
-
-/// A reaction with a key, and in the media viewer a button, of its own.
-pub(crate) struct QuickReaction {
-    /// Its key in the `kyubi` preset.
-    pub(crate) keys: &'static str,
-    /// What it sends.
-    pub(crate) reaction: &'static str,
-    /// Its name.
-    pub(crate) name: &'static str,
-}
-
-/// The quick reactions.
-pub(crate) const QUICK_REACTIONS: [QuickReaction; 3] = [
-    QuickReaction {
-        keys: "l",
-        reaction: "\u{1f44d}",
-        name: "Thumbs up",
-    },
-    QuickReaction {
-        keys: "h",
-        reaction: "\u{2764}\u{fe0f}",
-        name: "Heart",
-    },
-    QuickReaction {
-        keys: "d",
-        reaction: "\u{1f44e}",
-        name: "Thumbs down",
-    },
-];
 
 /// The confirmation before acting on a row the key pool decrypted (D46;
 /// accounts-and-crypto.md, Acting on a pooled message).
@@ -698,6 +679,9 @@ pub struct AccountModel {
     /// The other people typing in each room whose timeline is open (D186),
     /// while the account syncs.
     pub typing: HashMap<RoomKey, Vec<Person>>,
+    /// The reactions it sent most from this computer, the most used first
+    /// (D516).
+    pub most_used: Vec<Arc<str>>,
     /// What the account may redact in each room whose timeline is open
     /// (D250), as the actor last said it.
     pub redact_rights: HashMap<RoomKey, RedactRights>,
@@ -850,6 +834,7 @@ impl AccountModel {
             AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
             AccountEvent::AccountMuted(muted) => self.muted_by_level = muted,
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
+            AccountEvent::ReactionUses(uses) => self.most_used = uses,
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the
                 // actor's list; which tab it belongs to is noted beside it.

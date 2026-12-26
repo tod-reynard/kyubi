@@ -839,6 +839,20 @@ impl FeatureState {
             .and_then(|values| values.get(key))
     }
 
+    /// Whether the actor that answers for `room` has not resolved `key` there,
+    /// or in a thread of it: not yet, or not at all.
+    pub fn lacks_room_value(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        key: &str,
+    ) -> bool {
+        let gate = self.accounts.get(index);
+        gate.is_some_and(|gate| gate.watched.contains(&room))
+            && self.room_value(index, room, target, key).is_none()
+    }
+
     /// Whether [`Self::composer_markdown`] says what `room` of account
     /// `index` has: its settings have been read, or nothing reads them,
     /// since the room is not watched.
@@ -859,6 +873,13 @@ impl FeatureState {
             Some(room) => gate.room.get(&room).map_or(&[], Vec::as_slice),
             None => &gate.account,
         }
+    }
+
+    /// Has account `index` keep what its actor says of `room`, as opening
+    /// its timeline does where there are modules.
+    #[cfg(test)]
+    pub(crate) fn watch(&mut self, index: usize, room: RoomKey) {
+        self.gate(index).watched.insert(room);
     }
 
     /// Sets account `index`'s resolutions for `room`, as the gate would
@@ -1074,6 +1095,10 @@ impl FeatureState {
 
 /// The room-scope setting that says how an unsupported event looks.
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
+/// The one that lists the user's quick reactions (D515).
+pub(crate) const QUICK_REACTIONS: &str = "timeline.quick_reactions";
+/// And how many of the most used stand behind them.
+pub(crate) const MOST_USED: &str = "timeline.most_used_reactions";
 
 /// The room-scope settings a room watch asks its actor to resolve: every
 /// module's flag, and the settings the workspace reads itself.
@@ -1083,6 +1108,7 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .iter()
         .filter_map(|m| m.flag_key.clone())
         .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
+        .chain([QUICK_REACTIONS, MOST_USED].map(str::to_owned))
         .collect()
 }
 

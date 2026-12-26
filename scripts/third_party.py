@@ -5,7 +5,7 @@
     uv run --no-project python scripts/third_party.py linux|windows OUT
 
 The licences ask that their text and copyright lines travel with a copy of
-the program. OUT gets, for the programs kyubi and kyubi-tor on that system:
+the program. OUT gets, for the programs in PROGRAMS on that system:
 each crate linked in with its licence expression, the licence and notice
 files the crate ships, each text once, and the fonts and icons that
 REUSE.toml says are not kyubi's own, with their licences from LICENSES/.
@@ -26,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {"linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-msvc"}
-PROGRAMS = (("kyubi", ROOT), ("kyubi-tor", ROOT / "tor"))
+PROGRAMS = (("kyubi", ROOT), ("kyubi-decoder", ROOT), ("kyubi-tor", ROOT / "tor"))
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicen[cs]e|patents)", re.I)
 RULE = "=" * 72
 
@@ -58,7 +58,7 @@ def cargo(where: Path, *args: str) -> str:
 
 
 def linked(system: str) -> list[dict[str, str]]:
-    """The crates linked into either program, kyubi's own left out."""
+    """The crates linked into any program, kyubi's own left out."""
     found: dict[tuple[str, str], dict[str, str]] = {}
     for program, where in PROGRAMS:
         meta = json.loads(
