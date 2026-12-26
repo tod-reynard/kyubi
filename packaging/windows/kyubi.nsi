@@ -99,6 +99,33 @@ VIAddVersionKey "LegalCopyright" "The Kyubi contributors, GPL-3.0-or-later"
   ${EndIf}
 !macroend
 
+; A key that says what opens a kind of link, where that is the program
+; removed here. Kyubi writes them itself, where its settings say so (D712,
+; crates/kyubi/src/links/windows.rs); another program's stay.
+!macro DeleteLinkClass CLASS
+  ReadRegStr $R0 HKCU "Software\Classes\${CLASS}\shell\open\command" ""
+  StrCpy $R1 '"$INSTDIR\kyubi.exe" '
+  StrLen $R2 $R1
+  StrCpy $R0 $R0 $R2
+  ${If} $R0 == $R1
+    DeleteRegKey HKCU "Software\Classes\${CLASS}"
+    StrCpy $R3 1
+  ${EndIf}
+!macroend
+
+!macro DeleteLinkTypes
+  !insertmacro DeleteLinkClass "matrix"
+  !insertmacro DeleteLinkClass "kyubi"
+  StrCpy $R3 0
+  !insertmacro DeleteLinkClass "Kyubi.Link"
+  ; These two lead to Kyubi.Link and hold no path of their own.
+  ${If} $R3 == 1
+    DeleteRegValue HKCU "Software\RegisteredApplications" "Kyubi"
+    DeleteRegKey HKCU "Software\Kyubi\Capabilities"
+    DeleteRegKey /ifempty HKCU "Software\Kyubi"
+  ${EndIf}
+!macroend
+
 ; Windows refuses to write a program that runs. A virus scanner may hold a
 ; file for a moment, so a silent run tries for five seconds.
 !macro WaitWhileRunning UN
@@ -250,4 +277,5 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Kyubi.lnk"
   DeleteRegKey HKCU "${APP_ID_KEY}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  !insertmacro DeleteLinkTypes
 SectionEnd

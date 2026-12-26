@@ -395,6 +395,10 @@ const WRITES: &[&str] = &[
 /// kyubi writes, where a reviewer sees it.
 const WRITERS: &[(&str, &str)] = &[
     (
+        "crates/kyubi/src/links/linux.rs",
+        "the desktop's entry for links and the user's list, without a link in them",
+    ),
+    (
         "crates/kyubi-automation/src/lib.rs",
         "a development build's automation socket and the file that names it",
     ),

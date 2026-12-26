@@ -8641,3 +8641,56 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, Windows code of links laid over others' newer code, slip
+
+- **Check**: `cargo clippy` for Windows, on CI by hand (`on-ci.yml`),
+  twice, before the landing was asked for.
+- **Change under test**: the registration for links (D712), laid over
+  the theme system (D1001) and the decoding process (D850).
+- **What failed**: `kyubi-platform` did not compile. First a whole older
+  copy of `windows.rs` had taken the place of the merged one, so that
+  what others had added there was gone; then the names of two imported
+  modules stood in one list.
+- **Cause**: a script settled the clashing imports, first by a file kept
+  from an earlier base. The checks in the cloud container never compile
+  that file.
+- **Bug**: none, since it was not landed.
+- **Follow-up**: the file is merged three ways, and a clash anywhere but
+  in the imports stops the script.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `space` for the answer to a link from outside, slip
+
+- **Check**: `kyubi-ui`'s
+  `keymap::tests::no_key_waits_for_a_longer_one`,
+  `the_kyubi_preset_has_the_chords_of_d119` and
+  `the_standard_preset_has_no_bare_key_or_space_binding`, in the cloud
+  container.
+- **Change under test**: the question about a link from outside (D711).
+- **What failed**: `space` pressed the chosen button. It begins the
+  chords of the workspace too, and the standard shortcuts bind no key
+  that types a character.
+- **Cause**: the key was given as buttons elsewhere have it, without a
+  look at the keymap's rules.
+- **Bug**: none.
+- **Follow-up**: `enter` alone presses the chosen button.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, links from outside, two lists and a link in a comment, slip
+
+- **Check**: `kyubi-e2e`'s `every_place_that_writes_a_file_is_listed`
+  and `rustdoc` in the `clippy` job, on CI's `check.yml`;
+  `kyubi-settings`' `documented_scopes_and_merge_kinds`, in the cloud
+  container.
+- **Change under test**: the registration for links (D712).
+- **What failed**: `kyubi`'s `links/linux.rs` writes two files of the
+  desktop's and was not on the list of places that write one. A comment
+  there linked `write`, which is a macro too. The two settings were not
+  on the list of those that only the application has.
+- **Cause**: both checks were left out in the cloud container, where
+  only the crates that changed were tested.
+- **Bug**: none.
+- **Follow-up**: both lists have them; the first says what the files
+  hold.
+- **Model**: Claude Opus 5.6 in Claude Code.

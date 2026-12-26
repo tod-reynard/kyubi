@@ -223,6 +223,7 @@ mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
 mod open_by_mouse_tests;
+mod outside;
 mod page_turns;
 #[cfg(test)]
 mod palette_tests;
@@ -402,6 +403,7 @@ pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
+pub(crate) use link_opener::UNKNOWN_LINK;
 pub use link_opener::actions as link_actions;
 pub use log_view::actions as log_actions;
 pub use manage::actions as manage_actions;

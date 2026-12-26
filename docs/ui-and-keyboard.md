@@ -3440,9 +3440,9 @@ in a message does, which shows the setting and changes nothing. A key or
 a click that was meant for something else does not change it either: the
 first key only says that a link opened the setting, and acts when it is
 pressed again a second later. The link does nothing while a question
-waits in the panel whose place the settings would take. The operating
-system's hand-over of a URI is not built ([TODO.md](../TODO.md), Matrix
-links in the shell).
+waits in the panel whose place the settings would take. A link that the
+operating system hands over asks first
+([Links from outside](#links-from-outside)).
 
 *Built (2026-12-22):* the paging keys and `g u`, on the readings that
 [Q272](open-questions.md#for-the-user) and
@@ -6121,6 +6121,63 @@ click on it in the message does: a link to a person opens their profile
   as the tooltip.
 - The card is `kyubi.panel.timeline.<p>.links`, in a thread panel
   `kyubi.panel.thread.<p>.links`, a `Group`, with a `List`.
+
+### Links from outside
+
+*Built (2026-12-26, [D711, D712](architecture.md#decision-records)).*
+Where the user turns on `system_links.matrix` or `system_links.kyubi`,
+the system starts Kyubi for such a link on a web page, in a mail or in
+another program. A Kyubi that runs already gets it from the one that was
+started. No such link opens anything by itself. A card over the window
+asks:
+
+- **A Matrix link** is shown whole, with what it leads to in words, and
+  a button for each account of the profile in the window, since the link
+  does not say who should open it. The chosen account does what a click
+  on the link in one of its rooms does, and the other accounts hear
+  nothing of it. A room it has not joined is asked about again, in the
+  same card.
+- **A link to a setting** is shown with the setting's title, and one
+  button that shows the setting. It changes nothing.
+- **In a low window** the accounts' buttons scroll and the link keeps
+  three lines, so that it can be read and the button that opens nothing
+  is always seen.
+- **No button is chosen** when the card comes up, so `enter` alone opens
+  nothing. A key or a click within a second of the card, or of a change
+  of what it asks, does nothing but start that second again, and the
+  card says so.
+- **Where the window was active** when the link came, the keys stay
+  where they are, so that somebody who writes does not answer.
+  `space o u` or `secondary-shift-g` goes to the card. Where another
+  program had the keys, the card has them. Both give them back
+  afterwards.
+- **A newer link** takes the place of one that waits. While the
+  passphrase is asked for, the newest one waits behind it and nothing of
+  it is drawn.
+- **A link that this version does not know** opens no card. The status
+  line says that a newer Kyubi may know it.
+
+| Action | Key | What it does |
+|---|---|---|
+| `link_question::GoTo` | `secondary-shift-g`, `space o u`; a click on the card | gives the card the keys |
+| `link_question::Next` / `link_question::Prev` | `tab`, `down`, `j` / `shift-tab`, `up`, `k` | chooses the next or previous button |
+| `link_question::Confirm` | `enter`; a click on a button | does what the chosen button says |
+| `link_question::Dismiss` | `escape`; the last button | opens nothing |
+| `link_question::ScrollDown` / `link_question::ScrollUp` | `pagedown` / `pageup`; the wheel | scrolls a long link |
+| `link::FromOutside {uri}` | none; for `kyubi-ctl do` and a keymap | asks about a link as if another program had given it |
+
+`GoTo` and `Dismiss` are in the palette while a question waits. The card
+is `kyubi.link_question`, an `AlertDialog`, and its buttons are
+`kyubi.link_question.answer.<n>`. The link stands in the card's text
+alone: the labels, the snapshot (`link_question`, with what the question
+is about, how many buttons it has and which is chosen), the status line
+and the log do not have it. A screen reader is told what the link leads
+to, and that is all: the address itself is not read out.
+
+The two settings are off by default. Where one is on and the system does
+not open its links with Kyubi, the settings editor says why under it:
+that another program does and how to choose Kyubi, or what kept Kyubi
+from being registered ([configuration.md](configuration.md)).
 
 ### Reactions of one meaning
 

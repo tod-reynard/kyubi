@@ -1345,6 +1345,30 @@ pub struct Application {
     pub start_profile: StartProfile,
 }
 
+/// # Links from other programs
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "system_links", order = 310)]
+pub struct SystemLinks {
+    /// # Open Matrix links with Kyubi
+    /// Have the system open `matrix:` links with Kyubi, those on web pages and
+    /// in mails for example. Kyubi asks before it opens one, and as which
+    /// account. Web addresses, matrix.to among them, still open in your
+    /// browser. Where another program opens Matrix links, it keeps them. Every
+    /// program of yours can see that this is on, and some browsers let web
+    /// pages find out which kinds of links a computer opens.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["default", "scheme", "handler", "protocol", "browser", "uri", "url", "register", "operating system"])]
+    pub matrix: bool,
+    /// # Open links to Kyubi's settings from other programs
+    /// Have the system open `kyubi:` links with Kyubi, which show one of its
+    /// settings. Kyubi asks before it shows it, and the link changes
+    /// nothing. In Kyubi's own messages they work without this. Every
+    /// program of yours can see that this is on, and some browsers let web
+    /// pages find out which kinds of links a computer opens, which would
+    /// tell them that you use Kyubi.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["default", "scheme", "handler", "protocol", "browser", "uri", "url", "register", "operating system"])]
+    pub kyubi: bool,
+}
+
 /// What a profile is called: up to 64 characters of any text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]

@@ -14341,9 +14341,16 @@ hand over anything at any time.
 - **To the Kyubi that runs.** Where another Kyubi holds the data
   directory (D790), the second start gives it the link and ends, at once
   and without the wait of D790. It creates and opens nothing. Where none
-  runs, Kyubi starts as it always does and has the link as its first.
-  Only the platform's own data directory takes part: a link names no
-  other, and an automation session takes none this way.
+  runs, it starts one, `kyubi --open-given-link`, writes the link to
+  that one's standard input and ends: a process's arguments can be read
+  for as long as it lives, and Kyubi lives for days. The started one
+  asks for the directory as any start does, with the link as its first,
+  and gives the link away itself where another start was quicker. A
+  directory that another Kyubi has just given up it takes only after a
+  second, since a Kyubi that starts itself again (D634) must come first;
+  one that does so in the very moment of the click can still lose its
+  place. Only the platform's own data directory takes part: a link names
+  no other, and an automation session takes none this way.
 
 - **The way in** takes one link and nothing else: no command, setting,
   file name or account. On Linux and macOS it is a socket in a folder
@@ -14428,9 +14435,11 @@ which a program of the user could use as well, and Windows has neither.
 - **Kyubi writes the entries itself, packages write none**, so that the
   settings are the whole truth. At the start, and when a setting
   changes, what the system has is compared with the settings and only
-  what differs is written. An entry whose path is no longer this
-  program's is written anew. Only a Kyubi on the platform's own data
-  directory does so, and never an automation session.
+  what differs is written. A class on Windows that lacks its mark as a
+  scheme, as after a pass that was cut short, differs too. An entry
+  whose path is no longer this program's is written anew. Only a Kyubi
+  on the platform's own data directory does so, and never an automation
+  session.
 
 - **It never takes a scheme from another program.** An entry counts as
   Kyubi's where it is `Classes\Kyubi.Link`, `Kyubi\Capabilities`, the
@@ -14442,7 +14451,9 @@ which a program of the user could use as well, and Windows has neither.
   command that `Kyubi.Link` had counts only where it reads as one of
   Kyubi's: a path, `--open-link` and the link. Where another one opens
   `matrix:` links on Windows, Kyubi only adds itself to the programs the
-  system lets the user choose from. On Linux it then adds itself to
+  system lets the user choose from. The same holds where Windows does
+  not say which program that is, or where the user chose one that has no
+  command, such as one from its store. On Linux it then adds itself to
   nothing (**proposed**): the user's list goes before the programs that
   say in their own files what they open, so Kyubi would become the one
   that opens the links merely by standing in it. The settings say so in
@@ -14472,8 +14483,11 @@ which a program of the user could use as well, and Windows has neither.
   it. The rest of it stays byte for byte. One that is a link to another
   file, as some systems make it, is left alone and the settings say that
   the system decides. The same holds for a `kyubi-links.desktop` that is
-  a link. In an AppImage the command is the AppImage's own path. No
-  other program is run.
+  a link. Where Kyubi itself is removed (`setup --remove`), its desktop
+  file goes and its name stays in `mimeapps.list`, where that
+  specification has a name without a file passed over: a script is no
+  place to change a list of the user's. In an AppImage the command is
+  the AppImage's own path. No other program is run.
 
 - **macOS** reads the schemes from the application bundle, which does
   not exist yet, so the settings say that it is not available there.

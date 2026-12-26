@@ -663,6 +663,20 @@ pub const LOG_FILE_FAILED: &str = "log_file.failed";
 /// `put_back` or `deleted` for the old key file, `forgotten` for the
 /// keyring's copies, or `failed`. `kyubi` emits it.
 pub const KEYS_LEFTOVER: &str = "keys.leftover";
+/// Later starts cannot give this kyubi a link from outside (D711): `os_error`
+/// is the system's error code, or 0. `kyubi` emits it.
+pub const LINKS_WAY_IN_FAILED: &str = "links.way_in_failed";
+/// The system's entries of what opens a link were made to agree with the
+/// settings (D712), or could not be: what became of `matrix:` links and of
+/// `kyubi:` links. `kyubi` emits it.
+pub const LINKS_REGISTERED: &str = "links.registered";
+/// A link from outside kyubi arrived (D711): `outcome` is `asks`, `waits`
+/// until kyubi is unlocked, or `unknown` or `dropped` for one this version
+/// does not know. Nothing of the link is told.
+pub const LINK_ARRIVED: &str = "links.arrived";
+/// The question about a link from outside is over: `outcome` is `opened` or
+/// `dismissed`.
+pub const LINK_ANSWERED: &str = "links.answered";
 /// Whether the system's own `lock` and its `sleep` are reported, so that kyubi
 /// can lock too (D636). `kyubi` emits it.
 pub const SESSION_WATCH: &str = "session.watch";
@@ -1665,6 +1679,26 @@ pub const EVENTS: &[EventDecl] = &[
         name: KEYS_LEFTOVER,
         level: "info|warn",
         fields: &[("step", "string")],
+    },
+    EventDecl {
+        name: LINKS_WAY_IN_FAILED,
+        level: "warn",
+        fields: &[("os_error", "number")],
+    },
+    EventDecl {
+        name: LINKS_REGISTERED,
+        level: "info|warn",
+        fields: &[("ok", "boolean"), ("matrix", "string"), ("kyubi", "string")],
+    },
+    EventDecl {
+        name: LINK_ARRIVED,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: LINK_ANSWERED,
+        level: "info",
+        fields: &[("outcome", "string")],
     },
     EventDecl {
         name: SESSION_WATCH,

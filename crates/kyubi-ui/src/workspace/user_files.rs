@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, Window};
+use kyubi_core::app_link::LinkInput;
 use kyubi_settings::store::FileId;
 use kyubi_settings::write::WriteError;
 
@@ -71,6 +72,16 @@ impl Workspace {
 
     /// `settings_editor::OpenFile`.
     pub(super) fn open_settings_file(&mut self, cx: &mut Context<'_, Self>) {
+        // The key that opened a link to a setting may be on its way (D710).
+        let panel = self.layout.focused_panel().raw();
+        if let Some(editor) = self.editors.get_mut(&panel)
+            && !editor.admits(LinkInput::Click, cx)
+        {
+            editor.say_held_back();
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
         let Some(id) = self.settings_file(cx) else {
             self.refuse(NO_FILE, cx);
             return;

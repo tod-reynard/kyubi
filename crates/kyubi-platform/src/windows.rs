@@ -7,14 +7,20 @@
 use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::io;
+use std::io::{Read as _, Write as _};
 use std::os::windows::ffi::OsStrExt as _;
-use std::os::windows::io::AsRawHandle as _;
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
 use std::path::Path;
 use std::ptr::NonNull;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree, MAX_PATH,
-    SetHandleInformation, WAIT_OBJECT_0,
+    CloseHandle, ERROR_NO_ASSOCIATION, ERROR_PIPE_CONNECTED, HANDLE, HANDLE_FLAG_INHERIT,
+    HANDLE_FLAGS, HLOCAL, LocalFree, MAX_PATH, SetHandleInformation, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
@@ -27,11 +33,12 @@ use windows::Win32::Security::{
     GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
     GetTokenInformation, OBJECT_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
-    SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
-    WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
+    SECURITY_ATTRIBUTES, SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    WELL_KNOWN_SID_TYPE, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
 use windows::Win32::Storage::FileSystem::{
-    GetVolumeInformationByHandleW, GetVolumeInformationW, GetVolumePathNameW,
+    FILE_FLAG_FIRST_PIPE_INSTANCE, GetVolumeInformationByHandleW, GetVolumeInformationW,
+    GetVolumePathNameW, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
 };
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
@@ -41,6 +48,10 @@ use windows::Win32::System::ErrorReporting::{
 };
 use windows::Win32::System::Memory::{
     MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualLock,
+};
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
+    PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, PeekNamedPipe,
 };
 use windows::Win32::System::SystemInformation::{
     ComputerNamePhysicalDnsHostname, GetComputerNameExW,
@@ -56,16 +67,18 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Shell::{
-    ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, AssocQueryStringW,
-    ShellExecuteW,
+    ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_IS_PROTOCOL, ASSOCF_NOTRUNCATE, ASSOCSTR, ASSOCSTR_APPID,
+    ASSOCSTR_COMMAND, ASSOCSTR_EXECUTABLE, AssocQueryStringW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
+    SHChangeNotify, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, SPI_GETHIGHCONTRAST, SW_SHOWNORMAL,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    AllowSetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+    SPI_GETHIGHCONTRAST, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
-use crate::{AceFact, AceKind, AclFacts, FolderFacts, Opened, Owner, Rights, Trustee};
+use crate::handover::{AFTER_ERROR, MeetingPlace, PATIENCE, TAKEN, not_taken};
+use crate::{AceFact, AceKind, AclFacts, FolderFacts, LinkOpener, Opened, Owner, Rights, Trustee};
 
 /// `ACCESS_ALLOWED_ACE_TYPE` and `ACCESS_DENIED_ACE_TYPE` (winnt.h).
 const ACCESS_ALLOWED: u8 = 0;
@@ -1180,6 +1193,16 @@ mod tests {
     use super::{ACCESS_ALLOWED, OwnedSid, read_aces, well_known_sid};
     use crate::{AceFact, AceKind, Trustee};
 
+    /// Whether nothing opens a scheme is told from what the system does not
+    /// say, since only then does kyubi write a class of its own.
+    #[test]
+    fn a_scheme_of_nobody_is_known_as_such() {
+        use crate::LinkOpener;
+        let nobody = super::link_opener("kyubi-test-of-nobody");
+        assert_eq!(nobody, LinkOpener::Nobody);
+        assert_ne!(super::link_opener("https"), LinkOpener::Nobody);
+    }
+
     /// A caller can tell a missing file from a refusal.
     #[test]
     fn an_error_keeps_its_kind() {
@@ -1270,4 +1293,315 @@ mod tests {
     fn an_entry_past_the_end_of_its_acl_is_refused() {
         assert_refused(read(&one_entry_acl(200, &SYSTEM_SID), &[]));
     }
+}
+
+// --- What a second start gives (handover.rs, D711) ---------------------------
+
+/// How long the taking end waits before it looks at the pipe again.
+const LOOK_AGAIN: Duration = Duration::from_millis(5);
+
+/// The pipe of `place`, on this computer.
+fn pipe_name(place: &MeetingPlace) -> OsString {
+    format!(r"\\.\pipe\kyubi-{}", place.name).into()
+}
+
+/// How long a name is tried that something still has, such as a kyubi that
+/// crashed and whose end the system has not finished.
+const NAME_FREE: Duration = Duration::from_millis(500);
+
+/// Ends the taking: afterwards the thread and its pipe are gone, and the name
+/// is free for the next kyubi.
+#[derive(Debug)]
+pub(crate) struct TakingEnd {
+    over: Arc<AtomicBool>,
+    name: OsString,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for TakingEnd {
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::Release);
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        // It waits in the system for a start to connect, so one does. With a
+        // start at the pipe it looks up by itself.
+        let end = Instant::now() + PATIENCE;
+        while !thread.is_finished() {
+            if Instant::now() >= end {
+                return;
+            }
+            let _woken = File::options().read(true).write(true).open(&self.name);
+            std::thread::park_timeout(LOOK_AGAIN);
+        }
+        let _ended = thread.join();
+    }
+}
+
+/// Makes the pipe, which is the user's, admits the user alone and refuses
+/// other computers. It has one end for others, and there is none by its name
+/// before it: with one there, another program has taken the name.
+#[expect(unsafe_code, reason = "Win32 named pipe (D35, D711)")]
+fn make_pipe(place: &MeetingPlace, most: usize) -> io::Result<File> {
+    let user = current_user_text()?;
+    let sd = SecurityDescriptor::from_sddl(&format!("O:{user}D:P(A;;GA;;;{user})"))?;
+    let rights = SECURITY_ATTRIBUTES {
+        nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).map_err(io::Error::other)?,
+        lpSecurityDescriptor: sd.0.0,
+        bInheritHandle: false.into(),
+    };
+    let name = wide(&pipe_name(place));
+    let room = u32::try_from(most).map_err(io::Error::other)?;
+    // SAFETY: `name` is NUL-terminated, and it, `rights` and the descriptor in
+    // it outlive the call, which copies them.
+    let pipe = unsafe {
+        CreateNamedPipeW(
+            PCWSTR(name.as_ptr()),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            16,
+            room,
+            0,
+            Some(&raw const rights),
+        )
+    };
+    if pipe.is_invalid() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the handle was made above, is owned by nothing else, and is
+    // closed by the file.
+    Ok(unsafe { File::from_raw_handle(pipe.0) })
+}
+
+/// Waits for the next start to connect.
+#[expect(unsafe_code, reason = "Win32 named pipe (D35, D711)")]
+fn next_start(pipe: &File) -> io::Result<()> {
+    // SAFETY: the handle is open for the call, and there is no OVERLAPPED,
+    // since the pipe was made without FILE_FLAG_OVERLAPPED.
+    match unsafe { ConnectNamedPipe(HANDLE(pipe.as_raw_handle()), None) } {
+        Ok(()) => Ok(()),
+        // It came between the last call and this one.
+        Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(()),
+        Err(e) => Err(win_err(&e)),
+    }
+}
+
+/// Lets go of the start that is connected, so that the next one can come.
+#[expect(unsafe_code, reason = "Win32 named pipe (D35, D711)")]
+fn let_go(pipe: &File) {
+    // SAFETY: the handle is open for the call.
+    let _gone = unsafe { DisconnectNamedPipe(HANDLE(pipe.as_raw_handle())) };
+}
+
+/// How many bytes wait in `pipe`; an error once the other end has gone.
+#[expect(unsafe_code, reason = "Win32 named pipe (D35, D711)")]
+fn waiting(pipe: &File) -> io::Result<u32> {
+    let mut bytes = 0u32;
+    // SAFETY: the handle is open for the call, no buffer is given, and
+    // `bytes` is a valid out-pointer.
+    unsafe {
+        PeekNamedPipe(
+            HANDLE(pipe.as_raw_handle()),
+            None,
+            0,
+            None,
+            Some(&raw mut bytes),
+            None,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    Ok(bytes)
+}
+
+pub(crate) fn take_handed(
+    place: &MeetingPlace,
+    most: usize,
+    mut take: impl FnMut(&[u8]) -> bool + Send + 'static,
+) -> io::Result<TakingEnd> {
+    let tried = Instant::now();
+    let pipe = loop {
+        match make_pipe(place, most) {
+            Err(_) if tried.elapsed() < NAME_FREE => std::thread::park_timeout(AFTER_ERROR),
+            made => break made?,
+        }
+    };
+    let over = Arc::new(AtomicBool::new(false));
+    let told = Arc::clone(&over);
+    let thread = std::thread::Builder::new()
+        .name("links".to_owned())
+        .spawn(move || {
+            while !told.load(Ordering::Acquire) {
+                if next_start(&pipe).is_err() {
+                    std::thread::park_timeout(AFTER_ERROR);
+                }
+                // One that breaks off costs only itself.
+                let _served = serve(&pipe, most, &told, &mut take);
+                let_go(&pipe);
+            }
+        })?;
+    Ok(TakingEnd {
+        over,
+        name: pipe_name(place),
+        thread: Some(thread),
+    })
+}
+
+/// Reads the one message of a connection, and answers it. The rest of what it
+/// sends is never read, and nothing is taken once it is `over`.
+fn serve(
+    mut pipe: &File,
+    most: usize,
+    over: &AtomicBool,
+    take: &mut impl FnMut(&[u8]) -> bool,
+) -> io::Result<()> {
+    let end = Instant::now() + PATIENCE;
+    while waiting(pipe)? == 0 {
+        if Instant::now() >= end || over.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        std::thread::park_timeout(LOOK_AGAIN);
+    }
+    let mut given = vec![0u8; most];
+    // A message longer than `most` is an error, ERROR_MORE_DATA.
+    let read = pipe.read(&mut given)?;
+    if over.load(Ordering::Acquire) || !take(given.get(..read).unwrap_or_default()) {
+        return Ok(());
+    }
+    pipe.write_all(&[TAKEN])?;
+    // Letting go drops what was not read, so the other end goes first.
+    while waiting(pipe).is_ok() && Instant::now() < end {
+        std::thread::park_timeout(LOOK_AGAIN);
+    }
+    Ok(())
+}
+
+/// Whether the pipe is this user's own. Another user's program that took the
+/// name first cannot say so: only who may restore files can give an object an
+/// owner that is not themselves.
+#[expect(unsafe_code, reason = "Win32 security query (D35, D711)")]
+fn is_own(pipe: &File) -> io::Result<bool> {
+    let mut raw = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: the handle is open for the call; the descriptor the call
+    // allocates is freed by SecurityDescriptor's Drop.
+    let status = unsafe {
+        GetSecurityInfo(
+            HANDLE(pipe.as_raw_handle()),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            None,
+            None,
+            None,
+            None,
+            Some(&raw mut raw),
+        )
+    };
+    status.ok().map_err(|e| win_err(&e))?;
+    let sd = SecurityDescriptor(raw);
+    let mut owner = PSID::default();
+    let mut defaulted = windows::core::BOOL::default();
+    // SAFETY: `sd` is a valid descriptor; the out-pointers are valid, and the
+    // SID it returns lives as long as the descriptor.
+    unsafe { GetSecurityDescriptorOwner(sd.0, &raw mut owner, &raw mut defaulted) }
+        .map_err(|e| win_err(&e))?;
+    if owner.is_invalid() {
+        return Ok(false);
+    }
+    let user = current_user_sid()?;
+    // SAFETY: both SIDs are valid and live: one in `sd`, one in `user`.
+    Ok(unsafe { EqualSid(owner, user.psid()) }.is_ok())
+}
+
+/// Gives `process` this one's right to bring a window to the front.
+#[expect(unsafe_code, reason = "Win32 foreground right (D35, D711)")]
+pub(crate) fn let_come_forward(process: u32) {
+    // SAFETY: the call takes one number and no pointer. It is refused where
+    // this process has no such right itself.
+    let _refused = unsafe { AllowSetForegroundWindow(process) };
+}
+
+/// The process that made `pipe`.
+#[expect(unsafe_code, reason = "Win32 named pipe (D35, D711)")]
+fn maker(pipe: &File) -> io::Result<u32> {
+    let mut pid = 0u32;
+    // SAFETY: the handle is open for the call and `pid` a valid out-pointer.
+    unsafe { GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &raw mut pid) }
+        .map_err(|e| win_err(&e))?;
+    Ok(pid)
+}
+
+pub(crate) fn hand_over(place: &MeetingPlace, bytes: &[u8]) -> io::Result<()> {
+    // The other end may learn who writes, and may not act as them.
+    let mut pipe = File::options()
+        .read(true)
+        .write(true)
+        .security_qos_flags(SECURITY_IDENTIFICATION.0)
+        .open(pipe_name(place))?;
+    if !is_own(&pipe)? {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    if let Ok(process) = maker(&pipe) {
+        let_come_forward(process);
+    }
+    // One write is one message.
+    let written = pipe.write(bytes)?;
+    if written != bytes.len() {
+        return Err(not_taken());
+    }
+    let end = Instant::now() + PATIENCE;
+    while waiting(&pipe).map_err(|_gone| not_taken())? == 0 {
+        if Instant::now() >= end {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        std::thread::park_timeout(LOOK_AGAIN);
+    }
+    let mut answer = [0u8; 1];
+    pipe.read_exact(&mut answer)?;
+    if answer == [TAKEN] {
+        Ok(())
+    } else {
+        Err(not_taken())
+    }
+}
+
+// --- Which program opens a link (D712) ---------------------------------------
+
+/// The most characters of a command that are read.
+const COMMAND_ROOM: usize = 4096;
+
+/// What opens links of `scheme` now, as the system finds it.
+#[expect(unsafe_code, reason = "Win32 association query (D35, D712)")]
+pub(crate) fn link_opener(scheme: &str) -> LinkOpener {
+    let scheme = wide(OsStr::new(scheme));
+    let open = wide(OsStr::new("open"));
+    let mut text = vec![0u16; COMMAND_ROOM];
+    let Ok(mut size) = u32::try_from(text.len()) else {
+        return LinkOpener::Unknown;
+    };
+    // SAFETY: both names are NUL-terminated and outlive the call; `text` holds
+    // `size` writable characters, and `size` is a valid out-pointer.
+    let found = unsafe {
+        AssocQueryStringW(
+            ASSOCF_NOTRUNCATE | ASSOCF_IS_PROTOCOL,
+            ASSOCSTR_COMMAND,
+            PCWSTR(scheme.as_ptr()),
+            PCWSTR(open.as_ptr()),
+            Some(PWSTR(text.as_mut_ptr())),
+            &raw mut size,
+        )
+    };
+    if found.is_ok() {
+        LinkOpener::Command(wide_text(&text))
+    } else if found == ERROR_NO_ASSOCIATION.to_hresult() {
+        LinkOpener::Nobody
+    } else {
+        LinkOpener::Unknown
+    }
+}
+
+/// Tells the shell that what opens what has changed, so that it looks again.
+#[expect(unsafe_code, reason = "Win32 shell notice (D35, D712)")]
+pub(crate) fn link_openers_changed() {
+    // SAFETY: this event takes no items, and both pointers are none.
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }

@@ -218,6 +218,19 @@ pub(crate) const ROWS: &[Row] = &[
         "Switch profile",
         "profiles identity connect",
     ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "link_question::GoTo",
+        "Go to the question about a link from outside",
+        "browser matrix kyubi address open",
+    ),
+    one(
+        GO,
+        ANYWHERE,
+        "link_question::Dismiss",
+        "Don\u{2019}t open the link from outside",
+    ),
     each(GO, ANYWHERE, "profile::Switch", switch_profiles),
     one(
         GO,

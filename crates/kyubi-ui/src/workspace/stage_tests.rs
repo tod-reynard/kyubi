@@ -40,6 +40,8 @@ use crate::stage::{ProfileState, Stage};
 
 /// Profiles that never run together (`stage_tests/apart.rs`, D596).
 mod apart;
+/// Links from outside Kyubi (`stage/outside.rs`, D711).
+mod outside;
 
 /// A configuration directory of a test's own, removed when it is dropped,
 /// and where the accounts' settings are kept.

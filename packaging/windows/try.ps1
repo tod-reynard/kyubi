@@ -149,7 +149,34 @@ if (-not $NoWindow) {
     Stop-Kyubi
 }
 
+# What kyubi writes itself where its settings say that it opens links (D712):
+# here all of it but `matrix:`, which another program has.
+function Set-LinkClass($name, $command) {
+    $key = New-Item -Force "HKCU:\Software\Classes\$name\shell\open\command"
+    $key | Set-ItemProperty -Name '(default)' -Value $command
+}
+$starts = "`"$(Join-Path $app 'kyubi.exe')`" --open-link `"%1`""
+$another = '"C:\Another program\kyubi.exe" "%1"'
+Set-LinkClass 'Kyubi.Link' $starts
+Set-LinkClass 'kyubi' $starts
+Set-LinkClass 'matrix' $another
+$capabilities = 'HKCU:\Software\Kyubi\Capabilities'
+New-Item -Force "$capabilities\URLAssociations" |
+    Set-ItemProperty -Name 'kyubi' -Value 'Kyubi.Link'
+$programs = 'HKCU:\Software\RegisteredApplications'
+if (-not (Test-Path $programs)) { New-Item $programs | Out-Null }
+Set-ItemProperty $programs -Name 'Kyubi' -Value 'Software\Kyubi\Capabilities'
+
 Expect ((Invoke-Setup (Join-Path $app 'uninstall.exe') '/S', "_?=$app") -eq 0) 'the removal failed'
+foreach ($name in 'Kyubi.Link', 'kyubi') {
+    Expect (-not (Test-Path "HKCU:\Software\Classes\$name")) "the removal left the link type $name"
+}
+Expect (-not (Test-Path $capabilities)) 'the removal left what kyubi says of its links'
+Expect ('Kyubi' -notin (Get-Item $programs).Property) 'the removal left kyubi among the programs for links'
+$opens = (Get-Item 'HKCU:\Software\Classes\matrix\shell\open\command').GetValue('')
+Expect ($opens -eq $another) 'the removal took the links of another program'
+Remove-Item -Recurse 'HKCU:\Software\Classes\matrix'
+Ok 'the link types that start it are gone, and those of another program stay'
 # In place it cannot delete itself; Windows' own list runs it without `_?=`.
 $left = @(Get-ChildItem $app -ErrorAction SilentlyContinue | Where-Object Name -NE 'uninstall.exe')
 Expect ($left.Count -eq 0) "the removal left $(($left | ForEach-Object Name) -join ', ')"

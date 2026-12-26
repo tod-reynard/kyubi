@@ -82,6 +82,10 @@ zbus.workspace = true
 async-io.workspace = true
 rustix = { workspace = true, features = ["process"] }
 
+# The user's entries for what opens links (D712).
+[target.'cfg(windows)'.dependencies]
+windows-registry.workspace = true
+
 [build-dependencies]
 # Embeds resources/kyubi.ico in the Windows executable (build.rs).
 embed-resource.workspace = true

@@ -4940,6 +4940,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wayland-client",
+ "windows-registry",
  "zbus 5.19.0",
  "zeroize",
 ]

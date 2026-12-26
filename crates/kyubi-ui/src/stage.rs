@@ -34,6 +34,7 @@ use kyubi_core::connect_when::apart::{AskStep, Connections};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::ProfileRef;
 use kyubi_core::lock::LockCause;
+use kyubi_core::outside_link::{Opens, OutsideLink};
 use kyubi_core::profiles::{
     self, Exit, Launch, MoveStep, Phase, ProfileDraw, Profiles, Start, UnloadStep, Wanted,
 };
@@ -48,20 +49,24 @@ use kyubi_settings::store::{AccountInfo, Settings};
 use kyubi_settings::write::{Edit, Target};
 use tokio::sync::oneshot;
 
+use self::outside::Outside;
 use self::switcher::{Asking, Moving, Switcher};
 use crate::accounts::AccountsGlobal;
-use crate::actions::{self, profile};
+use crate::actions::{self, link_question, profile};
 use crate::at_rest::actions as passphrase;
 use crate::at_rest::{Again, IdleWatch};
 use crate::capture;
 use crate::settings::SettingsGlobal;
 use crate::taskbar;
 use crate::theme::{scaled, spaced};
+use crate::workspace::link_actions as link;
 use crate::workspace::{LastShown, Seat, Windows, Workspace};
 
 mod apart;
+mod outside;
 mod switcher;
 pub use apart::Wait;
+pub use outside::take_links;
 pub(crate) use switcher::tag;
 
 /// The setting that says what a profile is called.
@@ -364,6 +369,8 @@ pub struct Stage {
     /// Whether the mouse press under way closed the switcher, so that a
     /// press on the chip that opened it closes it and leaves it closed.
     pressed_shut: bool,
+    /// The question about a link from outside Kyubi (D711).
+    outside: Entity<Outside>,
 }
 
 impl Stage {
@@ -421,8 +428,12 @@ impl Stage {
         .detach();
         let watching = [
             cx.observe_global_in::<SettingsGlobal>(window, Self::count_unread),
-            cx.observe_window_activation(window, |_, window, cx| {
-                taskbar::active(window.is_window_active(), cx);
+            cx.observe_window_activation(window, |this, window, cx| {
+                let active = window.is_window_active();
+                taskbar::active(active, cx);
+                if active {
+                    this.outside.update(cx, Outside::window_active);
+                }
             }),
         ];
         let mut this = Self {
@@ -449,7 +460,25 @@ impl Stage {
             quitting: false,
             moving: false,
             pressed_shut: false,
+            outside: outside::of_process(cx),
         };
+        let outside = this.outside.clone();
+        cx.observe_in(&outside, window, |this, _, window, cx| {
+            this.cover(window, cx);
+            this.switches += 1;
+            cx.notify();
+        })
+        .detach();
+        // Once the profile that the launch shows has taken the keys, which
+        // the question then takes from it.
+        cx.defer_in(window, |this, window, cx| {
+            this.count_unread(window, cx);
+            let stage = cx.entity().downgrade();
+            let sit = |outside: &mut Outside, cx: &mut Context<'_, Outside>| {
+                outside.sit(stage, window, cx);
+            };
+            this.outside.update(cx, sit);
+        });
         cx.observe_global_in::<SettingsGlobal>(window, Self::groups_changed)
             .detach();
         this.ask(Asking::Which, window, cx);
@@ -496,6 +525,113 @@ impl Stage {
             window.set_window_title(&title);
             self.title = Some(title);
         }
+        self.tell_accounts(cx);
+    }
+
+    /// Tells the question about a link from outside which accounts the
+    /// window has.
+    fn tell_accounts(&self, cx: &mut Context<'_, Self>) {
+        let accounts = self.workspace().read(cx).accounts_to_ask();
+        let resting = self.table().shown().is_none();
+        self.outside.update(cx, |outside, cx| {
+            outside.accounts_are(&accounts, resting, cx);
+        });
+    }
+
+    /// Whether something lies over the workspace and has its keys: the
+    /// switcher, or the question about a link.
+    fn cover(&self, window: &Window, cx: &mut Context<'_, Self>) {
+        let covered = self.switcher.is_some() || self.outside.read(cx).has_keys(window);
+        self.workspace()
+            .clone()
+            .update(cx, |ws, _| ws.cover(covered));
+    }
+
+    /// The question about a link gives the keys back: to `back`, which had
+    /// them, or to the switcher or the workspace. It may be updating itself.
+    fn after_question(
+        &self,
+        back: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let workspace = self.workspace().clone();
+        workspace.update(cx, |ws, _| ws.cover(self.switcher.is_some()));
+        match (back, &self.switcher) {
+            (Some(back), _) => window.focus(&back, cx),
+            (None, Some(switcher)) => {
+                let switcher = switcher.clone();
+                switcher.update(cx, |switcher, cx| switcher.focus(window, cx));
+            }
+            (None, None) => workspace.update(cx, |ws, cx| ws.give_focus(window, cx)),
+        }
+    }
+
+    /// Opens `link` from outside, as `account` where it needs one: the user
+    /// chose both.
+    fn open_from_outside(
+        &mut self,
+        link: &OutsideLink,
+        account: Option<AcctId>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match (link.opens(), account) {
+            (Opens::Kyubi { link }, _) => {
+                let workspace = self.uncovered(window, cx);
+                workspace.update(cx, |ws, cx| ws.open_app_link(link, window, cx));
+            }
+            (Opens::Matrix, Some(account)) => {
+                self.follow_from_outside(account, link.text().to_owned(), false, window, cx);
+            }
+            (Opens::Matrix, None) => {}
+        }
+    }
+
+    /// Opens the `matrix:` link `href` as `account`; with `confirmed`, joins
+    /// the room it names.
+    fn follow_from_outside(
+        &mut self,
+        account: AcctId,
+        href: String,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let workspace = self.uncovered(window, cx);
+        workspace.update(cx, |ws, cx| {
+            ws.follow_from_outside(account, href, confirmed, window, cx);
+        });
+    }
+
+    /// Asks whether `account` is to join the room `href` names.
+    pub(crate) fn ask_join_from_outside(
+        &self,
+        account: AcctId,
+        href: String,
+        waited: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.outside.update(cx, |outside, cx| {
+            outside.ask_join(account, href, waited, window, cx);
+        });
+    }
+
+    /// The workspace shown, with nothing open over it that would keep what a
+    /// link opens from having the keys.
+    fn uncovered(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> Entity<Workspace> {
+        self.close_switcher(window, cx);
+        self.cover(window, cx);
+        let workspace = self.workspace().clone();
+        workspace.update(cx, |ws, cx| ws.close_palette(window, cx));
+        workspace
+    }
+
+    /// The question about a link from outside, for the snapshot.
+    pub fn link_question(&self, cx: &App) -> Option<(&'static str, usize, Option<usize>)> {
+        let asks = self.outside.read(cx).asks(cx)?;
+        Some((asks.about, asks.answers, asks.chosen))
     }
 
     /// A stage around `workspace`, the default profile's, for the tests of
@@ -750,6 +886,8 @@ impl Stage {
             Some(back) => window.focus(&back, cx),
             None => workspace.update(cx, |ws, cx| ws.give_focus(window, cx)),
         }
+        // The question about a link may have had the keys before it.
+        self.cover(window, cx);
         cx.notify();
     }
 
@@ -948,6 +1086,7 @@ impl Stage {
         cx: &mut Context<'_, Self>,
     ) {
         let entering = self.workspace().clone();
+        let asked = self.outside.read(cx).has_keys(window);
         self.switches += 1;
         self.windows.borrow_mut().last = self
             .table()
@@ -972,8 +1111,14 @@ impl Stage {
         self.switcher = None;
         self.back = None;
         entering.update(cx, |ws, cx| ws.come_forward(window, cx));
+        self.tell_accounts(cx);
         if self.table().shown().is_none() {
             self.ask(Asking::Which, window, cx);
+        }
+        if asked {
+            self.outside
+                .update(cx, |outside, cx| outside.keep_keys(window, cx));
+            self.cover(window, cx);
         }
         // The entered profile's own answer stands once a frame of it has been
         // drawn over the last of the other's: at the start of the frame after.
@@ -1491,6 +1636,7 @@ impl Stage {
         if std::mem::replace(&mut self.quitting, true) {
             return;
         }
+        self.outside.update(cx, Outside::stop);
         if let Some(manager) = cx.try_global::<AccountsGlobal>() {
             manager.0.close();
         }
@@ -1646,6 +1792,30 @@ impl Render for Stage {
                     workspace.read(cx).key_modifiers_changed();
                 }
             }))
+            .on_action(cx.listener(|this, a: &link::FromOutside, w, cx| {
+                this.outside.update(cx, |o, cx| o.given(&a.uri, w, cx));
+            }))
+            .on_action(cx.listener(|this, _: &link_question::GoTo, w, cx| {
+                this.outside.update(cx, |o, cx| o.go_to(w, cx));
+            }))
+            .on_action(cx.listener(|this, _: &link_question::Next, w, cx| {
+                this.outside.update(cx, |o, cx| o.step(true, w, cx));
+            }))
+            .on_action(cx.listener(|this, _: &link_question::Prev, w, cx| {
+                this.outside.update(cx, |o, cx| o.step(false, w, cx));
+            }))
+            .on_action(cx.listener(|this, _: &link_question::Confirm, w, cx| {
+                this.outside.update(cx, |o, cx| o.confirm(w, cx));
+            }))
+            .on_action(cx.listener(|this, _: &link_question::Dismiss, w, cx| {
+                this.outside.update(cx, |o, cx| o.dismiss(w, cx));
+            }))
+            .on_action(cx.listener(|this, _: &link_question::ScrollDown, _, cx| {
+                this.outside.update(cx, |o, cx| o.scroll(true, cx));
+            }))
+            .on_action(cx.listener(|this, _: &link_question::ScrollUp, _, cx| {
+                this.outside.update(cx, |o, cx| o.scroll(false, cx));
+            }))
             .on_action(cx.listener(|this, _: &profile::OpenSwitcher, w, cx| {
                 this.toggle_switcher(w, cx);
             }))
@@ -1725,6 +1895,17 @@ impl Render for Stage {
                 } else {
                     over.left(scaled(SWITCHER_LEFT)).child(switcher)
                 }
+            }))
+            .children(self.outside.read(cx).shows().then(|| {
+                div()
+                    .key_context("Workspace")
+                    .absolute()
+                    .top(scaled(SWITCHER_TOP))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(self.outside.clone())
             }))
     }
 }

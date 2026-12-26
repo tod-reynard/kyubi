@@ -11947,6 +11947,114 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: both say how many accounts have not
   been read.
 
+### B1130. 2026-12-26, a link that started Kyubi can be read by other users for as long as it runs
+
+- **Found by**: the `shell-reviewer`, in the review of links from
+  outside Kyubi (D711, D712) before they landed.
+- **Where**: `kyubi`'s `main.rs` and `links.rs`, unverified shell.
+- **What goes wrong**: the Kyubi that a link started kept the link among
+  its arguments, and on many systems every user can read those of every
+  process.
+- **Since**: the first version of these links, which no landing had.
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)), if it looked at the arguments of
+  the processes that a session starts. It looks at logs, snapshots and
+  files.
+- **Regression test**: `a_started_kyubi_gets_the_link_from_its_input`.
+- **Fixed by**: this entry's commit: the process with the link starts
+  another, writes the link to its standard input and ends.
+
+### B1131. 2026-12-26, on Windows a Kyubi that starts right after another takes no links
+
+- **Found by**: the `shell-reviewer`, in the review of links from
+  outside Kyubi (D711, D712) before they landed.
+- **Where**: `kyubi-platform`'s `windows.rs`, `take_handed`, unverified
+  shell.
+- **What goes wrong**: the end of the way in only set a flag, while its
+  thread kept the pipe until the process was gone. The next Kyubi could
+  find the name taken, and had no way in until it ended.
+- **Since**: the first version of these links, which no landing had.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of one end's drop with the next
+  one's beginning.
+- **Regression test**: `a_place_is_free_again_at_once`.
+- **Fixed by**: this entry's commit: the end wakes the thread and waits
+  for it, and a name that is taken is tried for half a second.
+
+### B1132. 2026-12-26, a link can take the place of a Kyubi that starts itself again
+
+- **Found by**: the `shell-reviewer`, in the review of links from
+  outside Kyubi (D711, D712) before they landed.
+- **Where**: `kyubi`'s `links.rs`, `hold_or_give`, unverified shell.
+- **What goes wrong**: a start with a link that waited for a Kyubi to
+  end looked at the data directory every 50 ms, and could take it before
+  the Kyubi that the old one had started. That one then refused to
+  start, and the passphrase it was to set was not asked for.
+- **Since**: the first version of these links, which no landing had.
+- **Would have caught it first**: data-root states
+  ([D](#checks-the-entries-call-for)), with a Kyubi that starts itself
+  again among the states.
+- **Regression test**:
+  `a_link_reaches_the_kyubi_that_runs_or_starts_one`, which asks for the
+  second.
+- **Fixed by**: this entry's commit: a directory that another Kyubi had
+  must be free for a second first.
+
+### B1133. 2026-12-26, the user's list of what opens what can lose another program's change
+
+- **Found by**: the `shell-reviewer`, in the review of links from
+  outside Kyubi (D711, D712) before they landed.
+- **Where**: `kyubi`'s `links/linux.rs`, `replace`, unverified shell.
+- **What goes wrong**: the list was compared with what had been read
+  before the new one was written and synced to disk, so what another
+  program wrote meanwhile was lost. The new file could also be read by
+  others until it got the old one's mode.
+- **Since**: the first version of these links, which no landing had.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)).
+- **Regression test**: `a_list_that_changed_is_not_written_over`, for
+  the comparison; its moment is not tested.
+- **Fixed by**: this entry's commit: the comparison comes last before
+  the file takes its place, and the mode first.
+
+### B1134. 2026-12-26, in a low window the question about a link shows no link
+
+- **Found by**: the `shell-reviewer`, in the review of links from
+  outside Kyubi (D711, D712) before they landed.
+- **Where**: `kyubi-ui`'s `stage/outside.rs`, unverified shell.
+- **What goes wrong**: with many accounts, or in a low window, the box
+  with the link was pressed to nothing and the last buttons stood
+  outside the card, the one that opens nothing among them.
+- **Since**: the first version of these links, which no landing had.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)), which resizes the window, over a
+  profile with a dozen accounts.
+- **Regression test**: `a_low_window_shows_the_link_and_the_way_out`.
+- **Fixed by**: this entry's commit: the link keeps three lines, the
+  accounts' buttons scroll, and the way out stands below them.
+
+### B1135. 2026-12-26, on Windows an answer that failed counts as nobody's links
+
+- **Found by**: the `shell-reviewer`, in the review of links from
+  outside Kyubi (D711, D712) before they landed.
+- **Where**: `kyubi-platform`'s `link_opener` and `kyubi`'s
+  `links/windows.rs`, unverified shell.
+- **What goes wrong**: any error of the question which program opens a
+  scheme was read as none, so Kyubi would have written its own class
+  where a program from the system's store has the links. And a class
+  that a pass had left without its mark as a scheme counted as right for
+  good.
+- **Since**: the first version of these links, which no landing had.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)), whose steps make any call to the
+  system fail; it does not run over these entries.
+- **Regression test**: `what_the_user_chose_goes_before_a_class`,
+  `a_class_without_its_mark_is_written_anew`,
+  `a_scheme_of_nobody_is_known_as_such`.
+- **Fixed by**: this entry's commit: only the error that says so means
+  nobody, the user's own choice is read too, and a class without its
+  mark is written anew.
+
 ### B780. 2026-12-23, failures are logged as ordinary news
 
 - **Found by**: an agent reading code, after the owner found the log

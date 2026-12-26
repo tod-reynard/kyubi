@@ -408,6 +408,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SWITCH: &str = "ProfileSwitcher > Input";
     // A question of the profile switcher, which has no field.
     const SWITCH_ASKS: &str = "ProfileSwitcher && asking && !Input";
+    const LINK_ASKS: &str = "LinkQuestion";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
     const TICKS: &str = "Palette && ticks > Input";
     const TICKED: &str = "Palette && ticked > Input";
@@ -453,6 +454,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all(
             "secondary-shift-s",
             actions::profile::OpenSwitcher,
+            "Workspace",
+        ),
+        // It may come up while somebody writes, whose keys it leaves alone.
+        all(
+            "secondary-shift-g",
+            actions::link_question::GoTo,
             "Workspace",
         ),
         all(
@@ -567,6 +574,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space w s", actions::SaveLayout::default(), WS),
         vim("space w r", actions::ResetLayout, WS),
         vim("space w p", actions::profile::OpenSwitcher, WS),
+        vim("space o u", actions::link_question::GoTo, WS),
         vim("space w ]", actions::profile::Next, WS),
         vim("space w [", actions::profile::Previous, WS),
     ]);
@@ -626,6 +634,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-enter", actions::profile::ConnectSelectedNow, SWITCH),
         all("enter", actions::palette::Confirm, SWITCH_ASKS),
         all("escape", actions::palette::Close, SWITCH_ASKS),
+        // The question about a link from outside (D711).
+        all("tab", actions::link_question::Next, LINK_ASKS),
+        all("down", actions::link_question::Next, LINK_ASKS),
+        bare("j", actions::link_question::Next, LINK_ASKS),
+        all("shift-tab", actions::link_question::Prev, LINK_ASKS),
+        all("up", actions::link_question::Prev, LINK_ASKS),
+        bare("k", actions::link_question::Prev, LINK_ASKS),
+        all("enter", actions::link_question::Confirm, LINK_ASKS),
+        all("escape", actions::link_question::Dismiss, LINK_ASKS),
+        all("pagedown", actions::link_question::ScrollDown, LINK_ASKS),
+        all("pageup", actions::link_question::ScrollUp, LINK_ASKS),
         all("secondary-s", actions::layouts::SaveNew, LAYOUTS),
         all(
             "secondary-enter",

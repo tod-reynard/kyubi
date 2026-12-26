@@ -241,6 +241,7 @@ widestring = "1.2.1"
 
 # Platform calls (D35): GPUI's major, so the crate is shared and features unify.
 windows = "0.62.2"
+windows-registry = "0.6.1"
 # Platform calls on Unix (D35): the version the lockfile already holds.
 libc = "0.2.191"
 # The window handle GPUI hands out, for the one platform call kyubi-ui makes (D35, D42).

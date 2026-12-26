@@ -35,10 +35,10 @@ use kyubi_automation_proto::{
     EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
     InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot, LeavingSnapshot,
-    LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot,
-    MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
-    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot,
-    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    LinkAskSnapshot, LinkQuestionSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
+    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
+    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
     PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
     QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
     ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
@@ -1273,6 +1273,14 @@ fn add_profiles(snapshot: &mut Snapshot, stage: &Stage, clear: Option<&RevealPer
             asking: asking.to_owned(),
             selected,
         });
+    snapshot.link_question =
+        stage
+            .link_question(cx)
+            .map(|(about, answers, chosen)| LinkQuestionSnapshot {
+                about: about.to_owned(),
+                answers,
+                chosen,
+            });
 }
 
 fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
@@ -1353,6 +1361,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
         },
         profiles: Vec::new(),
         switcher: None,
+        link_question: None,
         viewer: snap.viewer.as_ref().map(|v| ViewerSnapshot {
             panel: v.panel,
             row: v.row.map(|row| format!("msg:{row}")),

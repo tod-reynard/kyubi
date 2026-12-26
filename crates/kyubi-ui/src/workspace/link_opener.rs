@@ -121,10 +121,22 @@ pub mod actions {
         /// `kyubi://settings/appearance.theme`.
         pub uri: String,
     }
+
+    /// Ask about a link as if another program had given it to Kyubi: a card
+    /// over the window shows it, and nothing opens before the answer.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = link)]
+    pub struct FromOutside {
+        /// The link, such as `matrix:roomid/room:example.org` or
+        /// `kyubi://settings/appearance.theme`.
+        pub uri: String,
+    }
 }
 
 /// What pressing an app link says that this version cannot read (D710).
-pub(super) const UNKNOWN_LINK: &str =
+pub(crate) const UNKNOWN_LINK: &str =
     "Refused: this version of Kyubi does not know what this link opens";
 
 /// What the status line says of a link refused because a question waits
@@ -397,7 +409,7 @@ impl Workspace {
 
     /// Opens what an app link names (D710): a setting is shown, and a link
     /// this version does not know does nothing.
-    pub(super) fn open_app_link(
+    pub(crate) fn open_app_link(
         &mut self,
         link: &AppLink,
         window: &mut Window,

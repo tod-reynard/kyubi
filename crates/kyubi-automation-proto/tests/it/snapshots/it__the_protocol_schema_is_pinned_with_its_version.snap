@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 82,
+  "protocol_version": 83,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -6370,6 +6370,35 @@ expression: schema
           "asking"
         ]
       },
+      "LinkQuestionSnapshot": {
+        "description": "The question about a link from outside Kyubi. It never holds the link.",
+        "type": "object",
+        "properties": {
+          "about": {
+            "description": "What it is about: a `matrix` link, a link to a `setting`, or whether\nto `join` the room that a link names.",
+            "type": "string"
+          },
+          "answers": {
+            "description": "How many answers it has. The last opens nothing.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "chosen": {
+            "description": "The one that is chosen, counted from 0.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "about",
+          "answers"
+        ]
+      },
       "ViewerSnapshot": {
         "description": "The open media viewer (D301).",
         "type": "object",
@@ -7015,6 +7044,17 @@ expression: schema
             "anyOf": [
               {
                 "$ref": "#/$defs/SwitcherSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link_question": {
+            "description": "The question about a link from outside Kyubi, while one waits for its\nanswer (D711, protocol 83).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LinkQuestionSnapshot"
               },
               {
                 "type": "null"

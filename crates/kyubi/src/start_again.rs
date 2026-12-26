@@ -16,7 +16,10 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use kyubi_core::outside_link::OPEN_LINK;
 use kyubi_ui::at_rest::Again;
+
+use crate::links::GIVEN;
 
 /// The option that says why kyubi started again.
 pub(crate) const FLAG: &str = "--start-again";
@@ -39,14 +42,15 @@ pub(crate) fn reason(name: &OsStr) -> Option<Again> {
         .map(|(again, _)| *again)
 }
 
-/// The arguments of the next kyubi: this one's without an earlier reason.
+/// The arguments of the next kyubi: this one's without an earlier reason, and
+/// without the link it was started with, which was asked about already (D711).
 fn arguments(own: impl Iterator<Item = OsString>, again: Again) -> Vec<OsString> {
     let mut own = own;
     let mut next = Vec::new();
     while let Some(arg) = own.next() {
-        if arg == FLAG {
-            let _earlier = own.next();
-        } else {
+        if arg == FLAG || arg == OPEN_LINK {
+            let _earlier_or_link = own.next();
+        } else if arg != GIVEN {
             next.push(arg);
         }
     }
@@ -205,5 +209,11 @@ mod tests {
                 "change-passphrase"
             ]
         );
+        for own in [&[OPEN_LINK, "matrix:r/tea:example.org"][..], &[GIVEN]] {
+            assert_eq!(
+                arguments(own.iter().map(OsString::from), Again::Locked),
+                [FLAG, "locked"]
+            );
+        }
     }
 }

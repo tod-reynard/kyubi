@@ -305,6 +305,12 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["timeline::OpenLink"],
     ),
     (
+        "link::FromOutside",
+        "takes the link as its argument, as another program gives it to \
+         Kyubi (D711); the question it brings up has keys of its own",
+        &["link_question::GoTo"],
+    ),
+    (
         "workspace::ResizeDock",
         "TODO.md, The dock resize keys: space d <, >, - and + are unbound; \
          in a dock with no split on the axis, the relative resizes change \

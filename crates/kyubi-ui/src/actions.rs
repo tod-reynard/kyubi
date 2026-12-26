@@ -270,6 +270,29 @@ pub mod appearance {
     );
 }
 
+/// The answers to the question about a link from outside Kyubi (D711).
+pub mod link_question {
+    gpui::actions!(
+        link_question,
+        [
+            /// Go to the question about a link that came from outside Kyubi.
+            GoTo,
+            /// Choose the next answer to it.
+            Next,
+            /// Choose the answer before.
+            Prev,
+            /// Give the chosen answer.
+            Confirm,
+            /// Open nothing.
+            Dismiss,
+            /// Scroll a long link down.
+            ScrollDown,
+            /// Scroll a long link up.
+            ScrollUp,
+        ]
+    );
+}
+
 /// The profiles' actions (D240): which one the window shows, and which are
 /// connected.
 pub mod profile {

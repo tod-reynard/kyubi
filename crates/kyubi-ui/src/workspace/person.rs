@@ -508,12 +508,25 @@ impl Workspace {
             Ok(whom) => whom,
             Err(why) => return self.say(why, cx),
         };
-        let Ok(raw) = u32::try_from(whom.0 + 1) else {
-            return;
-        };
         let from = panel
             .and_then(|raw| self.panel_numbered(raw))
             .unwrap_or_else(|| self.layout.focused_panel());
+        self.show_person(whom, from, right, window, cx);
+    }
+
+    /// Opens the view of `whom` from panel `from`, beside it with `right`: the
+    /// user asked for it.
+    pub(super) fn show_person(
+        &mut self,
+        whom: Whom,
+        from: PanelId,
+        right: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Ok(raw) = u32::try_from(whom.0 + 1) else {
+            return;
+        };
         let facts = PanelFacts {
             context: self.person_context(whom),
             role: PanelRole::Navigation,

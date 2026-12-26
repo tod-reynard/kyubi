@@ -6,7 +6,9 @@
 //! key or click follows out of habit, and one that this version does not
 //! know does nothing.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,9 +26,10 @@ use super::feed;
 use super::links::{asked, linked_row, shown, status};
 use crate::a11y::Pressables;
 use crate::settings_editor::{
-    CopyLink, Edit, Reset, Select, SelectSection, Set, SetTarget, TargetArg,
+    CopyLink, Edit, OpenFile, Reset, Select, SelectSection, Set, SetTarget, TargetArg,
 };
 use crate::snapshot::ModelSnap;
+use crate::text_editor::{Opened, StandIn};
 
 /// The key of the setting selected in the focused panel, if that is the
 /// settings.
@@ -189,6 +192,30 @@ fn a_key_pressed_out_of_habit_changes_nothing(cx: &mut TestAppContext) {
             assert_eq!(naming(&files), 1, "{name} {late}: pressed again");
         }
     }
+}
+
+/// Nor does the key that opens the settings' file, until it is pressed again.
+#[gpui::test]
+fn a_key_pressed_out_of_habit_opens_no_file(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = with_link(cx, "habit-file");
+    let opened = Rc::new(Cell::new(0));
+    let asked = Rc::clone(&opened);
+    cx.update(|_, cx| {
+        cx.set_global(StandIn(Box::new(move |_| {
+            asked.set(asked.get() + 1);
+            Ok(Opened::Folder)
+        })));
+    });
+    cx.dispatch_action(OpenLink::default());
+    cx.run_until_parked();
+    cx.dispatch_action(OpenFile);
+    cx.run_until_parked();
+    assert_eq!(opened.get(), 0);
+    assert_eq!(message(&workspace, cx).as_deref(), Some(HELD_BACK));
+    wait(cx, 1_000);
+    cx.dispatch_action(OpenFile);
+    cx.run_until_parked();
+    assert_eq!(opened.get(), 1, "pressed again");
 }
 
 /// A key held from the message on changes nothing and opens no file, however

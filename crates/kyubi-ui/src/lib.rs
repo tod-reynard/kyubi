@@ -48,6 +48,7 @@ pub mod file_watch;
 mod hint_tests;
 pub mod html;
 pub mod keymap;
+pub mod link_types;
 pub mod live_files;
 pub mod live_region;
 #[cfg(test)]
@@ -102,7 +103,7 @@ use std::rc::Rc;
 use gpui::{App, AppContext, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 
-pub use stage::Stage;
+pub use stage::{Stage, take_links};
 pub use workspace::{ActionAnswer, Workspace, start_mode};
 
 use thiserror as _;

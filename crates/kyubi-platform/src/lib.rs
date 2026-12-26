@@ -24,6 +24,7 @@ use std::path::Path;
 mod confined;
 #[cfg(target_os = "macos")]
 pub mod dock;
+mod handover;
 mod harden;
 mod instance;
 mod opener;
@@ -41,6 +42,7 @@ mod windows;
 pub use confined::{
     Attempts, Confined, Pipes, Reach, STARTED_BY_REACH, confine_self, reach, spawn_confined,
 };
+pub use handover::{MeetingPlace, PATIENCE, Taking, hand_over, let_come_forward, take_handed};
 pub use harden::{Hardened, Program, harden_process};
 pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};
 pub use opener::{Opened, open_text};
@@ -499,6 +501,30 @@ pub fn spawn_detached(
         }
         command.spawn().map(|inner| DetachedChild { inner })
     }
+}
+
+/// What opens the links of a scheme.
+#[cfg(windows)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkOpener {
+    /// Nothing does.
+    Nobody,
+    /// This command, whoever chose it.
+    Command(String),
+    /// The system does not say, as it may of a program from its store.
+    Unknown,
+}
+
+/// What opens links of `scheme` (`matrix`, without the colon) now.
+#[cfg(windows)]
+pub fn link_opener(scheme: &str) -> LinkOpener {
+    windows::link_opener(scheme)
+}
+
+/// Tells the system's shell that an entry of what opens what was written.
+#[cfg(windows)]
+pub fn link_openers_changed() {
+    windows::link_openers_changed();
 }
 
 #[cfg(all(test, windows))]

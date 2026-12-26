@@ -250,6 +250,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             settings_editor::Edit::name_for_type(),
             settings_editor::Apply::name_for_type(),
             settings_editor::Reset::name_for_type(),
+            settings_editor::OpenFile::name_for_type(),
         ]
         .contains(&name)
 }

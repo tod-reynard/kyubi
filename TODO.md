@@ -1211,8 +1211,24 @@ What M6 built is under Done. What is left of the rules in
       links, tightened, and the last lemma)"). *Left:* the independent
       test (D77), as the row "App links" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
-      describes it; the callers in the shell; and the mutation pass over
-      the planned mutants of the five entries. Done when each is.
+      describes it, and the mutation pass over the planned mutants of
+      the five entries. Done when each is.
+
+- [ ] Links from outside Kyubi, in daily use
+      ([D711, D712](docs/architecture.md#decision-records)). Built on
+      2026-12-26 for Windows and Linux. *Left:* Windows' settings list
+      Kyubi among the programs for a link type, though only the user's
+      own `RegisteredApplications` names it (inferred from other
+      programs); a click in a browser on Windows, GNOME and KDE brings
+      the question to the front; the choices that D711 and D712 list as
+      proposed are the owner's to accept or change. *Done when* each was
+      looked at on such a system and is answered here.
+
+- [ ] Links from outside on macOS. The application bundle, which does
+      not exist yet, names the schemes there, and the system hands a
+      link over by an event instead of an argument
+      ([D712](docs/architecture.md#decision-records)). *Done when* the
+      bundle names what the settings turn on, or a record says why not.
 
 - [ ] The room's sidebar, component 128 (RB-1 to RB-7;
       [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
@@ -2160,9 +2176,6 @@ What M6 built is under Done. What is left of the rules in
   - a link is refused while a question already waits in its panel, by a
     rule of the shell: a decision for the core beside `hold_send`
     (SA-15, D15);
-  - a `matrix:` URI the operating system hands over: it needs the
-    single-instance lock (the item "kyubi's single-instance lock on
-    `<data>`") and a registered handler, which belongs in packaging;
   - a permalink from a thread panel or an event panel;
   - a T1b step for the join and the chat a link asks for;
   - an upstream report that ruma-common 0.21.0's
@@ -4124,12 +4137,6 @@ What M6 built is under Done. What is left of the rules in
       *Done when* a kyubi that runs from an AppImage and is not
       installed offers it once, as a named action with a palette entry,
       and the answer is kept.
-
-- [ ] Remove link types with the Windows package. Kyubi is to write
-      registry entries for `matrix:` and `kyubi:` links itself, and the
-      uninstaller knows nothing of them. *Done when* `kyubi.nsi` deletes
-      them where they start the removed program, and `try.ps1` looks for
-      them.
 
 - [ ] Try the keyring on a KDE desktop. KDE's Secret Service had a fault
       in its key exchange until 2026-03-20
@@ -6667,6 +6674,14 @@ to a verified rule begins with the verus-specifier.
       `view_tests/privacy.rs`, by the shell's author: the five tests of
       AF-1 to AF-11 fail on the stub bodies of the frozen spec and pass
       on the proved ones.
+
+- [x] Remove link types with the Windows package
+      ([D712](docs/architecture.md#decision-records)).
+      *Done, 2026-12-26:* `kyubi.nsi` deletes `Kyubi.Link`, `kyubi` and
+      `matrix` of the user's classes where their command starts the
+      removed program, and with the first of them Kyubi's line among the
+      programs for links. `try.ps1` writes such entries, and one of
+      another program, and looks for them after the removal.
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).

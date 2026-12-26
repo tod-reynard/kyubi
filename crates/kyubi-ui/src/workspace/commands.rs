@@ -225,6 +225,13 @@ impl Workspace {
             .map_or_default(|stage| stage.read(cx).list(cx))
     }
 
+    /// Whether the question about a link from outside waits for its answer.
+    fn link_from_outside_waits(&self, cx: &App) -> bool {
+        self.stage()
+            .and_then(|stage| stage.upgrade())
+            .is_some_and(|stage| stage.read(cx).link_question(cx).is_some())
+    }
+
     /// The actions that would be refused, or would do nothing, if they ran
     /// now, for want of what is named with each. The palette leaves them
     /// out; their keys still say why.
@@ -265,6 +272,10 @@ impl Workspace {
             .iter()
             .any(|row| matches!(row.state, ProfileState::Waiting(_)));
         needs(waits, &["profile::ConnectNow"]);
+        needs(
+            self.link_from_outside_waits(cx),
+            &["link_question::GoTo", "link_question::Dismiss"],
+        );
         needs(
             self.stage().is_some() && self.account_to_move(None).is_some(),
             &["profile::MoveAccount"],
