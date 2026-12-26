@@ -1490,7 +1490,6 @@ fn shows(bytes: &[u8], len: usize) -> (shown: bool)
             lemma_solid_step(bytes@, at as int);
         }
         if !white(bytes[at]) {
-            assert(0 <= at < len && !spec_ascii_space(bytes@[at as int]));
             return true;
         }
         at += 1;
@@ -1578,13 +1577,7 @@ fn put(
         ),
         !there ==> final(parts)@ == old(parts)@,
 {
-    let ghost before = spec_part_models(parts@);
     let space = divided && !parts.is_empty();
-    proof {
-        if parts@.len() > 0 {
-            assert(before.last() == parts@.last()@);
-        }
-    }
     let room = LINE_MAX_PARTS - parts.len();
     if room == 0 || (space && room == 1) {
         return false;
@@ -1593,9 +1586,6 @@ fn put(
         parts.push(LinePart::Space { spoiler: last_spoiler && spoiler });
     }
     parts.push(part);
-    proof {
-        assert(spec_part_models(parts@) =~= spec_with(before, part@, divided));
-    }
     true
 }
 
@@ -1746,11 +1736,6 @@ impl Pass {
                 }
             }),
     {
-        proof {
-            if self.parts@.len() > 0 {
-                assert(spec_part_models(self.parts@).last() == self.parts@.last()@);
-            }
-        }
         let spoiler = self.style.spoiler;
         if put(&mut self.parts, part, self.gap, self.last_spoiler, spoiler) {
             self.gap = false;
@@ -1784,7 +1769,6 @@ impl Pass {
     {
         let ghost given = spec_given(input, w, token, at as int);
         proof {
-            assert(self.parts@.len() == w.row.len());
             if let Some(part) = given {
                 lemma_sum_with(w.row, part, true);
                 lemma_blank_with(input, w.row, part, true);
@@ -1801,7 +1785,6 @@ impl Pass {
             self.code = CodeLine::Before;
         }
         self.enter(kind, block, outside);
-        assert(!self.cut ==> self.code == spec_next_code(input, w, token, at as int));
         self.style = style_in(kind, at, self.style);
     }
 
@@ -1833,7 +1816,6 @@ impl Pass {
             ),
             final(self).out == spec_out_in(old(self).frames@, kind@, old(self).out),
     {
-        let ghost before = self.frames@;
         let (style, out) = (self.style, self.out);
         let details = matches!(kind, Kind::Details);
         let mut inside = out || details || matches!(kind, Kind::Quote | Kind::Table);
@@ -1850,7 +1832,6 @@ impl Pass {
         }
         let code_block = matches!(kind, Kind::CodeBlock) && outside;
         self.frames.push(Frame { style, out, details, summed: false, block, code_block });
-        assert(self.frames@ =~= spec_frames_in(before, kind@, self.frames@.last()));
         self.out = inside;
     }
 
@@ -1867,7 +1848,6 @@ impl Pass {
             spec_went_on(input, w, RichTokenModel::Close, at, *final(self)),
     {
         let popped = self.frames.pop();
-        assert(self.frames@ =~= spec_next_frames(w, RichTokenModel::Close));
         if let Some(frame) = popped {
             self.style = frame.style;
             self.out = frame.out;
@@ -1915,7 +1895,6 @@ impl Pass {
             spec_went_on(input, w, token, at as int, *final(self)),
     {
         proof {
-            assert(self.parts@.len() == w.row.len());
             if let Some(part) = spec_given(input, w, token, at as int) {
                 lemma_sum_with(w.row, part, w.gap);
                 lemma_blank_with(input, w.row, part, w.gap);
@@ -1956,19 +1935,14 @@ impl Pass {
         if let Some(run) = run {
             let run = run.as_str();
             let bytes = run.as_bytes();
-            assert(bytes@ == spec_bytes_at(input@, source as int));
             let whole = kept(run, len);
-            assert(whole == spec_kept(input@, source as int, len as int));
             let (there, code) = text_there(bytes, whole, self.code);
-            assert(there == spec_walk_shown(input@, w, source as int, len as int));
-            assert(code == spec_next_code(input@, w, token, at));
             self.code = code;
             let keep = fitting(bytes, there, LINE_MAX_TEXT - self.text);
             let style = self.style;
             proof {
                 let all = LinePartModel::Text { source: source as int, len: there as int, style };
                 let start = LinePartModel::Text { source: source as int, len: keep as int, style };
-                assert(self.parts@.len() == w.row.len());
                 lemma_sum_with(w.row, all, w.gap);
                 lemma_sum_with(w.row, start, w.gap);
                 lemma_blank_with(input@, w.row, start, w.gap);
@@ -2074,8 +2048,6 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
     let mut at: usize = 0;
     proof {
         assert(spec_part_models(pass.parts@) =~= Seq::<LinePartModel>::empty());
-        assert(pass.frames@ =~= Seq::<Frame>::empty());
-        assert(models.len() == tokens@.len());
     }
     while at < count && !pass.cut
         invariant
@@ -2088,9 +2060,6 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
     {
         let ghost w = spec_walk(input@, models, at as int);
         let ghost token = models[at as int];
-        proof {
-            assert(token == tokens@[at as int]@);
-        }
         match &tokens[at] {
             RichToken::Open { kind, .. } => {
                 pass.open(kind, at, Ghost(input@), Ghost(w), Ghost(token));
@@ -2112,8 +2081,6 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
             },
         }
         proof {
-            assert(spec_went_on(input@, w, token, at as int, pass));
-            assert(spec_walk(input@, models, at + 1) == spec_next(input@, w, token, at as int));
             if pass.cut {
                 lemma_the_pass_stops(input@, models, at as int);
             }
@@ -2153,13 +2120,8 @@ proof fn lemma_node(tokens: Seq<RichTokenModel>, k: int, i: int)
     decreases k,
 {
     let before = spec_nodes(tokens, k - 1);
-    let now = spec_nodes(tokens, k);
     if i < before.len() {
         lemma_node(tokens, k - 1, i);
-        assert(now[i] == before[i]);
-        assert(now.take(i) =~= before.take(i));
-    } else {
-        assert(now.take(i) =~= before);
     }
 }
 
@@ -2173,7 +2135,6 @@ proof fn lemma_nodes_rise(tokens: Seq<RichTokenModel>, k: int, i: int, j: int)
 {
     let at = spec_nodes(tokens, k)[j].at;
     lemma_node(tokens, k, j);
-    assert(spec_nodes(tokens, at)[i] == spec_nodes(tokens, k)[i]);
     lemma_node(tokens, at, i);
 }
 
@@ -2189,18 +2150,7 @@ proof fn lemma_holds_step(tokens: Seq<RichTokenModel>, q: int, k: int)
         assert forall|j: int| q < j <= k + 1 implies #[trigger] spec_level(tokens, j) > spec_level(
             tokens,
             q,
-        ) by {
-            if j <= k {
-                assert(spec_level(tokens, j) > spec_level(tokens, q));
-            }
-        }
-    }
-    if spec_holds(tokens, q, k + 1) {
-        assert forall|j: int| q < j <= k implies #[trigger] spec_level(tokens, j) > spec_level(
-            tokens,
-            q,
         ) by {}
-        assert(spec_level(tokens, k + 1) > spec_level(tokens, q));
     }
 }
 
@@ -2217,35 +2167,14 @@ proof fn lemma_holds(tokens: Seq<RichTokenModel>, q: int, k: int)
             == spec_level(tokens, k) - spec_level(tokens, q),
     decreases k,
 {
-    let n = spec_nodes(tokens, q).len() as int;
-    let now = spec_nodes(tokens, k);
     if k == q + 1 {
-        assert(spec_level(tokens, k) == spec_level(tokens, q) + 1);
-        assert(now == spec_nodes(tokens, q).push(now.last()));
-        assert(now[n].at == q);
         assert forall|j: int| q < j <= k implies #[trigger] spec_level(tokens, j) > spec_level(
             tokens,
             q,
-        ) by {
-            assert(j == k);
-        }
-        assert(spec_holds(tokens, q, k));
+        ) by {}
     } else {
-        let before = spec_nodes(tokens, k - 1);
         lemma_holds(tokens, q, k - 1);
         lemma_holds_step(tokens, q, k - 1);
-        if spec_holds(tokens, q, k - 1) {
-            assert(before.len() > n);
-            if now.len() > n {
-                assert(now[n] == before[n]);
-            }
-        } else if n < now.len() {
-            if n < before.len() {
-                assert(now[n] == before[n]);
-            } else {
-                assert(now[n].at == k - 1);
-            }
-        }
     }
 }
 
@@ -2288,10 +2217,6 @@ proof fn lemma_holds_between(tokens: Seq<RichTokenModel>, q: int, j: int, k: int
     ensures
         spec_holds(tokens, q, j),
 {
-    assert forall|i: int| q < i <= j implies #[trigger] spec_level(tokens, i) > spec_level(
-        tokens,
-        q,
-    ) by {}
 }
 
 /// Within a node, the level is one above the node's own start exactly where
@@ -2349,12 +2274,8 @@ proof fn lemma_mention_is(nodes: Seq<Node>, i: int)
 {
     if i < nodes.len() - 1 {
         let few = nodes.drop_last();
-        assert(!(nodes[nodes.len() - 1].kind is MatrixLink));
-        assert(few[i] == nodes[i]);
         assert forall|j: int| i < j < few.len() implies !((
-        #[trigger] few[j]).kind is MatrixLink) by {
-            assert(few[j] == nodes[j]);
-        }
+        #[trigger] few[j]).kind is MatrixLink) by {}
         lemma_mention_is(few, i);
     }
 }
@@ -2392,17 +2313,8 @@ proof fn lemma_code_block_is(nodes: Seq<Node>, i: int)
     ensures
         spec_code_block(nodes) == Some(nodes[i].at),
 {
-    let found = lemma_code_block(nodes);
-    assert(!(spec_code_block(nodes) is None)) by {
-        if spec_code_block(nodes) is None {
-            assert(!(nodes[i].kind is CodeBlock));
-        }
-    }
-    if found < i {
-        assert(!(nodes[found].kind is CodeBlock));
-    } else if i < found {
-        assert(!(nodes[i].kind is CodeBlock));
-    }
+    lemma_code_block(nodes);
+    assert(!(spec_code_block(nodes) is None)) by {}
 }
 
 /// The style inside one more node.
@@ -2412,16 +2324,6 @@ proof fn lemma_style_push(nodes: Seq<Node>, node: Node)
 {
     let more = nodes.push(node);
     assert(more.drop_last() =~= nodes);
-    assert(more[nodes.len() as int] == node);
-    assert forall|i: int| 0 <= i < nodes.len() implies #[trigger] nodes[i] == more[i] by {}
-    let old = spec_style(nodes);
-    let new = spec_style(more);
-    assert(new.bold == (old.bold || node.kind is Bold));
-    assert(new.italic == (old.italic || node.kind is Italic));
-    assert(new.strike == (old.strike || node.kind is Strike));
-    assert(new.code == (old.code || node.kind is Code || node.kind is CodeBlock));
-    assert(new.spoiler == (old.spoiler || node.kind is Spoiler));
-    assert(new.mention == spec_style_in(node.kind, node.at, old).mention);
 }
 
 /// Whether a `summary` that starts at `s` inside these nodes is the own one of
@@ -2447,26 +2349,14 @@ proof fn lemma_left_out_push(tokens: Seq<RichTokenModel>, nodes: Seq<Node>, node
 {
     let more = nodes.push(node);
     let last = nodes.len() as int;
-    assert(more[last] == node);
-    assert forall|i: int| 0 <= i < last implies #[trigger] nodes[i] == more[i] by {}
     assert forall|i: int| 0 <= i < last - 1 implies #[trigger] spec_leaves_out(tokens, more, i)
-        == spec_leaves_out(tokens, nodes, i) by {
-        assert(more[i] == nodes[i]);
-        assert(more[i + 1] == nodes[i + 1]);
-    }
+        == spec_leaves_out(tokens, nodes, i) by {}
     assert(spec_leaves_out(tokens, more, last) == (node.kind is Details || node.kind is Quote
         || node.kind is Table));
     if spec_own_summary(tokens, nodes, node) {
         let few = nodes.drop_last();
-        assert(!spec_leaves_out(tokens, more, last - 1));
         assert forall|i: int| 0 <= i < last - 1 implies #[trigger] spec_leaves_out(tokens, few, i)
-            == spec_leaves_out(tokens, more, i) by {
-            assert(few[i] == more[i]);
-            assert(more[i + 1] == nodes[i + 1]);
-            if i + 1 < few.len() {
-                assert(few[i + 1] == more[i + 1]);
-            }
-        }
+            == spec_leaves_out(tokens, more, i) by {}
         if spec_left_out(tokens, more) {
             let i = choose|i: int|
                 0 <= i < more.len() && #[trigger] spec_leaves_out(tokens, more, i);
@@ -2474,16 +2364,8 @@ proof fn lemma_left_out_push(tokens: Seq<RichTokenModel>, nodes: Seq<Node>, node
         }
         if spec_left_out(tokens, few) {
             let i = choose|i: int| 0 <= i < few.len() && #[trigger] spec_leaves_out(tokens, few, i);
-            assert(spec_leaves_out(tokens, more, i));
         }
     } else {
-        if last > 0 {
-            assert(spec_leaves_out(tokens, more, last - 1) == spec_leaves_out(
-                tokens,
-                nodes,
-                last - 1,
-            ));
-        }
         if spec_left_out(tokens, more) {
             let i = choose|i: int|
                 0 <= i < more.len() && #[trigger] spec_leaves_out(tokens, more, i);
@@ -2524,13 +2406,6 @@ proof fn lemma_first_summary_step(tokens: Seq<RichTokenModel>, d: int, k: int)
             k,
         ) == Some(d) && spec_kind_at(tokens, k) == Some(KindModel::Summary))),
 {
-    if spec_first_summary(tokens, d, k + 1) {
-        assert forall|q: int|
-            d < q < k && #[trigger] spec_parent(tokens, q) == Some(d) implies spec_kind_at(
-            tokens,
-            q,
-        ) != Some(KindModel::Summary) by {}
-    }
 }
 
 /// OL-8. What has shown in a code block, and whether its line has ended, one
@@ -2544,14 +2419,6 @@ proof fn lemma_since_step(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, s:
         spec_line_over(input, tokens, s, k + 1) == (spec_line_over(input, tokens, s, k)
             || spec_breaks_line(input, tokens, s, k)),
 {
-    if spec_shown_since(input, tokens, s, k) {
-        let i = choose|i: int| s < i < k && #[trigger] spec_shows_at(input, tokens, i);
-        assert(s < i < k + 1);
-    }
-    if spec_line_over(input, tokens, s, k) {
-        let i = choose|i: int| s < i < k && #[trigger] spec_breaks_line(input, tokens, s, i);
-        assert(s < i < k + 1);
-    }
 }
 
 /// OL-6. Whether something divides, one token on.
@@ -2562,10 +2429,6 @@ proof fn lemma_divided_step(tokens: Seq<RichTokenModel>, j: int, k: int)
         spec_divided(tokens, j, k) == (spec_divided(tokens, j, k - 1) || spec_divides(tokens, k)),
         !spec_divided(tokens, k, k),
 {
-    if spec_divided(tokens, j, k - 1) {
-        let i = choose|i: int| j < i <= k - 1 && #[trigger] spec_divides(tokens, i);
-        assert(j < i <= k);
-    }
 }
 
 /// The last token that gives a part is one of those before.
@@ -2607,14 +2470,6 @@ proof fn lemma_solid_step(bytes: Seq<u8>, at: int)
     ensures
         spec_solid(bytes, at + 1) == (spec_solid(bytes, at) || !spec_ascii_space(bytes[at])),
 {
-    if spec_solid(bytes, at) {
-        let b = choose|b: int|
-            0 <= b < at && b < bytes.len() && !spec_ascii_space(#[trigger] bytes[b]);
-        assert(0 <= b < at + 1);
-    }
-    if !spec_ascii_space(bytes[at]) {
-        assert(0 <= at < at + 1);
-    }
 }
 
 /// OL-1. What is kept of a text: nothing, or as many bytes as the token says,
@@ -2648,9 +2503,7 @@ proof fn lemma_line_end_is_a_boundary(input: Seq<HtmlToken>, source: int, len: i
     lemma_line_end(bytes, kept, shown, 0);
     if 0 < end < kept {
         if let HtmlToken::Text(text) = input[source] {
-            assert(bytes == vstd::utf8::encode_utf8(text@));
             vstd::utf8::encode_utf8_valid_utf8(text@);
-            assert(!vstd::utf8::is_continuation_byte(bytes[end]));
             vstd::utf8::is_char_boundary_iff_not_is_continuation_byte(bytes, end);
         }
     }
@@ -2668,7 +2521,6 @@ proof fn lemma_a_whole_text(input: Seq<HtmlToken>, source: int)
     let bytes = spec_bytes_at(input, source);
     if bytes.len() > 0 {
         if let HtmlToken::Text(text) = input[source] {
-            assert(bytes == vstd::utf8::encode_utf8(text@));
             vstd::utf8::encode_utf8_valid_utf8(text@);
             vstd::utf8::is_char_boundary_start_end_of_seq(bytes);
         }
@@ -2770,9 +2622,6 @@ proof fn lemma_last_frame(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k:
         w.frames.len() == spec_nodes(tokens, k).len(),
         w.frames.len() > 0 ==> w.frames.last() == spec_frame(tokens, k, w.frames.len() - 1),
 {
-    if w.frames.len() > 0 {
-        assert(w.frames[w.frames.len() - 1] == spec_frame(tokens, k, w.frames.len() - 1));
-    }
 }
 
 /// The frames after one more token.
@@ -2788,26 +2637,20 @@ proof fn lemma_next_frames(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k
     let frames = spec_next_frames(w, tokens[k]);
     let last = nodes.len() - 1;
     lemma_last_frame(input, tokens, k, w);
-    assert(frames.len() == more.len());
     assert forall|i: int| 0 <= i < frames.len() implies #[trigger] frames[i] == spec_frame(
         tokens,
         k + 1,
         i,
     ) by {
         if i < nodes.len() {
-            assert(more[i] == nodes[i]);
             assert(more.take(i) =~= nodes.take(i));
-            assert(w.frames[i] == spec_frame(tokens, k, i));
             lemma_node(tokens, k, i);
             lemma_first_summary_step(tokens, nodes[i].at, k);
             if i < last {
                 lemma_nodes_rise(tokens, k, i, last);
-                assert(frames[i] == w.frames[i]);
             }
         } else {
             assert(more.take(i) =~= nodes);
-            assert(more[i].at == k);
-            assert(spec_first_summary(tokens, k, k + 1));
         }
     }
 }
@@ -2869,8 +2712,6 @@ proof fn lemma_next_code(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k: 
     }
     if let RichTokenModel::Open { kind, .. } = tokens[k] {
         lemma_code_block_push(nodes, Node { kind, at: k });
-        assert(!spec_shown_since(input, tokens, k, k + 1));
-        assert(!spec_line_over(input, tokens, k, k + 1));
     }
 }
 
@@ -2895,7 +2736,6 @@ proof fn lemma_next_gap(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k: i
     lemma_given(input, tokens, k, w);
     lemma_last(input, tokens, k);
     lemma_divided_step(tokens, spec_last(input, tokens, k), k);
-    assert(spec_token_gap(w, tokens[k]) == spec_divides(tokens, k));
 }
 
 /// The walk after the first `k` tokens knows what the specification says of
@@ -2907,7 +2747,6 @@ proof fn lemma_walk(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k: int)
         spec_walk_ok(input, tokens, k, spec_walk(input, tokens, k)),
     decreases k,
 {
-    let now = spec_walk(input, tokens, k);
     if k > 0 {
         let w = spec_walk(input, tokens, k - 1);
         lemma_walk(input, tokens, k - 1);
@@ -2917,12 +2756,6 @@ proof fn lemma_walk(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k: int)
         lemma_next_out(input, tokens, k - 1, w);
         lemma_next_code(input, tokens, k - 1, w);
         lemma_next_gap(input, tokens, k - 1, w);
-    } else {
-        assert(spec_nodes(tokens, 0) == Seq::<Node>::empty());
-        assert(now.style == spec_style(spec_nodes(tokens, 0)));
-        assert(!spec_left_out(tokens, spec_nodes(tokens, 0)));
-        assert(spec_code_at(input, tokens, 0) is Outside);
-        assert(!spec_divided(tokens, -1, -1));
     }
 }
 
@@ -2955,38 +2788,15 @@ proof fn lemma_placed_push(
     let more = spec_with(parts, part, divided);
     let spots = spec_places_with(places, at, divided);
     let n = parts.len() as int;
-    let last = more.len() - 1;
-    assert(more.len() == spots.len());
-    assert(more[last] == part);
-    assert(spots[last] == at);
-    assert forall|i: int| 0 <= i < n implies #[trigger] more[i] == parts[i] by {}
-    assert forall|i: int| 0 <= i < n implies #[trigger] spots[i] == places[i] by {}
-    assert forall|i: int| n <= i < more.len() implies #[trigger] spots[i] == at by {}
-    assert forall|i: int| n <= i < last implies (#[trigger] more[i]) is Space by {}
     assert forall|i: int, j: int|
         #![trigger spots[i], spots[j]]
         0 <= i < j < spots.len() implies spots[i] < spots[j] || (more[i] is Space && j == i + 1
-        && spots[i] == spots[j]) by {
-        if j < n {
-            assert(places[i] < places[j] || (parts[i] is Space && j == i + 1 && places[i]
-                == places[j]));
-        } else if i < n {
-            assert(places[i] < at);
-        } else {
-            assert(more[i] is Space);
-        }
-    }
+        && spots[i] == spots[j]) by {}
     assert forall|i: int| 0 <= i < more.len() && !((#[trigger] more[i]) is Space) implies spec_part(
         input,
         tokens,
         spots[i],
-    ) == Some(more[i]) by {
-        if i < n {
-            assert(more[i] == parts[i]);
-        } else {
-            assert(i == last);
-        }
-    }
+    ) == Some(more[i]) by {}
     assert forall|i: int| 0 <= i < more.len() implies #[trigger] spec_spaced(
         tokens,
         more,
@@ -2995,22 +2805,7 @@ proof fn lemma_placed_push(
     ) by {
         if i < n {
             assert(spec_spaced(tokens, parts, places, i));
-            assert(more[i] == parts[i]);
-            if 0 < i {
-                assert(more[i - 1] == parts[i - 1]);
-                assert(spots[i - 1] == places[i - 1]);
-            }
-            if i + 1 < n {
-                assert(more[i + 1] == parts[i + 1]);
-                assert(spots[i + 1] == places[i + 1]);
-            }
         } else if n > 0 {
-            assert(more[n - 1] == parts[n - 1]);
-            assert(spots[n - 1] == places[n - 1]);
-            if i < last {
-                assert(more[i + 1] == part);
-                assert(spots[i + 1] == at);
-            }
         }
     }
     assert forall|k: int|
@@ -3018,11 +2813,8 @@ proof fn lemma_placed_push(
         k,
     ) by {
         if k < at {
-            assert(places.contains(k));
             let i = choose|i: int| 0 <= i < places.len() && places[i] == k;
             assert(spots[i] == k);
-        } else {
-            assert(spots[last] == k);
         }
     }
 }
@@ -3050,9 +2842,6 @@ proof fn lemma_row_placed(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k:
             let before = spec_last(input, tokens, at);
             lemma_part(input, tokens, at);
             if parts.len() > 0 {
-                let last = parts.len() - 1;
-                assert(!(parts[last] is Space));
-                assert(places[last] == before);
                 lemma_part(input, tokens, before);
                 lemma_ol6_what_divides_two_parts(tokens, before, at);
             }
@@ -3071,9 +2860,7 @@ proof fn lemma_row_placed(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k:
                     input,
                     tokens,
                     q,
-                ) is Some implies places.contains(q) by {
-                assert(q < at);
-            }
+                ) is Some implies places.contains(q) by {}
         }
     }
 }
@@ -3093,7 +2880,6 @@ proof fn lemma_row_texts(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, k: 
     lemma_row_placed(input, tokens, k);
     assert forall|i: int| 0 <= i < row.len() implies spec_part_text(#[trigger] row[i]) >= 0 by {
         if !(row[i] is Space) {
-            assert(0 <= places[i] < k);
             lemma_part(input, tokens, places[i]);
         }
     }
@@ -3112,16 +2898,9 @@ proof fn lemma_row_prefix(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, a:
         ),
     decreases b,
 {
-    let few = spec_row(input, tokens, a);
     if a == b {
-        assert(few.take(few.len() as int) =~= few);
     } else {
-        let before = spec_row(input, tokens, b - 1);
-        let row = spec_row(input, tokens, b);
         lemma_row_prefix(input, tokens, a, b - 1);
-        assert(before.len() <= row.len());
-        assert(row.take(before.len() as int) =~= before);
-        assert(row.take(few.len() as int) =~= before.take(few.len() as int));
     }
 }
 
@@ -3170,7 +2949,6 @@ proof fn lemma_sum_rises(row: Seq<LinePartModel>, a: int, b: int)
     if a < b {
         lemma_sum_rises(row, a, b - 1);
         assert(row.take(b).drop_last() =~= row.take(b - 1));
-        assert(row.take(b).last() == row[b - 1]);
     }
 }
 
@@ -3186,8 +2964,6 @@ proof fn lemma_most_fits(row: Seq<LinePartModel>, n: int)
     decreases n,
 {
     if n <= 0 {
-        assert(row.take(0).len() == 0);
-        assert(spec_text_sum(row.take(0)) == 0);
     } else if !spec_fits(row.take(n)) {
         lemma_most_fits(row, n - 1);
     }
@@ -3250,9 +3026,7 @@ proof fn lemma_cut_here(
     let n = before.len() as int;
     lemma_sum_with(before, part, divided);
     assert(forall|i: int| 0 <= i < more.len() ==> #[trigger] more[i] == row[i]) by {
-        assert forall|i: int| 0 <= i < more.len() implies #[trigger] more[i] == row[i] by {
-            assert(row.take(more.len() as int)[i] == row[i]);
-        }
+        assert forall|i: int| 0 <= i < more.len() implies #[trigger] more[i] == row[i] by {}
     }
     assert(row.take(n) =~= before);
     assert(row.take(row.len() as int) =~= row);
@@ -3260,20 +3034,14 @@ proof fn lemma_cut_here(
         let space = LinePartModel::Space {
             spoiler: spec_part_covered(before.last()) && spec_part_covered(part),
         };
-        assert(row[n] == space);
-        assert(row[n + 1] == part);
         assert(row.take(n + 1) =~= before.push(space));
         lemma_sum_push(before, space);
-        assert(row.take(n + 2) =~= more);
         if n + 1 <= LINE_MAX_PARTS {
             lemma_most_is(row, row.len() as int, n + 1);
-            assert(before.push(space).drop_last() =~= before);
         } else {
             lemma_most_is(row, row.len() as int, n);
         }
     } else {
-        assert(row[n] == part);
-        assert(row.take(n + 1) =~= more);
         lemma_most_is(row, row.len() as int, n);
     }
 }
@@ -3287,7 +3055,6 @@ proof fn lemma_line_is_a_start(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel
     let k = tokens.len() as int;
     let row = spec_whole(input, tokens);
     let places = spec_places(input, tokens, k);
-    let line = spec_line(input, tokens);
     let n = spec_most(row, row.len() as int);
     lemma_row_placed(input, tokens, k);
     lemma_row_texts(input, tokens, k);
@@ -3297,17 +3064,13 @@ proof fn lemma_line_is_a_start(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel
     } else {
         let some = row.take(n);
         if n > 0 && some.last() is Space {
-            assert(row[n - 1] is Space);
             assert(spec_spaced(tokens, row, places, n - 1));
             lemma_sum_push(some.drop_last(), some.last());
-            assert(some.drop_last().push(some.last()) =~= some);
-            assert(some.drop_last().last() == row[n - 2]);
         }
         if let LinePartModel::Text { source, len, style } = row[n] {
             let room = LINE_MAX_TEXT - spec_text_sum(some);
             let keep = spec_cut(spec_bytes_at(input, source), room);
             if n < LINE_MAX_PARTS && keep > 0 {
-                assert(0 <= places[n] < k);
                 lemma_part(input, tokens, places[n]);
                 assert(row.take(n + 1) =~= some.push(row[n]));
                 lemma_sum_push(some, row[n]);
@@ -3339,47 +3102,30 @@ proof fn lemma_start_placed(
 {
     let n = line.len() as int;
     let spots = places.take(n);
-    assert forall|i: int| 0 <= i < n implies #[trigger] spots[i] == places[i] by {}
-    assert forall|i: int| 0 <= i < n implies ((#[trigger] line[i]) is Space) == (row[i] is Space)
-        && spec_part_covered(line[i]) == spec_part_covered(row[i]) by {}
     assert forall|i: int| 0 <= i < n implies spec_part_from(
         tokens,
         #[trigger] line[i],
         spots[i],
     ) by {
         if !(row[i] is Space) {
-            assert(0 <= places[i] < tokens.len());
             lemma_part(input, tokens, places[i]);
         }
     }
     assert forall|i: int| 0 <= i < n implies #[trigger] spec_spaced(tokens, line, spots, i) by {
         assert(spec_spaced(tokens, row, places, i));
-        assert(spots[i] == places[i]);
         assert((line[i] is Space) == (row[i] is Space));
         if 0 < i {
             assert(spots[i - 1] == places[i - 1]);
-            assert((line[i - 1] is Space) == (row[i - 1] is Space));
-        }
-        if i + 1 < n {
-            assert(spots[i + 1] == places[i + 1]);
-            assert((line[i + 1] is Space) == (row[i + 1] is Space));
         }
     }
     assert forall|i: int| 0 <= i < n && !((#[trigger] line[i]) is Space) implies {
         let given = spec_part(input, tokens, spots[i]);
         given is Some && (whole || i + 1 < n ==> given == Some(line[i]))
-    } by {
-        assert(!(row[i] is Space));
-    }
+    } by {}
     assert forall|k: int|
         0 <= k < tokens.len() && #[trigger] spec_part(input, tokens, k) is Some && (whole || (
         spots.len() > 0 && k <= spots.last())) implies spots.contains(k) by {
-        assert(places.contains(k));
         let i = choose|i: int| 0 <= i < places.len() && places[i] == k;
-        if i >= n {
-            assert(places[n - 1] < places[i] || (row[n - 1] is Space && i == n && places[n - 1]
-                == places[i]));
-        }
         assert(spots[i] == k);
     }
 }
@@ -3417,9 +3163,7 @@ proof fn lemma_line_in_words(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>)
         LinePartModel::Image { at, .. } => 0 <= at < tokens.len() && tokens[at] is Image,
         _ => true,
     } by {
-        assert(spec_alike(input, line[i], row[i]));
         if !(row[i] is Space) {
-            assert(0 <= places[i] < k);
             lemma_part(input, tokens, places[i]);
         }
     }
@@ -3428,9 +3172,7 @@ proof fn lemma_line_in_words(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>)
     ) matches Some(link) ==> link < tokens.len() && (spec_kind_at(tokens, link as int) matches Some(
         KindModel::MatrixLink { .. },
     ))) by {
-        assert(spec_alike(input, line[i], row[i]));
         if !(row[i] is Space) {
-            assert(0 <= places[i] < k);
             lemma_part(input, tokens, places[i]);
             lemma_part_mention(tokens, places[i]);
         }
@@ -3449,8 +3191,6 @@ proof fn lemma_blank_with(
             && !spec_part_shows(input, part)),
 {
     let more = spec_with(parts, part, divided);
-    assert(more[more.len() - 1] == part);
-    assert forall|i: int| 0 <= i < parts.len() implies #[trigger] parts[i] == more[i] by {}
     if spec_blank(input, more) {
         assert(!spec_part_shows(input, more[more.len() - 1]));
         assert forall|i: int| 0 <= i < parts.len() implies !spec_part_shows(
@@ -3464,11 +3204,7 @@ proof fn lemma_blank_with(
         assert forall|i: int| 0 <= i < more.len() implies !spec_part_shows(
             input,
             #[trigger] more[i],
-        ) by {
-            if i < parts.len() {
-                assert(!spec_part_shows(input, parts[i]));
-            }
-        }
+        ) by {}
     }
 }
 
@@ -3551,7 +3287,6 @@ proof fn lemma_letters(input: Seq<HtmlToken>, count: int)
         forall|i: int| 0 <= i < count ==> #[trigger] spec_kept(input, i, 1) == 1,
 {
     assert forall|i: int| 0 <= i < count implies #[trigger] spec_kept(input, i, 1) == 1 by {
-        assert(spec_bytes_at(input, i).len() == 1);
         lemma_a_whole_text(input, i);
     }
 }
@@ -3565,12 +3300,9 @@ proof fn lemma_few_fit(parts: Seq<LinePartModel>)
     decreases parts.len(),
 {
     if parts.len() > 0 {
-        assert(parts.last() == parts[parts.len() - 1]);
         assert forall|i: int| 0 <= i < parts.drop_last().len() implies spec_part_text(
             #[trigger] parts.drop_last()[i],
-        ) <= 10 by {
-            assert(parts.drop_last()[i] == parts[i]);
-        }
+        ) <= 10 by {}
         lemma_few_fit(parts.drop_last());
     }
 }
@@ -3628,18 +3360,10 @@ proof fn lemma_open_nodes(tokens: Seq<RichTokenModel>, k: int)
     if k > 0 {
         lemma_open_nodes(tokens, k - 1);
         assert(tokens.take(k).drop_last() =~= tokens.take(k - 1));
-        assert(tokens.take(k).last() == tokens[k - 1]);
-        let before = spec_nodes(tokens, k - 1);
         let nodes = spec_nodes(tokens, k);
-        let open_before = spec_output_open(tokens.take(k - 1));
         let open = spec_output_open(tokens.take(k));
         assert forall|i: int| 0 <= i < nodes.len() implies open[i] == ((
-        #[trigger] nodes[i]).kind is Spoiler) by {
-            if i < before.len() {
-                assert(nodes[i] == before[i]);
-                assert(open[i] == open_before[i]);
-            }
-        }
+        #[trigger] nodes[i]).kind is Spoiler) by {}
     }
 }
 
@@ -3654,16 +3378,7 @@ pub proof fn lemma_ol2_covered_as_the_sanitizer_says(tokens: Seq<RichTokenModel>
         ),
 {
     let nodes = spec_nodes(tokens, k);
-    let open = spec_output_open(tokens.take(k));
     lemma_open_nodes(tokens, k);
-    if spec_style(nodes).spoiler {
-        let i = choose|i: int| 0 <= i < nodes.len() && (#[trigger] nodes[i]).kind is Spoiler;
-        assert(open[i]);
-    }
-    if open.contains(true) {
-        let i = choose|i: int| 0 <= i < open.len() && open[i] == true;
-        assert(nodes[i].kind is Spoiler);
-    }
 }
 
 /// OL-2 with HS-9, from the message's markup to the line: whatever comes from
@@ -3690,13 +3405,10 @@ pub proof fn lemma_ol2_what_a_spoiler_element_holds_is_covered(
     let k = tokens.len() as int;
     let row = spec_whole(input, tokens);
     let places = spec_places(input, tokens, k);
-    let part = spec_line(input, tokens)[i];
     lemma_line_is_a_start(input, tokens);
     lemma_row_placed(input, tokens, k);
-    assert(spec_alike(input, part, row[i]));
     if !(row[i] is Space) {
         let at = places[i];
-        assert(0 <= at < k);
         lemma_part(input, tokens, at);
         if let Some(source) = spec_source(tokens[at]) {
             if spec_input_open(input, source).contains(true) {
@@ -3758,10 +3470,7 @@ pub proof fn lemma_ol2_the_styles_of_the_nodes_around(tokens: Seq<RichTokenModel
     } by {
         lemma_held(tokens, k, i);
     }
-    let last = lemma_mention(nodes);
-    if style.mention is Some {
-        assert(spec_holds(tokens, nodes[last].at, k));
-    }
+    lemma_mention(nodes);
     assert forall|q: int| #[trigger]
         spec_holds(tokens, q, k) && spec_kind_at(tokens, q)->0 is MatrixLink && (forall|r: int|
             q < r && #[trigger] spec_holds(tokens, r, k) ==> !(spec_kind_at(
@@ -3769,11 +3478,9 @@ pub proof fn lemma_ol2_the_styles_of_the_nodes_around(tokens: Seq<RichTokenModel
                 r,
             )->0 is MatrixLink)) implies style.mention == Some(q as usize) by {
         let i = spec_nodes(tokens, q).len() as int;
-        assert(nodes[i].at == q);
         assert forall|j: int| i < j < nodes.len() implies !((
         #[trigger] nodes[j]).kind is MatrixLink) by {
             lemma_nodes_rise(tokens, k, i, j);
-            assert(spec_holds(tokens, nodes[j].at, k));
         }
         lemma_mention_is(nodes, i);
     }
@@ -4051,7 +3758,6 @@ proof fn lemma_its_summary(tokens: Seq<RichTokenModel>, d: int, k: int)
         lemma_nodes_rise(tokens, k, i, i + 1);
         lemma_holds_between(tokens, d, s, k);
         lemma_holds(tokens, d, s);
-        assert(spec_level(tokens, s) == spec_level(tokens, d) + 1);
         assert forall|r: int|
             d < r < k && #[trigger] spec_level(tokens, r) == spec_level(tokens, d) + 1
                 && spec_kind_at(tokens, r) == Some(KindModel::Summary) implies spec_holds(
@@ -4060,16 +3766,7 @@ proof fn lemma_its_summary(tokens: Seq<RichTokenModel>, d: int, k: int)
             k,
         ) by {
             lemma_child(tokens, d, r, k);
-            if r < s {
-                assert(spec_parent(tokens, r) == Some(d));
-                assert(false);
-            }
-            if s < r {
-                assert(spec_level(tokens, r) > spec_level(tokens, s));
-            }
         }
-        assert(spec_holds(tokens, s, k));
-        assert(spec_in_its_summary(tokens, d, k));
     }
     if spec_in_its_summary(tokens, d, k) {
         let s = choose|s: int|
@@ -4078,20 +3775,13 @@ proof fn lemma_its_summary(tokens: Seq<RichTokenModel>, d: int, k: int)
             ) && spec_level(tokens, s) == spec_level(tokens, d) + 1;
         lemma_child(tokens, d, s, k);
         lemma_holder(tokens, s, k);
-        assert(nodes[i + 1].at == s);
         assert forall|q: int|
             d < q < s && #[trigger] spec_parent(tokens, q) == Some(d) implies spec_kind_at(
             tokens,
             q,
         ) != Some(KindModel::Summary) by {
             lemma_child(tokens, d, q, k);
-            if spec_kind_at(tokens, q) == Some(KindModel::Summary) {
-                assert(spec_level(tokens, q) == spec_level(tokens, d) + 1);
-                assert(spec_holds(tokens, q, k));
-                assert(spec_level(tokens, s) > spec_level(tokens, q));
-            }
         }
-        assert(own);
     }
 }
 
@@ -4115,7 +3805,6 @@ pub proof fn lemma_ol3_what_is_left_out(tokens: Seq<RichTokenModel>, k: int)
         if nodes[i].kind is Details {
             lemma_its_summary(tokens, q, k);
         }
-        assert(spec_holds(tokens, q, k));
     }
     assert forall|q: int| #[trigger]
         spec_holds(tokens, q, k) && (spec_kind_at(tokens, q) == Some(KindModel::Quote)
@@ -4721,7 +4410,6 @@ pub proof fn lemma_ol4_a_text_is_cut_as_late_as_it_can(text: Seq<char>, room: in
         bytes,
         b,
     ) by {
-        assert(vstd::utf8::is_continuation_byte(bytes[b]));
         vstd::utf8::is_char_boundary_iff_not_is_continuation_byte(bytes, b);
     }
 }
@@ -4761,7 +4449,6 @@ pub proof fn lemma_ol5_all_the_rest_is_there(
     let i = lemma_code_block(nodes);
     if spec_code_block(nodes) is Some {
         lemma_held(tokens, k, i);
-        assert(spec_kind_at(tokens, nodes[i].at) == Some(KindModel::CodeBlock));
     }
     if let RichTokenModel::Text { source, len } = tokens[k] {
         lemma_kept(input, source, len);
@@ -4785,7 +4472,6 @@ pub proof fn lemma_ol5_a_cut_is_at_a_limit(input: Seq<HtmlToken>, tokens: Seq<Ri
                 spec_whole(input, tokens).take(n),
             ),
 {
-    let k = tokens.len() as int;
     let row = spec_whole(input, tokens);
     let line = spec_line(input, tokens);
     let n = spec_most(row, row.len() as int);
@@ -4793,25 +4479,15 @@ pub proof fn lemma_ol5_a_cut_is_at_a_limit(input: Seq<HtmlToken>, tokens: Seq<Ri
     if spec_fits(row) {
         lemma_all_fits(input, tokens);
     }
-    assert(row.take(row.len() as int) =~= row);
     lemma_most_fits(row, row.len() as int);
     lemma_line_is_a_start(input, tokens);
-    assert(n < row.len());
-    let next = row.take(n + 1);
-    assert(next =~= some.push(row[n]));
     lemma_sum_push(some, row[n]);
-    assert(line.len() <= n + 1 && n <= line.len() + 1);
     if line.len() == row.len() {
-        assert(n + 1 == row.len());
-        assert(next =~= row);
         if let LinePartModel::Text { source, len, style } = row[n] {
             let keep = spec_cut(spec_bytes_at(input, source), LINE_MAX_TEXT - spec_text_sum(some));
             lemma_cut_is_within(spec_bytes_at(input, source), LINE_MAX_TEXT - spec_text_sum(some));
             lemma_sum_push(some, LinePartModel::Text { source, len: keep, style });
         }
-    }
-    if n < LINE_MAX_PARTS {
-        assert(512 < spec_text_sum(row.take(n + 1)));
     }
 }
 
@@ -4947,20 +4623,15 @@ pub proof fn lemma_ol6_what_divides_two_parts(tokens: Seq<RichTokenModel>, j: in
                 }
                 assert(!spec_holds(tokens, q, i + 1)) by {
                     lemma_holds(tokens, q, i + 1);
-                    assert(spec_nodes(tokens, i + 1).len() == last);
                 }
                 assert(!spec_holds(tokens, q, k)) by {
                     if spec_holds(tokens, q, k) {
                         lemma_holds_between(tokens, q, i + 1, k);
                     }
                 }
-                assert(spec_kind_at(tokens, q) is Some);
             },
-            _ => {
-                assert(i < k);
-            },
+            _ => {},
         }
-        assert(spec_parted(tokens, j, k));
     }
     if spec_parted(tokens, j, k) {
         if exists|i: int| j < i < k && ((#[trigger] tokens[i]) is Break || tokens[i] is Rule) {
@@ -4987,7 +4658,6 @@ pub proof fn lemma_ol6_what_divides_two_parts(tokens: Seq<RichTokenModel>, j: in
                 assert(spec_divides(tokens, i));
             }
         }
-        assert(spec_divided(tokens, j, k));
     }
 }
 
@@ -5007,7 +4677,6 @@ pub proof fn lemma_rl_every_part_has_its_place(input: Seq<HtmlToken>, tokens: Se
     let k = tokens.len() as int;
     let line = spec_line(input, tokens);
     let whole = spec_fits(spec_whole(input, tokens));
-    let places = spec_places(input, tokens, k).take(line.len() as int);
     lemma_row_placed(input, tokens, k);
     lemma_line_is_a_start(input, tokens);
     if whole {
@@ -5021,7 +4690,6 @@ pub proof fn lemma_rl_every_part_has_its_place(input: Seq<HtmlToken>, tokens: Se
         line,
         whole,
     );
-    assert(spec_placed(input, tokens, line, places, whole));
 }
 
 // ---- OL-7: nothing to show ----
@@ -5049,16 +4717,10 @@ pub proof fn lemma_ol7_by_bytes(input: Seq<HtmlToken>, parts: Seq<LinePartModel>
                     byte == 9 || byte == 10 || byte == 12 || byte == 13 || byte == 32
                 },
             LinePartModel::Space { .. } => true,
-        } by {
-            assert(!spec_part_shows(input, parts[i]));
-        }
+        } by {}
     } else {
         let i = choose|i: int| 0 <= i < parts.len() && spec_part_shows(input, #[trigger] parts[i]);
         if let LinePartModel::Text { source, len, .. } = parts[i] {
-            let bytes = spec_bytes_at(input, source);
-            let b = choose|b: int|
-                0 <= b < len && b < bytes.len() && !spec_ascii_space(#[trigger] bytes[b]);
-            assert(spec_bytes_at(input, source)[b] == bytes[b]);
         }
     }
 }
@@ -5092,12 +4754,9 @@ pub proof fn lemma_ol7_nothing_to_draw_shows_nothing(
     lemma_row_placed(input, tokens, k);
     assert forall|i: int| 0 <= i < line.len() implies !spec_part_shows(input, #[trigger] line[i])
         || line[i] is Table by {
-        assert(spec_alike(input, line[i], row[i]));
         if !(row[i] is Space) {
             let at = places[i];
-            assert(0 <= at < k);
             lemma_part(input, tokens, at);
-            assert(!spec_draws(input, tokens[at]));
             if let LinePartModel::Text { source, len, .. } = line[i] {
                 if spec_part_shows(input, line[i]) {
                     let bytes = spec_bytes_at(input, source);
@@ -5220,15 +4879,11 @@ pub proof fn lemma_ol8_where_the_first_line_ends(bytes: Seq<u8>, len: int, shown
     if end < len && !shown {
         let a = choose|a: int|
             0 <= a < end && a < bytes.len() && !spec_ascii_space(#[trigger] bytes[a]);
-        assert(spec_is_ink(bytes[a]));
     }
     assert forall|b: int| 0 <= b < end && #[trigger] bytes[b] == 10 implies !shown && forall|a: int|
 
         0 <= a < b ==> !spec_is_ink(#[trigger] bytes[a]) by {
-        assert(!spec_solid(bytes, b));
-        assert forall|a: int| 0 <= a < b implies !spec_is_ink(#[trigger] bytes[a]) by {
-            assert(spec_ascii_space(bytes[a]));
-        }
+        assert forall|a: int| 0 <= a < b implies !spec_is_ink(#[trigger] bytes[a]) by {}
     }
 }
 
@@ -5238,18 +4893,7 @@ proof fn lemma_ink(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, j: int)
         spec_ink_at(input, tokens, j) == spec_shows_at(input, tokens, j),
 {
     if let RichTokenModel::Text { source, len } = tokens[j] {
-        let bytes = spec_bytes_at(input, source);
-        let kept = spec_kept(input, source, len);
         lemma_kept(input, source, len);
-        if spec_solid(bytes, kept) {
-            let b = choose|b: int|
-                0 <= b < kept && b < bytes.len() && !spec_ascii_space(#[trigger] bytes[b]);
-            assert(spec_is_ink(bytes[b]));
-        }
-        if exists|a: int| 0 <= a < kept && spec_is_ink(#[trigger] bytes[a]) {
-            let a = choose|a: int| 0 <= a < kept && spec_is_ink(#[trigger] bytes[a]);
-            assert(!spec_ascii_space(bytes[a]));
-        }
     }
 }
 
@@ -5263,9 +4907,6 @@ proof fn lemma_breaks(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, s: int
         spec_breaks_line(input, tokens, s, i),
 {
     lemma_ink(input, tokens, j);
-    if j < i {
-        assert(spec_shown_since(input, tokens, s, i));
-    }
     if let RichTokenModel::Text { source, len } = tokens[i] {
         let bytes = spec_bytes_at(input, source);
         let kept = spec_kept(input, source, len);
@@ -5274,13 +4915,9 @@ proof fn lemma_breaks(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, s: int
         lemma_line_end(bytes, kept, shown, 0);
         if j < i {
             let b = choose|b: int| 0 <= b < kept && #[trigger] bytes[b] == 10;
-            assert(bytes[b] == 0x0a);
         } else {
             let (a, b) = choose|a: int, b: int|
                 0 <= a < b < kept && spec_is_ink(#[trigger] bytes[a]) && #[trigger] bytes[b] == 10;
-            assert(!spec_ascii_space(bytes[a]));
-            assert(spec_solid(bytes, b));
-            assert(bytes[b] == 0x0a);
         }
     }
 }
@@ -5304,12 +4941,9 @@ proof fn lemma_broken(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, s: int
         let end = spec_line_end(bytes, kept, shown, 0);
         lemma_kept(input, source, len);
         lemma_line_end(bytes, kept, shown, 0);
-        assert(bytes[end] == 10);
         if !shown {
             let a = choose|a: int|
                 0 <= a < end && a < bytes.len() && !spec_ascii_space(#[trigger] bytes[a]);
-            assert(spec_is_ink(bytes[a]));
-            assert(0 <= a < end < kept);
         }
     }
     if shown {
@@ -5364,26 +4998,21 @@ pub proof fn lemma_ol8_nothing_after_the_first_line(
     assert forall|j: int| 0 <= j < i0 implies !((#[trigger] nodes[j]).kind is CodeBlock) by {
         lemma_held(tokens, k, j);
         lemma_nodes_rise(tokens, k, j, i0);
-        assert(spec_holds(tokens, nodes[j].at, k) && nodes[j].at < s);
     }
     lemma_code_block_is(nodes, i0);
-    assert(spec_code_block(nodes) == Some(s));
     if exists|j: int, i: int|
         s < j <= i < k && #[trigger] spec_shown_then_broken(input, tokens, j, i) {
         let (j, i) = choose|j: int, i: int|
             s < j <= i < k && #[trigger] spec_shown_then_broken(input, tokens, j, i);
         lemma_breaks(input, tokens, s, j, i);
-        assert(spec_line_over(input, tokens, s, k));
     }
     if spec_line_over(input, tokens, s, k) {
         let i = choose|i: int| s < i < k && #[trigger] spec_breaks_line(input, tokens, s, i);
         let j = lemma_broken(input, tokens, s, i);
-        assert(spec_shown_then_broken(input, tokens, j, i));
     }
     if exists|j: int| s < j < k && #[trigger] spec_ink_at(input, tokens, j) {
         let j = choose|j: int| s < j < k && #[trigger] spec_ink_at(input, tokens, j);
         lemma_ink(input, tokens, j);
-        assert(spec_shown_since(input, tokens, s, k));
         if let RichTokenModel::Text { source, len } = tokens[k] {
             lemma_kept(input, source, len);
             lemma_line_end(spec_bytes_at(input, source), spec_kept(input, source, len), true, 0);
