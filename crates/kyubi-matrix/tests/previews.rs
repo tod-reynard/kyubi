@@ -332,6 +332,22 @@ async fn an_encrypted_image_is_shown_by_its_encrypted_thumbnail() {
     assert_eq!(account.asked().await, [format!("{DOWNLOADS}/small")]);
 }
 
+/// A small one that is encrypted, as a button's may be (D923), is no
+/// thumbnail of the homeserver's: the file itself is, unless it says that it
+/// is large.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_encrypted_picture_is_its_file() {
+    let mut account = Account::new("joined").await;
+    let mut files = bare(account.encrypted("icon", PIXEL).await);
+    files.small = true;
+    files.bytes = Some(65 * MIB);
+    assert_eq!(account.load(&files, false).await, PreviewAnswer::TooLarge);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    files.bytes = Some(1000);
+    assert!(is_pixel(&account.load(&files, false).await));
+    assert_eq!(account.asked().await, [format!("{DOWNLOADS}/icon")]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_large_encrypted_image_waits_for_a_click_or_is_never_fetched() {
     let mut account = Account::new("joined").await;

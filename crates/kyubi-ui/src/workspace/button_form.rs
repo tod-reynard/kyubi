@@ -108,7 +108,7 @@ pub(super) struct ButtonForm {
 impl ButtonForm {
     /// Whether it is of the button `pressed`.
     fn is_of(&self, pressed: &Pressed) -> bool {
-        self.pressed.row == pressed.row && self.pressed.button == pressed.button
+        self.pressed.row == pressed.row && self.pressed.button.is_still(&pressed.button)
     }
 
     /// Has it follow its message's key, which `moved` changes.
@@ -380,7 +380,7 @@ impl Workspace {
             .and_then(|row| self.buttons_of(at.account, at.room, row));
         let button = &form.pressed.button;
         let same = now.as_ref().and_then(|now| now.same(button));
-        let same = same.is_some_and(|now| now == button);
+        let same = same.is_some_and(|now| now.is_still(button));
         let under_way = self.is_under_way(at, row, button);
         match (
             button.press(&given, self.may_press(at), same, under_way),

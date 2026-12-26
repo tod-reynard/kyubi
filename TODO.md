@@ -5727,16 +5727,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       drafts of a profile field for bots and of a mark for AI-generated
       text.
 
-- [ ] Pictures on the buttons of bots
-      ([D921](docs/architecture.md#decision-records),
-      [features-and-mscs.md](docs/features-and-mscs.md#buttons-of-bots)).
-      *Problem:* MSC4604 lets a button have a picture on the homeserver,
-      and Kyubi shows a sign in its place. *Intended outcome:* the
-      picture is fetched and drawn by the rules of image previews: the
-      room's setting, the size limits and the locked-down process (D190,
-      D841). *Done when:* it is drawn where previews are allowed, and
-      tests show that nothing is fetched where they are not.
-
 - [ ] Local machine translation with optional AI-agent LLM backend
       ([plan](docs/plans/machine-translation.md),
       [design mockup](docs/design/mockups/workspace.html),
@@ -6217,6 +6207,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Pictures on the buttons of bots
+      ([D923](docs/architecture.md#decision-records),
+      [features-and-mscs.md](docs/features-and-mscs.md#buttons-of-bots)),
+      done 2026-12-26: they load as custom emoji do. Evidence: the view
+      test `a_picture_loads_with_its_button` (asked for only while its
+      button is drawn, the sign where it fails) and, against a mock
+      homeserver, `pictures_on_buttons_are_in_the_row`. Whether a room's
+      setting lets a preview load is asked in one place for all of them,
+      and tested there (D190).
 
 - [x] Second statements for the misreadings of bot commands that Verus
       accepted

@@ -585,8 +585,8 @@ pub struct RowSource {
     /// The image of an image message (`m.image`) or a sticker, as its
     /// preview is asked for and drawn (`previews.rs`).
     pub image: Option<RowImage>,
-    /// The custom emoji in `html` or `caption_html` (D510), each picture
-    /// once.
+    /// The custom emoji in `html` or `caption_html` (D510) and the pictures
+    /// on its buttons (D923), each once.
     pub emoji: Arc<[RowEmoji]>,
     /// The file of a media message (audio, file, image, video), as it is
     /// asked for to be saved or viewed (`downloads.rs`).
@@ -601,10 +601,10 @@ pub struct RowSource {
     pub unsent: Option<Unsent>,
 }
 
-/// A custom emoji's picture in a message's HTML.
+/// A custom emoji's picture in a message's HTML, or a button's.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RowEmoji {
-    /// The picture's address, as the HTML gives it: what `kyubi-ui` finds it
+    /// The picture's address, as the message gives it: what `kyubi-ui` finds it
     /// by in the message.
     pub uri: Arc<str>,
     /// Which picture, for asking for it.
@@ -1580,11 +1580,29 @@ fn json_text<T>(raw: &Raw<T>) -> Arc<str> {
 fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
     let (html, caption_html) = (html_body(event), caption_html(event));
     let emoji = html.as_ref().or(caption_html.as_ref());
+    let mut emoji = emoji.map_or_else(Vec::new, |html| emoji_in(keys, html));
+    let original = event.original_json().map(json_text);
+    let latest_edit = event.latest_edit_json().map(json_text);
+    for picture in super::buttons::pictures(original.as_deref(), latest_edit.as_deref()) {
+        let uri: Arc<str> = super::previews::uri(&picture.image).as_str().into();
+        let known = emoji.iter_mut().find(|emoji| emoji.uri == uri);
+        let encrypted = picture.is_encrypted();
+        let preview = || keys.preview(picture.clone());
+        match known {
+            // The text's emoji at an encrypted file's address is that file.
+            Some(known) if encrypted => known.preview = preview(),
+            Some(_) => {}
+            None => {
+                let preview = preview();
+                emoji.push(RowEmoji { uri, preview });
+            }
+        }
+    }
     RowSource {
-        original: event.original_json().map(json_text),
-        latest_edit: event.latest_edit_json().map(json_text),
+        original,
+        latest_edit,
         encrypted: event.encryption_info().is_some(),
-        emoji: emoji.map_or_else(Arc::default, |html| emoji_in(keys, html)),
+        emoji: emoji.into(),
         html,
         caption_html,
         addressed: addressed(event),
@@ -1627,11 +1645,11 @@ fn html_body(event: &EventTimelineItem) -> Option<Arc<str>> {
 
 /// The custom emoji in `html`: each `img` that names the emoji attribute,
 /// whatever its value, and has a Matrix content address (D510).
-fn emoji_in(keys: &Keys, html: &str) -> Arc<[RowEmoji]> {
-    if !names(html, EMOTICON) {
-        return Arc::default();
-    }
+fn emoji_in(keys: &Keys, html: &str) -> Vec<RowEmoji> {
     let mut found: Vec<RowEmoji> = Vec::new();
+    if !names(html, EMOTICON) {
+        return found;
+    }
     for token in crate::html::tokens(html) {
         let HtmlToken::Open { tag, attrs } = token else {
             continue;
@@ -1652,13 +1670,13 @@ fn emoji_in(keys: &Keys, html: &str) -> Arc<[RowEmoji]> {
             });
         }
     }
-    found.into()
+    found
 }
 
 /// The small picture at `address`, when that is a Matrix content address.
 pub(super) fn picture(keys: &Keys, address: &str) -> Option<PreviewKey> {
     kyubi_core::ids::MxcUri::parse(address).ok()?;
-    Some(keys.preview(PreviewFiles::small(OwnedMxcUri::from(address))))
+    Some(keys.preview(PreviewFiles::small(MediaSource::Plain(address.into()))))
 }
 
 /// What stands for a message that may hold a spoiler where nothing has read

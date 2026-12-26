@@ -28,13 +28,15 @@ use std::hash::{BuildHasher as _, Hash, RandomState};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use kyubi_core::bot_button::{
-    Audience, ButtonFacts, Deed, Given, Press, PressFacts, Report, Stand, Why, address_opens,
-    has_form, placed, press, reported,
+    Audience, ButtonFacts, Deed, Given, MOST_BUTTONS, Press, PressFacts, Report, Stand, Why,
+    address_opens, has_form, placed, press, reported,
 };
 use kyubi_core::bot_command::ParameterFacts;
+use kyubi_core::ids::MxcUri;
 use kyubi_core::send::PrivacyRead;
 use kyubi_core::text_file::{CharShown, char_name, char_shown};
 use matrix_sdk::ruma::events::MessageLikeEventType;
+use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, TransactionId};
 use matrix_sdk::send_queue::{LocalEcho, RoomSendQueueUpdate, SendHandle};
 use matrix_sdk::{Room, RoomState};
@@ -46,7 +48,7 @@ use tokio::sync::oneshot;
 use super::bots::{Argument, HIDDEN_INVOCATION, Parameter, clean, own_parameters, short};
 use super::held::refused;
 use super::links::link_facts;
-use super::previews::locked;
+use super::previews::{PreviewFiles, locked, uri};
 use super::rows::{RowKey, RowSource, SendFailure};
 
 /// Where a message has its buttons, by the name the proposal has until it is
@@ -84,13 +86,24 @@ pub enum Style {
     Danger,
 }
 
-/// What a button shows beside its label, or in place of it.
+/// What a button shows beside its label, or in place of it: a picture, and an
+/// emoji where that is not there. It has one of them at least.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Icon {
-    /// An emoji.
-    Emoji(Arc<str>),
-    /// A picture. Kyubi does not fetch it, and draws a sign for one.
-    Picture,
+pub struct Icon {
+    /// The emoji.
+    pub emoji: Option<Arc<str>>,
+    /// The picture.
+    pub picture: Option<IconPicture>,
+}
+
+/// A picture on a button.
+#[derive(Clone, PartialEq, Eq)]
+pub struct IconPicture {
+    /// Its address: what the row's own list has it under, with the key it is
+    /// asked for by (`RowSource::emoji`).
+    pub uri: Arc<str>,
+    /// Its width and height, as the bot states them. Neither is 0.
+    pub size: Option<(u32, u32)>,
 }
 
 /// What a button is for.
@@ -190,6 +203,23 @@ pub fn shown_whole(text: &str) -> String {
     shown
 }
 
+impl Button {
+    /// Whether `other` is still this button for who presses it. Its picture
+    /// may have another address, which nobody sees.
+    #[must_use]
+    pub fn is_still(&self, other: &Self) -> bool {
+        let shown = |button: &Self| {
+            let icon = button.icon.as_ref()?;
+            Some((icon.emoji.clone(), icon.picture.is_some()))
+        };
+        let same = Self {
+            icon: self.icon.clone(),
+            ..other.clone()
+        };
+        *self == same && shown(self) == shown(other)
+    }
+}
+
 impl std::fmt::Debug for Button {
     /// Without the bot's texts.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -270,21 +300,9 @@ impl Buttons {
 
     /// The same, of the event `original` and its newest edit.
     pub(crate) fn read(original: Option<&str>, edit: Option<&str>, me: &str) -> Option<Self> {
-        let json = edit.or(original)?;
-        // Most messages have none, and views ask at each frame.
-        if !json.contains(BUTTONS) {
-            return None;
-        }
-        let event: Value = serde_json::from_str(json).ok()?;
-        if event.get("type")?.as_str()? != "m.room.message" {
-            return None;
-        }
+        let event = revision(original, edit)?;
         let revision = Arc::from(event.get("event_id")?.as_str()?);
-        let mut content = event.get("content")?;
-        if edit.is_some() {
-            content = content.get("m.new_content")?;
-        }
-        let list = content.get(BUTTONS)?.as_array()?;
+        let list = listed(&event, edit.is_some())?;
         // Each ID has a number of its own: the place where it stands first.
         let first = |id: &str| {
             let at = list.iter().position(|value| id_of(value) == Some(id))?;
@@ -465,6 +483,70 @@ impl Button {
     }
 }
 
+/// The newest revision of a message that has buttons.
+fn revision(original: Option<&str>, edit: Option<&str>) -> Option<Value> {
+    let json = edit.or(original)?;
+    // Most messages have none, and views ask at each frame.
+    if !json.contains(BUTTONS) {
+        return None;
+    }
+    let event: Value = serde_json::from_str(json).ok()?;
+    (event.get("type")?.as_str()? == "m.room.message").then_some(event)
+}
+
+/// What `event`, an edit or not, lists as buttons.
+fn listed(event: &Value, edit: bool) -> Option<&Vec<Value>> {
+    let mut content = event.get("content")?;
+    if edit {
+        content = content.get("m.new_content")?;
+    }
+    content.get(BUTTONS)?.as_array()
+}
+
+/// The picture `icon` names: an encrypted file, or an address.
+fn picture_of(icon: &Value) -> Option<MediaSource> {
+    let source = match (icon.get("file"), icon.get("url")) {
+        (Some(file), _) => MediaSource::Encrypted(serde_json::from_value(file.clone()).ok()?),
+        (None, Some(url)) => MediaSource::Plain(url.as_str()?.into()),
+        (None, None) => return None,
+    };
+    MxcUri::parse(uri(&source).as_str()).ok()?;
+    Some(source)
+}
+
+/// The pictures on the buttons of the event `original` or its newest edit,
+/// each address once. What the event says is not weighed here: a view asks
+/// for those of the buttons it draws.
+pub(super) fn pictures(original: Option<&str>, edit: Option<&str>) -> Vec<PreviewFiles> {
+    let mut found: Vec<PreviewFiles> = Vec::new();
+    let event = revision(original, edit);
+    let list = event
+        .as_ref()
+        .and_then(|event| listed(event, edit.is_some()));
+    let icons = list
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value.get("icon"));
+    for (icon, source) in icons.filter_map(|icon| Some((icon, picture_of(icon)?))) {
+        let mut files = PreviewFiles::small(source);
+        if files.is_encrypted() {
+            // Such a file is fetched whole, unless it says that it is large.
+            let stated = icon.get("info").and_then(|info| info.get("size"));
+            files.bytes = stated.and_then(Value::as_u64);
+        }
+        // An address that is an encrypted file's for one is so for all: of
+        // another the homeserver could show what it likes.
+        let same = |other: &PreviewFiles| uri(&other.image) == uri(&files.image);
+        match found.iter_mut().find(|other| same(other)) {
+            Some(other) if files.is_encrypted() && !other.is_encrypted() => *other = files,
+            Some(_) => {}
+            None => found.push(files),
+        }
+    }
+    found.truncate(MOST_BUTTONS);
+    found
+}
+
 impl ButtonCommand {
     /// What the core is told of its parameters, for `filled`.
     #[must_use]
@@ -479,10 +561,17 @@ impl Icon {
         let emoji = emoji
             .filter(|emoji| short(emoji, EMOJI))
             .and_then(|emoji| clean(emoji, EMOJI));
-        let picture = || value.get("url").or_else(|| value.get("file")).is_some();
-        emoji
-            .map(Self::Emoji)
-            .or_else(|| picture().then_some(Self::Picture))
+        let picture = picture_of(value).map(|source| {
+            let side = |key| {
+                let side = value.get("info")?.get(key)?.as_u64()?;
+                u32::try_from(side).ok().filter(|side| *side > 0)
+            };
+            IconPicture {
+                uri: uri(&source).as_str().into(),
+                size: side("w").zip(side("h")),
+            }
+        });
+        (emoji.is_some() || picture.is_some()).then_some(Self { emoji, picture })
     }
 }
 
@@ -581,7 +670,7 @@ impl Pressed {
         under_way: bool,
     ) -> Result<bool, Why> {
         let same = now.and_then(|now| now.same(&self.button));
-        let same_button = same.is_some_and(|button| **button == *self.button);
+        let same_button = same.is_some_and(|button| button.is_still(&self.button));
         let same_revision = now.is_some_and(|now| now.revision == self.revision);
         let given: Vec<Given> = match &self.button.does {
             Does::Command(command) if !arguments.is_empty() || self.button.has_form() => {
@@ -774,7 +863,8 @@ mod tests {
             { "id": "", "label": "Nameless", "row": 2 },
             { "id": "c", "label": "\u{200b}", "row": 2 },
             { "id": "d", "label": "Far", "row": 2, "style": "danger" },
-            { "id": "e", "icon": { "url": "mxc://hs.test/a" }, "row": 2 },
+            { "id": "e", "icon": { "url": "mxc://hs.test/a", "info": { "w": 90, "h": 30 } }, "row": 2 },
+            { "id": "f", "icon": { "url": "https://a.example/a.png" }, "row": 2 },
         ]);
         let buttons = read(&shown).expect("buttons");
         let labels: Vec<_> = buttons
@@ -787,8 +877,12 @@ mod tests {
         assert_eq!(rows, [0, 1, 1, 1]);
         let styles = [0, 1, 2].map(|at: usize| buttons.drawn[at].1.style);
         assert_eq!(styles, [Style::Primary, Style::Neutral, Style::Danger]);
-        assert!(buttons.drawn[1].1.icon == Some(Icon::Emoji("\u{1f98a}".into())));
-        assert!(buttons.drawn[3].1.icon == Some(Icon::Picture));
+        let icon = |at: usize| buttons.drawn[at].1.icon.as_ref().expect("an icon");
+        assert_eq!(icon(1).emoji.as_deref(), Some("\u{1f98a}"));
+        assert!(icon(1).picture.is_none() && icon(3).emoji.is_none());
+        let picture = icon(3).picture.as_ref().expect("a picture");
+        assert_eq!(&*picture.uri, "mxc://hs.test/a");
+        assert_eq!(picture.size, Some((90, 30)));
         assert_eq!(buttons.more, 0);
         let mut odd = shown;
         odd[5] = json!(7);
@@ -956,5 +1050,54 @@ mod tests {
         assert_eq!(found, (failed, Some(SendFailure::Other)));
         handle.abort().await.expect("taken out");
         assert_eq!(waits(&room, transaction).await, (Report::Gone, None));
+    }
+
+    /// An encrypted picture keeps its keys and its stated size, and is one
+    /// though another button calls its address a plain one. Another picture
+    /// makes no other button (D923).
+    #[test]
+    fn a_picture_is_what_the_button_says() {
+        let locked = json!({
+            "url": "mxc://hs.test/a",
+            "v": "v2",
+            "key": {
+                "kty": "oct", "key_ops": ["encrypt", "decrypt"], "alg": "A256CTR", "ext": true,
+                "k": "aWF6-32KGYaC3A_FEUCk1Bt0JA37zP0wrStgmdCaW-0",
+            },
+            "iv": "w+sE15fzSc0AAAAAAAAAAA",
+            "hashes": { "sha256": "fdSLu/YkRx3Wyh3KQabP3rd6+SFiKg5lsJZQHtkSAYA" },
+        });
+        let with = |icon: Value| json!([{ "id": "a", "label": "One", "icon": icon }]);
+        let event = |icons: [Value; 2]| {
+            let [first, second] = icons;
+            let buttons = json!([
+                { "id": "a", "icon": first },
+                { "id": "b", "icon": second },
+            ]);
+            json!({ "type": "m.room.message", "content": { BUTTONS: buttons } }).to_string()
+        };
+        let locked = json!({ "file": locked, "info": { "size": 9_000_000 } });
+        let plain = json!({ "url": "mxc://hs.test/a", "info": { "size": 5 } });
+        for icons in [[&plain, &locked], [&locked, &plain]] {
+            let found = pictures(Some(&event(icons.map(Clone::clone))), None);
+            let [files] = &found[..] else {
+                panic!("one picture");
+            };
+            assert!(files.is_encrypted() && files.small);
+            assert_eq!(files.bytes, Some(9_000_000));
+        }
+        // The homeserver's thumbnail is small whatever the file is.
+        let found = pictures(Some(&event([plain.clone(), plain.clone()])), None);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].bytes, None);
+
+        let drawn = |list: Value| Arc::clone(&read(&list).expect("buttons").drawn[0].1);
+        let first = |icon: Value| drawn(with(icon));
+        let button = first(plain);
+        assert!(button.is_still(&first(json!({ "url": "mxc://hs.test/b" }))));
+        assert!(!button.is_still(&first(json!({ "emoji": "\u{1f98a}" }))));
+        let other = json!([{ "id": "a", "label": "Two", "icon": { "url": "mxc://hs.test/a" } }]);
+
+        assert!(!button.is_still(&drawn(other)));
     }
 }

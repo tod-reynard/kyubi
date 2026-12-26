@@ -523,3 +523,52 @@ async fn a_press_outlasts_an_error_that_may_pass() {
     assert_eq!(end(over).await, None);
     account.stop().await;
 }
+
+/// The pictures on the buttons of a message's newest revision are in its row,
+/// each once, by the address that the button has: one of the homeserver's and
+/// an encrypted one, and none from anywhere else (D923).
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_on_buttons_are_in_the_row() {
+    let icon = |id: &str, icon: Value| {
+        let mut button = command(id, "go", false);
+        button["icon"] = icon;
+        button
+    };
+    let file = json!({
+        "url": "mxc://hs.test/locked",
+        "v": "v2",
+        "key": {
+            "kty": "oct", "key_ops": ["encrypt", "decrypt"], "alg": "A256CTR", "ext": true,
+            "k": "aWF6-32KGYaC3A_FEUCk1Bt0JA37zP0wrStgmdCaW-0",
+        },
+        "iv": "w+sE15fzSc0AAAAAAAAAAA",
+        "hashes": { "sha256": "fdSLu/YkRx3Wyh3KQabP3rd6+SFiKg5lsJZQHtkSAYA" },
+    });
+    let list = json!([
+        icon("a", json!({ "url": "mxc://hs.test/plain" })),
+        icon("b", json!({ "url": "mxc://hs.test/plain" })),
+        icon("c", json!({ "file": file })),
+        icon("d", json!({ "url": "https://a.example/a.png" })),
+        icon("e", json!({ "file": { "url": "mxc://hs.test/broken" } })),
+        icon(
+            "f",
+            json!({ "emoji": "\u{1f98a}", "url": "mxc://hs.test/beside" })
+        ),
+    ]);
+    let events = vec![message("$bot:hs.test", "pick", &list)];
+    let (account, _server, _sends) = start("button-pictures", events).await;
+    let row = row(&account, "pick");
+    let emoji = &row.source.as_deref().expect("its source").emoji;
+    let known: Vec<&str> = emoji.iter().map(|emoji| &*emoji.uri).collect();
+    let there = ["plain", "locked", "beside"].map(|name| format!("mxc://hs.test/{name}"));
+    assert_eq!(known, there);
+    let icons = buttons(&row).drawn;
+    let icons: Vec<_> = icons.iter().map(|(_, button)| &button.icon).collect();
+    let picture = |at: usize| Some(&*icons[at].as_ref()?.picture.as_ref()?.uri);
+    let found = [0, 1, 2, 3, 4, 5].map(picture);
+    let [plain, locked, beside] = [0, 1, 2].map(|at| Some(known[at]));
+    assert_eq!(found, [plain, plain, locked, None, None, beside]);
+    assert!(icons[5].as_ref().is_some_and(|icon| icon.emoji.is_some()));
+    assert!(!format!("{row:?}").contains("mxc://"));
+    account.stop().await;
+}

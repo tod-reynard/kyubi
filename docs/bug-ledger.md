@@ -11178,3 +11178,59 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `buttons`' unit test
   `what_a_bot_wrote_is_shown_and_not_logged`.
 - **Fixed by**: this entry's commit, before landing.
+
+### B1155. 2026-12-26, a large encrypted picture on a button loads unasked
+
+- **Found by**: the shell-reviewer's review of the pictures on buttons
+  (D90), by reading the code.
+- **Where**: `kyubi-matrix::account::buttons`, `pictures`, unverified
+  shell.
+- **What goes wrong**: an encrypted picture is fetched whole. The size
+  that the event states was not read, so the limits for encrypted images
+  (a click from 8 MiB, never over 64 MiB) held only once the file was
+  there.
+- **Since**: the first version of D923, before it landed.
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)): every kind of media a row can
+  name, with a stated size over each limit, judged by "nothing is asked
+  of the server". It exists for images alone.
+- **Regression test**: `buttons`' unit test
+  `a_picture_is_what_the_button_says` and
+  `previews::a_small_encrypted_picture_is_its_file`.
+- **Fixed by**: this entry's commit, before landing.
+
+### B1156. 2026-12-26, a plain picture stands in for an encrypted one
+
+- **Found by**: the shell-reviewer's review of the pictures on buttons
+  (D90), by reading the code.
+- **Where**: `kyubi-matrix::account::buttons`, `pictures`, and
+  `account::rows`, unverified shell.
+- **What goes wrong**: a row keeps one source for each address. Where a
+  custom emoji or another button named an encrypted picture's address as
+  a plain one and came first, the plain one was kept: the encrypted
+  picture did not show, and the homeserver could have shown another.
+- **Since**: the first version of D923, before it landed.
+- **Would have caught it first**: a property test of a row's pictures
+  over random lists that share addresses, judged by: what an event calls
+  encrypted is never drawn from a plain source. It does not exist.
+- **Regression test**: `buttons`' unit test
+  `a_picture_is_what_the_button_says`.
+- **Fixed by**: this entry's commit, before landing.
+
+### B1157. 2026-12-26, a new picture on a button stops its open form
+
+- **Found by**: the shell-reviewer's review of the pictures on buttons
+  (D90), by reading the code.
+- **Where**: `kyubi-matrix::account::buttons` and `kyubi-ui`'s
+  `workspace/button_form.rs`, unverified shell.
+- **What goes wrong**: a press is refused when the bot changed the
+  button since it was drawn. The comparison included the address of the
+  picture, so an edit that nobody can see refused what was filled in.
+- **Since**: the first version of D923, before it landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of an open form with edits of its
+  message, judged by: a form is refused only if what it shows changed.
+  They do not exist.
+- **Regression test**: `buttons`' unit test
+  `a_picture_is_what_the_button_says`.
+- **Fixed by**: this entry's commit, before landing.
