@@ -10,6 +10,7 @@ use gpui::AssetSource as _;
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::theme::{Need, meets};
+use kyubi_settings::Setting as _;
 use kyubi_settings::groups::{AppearanceCustom, AppearanceFrom, PartFrom};
 use kyubi_settings::theme::{SchemeKind, Token};
 
@@ -458,4 +459,19 @@ fn a_theme_brings_icons() {
     );
     crate::assets::set_theme_icons(&[]);
     assert_eq!(load(Icon::Search).0, bundled);
+}
+
+#[test]
+fn every_part_can_be_taken_from_any_theme_in_a_list() {
+    for meta in AppearanceFrom::GROUP.metas {
+        let choices = super::library::choices(meta.key).unwrap_or_default();
+        let first = choices.first().map(|choice| choice.value.as_str());
+        assert_eq!(
+            first,
+            Some(""),
+            "{}: the chosen theme comes first",
+            meta.key
+        );
+        assert_eq!(choices.len(), 1 + bundled().listed().len(), "{}", meta.key);
+    }
 }

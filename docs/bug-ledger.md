@@ -10485,3 +10485,22 @@ found is answered under I or V, which would have come before it.
   platform gives quads but no glyphs.
 - **Regression test**: none.
 - **Fixed by**: this entry's commit: the ground is `selection`.
+
+### B912. 2026-12-26, the editor's Window tab has no list of themes
+
+- **Found by**: looking at screenshots of the Window tab taken on
+  Windows. It had not landed.
+- **Where**: `kyubi-ui`'s `theme/library.rs`, `choices`, unverified
+  shell.
+- **What goes wrong**: "Take the window from" shows no list, and the
+  settings editor offers a text field, because the function named the
+  settings one by one and `appearance.from.window` came later. The same
+  mistake as B910, in another list by hand.
+- **Since**: the setting (D1000), on the same branch.
+- **Would have caught it first**: a test over the group's own
+  description that every setting which names a theme offers the themes.
+- **Regression test**:
+  `every_part_can_be_taken_from_any_theme_in_a_list`, which is that
+  test.
+- **Fixed by**: this entry's commit: every `appearance.from.*` setting
+  gets the list.
