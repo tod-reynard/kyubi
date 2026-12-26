@@ -7409,3 +7409,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: it takes a slice.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on the proof of the rooms a space keeps out, slip
+
+- **Check**: clippy (`cargo clippy --workspace --all-targets`), the
+  `clippy` job of `check`, CI run 51965080304, job 160666852712.
+- **Change under test**: `fcf91794a`, the body and proofs of BR-21 in
+  `kyubi-core::broadcast_spaces`.
+- **What failed**: `semicolon_if_nothing_returned` on a `proof` block
+  that is the last statement of an `if` without a value, in
+  `kept_out_by_a_space`.
+- **Cause**: once the proof is erased, clippy takes the block for the
+  value of the `if`. docs/implementation/verus.md has the same of a
+  `proof` block at the end of a unit function.
+- **Bug**: none.
+- **Follow-up**: this commit proves the step over the longer list first
+  and then does the `push`, which is the last statement now.
+- **Model**: `claude-opus-5-6`, as the verus-prover (Claude Code, cloud
+  container).

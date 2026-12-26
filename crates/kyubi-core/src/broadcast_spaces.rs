@@ -316,31 +316,31 @@ fn kept_out_by_a_space(listings: &[Listing], says: &[SpaceSays], room: u64) -> (
                     None => {
                         if !among(reached.as_slice(), space) {
                             let ghost before = reached@;
-                            reached.push(space);
+                            let ghost more = before.push(space);
                             proof {
                                 lemma_reaching_one_more(listings@, says@, before, space);
-                                assert(reached@ == before.push(space));
                                 assert(spec_room_or_lister(listings@, room, space));
-                                assert forall|k: int| 0 <= k < reached@.len() implies {
-                                    &&& spec_room_or_lister(listings@, room, #[trigger] reached@[k])
-                                    &&& spec_reached(listings@, says@, room, reached@[k])
+                                assert forall|k: int| 0 <= k < more.len() implies {
+                                    &&& spec_room_or_lister(listings@, room, #[trigger] more[k])
+                                    &&& spec_reached(listings@, says@, room, more[k])
                                 } by {
                                     if k < before.len() {
-                                        assert(reached@[k] == before[k]);
+                                        assert(more[k] == before[k]);
                                     }
                                 }
                                 assert forall|k: int| 0 <= k < next implies spec_looked_up(
                                     listings@,
                                     says@,
-                                    reached@,
-                                    #[trigger] reached@[k],
+                                    more,
+                                    #[trigger] more[k],
                                     listings@.len() as int,
                                 ) by {
-                                    assert(reached@[k] == before[k]);
+                                    assert(more[k] == before[k]);
                                 }
-                                lemma_no_more_than_the_listers(listings@, room, reached@);
-                                assert(reached@[before.len() as int] == space);
+                                lemma_no_more_than_the_listers(listings@, room, more);
+                                assert(more[before.len() as int] == space);
                             }
+                            reached.push(space);
                         }
                     },
                 }
