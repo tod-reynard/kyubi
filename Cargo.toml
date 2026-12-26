@@ -16,6 +16,7 @@ default-members = [
   "crates/gpui_tokio",
   "crates/kyubi",
   "crates/kyubi-core",
+  "crates/kyubi-decoder",
   "crates/kyubi-feature-api",
   "crates/kyubi-feature-broadcast",
   "crates/kyubi-feature-pins",
@@ -45,6 +46,7 @@ gpui_tokio = { path = "crates/gpui_tokio" }
 kyubi-automation = { path = "crates/kyubi-automation" }
 kyubi-automation-proto = { path = "crates/kyubi-automation-proto" }
 kyubi-core = { path = "crates/kyubi-core" }
+kyubi-decoder = { path = "crates/kyubi-decoder" }
 kyubi-e2e-peer = { path = "crates/kyubi-e2e-peer" }
 kyubi-feature-api = { path = "crates/kyubi-feature-api" }
 kyubi-feature-broadcast = { path = "crates/kyubi-feature-broadcast" }
@@ -358,6 +360,16 @@ blake2 = { opt-level = 3 }
 curve25519-dalek = { opt-level = 3 }
 # SQLite, which encrypts every page (D630).
 libsqlite3-sys = { opt-level = 3 }
+# The decoding process has only so much time for a picture (D850), and a
+# photo of 50 megapixels takes minutes without these.
+fdeflate = { opt-level = 3 }
+image = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+kyubi-media = { opt-level = 3 }
+moxcms = { opt-level = 3 }
+png = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).
 gpui = { opt-level = 1 }
 gpui-base = { opt-level = 1 }

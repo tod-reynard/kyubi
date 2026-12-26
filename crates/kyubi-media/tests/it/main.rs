@@ -17,6 +17,7 @@ mod ffmpeg;
 #[path = "../found.rs"]
 mod found;
 #[path = "../pipeline.rs"]
+#[expect(clippy::disallowed_methods, reason = "the tests parse files they made")]
 mod pipeline;
 #[path = "../processing.rs"]
 mod processing;
@@ -25,6 +26,7 @@ mod reencode;
 #[path = "../saved.rs"]
 mod saved;
 #[path = "../traces.rs"]
+#[expect(clippy::disallowed_methods, reason = "the tests parse files they made")]
 mod traces;
 #[path = "../written.rs"]
 mod written;

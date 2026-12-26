@@ -29,6 +29,7 @@ helper-override = []
 [dependencies]
 getrandom.workspace = true
 kyubi-core.workspace = true
+kyubi-platform.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
