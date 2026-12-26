@@ -741,6 +741,11 @@ impl ManageUi {
         self.rooms.contains_key(&(account, room))
     }
 
+    /// What panel `panel` has just begun to save or to ask about.
+    fn begun(&mut self, panel: u64) -> Option<&mut Saving> {
+        self.panels.get_mut(&panel)?.saving.as_mut()
+    }
+
     /// The background task that panel `panel`'s save goes on as.
     pub(super) fn task(&self, panel: u64) -> Option<u64> {
         let saving = self.panels.get(&panel)?.saving.as_ref()?;
@@ -1566,6 +1571,33 @@ impl Workspace {
         });
     }
 
+    /// How an answer to change `at` of the save of `place` leaves its step
+    /// of the background task, and why where it was not saved.
+    fn setting_step(
+        &self,
+        place: (usize, RoomKey),
+        answer: &EditAnswer,
+        kind: EditKind,
+    ) -> (Item, Option<String>) {
+        let item = match answer {
+            // Somebody else made the same change meanwhile.
+            EditAnswer::Done | EditAnswer::Refused(EditRefusal::Unchanged) => {
+                return (Item::Done, None);
+            }
+            // The room changed since the user agreed: saving again asks this.
+            EditAnswer::Ready | EditAnswer::Asks(_) => {
+                return (Item::Failed, Some("It has a question for you".to_owned()));
+            }
+            EditAnswer::Failed(failure) => failed_item(*failure),
+            _ => Item::Refused,
+        };
+        let why = match self.manage.rooms.get(&place) {
+            Some(Some(Ok(admin))) => answer_text(kind, answer, admin),
+            _ => None,
+        };
+        (item, why)
+    }
+
     /// The changes panel `panel` holds, those of a space's rooms last.
     pub(super) fn manage_changes(&self, panel: u64, cx: &gpui::App) -> Vec<RoomChange> {
         let Some(state) = self.manage.panels.get(&panel) else {
@@ -1822,7 +1854,7 @@ impl Workspace {
         }
         self.manage.pending += 1;
         let task = if dry {
-            if let Some(saving) = self.saving_of(panel, run) {
+            if let Some(saving) = self.manage.begun(panel) {
                 saving.stopper = Some(stopper);
             }
             None
@@ -1830,7 +1862,7 @@ impl Workspace {
             self.drop_ended_settings(account, room, cx);
             let what = What::Settings(room);
             let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
-            if let Some(saving) = self.saving_of(panel, run) {
+            if let Some(saving) = self.manage.begun(panel) {
                 saving.task = Some(task);
             }
             Some(task)
@@ -1851,12 +1883,14 @@ impl Workspace {
                 let Some((at, answer)) = next else {
                     break;
                 };
-                undone += usize::from(answer != EditAnswer::Done);
-                let _updated = this.update(cx, |this, cx| {
-                    if let (Some(task), Some(kind)) = (task, kinds.get(at)) {
+                if let (Some(task), Some(kind)) = (task, kinds.get(at)) {
+                    let _updated = this.update(cx, |this, cx| {
                         let (item, why) = this.setting_step((account, room), &answer, *kind);
                         this.task_heard(task, at, item, why, cx);
-                    }
+                    });
+                }
+                undone += usize::from(answer != EditAnswer::Done);
+                let _updated = this.update(cx, |this, cx| {
                     if let Some(saving) = this.saving_of(panel, run)
                         && let Some((_, slot)) = saving.changes.get_mut(at)
                     {
@@ -1867,10 +1901,10 @@ impl Workspace {
                 });
             }
             let _updated = this.update_in(cx, |this, window, cx| {
-                this.manage.pending = this.manage.pending.saturating_sub(1);
                 if let Some(task) = task {
                     this.task_gone(task, cx);
                 }
+                this.manage.pending = this.manage.pending.saturating_sub(1);
                 if this.saving_of(panel, run).is_some() {
                     if dry {
                         this.manage_checked(panel, window, cx);
@@ -1892,33 +1926,6 @@ impl Workspace {
             });
         })
         .detach();
-    }
-
-    /// How an answer to change `at` of the save of `place` leaves its step
-    /// of the background task, and why where it was not saved.
-    fn setting_step(
-        &self,
-        place: (usize, RoomKey),
-        answer: &EditAnswer,
-        kind: EditKind,
-    ) -> (Item, Option<String>) {
-        let item = match answer {
-            // Somebody else made the same change meanwhile.
-            EditAnswer::Done | EditAnswer::Refused(EditRefusal::Unchanged) => {
-                return (Item::Done, None);
-            }
-            // The room changed since the user agreed: saving again asks this.
-            EditAnswer::Ready | EditAnswer::Asks(_) => {
-                return (Item::Failed, Some("It has a question for you".to_owned()));
-            }
-            EditAnswer::Failed(failure) => failed_item(*failure),
-            _ => Item::Refused,
-        };
-        let why = match self.manage.rooms.get(&place) {
-            Some(Some(Ok(admin))) => answer_text(kind, answer, admin),
-            _ => None,
-        };
-        (item, why)
     }
 
     /// Panel `panel`'s save, while it is run `run`.
