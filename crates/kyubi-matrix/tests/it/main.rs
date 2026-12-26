@@ -63,6 +63,8 @@ mod held_by;
 mod identity_reset_props;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../kept_read_rules.rs"]
+mod kept_read_rules;
 #[path = "../latest_names.rs"]
 mod latest_names;
 #[path = "../links.rs"]
@@ -143,6 +145,8 @@ mod quotes;
 mod read_only;
 #[path = "../readers.rs"]
 mod readers;
+#[path = "../receipt_goes_rules.rs"]
+mod receipt_goes_rules;
 #[path = "../receipts.rs"]
 mod receipts;
 #[path = "../removal.rs"]

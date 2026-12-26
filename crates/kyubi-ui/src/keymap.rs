@@ -982,6 +982,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g u", accounts::GoToUnread, TL),
             bare("g b", accounts::ReturnToRow, TL),
             bare("g b", accounts::ReturnToRow, THREAD_ROW),
+            bare("g shift-u", accounts::MarkRead, TL),
             bare("g @", accounts::GoToNextMention, TL),
             bare("g o", accounts::GoToReplied::default(), TL),
             all("enter", report::Send, REPORT),

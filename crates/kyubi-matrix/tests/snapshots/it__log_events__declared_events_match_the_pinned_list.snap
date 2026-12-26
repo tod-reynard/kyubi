@@ -105,6 +105,7 @@ account.event_reached debug|warn found:boolean
 notifications.history_cleared info ok:boolean
 account.act_held_back info act:string,reason:string
 account.receipt_sent debug kind:string,thread:boolean,public:boolean
+account.receipt_kept debug thread:boolean
 account.receipt_not_needed debug kind:string,thread:boolean
 account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string

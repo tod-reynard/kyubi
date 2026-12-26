@@ -11277,6 +11277,60 @@ found is answered under I or V, which would have come before it.
   people reading, reacting, editing, deleting and replying at random, 69
   steps, a restart among them.
 
+### B1001. 2026-12-25, "Mark as read" does nothing by mouse in a panel without the focus
+
+- **Found by**: the `shell-reviewer`, before the button landed (D521).
+- **Where**: `kyubi-ui`'s `workspace/reading.rs`, unverified shell.
+- **What goes wrong**: the button was drawn where the newest message was
+  below the view or the panel had no focus. The press gives the panel
+  the focus, so at the newest message the button was gone before the
+  mouse button came up, and GPUI's click needs it there.
+- **Since**: the change that brought the button, not landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with one more rule: a press on any
+  button drawn, also in a panel without the focus, dispatches its
+  action.
+- **Regression test**:
+  `view_tests::reading::a_room_is_marked_read_from_its_messages` presses
+  it in a panel without the focus; the button is not drawn any more
+  where it would go.
+- **Fixed by**: this entry's commit.
+
+### B1002. 2026-12-25, a room marked read opens as unread until the homeserver answers
+
+- **Found by**: the `shell-reviewer`, on the same change.
+- **Where**: `kyubi-matrix`'s `account/mark_read.rs`, unverified shell.
+- **What goes wrong**: the account remembers a receipt it sent on its
+  own (B526) until the homeserver returns it, but not those of a room
+  the user marked read. Opened within that time, the room went to its
+  old unread line.
+- **Since**: D520, for rooms marked read in the inbox; not landed.
+- **Would have caught it first**: library sequences
+  ([R](#checks-the-entries-call-for)): receipts sent by every path and
+  returned late, with the rule that where the account has read never
+  goes back.
+- **Regression test**: `kyubi-matrix`'s
+  `unread::tests::a_receipt_for_an_earlier_event_is_not_the_one_to_go_by`
+  and
+  `mark_read::a_room_and_its_threads_are_marked_read_room_after_room`.
+- **Fixed by**: this entry's commit: both paths share one record.
+
+### B1003. 2026-12-25, a room is not marked read while the inbox marks it, without a word
+
+- **Found by**: the `shell-reviewer`, on the same change.
+- **Where**: `kyubi-ui`'s `workspace/reading.rs`, unverified shell.
+- **What goes wrong**: what a receipt covers is chosen when it is asked
+  for. "Mark as read" while the room waited for its turn in the inbox
+  was dropped, with its buttons gone and nothing said, and what had
+  arrived since stayed unread.
+- **Since**: the change that brought the button, not landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with the rule that an action
+  either sends a command, changes the view or says why not.
+- **Regression test**:
+  `view_tests::reading::a_room_is_marked_read_from_its_messages`.
+- **Fixed by**: this entry's commit: it is refused in words.
+
 ### B1010. 2026-12-25, the profile switcher's question hears no key
 
 - **Found by**: the first view test of the question, before it landed.
