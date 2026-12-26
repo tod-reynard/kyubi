@@ -758,16 +758,14 @@ fn free_text_says_whether_it_identifies_someone() {
                 meta.key
             );
         }
+        // A browser the user added is named by its place, their home folder.
+        if meta.key == "links.open_with" {
+            assert_eq!(meta.identifies, Some(true));
+            continue;
+        }
         if meta.identifies == Some(true) {
             identifying.push(meta.key);
         }
     }
-    assert_eq!(
-        identifying,
-        [
-            "accounts.marker_tag",
-            "links.open_with",
-            "privacy.device_name"
-        ]
-    );
+    assert_eq!(identifying, ["accounts.marker_tag", "privacy.device_name"]);
 }

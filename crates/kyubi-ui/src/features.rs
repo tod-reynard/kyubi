@@ -810,6 +810,15 @@ impl FeatureState {
             .and_then(|values| values.get(key))
     }
 
+    /// Whether [`Self::composer_markdown`] says what `room` of account
+    /// `index` has: its settings have been read, or nothing reads them,
+    /// since the room is not watched.
+    pub fn knows_room_settings(&self, index: usize, room: RoomKey) -> bool {
+        self.accounts.get(index).is_none_or(|gate| {
+            gate.room_settings.contains_key(&room) || !gate.watched.contains(&room)
+        })
+    }
+
     /// [`Self::room_value`] where no setting has changed since it was
     /// resolved, for what must not go on by a consent that was taken back:
     /// an account that is paused answers only once it runs again.
@@ -824,15 +833,6 @@ impl FeatureState {
         (!gate.stale.contains(&room))
             .then(|| self.room_value(index, room, target, key))
             .flatten()
-    }
-
-    /// Whether [`Self::composer_markdown`] says what `room` of account
-    /// `index` has: its settings have been read, or nothing reads them,
-    /// since the room is not watched.
-    pub fn knows_room_settings(&self, index: usize, room: RoomKey) -> bool {
-        self.accounts.get(index).is_none_or(|gate| {
-            gate.room_settings.contains_key(&room) || !gate.watched.contains(&room)
-        })
     }
 
     /// The resolutions for a panel's context: the room's, once its facts
@@ -1069,17 +1069,8 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .modules()
         .iter()
         .filter_map(|m| m.flag_key.clone())
-        .chain(
-            [
-                UNSUPPORTED_EVENTS,
-                MARKDOWN,
-                READ_ONLY,
-                PASTE_CHECK,
-                OPEN_WITH,
-                LEAVE_UNASKED,
-            ]
-            .map(str::to_owned),
-        )
+        .chain([OPEN_WITH, LEAVE_UNASKED].map(str::to_owned))
+        .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
         .collect()
 }
 
