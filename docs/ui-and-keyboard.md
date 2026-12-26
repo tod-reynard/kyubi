@@ -2027,7 +2027,8 @@ it there and puts it away again.
   them read, and the line is gone until another such ban comes; "Show
   read" lists them all. "Mark all read" covers them, and asks nothing
   first where nothing else is unread. An entry opens the room's panel,
-  which has the bar below, with "Join" once the ban was lifted.
+  which asks the homeserver for nothing and has the bar below, with
+  "Join" once the ban was lifted.
 - **Order.** Rooms with an unread mention, then the other rooms with
   unread messages, then those listed only for read messages; the latest
   first in each, by the newest message listed, and in a room the newest

@@ -66,10 +66,11 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::nav_style::LatestLine;
 use super::navigator::OpenRoom;
-use super::other_bans::{BansUi, ban_words, bans_words, room_label};
+use super::other_bans::{BansUi, ban_words, bans_words};
 use super::people::{UNNAMED_PERSON, plain_name};
 use super::status::StatusLine;
 use super::{Workspace, landing, put_out};
+use crate::accounts::room_label;
 use crate::notify::actions::{self, FilterArg, RowArg, SplitArg, TabArg};
 use crate::views::ViewKind;
 
@@ -267,6 +268,14 @@ impl Line {
 /// account whether it is removed and how many rooms it lists.
 type Seen = Vec<(bool, usize)>;
 
+/// What the open question before "Mark all read" names.
+pub(super) struct Asking {
+    /// The rooms, which are marked read on the homeserver.
+    pub(super) rooms: Vec<Place>,
+    /// The bans of the folded line (D439), each as it was then.
+    pub(super) bans: Vec<(Place, SharedEvent)>,
+}
+
 /// What the window keeps of the inbox.
 pub(super) struct InboxUi {
     /// The messages held, the latest first: the core's list.
@@ -309,8 +318,8 @@ pub(super) struct InboxUi {
     seen: Seen,
     /// The folded line of bans (D439).
     pub(super) bans: BansUi,
-    /// The rooms the open question before "Mark all read" names.
-    pub(super) asking: Option<Vec<Place>>,
+    /// The open question before "Mark all read".
+    pub(super) asking: Option<Asking>,
     /// The rooms whose receipts are on their way, or wait for their
     /// account's turn.
     marking: HashSet<Place>,
@@ -695,10 +704,11 @@ impl InboxUi {
         self.looking.retain(|(of, _)| *of != account);
         self.activity.retain(|(of, _), _| *of != account);
         self.marking.retain(|(of, _)| *of != account);
-        if let Some(rooms) = self.asking.as_mut() {
-            rooms.retain(|(of, _)| *of != account);
+        if let Some(asking) = self.asking.as_mut() {
+            asking.rooms.retain(|(of, _)| *of != account);
+            asking.bans.retain(|((of, _), _)| *of != account);
         }
-        self.asking.take_if(|rooms| rooms.is_empty());
+        self.asking.take_if(|asking| asking.rooms.is_empty());
         self.left.clear();
         if let Some(acct) = acct_ref(account) {
             self.change(|notes| inbox::account_removed(notes, acct));
@@ -1566,7 +1576,14 @@ impl Workspace {
         }
         // The question is drawn in the inbox.
         self.open_inbox(window, cx);
-        self.inbox.asking = Some([self.inbox.markable.clone(), bans].concat());
+        let bans = bans.into_iter().filter_map(|at| {
+            let out = self.put_out_of(at.0, at.1)?;
+            Some((at, out.event))
+        });
+        self.inbox.asking = Some(Asking {
+            bans: bans.collect(),
+            rooms: self.inbox.markable.clone(),
+        });
         self.data_revision += 1;
         cx.notify();
     }
@@ -1587,17 +1604,21 @@ impl Workspace {
     /// others' turns stays unread. An account no seed can be drawn for sends
     /// nothing.
     pub(super) fn confirm_mark_all(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(places) = self.inbox.asking.take() else {
+        let Some(Asking { rooms, bans }) = self.inbox.asking.take() else {
             self.status = Some(StatusLine::refused("Refused: no question is waiting"));
             cx.notify();
             return;
         };
         self.status = None;
-        let (bans, places): (Vec<Place>, Vec<Place>) =
-            places.into_iter().partition(|at| self.is_other_ban(*at));
+        // One that is no longer what the question named was not agreed to.
+        let same = |(at, event): (Place, SharedEvent)| {
+            let out = self.put_out_of(at.0, at.1)?;
+            (out.quiet && out.event == event).then_some(at)
+        };
+        let bans: Vec<Place> = bans.into_iter().filter_map(same).collect();
         self.see_bans(&bans, cx);
         let mut accounts: Vec<(usize, Vec<RoomKey>)> = Vec::new();
-        for (account, room) in places {
+        for (account, room) in rooms {
             match accounts.iter_mut().find(|(of, _)| *of == account) {
                 Some((_, rooms)) => rooms.push(room),
                 None => accounts.push((account, vec![room])),
@@ -1799,7 +1820,11 @@ impl Workspace {
             to_look: self.inbox.to_look(),
             rows: rows.collect(),
             selected: self.inbox.selected,
-            asking: self.inbox.asking.as_ref().map(Vec::len),
+            asking: self
+                .inbox
+                .asking
+                .as_ref()
+                .map(|asking| asking.rooms.len().saturating_add(asking.bans.len())),
             leaving: self.leaving_snap(panel, cx).map(Box::new),
         }
     }

@@ -153,6 +153,7 @@ pub use acting::ActingSnap;
 pub use acting::actions as acting_actions;
 pub use membership::actions as membership_actions;
 pub use membership::{CommonSnap, InvitationSnap, LeavingSnap};
+pub(crate) use people::plain_name;
 pub use put_out::PutOutSnap;
 #[cfg(test)]
 mod invite_tests;

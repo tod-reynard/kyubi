@@ -131,6 +131,10 @@ pub(super) const fn join_words(out: &OutOf) -> &'static str {
 /// The bar's second line.
 fn second_line(out: &OutOf) -> String {
     let mut line = match &out.reason {
+        // One that ends a sentence itself needs no second full stop.
+        Some(reason) if reason.cut || reason.text.ends_with(['.', '!', '?']) => {
+            format!("Reason: {}", why(out))
+        }
         Some(_) => format!("Reason: {}.", why(out)),
         None if out.by.is_some() => "No reason was given.".to_owned(),
         None => "Your homeserver does not say why.".to_owned(),

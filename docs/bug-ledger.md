@@ -70,7 +70,7 @@ found is answered under I or V, which would have come before it.
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 9: B52, B53, B54, B55, B193, B195, B472, B473, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 20: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620, B688, B1119 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 21: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620, B688, B1119, B1210 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
@@ -11092,3 +11092,25 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_field_that_does_not_fit_hides_nothing`.
 - **Fixed by**: this entry's commit: a field of the wrong kind counts as
   missing.
+
+### B1210. 2026-12-26, a ban the SDK can't read shows an unknown room as joined
+
+- **Found by**: the shell review (D90) of bans from rooms one was never
+  in (D439), before that landed.
+- **Where**: `kyubi-matrix`'s `account/put_out.rs`, unverified shell,
+  and matrix-sdk-base 0.20.1's `membership` for sliding sync.
+- **What goes wrong**: a ban from a room the client never heard of,
+  whose event has a number for a reason. The SDK can't read the event
+  and takes the new room for joined, so it stands in the navigator. At
+  the next connection the homeserver doesn't name it, and it is told
+  like the end of a stay, as a mention, by a name a stranger chose.
+- **Since**: D438 (44bed323e); before it the room stayed in the
+  navigator for good. That a homeserver passes such an event on is
+  inferred, not tried.
+- **Would have caught it first**: A fuzzer over the events the shell
+  reads by itself: one with a membership is read whatever its other
+  fields hold, and the room's state follows it.
+  ([F](#checks-the-entries-call-for)).
+- **Regression test**: `a_ban_that_the_sdk_cannot_read_is_quiet`.
+- **Fixed by**: this entry's commit: of a room the SDK has as joined the
+  own membership event is read where the SDK couldn't.

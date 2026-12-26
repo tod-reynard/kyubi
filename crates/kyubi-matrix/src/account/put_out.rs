@@ -336,13 +336,16 @@ impl Session {
                 && said.event_id.as_ref() != self.last.get(room)
                 && said.origin_server_ts >= self.started
         });
+        let known = self.known.get(room).copied();
+        // An invitation that was taken back, or a request turned down, ends
+        // no stay; one that followed a stay unseen doesn't hide its end.
+        let stayed = known == Some(Membership::Joined);
         match news.and_then(Said::before) {
-            Some(MembershipState::Join) => return Some(Membership::Joined),
-            Some(MembershipState::Invite) => return Some(Membership::Invited),
-            Some(MembershipState::Knock) => return Some(Membership::Knocked),
-            _ => {}
+            Some(MembershipState::Join) => Some(Membership::Joined),
+            Some(MembershipState::Invite) if !stayed => Some(Membership::Invited),
+            Some(MembershipState::Knock) if !stayed => Some(Membership::Knocked),
+            _ => known,
         }
-        self.known.get(room).copied()
     }
 }
 
@@ -483,22 +486,31 @@ impl PutOut {
         let mut stored = self.stored.lock().await;
         let before = stored.clone();
         let mut brought = Vec::new();
+        let mut misreads = Vec::new();
         for id in rooms {
             let Some(room) = self.parts.client.get_room(&id) else {
                 continue;
             };
-            let said = match room.state() {
-                RoomState::Left | RoomState::Banned => own_event(&room).await,
-                RoomState::Joined | RoomState::Invited | RoomState::Knocked => None,
+            let state = room.state();
+            let (state, said) = match state {
+                RoomState::Left | RoomState::Banned => (state, own_event(&room).await),
+                RoomState::Joined => match misread(&room).await {
+                    Some((out, said)) => {
+                        misreads.push((room.clone(), out));
+                        (out, Some(said))
+                    }
+                    None => (state, None),
+                },
+                RoomState::Invited | RoomState::Knocked => (state, None),
             };
-            brought.push((room, said));
+            brought.push((room, state, said));
         }
         // The latest is heard last, to stand first.
-        brought.sort_by_key(|(_, said)| said.as_ref().and_then(|said| said.origin_server_ts));
+        brought.sort_by_key(|(_, _, said)| said.as_ref().and_then(|said| said.origin_server_ts));
         let mut notifies = Vec::new();
-        for (room, said) in brought {
+        for (room, state, said) in brought {
             let id = room.room_id();
-            let now = actor::membership(room.state());
+            let now = actor::membership(state);
             session.touched.insert(id.to_owned());
             let was = session.before(id, said.as_ref());
             if was == Some(now) {
@@ -516,6 +528,9 @@ impl PutOut {
         }
         // A sync can bring many rooms, whose lists are kept and told once.
         self.keep(&before, &stored).await;
+        for (room, state) in misreads {
+            note(&room, state).await;
+        }
         self.told(&before, &stored).await;
         let list = self.entries(&stored.told);
         drop(stored);
@@ -601,15 +616,9 @@ impl PutOut {
         let before = stored.clone();
         let notifies = self.heard(session, &mut stored, &room, change).await;
         self.keep(&before, &stored).await;
-        let noted = room.update_and_save_room_info(|mut info| {
-            info.set_state(state);
-            info.mark_state_partially_synced();
-            info.mark_members_missing();
-            (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
-        });
         // Where the store does not take it the next question finds the room
         // again, and by its event the core knows it was told.
-        let _unsaved = noted.await;
+        note(&room, state).await;
         self.told(&before, &stored).await;
         let list = self.entries(&stored.told);
         drop(stored);
@@ -680,7 +689,10 @@ impl PutOut {
         let by = said.as_ref().and_then(|said| said.sender.clone());
         let lifted = said.as_ref().is_some_and(Said::lifts);
         let freed = session.freed.remove(id);
-        if now == Membership::Left && (lifted || before == Some(Membership::Banned)) {
+        // What the store had can be older than what the event says it ended.
+        let unsaid = said.as_ref().is_none_or(|said| said.before().is_none());
+        let banned = unsaid && before == Some(Membership::Banned);
+        if now == Membership::Left && (lifted || banned) {
             session.freed.insert(id.to_owned());
         }
         let hand = match &by {
@@ -759,6 +771,14 @@ impl PutOut {
         if *stored != before {
             self.tell(&stored).await;
         }
+    }
+
+    /// Whether `room` is one of the quiet list, which the account was never
+    /// in as far as its client knows, so that nothing is asked about it
+    /// (D439).
+    pub async fn never_in(&self, room: &RoomId) -> bool {
+        let stored = self.stored.lock().await;
+        stored.quiet.iter().any(|entry| entry.room == *room)
     }
 
     /// Whether `user` is another account of the profile.
@@ -889,8 +909,13 @@ impl PutOut {
                 None | Some(RoomDisplayName::Empty | RoomDisplayName::EmptyWas(_))
             );
             let mut shown_as = out_entry(&parts.keys, room);
+            let mut named = named;
             if quiet {
                 shown_as.face = parts.keys.room_face(&entry.room, None);
+                // Whoever bans strangers chose the name for them to read.
+                let name = shown_name(&shown_as.name).filter(|_| named);
+                named = name.is_some();
+                shown_as.name = name.unwrap_or_default();
             }
             list.push(OutOf {
                 removal: self.entry(entry),
@@ -1004,16 +1029,52 @@ fn touched(updates: &RoomUpdates) -> Vec<OwnedRoomId> {
 
 /// The account's own membership event in `room`, as its client's store has
 /// it.
-async fn own_event(room: &Room) -> Option<Said> {
-    let event = room
-        .get_state_event_static_for_key::<RoomMemberEventContent, _>(room.own_user_id())
-        .await
-        .ok()??;
-    let json = match &event {
+async fn own_raw(room: &Room) -> Option<RawSyncOrStrippedState<RoomMemberEventContent>> {
+    let event = room.get_state_event_static_for_key(room.own_user_id());
+    event.await.ok()?
+}
+
+/// What is read of `event`.
+fn said_by(event: &RawSyncOrStrippedState<RoomMemberEventContent>) -> Option<Said> {
+    let json = match event {
         RawSyncOrStrippedState::Sync(raw) => raw.json().get(),
         RawSyncOrStrippedState::Stripped(raw) => raw.json().get(),
     };
     serde_json::from_str(json).ok()
+}
+
+/// What the account's own membership event in `room` says, as its client's
+/// store has it.
+async fn own_event(room: &Room) -> Option<Said> {
+    said_by(&own_raw(room).await?)
+}
+
+/// What `room`, which the SDK has as joined, is by an event that the SDK
+/// could not read: it takes a new room for joined where the event that bans
+/// the account has a field of the wrong kind, and whoever sends it chooses
+/// its fields. An event it could read it went by itself.
+async fn misread(room: &Room) -> Option<(RoomState, Said)> {
+    let event = own_raw(room).await?;
+    if event.deserialize().is_ok() {
+        return None;
+    }
+    let said = said_by(&event)?;
+    match said.content.membership {
+        MembershipState::Leave => Some((RoomState::Left, said)),
+        MembershipState::Ban => Some((RoomState::Banned, said)),
+        _ => None,
+    }
+}
+
+/// Notes in the client's store that the account is out of `room`.
+async fn note(room: &Room, state: RoomState) {
+    let noted = room.update_and_save_room_info(|mut info| {
+        info.set_state(state);
+        info.mark_state_partially_synced();
+        info.mark_members_missing();
+        (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
+    });
+    let _unsaved = noted.await;
 }
 
 /// An event ID for a change the homeserver names no event for. It holds the

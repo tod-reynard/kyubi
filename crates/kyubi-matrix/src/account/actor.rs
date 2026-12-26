@@ -4749,6 +4749,15 @@ impl Actor {
         if room_membership::yet_to_join(&sdk_room) {
             return;
         }
+        // Nor has a room the account was never in: opening its panel would
+        // ask the homeserver for messages and members that it refuses
+        // (D439).
+        if sdk_room.state() != RoomState::Joined
+            && let Some(put_out) = &self.put_out
+            && put_out.never_in(&room_id).await
+        {
+            return;
+        }
         // Every option explicit (skill gotcha 10): live focus, hiding thread
         // replies where the threads module is active for the account (its
         // hook says so); other people's receipts at the message-like events

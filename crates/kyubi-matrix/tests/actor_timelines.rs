@@ -757,6 +757,60 @@ async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
     account.stop().await;
 }
 
+/// Opening the panel of a room that banned the account before it was ever in
+/// it asks the homeserver for no messages and no members, and doesn't
+/// subscribe to the room (D439).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_never_entered_is_asked_nothing() {
+    const BANNED: &str = "!never:hs.test";
+    let mut first = first_sync(3, 3);
+    first["rooms"][BANNED] = json!({
+        "name": "Free money",
+        "initial": true,
+        "limited": true,
+        "prev_batch": "t9",
+        "required_state": [{
+            "type": "m.room.member",
+            "state_key": "@alice:hs.test",
+            "event_id": "$ban:hs.test",
+            "sender": SENDER,
+            "origin_server_ts": 5,
+            "content": { "membership": "ban" },
+        }],
+        "timeline": [],
+    });
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let options = Options {
+        notify: Some(ProfileIds::default()),
+        ..Options::default()
+    };
+    let mut account = Account::start_over("never-in", syncs, options, async |_| {}).await;
+    account.settle().await;
+    let banned = RoomId::parse(BANNED).expect("a room ID");
+    let state = account.client.get_room(&banned).map(|room| room.state());
+    assert_eq!(state, Some(matrix_sdk::RoomState::Banned));
+    // The account numbers its rooms from the first one on.
+    for n in 0..8 {
+        account.command(Command::OpenTimeline {
+            room: RoomKey(n),
+            claims: TimelineClaims::none(),
+        });
+    }
+    account.served().await;
+    account.settle().await;
+    assert_eq!(account.asked("never:hs.test").await, 0);
+    let requests = account.sync_requests().await;
+    let subscribed = |room: &str| {
+        let mut requests = requests.iter();
+        requests.any(|r| r["room_subscriptions"].get(room).is_some())
+    };
+    assert!(subscribed(ROOM), "the other room is open");
+    assert!(!subscribed(BANNED));
+    account.stop().await;
+}
+
 /// Bug B377: a live timeline can hold more rows than it has handed to the
 /// UI, as after a sync of many messages. A message among those is no row the
 /// UI could go to, so it is not said to be there until the pages before it

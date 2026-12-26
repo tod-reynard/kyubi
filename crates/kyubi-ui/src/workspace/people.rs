@@ -20,7 +20,7 @@ pub(super) const UNNAMED_PERSON: &str = "someone without a display name";
 /// `name` for a text of several names: on one line and in one direction, so
 /// that no name forges another line or reorders what follows it. Line
 /// breaks and other controls become spaces, and direction controls go.
-pub(super) fn plain_name(name: &str) -> String {
+pub(crate) fn plain_name(name: &str) -> String {
     let kept: String = name
         .chars()
         .filter(|c| {

@@ -9901,8 +9901,18 @@ that sentence in D438; the rest of D438 stays.
   made again while kyubi was closed is no new ban to it. Being invited
   to the room, asking to join it or joining it takes the entry out
   (**proposed**): from then on the account has to do with the room.
-- **A room without a known name** is shown by its ID. No homeserver is
-  asked for a name.
+- **A room without a known name** is shown by its ID, and called "A room
+  without a name" where an ID can't stand (D92). No homeserver is asked
+  for a name.
+- **Opening one asks the homeserver nothing** (**proposed**). It would
+  refuse the messages and the members of a room one was never in, and
+  the question would tell it that the user looked. The panel says who,
+  why and when, and that there are no messages. Views the user opens
+  from there, such as the member list, ask as they do for any room.
+- **An event the SDK can't read** counts by what it says of the
+  membership. Whoever bans the account chooses the event's fields, and
+  with one of the wrong kind matrix-sdk 0.20.1 takes a new room for
+  joined.
 - **What is there already.** Bans that the client's store has from
   before this version are taken into the quiet list once, at the first
   start.
@@ -9916,7 +9926,10 @@ that sentence in D438; the rest of D438 stays.
   appear (**proposed**).
 - **Kept on this computer** sealed, beside the list of D438, and with
   the same care: names and reasons are untrusted text, and no log or
-  snapshot carries a room, a person or a reason.
+  snapshot carries a room, a person or a reason. The client's store has
+  a change before the lists do, so a kyubi that is killed between the
+  two never tells of it. That holds for D438's list, too, and is
+  accepted: the time between is that of reading the sync's own events.
 
 What is quiet, what both lists hold after a change, and which entries
 the line lists is the core's (`kyubi_core::inbox::other_bans`, IB-30 and

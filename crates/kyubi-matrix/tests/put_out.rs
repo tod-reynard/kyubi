@@ -758,3 +758,79 @@ async fn bans_from_many_rooms_stay_quiet_a_second_time() {
     assert!(list.len() == 100 && list.iter().all(|out| out.quiet));
     next.silent().await;
 }
+
+/// Whoever bans the account chooses the fields of the event. The SDK takes a
+/// new room for joined where one of them is of the wrong kind; the ban is as
+/// quiet as another, and the room leaves the lists.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ban_that_the_sdk_cannot_read_is_quiet() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let key = key();
+    let mut session = Session::start(&client, &key).await;
+    session.running();
+    session.silent().await;
+    let mut event = member("ban", WARDEN, "ban", None, now());
+    event["content"]["reason"] = json!(0);
+    slides(&client, garden(), vec![event]).await;
+    let list = session.list().await;
+    assert!(list.len() == 1 && list[0].quiet && list[0].reason.is_none());
+    session.silent().await;
+    let room = client.get_room(garden()).expect("the room");
+    assert_eq!(room.state(), RoomState::Banned);
+    assert!(session.out.never_in(garden()).await);
+    assert!(!session.out.never_in(kitchen()).await);
+}
+
+/// An invitation or a request to join and the ban that ended it can come
+/// with one sync, of which only the ban's event tells: it is not quiet. One
+/// that was taken back after a stay doesn't hide that the stay had ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_event_ended_is_read_from_it() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let key = key();
+    server.sync_room(&client, joined(garden())).await;
+    let mut session = Session::start(&client, &key).await;
+    session.running();
+    session.silent().await;
+    let after = |name: &str, membership: &str, before: &str| {
+        let mut event = member(name, WARDEN, membership, None, now());
+        event["unsigned"] = json!({ "prev_content": { "membership": before } });
+        event
+    };
+    for (n, before) in ["invite", "knock"].into_iter().enumerate() {
+        let room = RoomId::parse(format!("!{before}:hs.test")).expect("a room ID");
+        slides(&client, &room, vec![after(before, "ban", before)]).await;
+        let list = session.list().await;
+        assert!(list.len() == n + 1 && !list[0].quiet, "{before}");
+        session.notified().await;
+    }
+    slides(&client, garden(), vec![after("gone", "leave", "invite")]).await;
+    let list = session.list().await;
+    assert!(list.len() == 3 && !list[0].quiet);
+    assert_eq!(list[0].removal.how, How::Removed);
+}
+
+/// The name of a room one was never in is another's text: it stands on one
+/// line, and one of blanks alone is none.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_name_of_an_unknown_room_is_cleaned() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let mut session = Session::start(&client, &key()).await;
+    session.running();
+    session.silent().await;
+    let ban = |event: &str| member(event, WARDEN, "ban", None, now());
+    slides(&client, garden(), vec![name("Free\nmoney"), ban("one")]).await;
+    let list = session.list().await;
+    assert!(list[0].named);
+    assert_eq!(list[0].room.name, "Free money");
+    slides(&client, kitchen(), vec![name(" \n "), ban("two")]).await;
+    let list = session.list().await;
+    assert!(
+        !list[0].named && list[0].room.name.is_empty(),
+        "{:?}",
+        list[0].room.name
+    );
+}

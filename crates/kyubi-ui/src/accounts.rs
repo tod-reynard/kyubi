@@ -36,6 +36,8 @@ use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::workspace::plain_name;
+
 /// The account manager `kyubi` hands the UI at startup, as a GPUI global.
 pub struct AccountsGlobal(pub Arc<Manager>);
 
@@ -702,6 +704,20 @@ pub struct AccountModel {
     pub own_profile: Option<Profile>,
 }
 
+/// What a room without a known name is called where its ID can't stand
+/// (D92).
+const UNNAMED_ROOM: &str = "A room without a name";
+
+/// What a label, a snapshot or a title calls the room.
+pub fn room_label(out: &OutOf) -> String {
+    match (out.quiet, out.named) {
+        (true, false) => UNNAMED_ROOM.to_owned(),
+        // Whoever bans strangers chose the name for them to read.
+        (true, true) => plain_name(&out.room.name),
+        (false, _) => out.room.name.clone(),
+    }
+}
+
 impl AccountModel {
     /// The account's name where the window draws it (D96): its user ID,
     /// which no other account shares as it may a display name, or its label
@@ -924,13 +940,13 @@ impl AccountModel {
         }
     }
 
-    /// The display name of a room the account lists.
+    /// The display name of a room the account lists, or was put out of.
     pub fn room_name(&self, room: RoomKey) -> String {
-        self.rooms
-            .iter()
-            .chain(self.out.iter().map(|out| &out.room))
-            .find(|e| e.room == room)
-            .map_or_else(String::new, |e| e.name.clone())
+        if let Some(listed) = self.rooms.iter().find(|e| e.room == room) {
+            return listed.name.clone();
+        }
+        let out = self.out.iter().find(|out| out.room.room == room);
+        out.map_or_else(String::new, room_label)
     }
 }
 

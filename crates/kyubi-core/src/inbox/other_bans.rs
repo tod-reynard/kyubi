@@ -16,7 +16,7 @@
 //!   ([`bans_listed`]).
 //!
 //! Every change goes through [`hear`], which asks
-//! [`step`](super::removal::step); that the user has seen an entry of either
+//! [`step`]; that the user has seen an entry of either
 //! list is [`seen`](super::removal::seen)'s to say.
 #![expect(
     clippy::semicolon_if_nothing_returned,

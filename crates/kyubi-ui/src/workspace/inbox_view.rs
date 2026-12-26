@@ -22,7 +22,7 @@ use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
-use super::inbox::{InboxUi, Line, Place, filter_name, more_words, older_words, tab_name};
+use super::inbox::{Asking, InboxUi, Line, filter_name, more_words, older_words, tab_name};
 use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::membership::InvitationWords;
@@ -341,10 +341,7 @@ impl Workspace {
     fn render_mark_all_question(&self, p: u64) -> Option<AnyElement> {
         let asking = self.inbox.asking.as_ref()?;
         let t = &self.tokens;
-        let (bans, rooms): (Vec<Place>, Vec<Place>) = asking
-            .iter()
-            .copied()
-            .partition(|at| self.is_other_ban(*at));
+        let Asking { rooms, bans } = asking;
         let mut accounts: Vec<usize> = rooms.iter().map(|(account, _)| *account).collect();
         accounts.sort_unstable();
         accounts.dedup();

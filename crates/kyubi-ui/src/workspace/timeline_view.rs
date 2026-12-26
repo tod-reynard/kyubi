@@ -429,7 +429,7 @@ impl Workspace {
                     .flex_grow(1.)
                     .min_h_0()
                     .children(rows)
-                    .children(self.render_awaited(p, model, room))
+                    .children(self.render_awaited(p, account, model, room))
                     .children(
                         self.lists
                             .list(p)
@@ -516,7 +516,19 @@ impl Workspace {
     /// whose first messages are on their way, since one that has none still
     /// has its start. It comes in a little later than the panel, so that a
     /// room read from the store shows none of it.
-    fn render_awaited(&self, p: u64, model: &AccountModel, room: RoomKey) -> Option<AnyElement> {
+    fn render_awaited(
+        &self,
+        p: u64,
+        account: usize,
+        model: &AccountModel,
+        room: RoomKey,
+    ) -> Option<AnyElement> {
+        // Of a room it was never in no message is asked for (D439).
+        if self.is_other_ban((account, room)) {
+            return Some(
+                self.say_instead(p, "You were never in this room, so it has no messages here"),
+            );
+        }
         if model
             .timelines
             .get(&room)
@@ -535,6 +547,11 @@ impl Workspace {
         loading: &'static str,
     ) -> Option<AnyElement> {
         let said = awaited(state, loading)?;
+        Some(self.say_instead(p, said))
+    }
+
+    /// `said` in the middle of panel `p`, where its rows would be.
+    fn say_instead(&self, p: u64, said: &'static str) -> AnyElement {
         let shown = div()
             .absolute()
             .inset_0()
@@ -550,7 +567,7 @@ impl Workspace {
                     .aria_label(said)
                     .child(said),
             );
-        Some(come_late(format!("awaited-{p}-comes"), shown))
+        come_late(format!("awaited-{p}-comes"), shown)
     }
 
     /// What lies over a timeline while a file is dragged across it.

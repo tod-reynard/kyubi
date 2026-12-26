@@ -24,12 +24,13 @@ use crate::workspace::people::tests::person;
 mod other_bans;
 
 /// What the account was asked for: the rooms seen, the ways back, and how
-/// many receipts and messages.
+/// many receipts, and the timelines opened.
 #[derive(Default)]
 struct Asked {
     seen: Vec<RoomKey>,
     rejoins: Vec<(RoomKey, oneshot::Sender<MembershipOutcome>)>,
     receipts: usize,
+    timelines: Vec<RoomKey>,
     /// Whether the account is paused, so that nobody hears.
     paused: bool,
 }
@@ -52,6 +53,7 @@ impl AccountHandle for Door {
         match command {
             Command::PutOutSeen(rooms) => asked.seen.extend(rooms),
             Command::Rejoin { room, done } => asked.rejoins.push((room, done)),
+            Command::OpenTimeline { room, .. } => asked.timelines.push(room),
             Command::MarkRead(_) | Command::Receipts(ReceiptCommand::Permitted(_)) => {
                 asked.receipts += 1;
             }

@@ -398,12 +398,14 @@ impl Workspace {
     pub(super) fn invitation_gone(&self, account: usize, room: RoomKey) -> bool {
         self.membership.waiting.contains(&(account, room))
             && self.membership_of(account, room).is_none()
+            && !self.is_other_ban((account, room))
     }
 
     /// Keeps `room`'s timeline for when the account has joined, where it
-    /// has not yet. Whether it is kept.
+    /// has not yet, or was banned without ever being in it (D439). Whether
+    /// it is kept.
     pub(super) fn timeline_waits(&mut self, account: usize, room: RoomKey) -> bool {
-        let waits = self.not_joined_yet(account, room);
+        let waits = self.not_joined_yet(account, room) || self.is_other_ban((account, room));
         if waits {
             self.membership.waiting.insert((account, room));
         }
@@ -459,6 +461,7 @@ impl Workspace {
             .filter(|(account, room)| {
                 self.membership.waiting.contains(&(*account, *room))
                     || self.not_joined_yet(*account, *room)
+                    || self.is_other_ban((*account, *room))
             })
             .collect();
         let pages: HashSet<(u64, AccountRoom)> = timelines

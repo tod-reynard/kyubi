@@ -26,13 +26,10 @@ use super::inbox::{Line, Place};
 use super::key_tip::Words;
 use super::{Workspace, id_draw, labels, people, put_out};
 use crate::a11y::Pressable as _;
+use crate::accounts::room_label;
 use crate::assets::{Icon, MONO, icon};
 use crate::notify::actions::{MarkRead, RowArg, Select};
 use crate::theme::{RADIUS_CONTROL, scaled};
-
-/// What a label or a snapshot calls a room without a known name, whose ID is
-/// drawn.
-const UNNAMED_ROOM: &str = "A room without a name";
 
 /// What the window keeps of the folded line.
 #[derive(Default)]
@@ -55,15 +52,6 @@ pub(super) fn bans_words(count: usize) -> String {
     match count {
         1 => "Banned from 1 other room".to_owned(),
         n => format!("Banned from {n} other rooms"),
-    }
-}
-
-/// What a label or a snapshot calls the room.
-pub(super) fn room_label(out: &OutOf) -> String {
-    if out.named {
-        out.room.name.clone()
-    } else {
-        UNNAMED_ROOM.to_owned()
     }
 }
 
@@ -269,7 +257,7 @@ impl Workspace {
         let room = if out.named {
             named(div())
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(crate::emoji::text(out.room.name.clone()))
+                .child(crate::emoji::text(room_label(out)))
         } else {
             named(id_draw::name_or_id(&out.room.address, true))
         };
