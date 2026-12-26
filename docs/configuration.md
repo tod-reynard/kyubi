@@ -1361,12 +1361,12 @@ document):
   ([D651](architecture.md#decision-records)). Every other key a module
   owns starts with `<id>.`, as `threads.open_in` does. A module ID
   written with a hyphen in its crate name (`image-packs`) uses an
-  underscore in keys (`image_packs.`).
+  underscore in keys (`image_packs.`). No module may be called `labs`.
 - A module ID may not equal a core group name (`appearance`, `keymap`,
   `keyboard`, `ui`, `network`, `privacy`, `notifications`, `timeline`,
-  `composer`, `accounts`, `encryption`, `key_pool`, `room_list`, `labs`,
-  `window`, `settings`) or a reserved top-level key. The registry test
-  fails otherwise.
+  `composer`, `accounts`, `encryption`, `key_pool`, `room_list`,
+  `features`, `window`, `settings`) or a reserved top-level key. The
+  registry test fails otherwise.
 - A path that sends data off the machine is switched by one setting. If
   a feature module owns the path, that setting is a key under its
   `<id>.` prefix: `<id>.enabled` (`gifs.enabled`), or one for each path
