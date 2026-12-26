@@ -75,7 +75,7 @@ const SHOWN: u8 = 8;
 /// `enter` sends (SL-12) and a step goes to the first or the last (CM-6).
 const UNSELECTED: usize = usize::MAX;
 
-/// `selected`, or the first entry's place while none is.
+/// The place `tab` takes: the selected one, or the first while none is.
 const fn or_first(selected: usize) -> usize {
     if selected == UNSELECTED { 0 } else { selected }
 }
@@ -425,7 +425,7 @@ impl Workspace {
             .map(|menu| menu.selected);
         self.completion.made_with = self.completion.answers;
         let (entries, near) = match trigger.kind {
-            Kind::Message(Completes::Emoji) => self.emoji_for(at, query),
+            Kind::Message(Completes::Emoji) => self.emoji_and_near(at, query),
             kind => (self.choices(at, kind, query, caret, cx), true),
         };
         let selected = match selected {
@@ -445,7 +445,7 @@ impl Workspace {
             selected,
             entries,
         });
-        self.completion.scroll.scroll_to_item(or_first(selected));
+        self.completion.scroll.scroll_to_item(selected);
         self.data_revision += 1;
     }
 
@@ -735,7 +735,7 @@ impl Workspace {
                 rooms.truncate(SHOWN.into());
                 rooms
             }
-            Kind::Message(Completes::Emoji) => self.emoji_for(at, query).0,
+            Kind::Message(Completes::Emoji) => self.emoji_for(at, query),
             Kind::Message(Completes::Command) => {
                 let mut commands: Vec<CommandSpec> = self
                     .commands_at(at.account, at.room, cx)
@@ -767,8 +767,13 @@ impl Workspace {
     }
 
     /// The emoji whose code `query` finds, Unicode's and the packs' in one
-    /// order (D517), and whether the first of them is near what was typed.
-    fn emoji_for(&self, at: MessagesAt, query: &str) -> (Vec<Choice>, bool) {
+    /// order (D517).
+    fn emoji_for(&self, at: MessagesAt, query: &str) -> Vec<Choice> {
+        self.emoji_and_near(at, query).0
+    }
+
+    /// As [`Self::emoji_for`], and whether the first is near what was typed.
+    fn emoji_and_near(&self, at: MessagesAt, query: &str) -> (Vec<Choice>, bool) {
         let packs = self.image_packs(at.account, at.room);
         let search = Search {
             unicode: true,
@@ -974,9 +979,8 @@ impl Workspace {
         }
     }
 
-    /// Puts the menu's entry at place `entry`, from 0, or the selected one,
-    /// or the first where none is, in the draft of its composer, and a space
-    /// behind it where the core says so.
+    /// Puts the menu's entry at place `entry`, from 0, in the draft of its
+    /// composer, and a space behind it where the core says so.
     pub(super) fn accept_completion(
         &mut self,
         entry: Option<usize>,
