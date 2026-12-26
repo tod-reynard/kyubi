@@ -300,6 +300,7 @@ mod text_line;
 mod text_page;
 mod text_select;
 mod texts;
+mod thread_paging;
 mod thread_reactions;
 mod thread_rows;
 mod threads;
