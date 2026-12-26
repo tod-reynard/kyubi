@@ -1579,6 +1579,30 @@ What M6 built is under Done. What is left of the rules in
       it is specified again and proved, or the design is changed to
       match it with the owner's word.
 
+- [ ] Tie a preview's answer to its request
+      ([verification.md §143](docs/verification.md#143-previews-of-rooms-not-joined)).
+      `kyubi_core::room_preview` tells an answer from another by its
+      shape alone, and cannot say that loading again failed, since the
+      state after it is the state before: `kyubi-matrix`'s `Reader`
+      keeps both right by holding one request at a time and a field of
+      its own. Intended outcome: a permit carries a number that
+      `Preview::answered` compares, and the core says which request
+      failed last. Done when `Reader::failed` is gone and a late answer
+      changes nothing by a proved clause. Found by the audit of the
+      second freeze on 2026-12-23. The planned mutants of the component
+      have not been run either (D84).
+
+- [ ] The tests of previews of rooms not joined (RV-1 to RV-13,
+      component 143;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::room_preview`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D730 and D731](docs/architecture.md#decision-records). What they
+      cover is in the row "Previews of rooms not joined". Done when
+      those of the functions fail on the frozen spec's stub bodies, and
+      all pass on the proved ones.
+
 - [ ] A benchmark of the log redactor's running time
       ([verification.md §6](docs/verification.md#6-log-redactor),
       *Not proved*). Verus proves that `find` and `apply` end, not how
@@ -3307,30 +3331,6 @@ What M6 built is under Done. What is left of the rules in
       every input, and moves of real files stopped after each step. Done
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
-
-- [ ] Tie a preview's answer to its request
-      ([verification.md §143](docs/verification.md#143-previews-of-rooms-not-joined)).
-      `kyubi_core::room_preview` tells an answer from another by its
-      shape alone, and cannot say that loading again failed, since the
-      state after it is the state before: `kyubi-matrix`'s `Reader`
-      keeps both right by holding one request at a time and a field of
-      its own. Intended outcome: a permit carries a number that
-      `Preview::answered` compares, and the core says which request
-      failed last. Done when `Reader::failed` is gone and a late answer
-      changes nothing by a proved clause. Found by the audit of the
-      second freeze on 2026-12-23. The planned mutants of the component
-      have not been run either (D84).
-
-- [ ] The tests of previews of rooms not joined (RV-1 to RV-13,
-      component 143;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::room_preview`'s specification functions (D77), in
-      `kyubi-matrix`, written from
-      [D730 and D731](docs/architecture.md#decision-records). What they
-      cover is in the row "Previews of rooms not joined". Done when
-      those of the functions fail on the frozen spec's stub bodies, and
-      all pass on the proved ones.
 
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,

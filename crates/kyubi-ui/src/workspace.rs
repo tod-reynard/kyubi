@@ -3338,6 +3338,11 @@ impl Workspace {
                     .browsers
                     .get(&context)
                     .map_or("Navigation SpaceBrowser", BrowserUi::key_context),
+                PanelKind::Event(_, _, focus)
+                    if self.focused.preview(focus).is_some() && !self.link_asking(panel.raw()) =>
+                {
+                    "EventPanel previewing"
+                }
                 PanelKind::Thread(..) if self.long_ask(panel.raw()).is_some() => {
                     "ThreadPanel send_confirming long_asking"
                 }
@@ -3351,9 +3356,6 @@ impl Workspace {
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
-                PanelKind::Event(_, _, focus) if self.focused.preview(focus).is_some() => {
-                    "EventPanel previewing"
-                }
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
                     "Navigation Members chat_asking"

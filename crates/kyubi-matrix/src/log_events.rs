@@ -265,17 +265,6 @@ pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
 /// The user agreed to a new direct chat with a member; `ok` whether the
 /// direct room was created.
 pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
-/// The person panel asked the homeserver, or something that lets nothing
-/// out happened; `profile`, `mutual` and `devices` say which requests go
-/// out (PV-1 to PV-4).
-pub const ACCOUNT_PERSON_ASKED: &str = "account.person_asked";
-/// An account's turn came to ask its homeserver about a person that a panel
-/// of another account of its profile shows (D442); `rooms` and `names` say
-/// which requests go out (PV-21, PV-22).
-pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
-/// One of the person panel's requests ended; `what` is `profile`,
-/// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
-pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// A preview of a room the account is not in opened or did not; `outcome`
 /// is `found`, `joined` where the account is in the room already,
 /// `no_such_room` or `failed`.
@@ -288,6 +277,17 @@ pub const ACCOUNT_ROOM_PREVIEW_ASKED: &str = "account.room_preview_asked";
 pub const ACCOUNT_ROOM_PREVIEW_ANSWERED: &str = "account.room_preview_answered";
 /// The user joined a room from its preview, or the homeserver refused.
 pub const ACCOUNT_ROOM_PREVIEW_JOINED: &str = "account.room_preview_joined";
+/// The person panel asked the homeserver, or something that lets nothing
+/// out happened; `profile`, `mutual` and `devices` say which requests go
+/// out (PV-1 to PV-4).
+pub const ACCOUNT_PERSON_ASKED: &str = "account.person_asked";
+/// An account's turn came to ask its homeserver about a person that a panel
+/// of another account of its profile shows (D442); `rooms` and `names` say
+/// which requests go out (PV-21, PV-22).
+pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
+/// One of the person panel's requests ended; `what` is `profile`,
+/// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
+pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
 /// messages looked through, `found` those found and `unreadable` those the
 /// account could not decrypt. The query is never logged.
@@ -949,25 +949,6 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ok", "boolean")],
     },
     EventDecl {
-        name: ACCOUNT_PERSON_ASKED,
-        level: "debug",
-        fields: &[
-            ("profile", "boolean"),
-            ("mutual", "boolean"),
-            ("devices", "boolean"),
-        ],
-    },
-    EventDecl {
-        name: ACCOUNT_PERSON_LOOKED,
-        level: "debug",
-        fields: &[("rooms", "boolean"), ("names", "boolean")],
-    },
-    EventDecl {
-        name: ACCOUNT_PERSON_ANSWERED,
-        level: "debug|warn",
-        fields: &[("what", "string"), ("outcome", "string")],
-    },
-    EventDecl {
         name: ACCOUNT_ROOM_PREVIEW_OPENED,
         level: "info",
         fields: &[("outcome", "string")],
@@ -986,6 +967,25 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_PREVIEW_JOINED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_ASKED,
+        level: "debug",
+        fields: &[
+            ("profile", "boolean"),
+            ("mutual", "boolean"),
+            ("devices", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_LOOKED,
+        level: "debug",
+        fields: &[("rooms", "boolean"), ("names", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_ANSWERED,
+        level: "debug|warn",
+        fields: &[("what", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_SEARCH_RUN,

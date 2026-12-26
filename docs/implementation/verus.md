@@ -1793,10 +1793,13 @@ it, and MX-9, which kind a tag is.
 
 MX-12 and MX-14 of component 125 are on it as well: what a check that
 the user starts may download, whether a download for a look alone may
-start, and what is kept of one that has ended. Component 143 (previews
-of rooms not joined) is on it too: RV-1 to RV-5, what a preview asks the
-homeserver. Component 129 (sealed settings) is on it too: SD-1 to SD-3,
-when an account's settings count as unread.
+start, and what is kept of one that has ended.
+
+Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
+account's settings count as unread.
+
+Component 143 (previews of rooms not joined) is on it too: RV-1 to RV-5,
+what a preview asks the homeserver.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.

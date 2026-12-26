@@ -252,6 +252,20 @@ const fn request_name(request: Request) -> &'static str {
 }
 
 impl Workspace {
+    /// The question panel `panel` asks about a link.
+    fn link_ask(&self, panel: u64) -> Option<&LinkAsk> {
+        self.timeline_ui.get(&panel)?.link.as_ref()
+    }
+
+    /// Drops the question whether to join the room `href` names, which
+    /// `panel` asks: its preview opened, and offers the join itself.
+    fn drop_join_question(&mut self, panel: PanelId, href: &str) {
+        if let Some(ui) = self.timeline_ui.get_mut(&panel.raw()) {
+            ui.link
+                .take_if(|ask| matches!(ask, LinkAsk::Join { href: asked } if asked == href));
+        }
+    }
+
     /// The room `preview::Open` is about: the account, the room as it was
     /// met, and where.
     fn preview_target(&self, cx: &gpui::App) -> Result<(usize, PreviewOf, From), &'static str> {

@@ -57,7 +57,6 @@ use gpui::{
 };
 use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
 use kyubi_core::ids::MatrixUri;
-use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
 
@@ -477,20 +476,6 @@ impl Workspace {
         let from = self.focused_origin();
         let copied = clipboard::copy(href, from.as_ref(), cx);
         self.status = Some(StatusLine::copied("Link", copied));
-    }
-
-    /// The question panel `panel` asks about a link.
-    pub(super) fn link_ask(&self, panel: u64) -> Option<&LinkAsk> {
-        self.timeline_ui.get(&panel)?.link.as_ref()
-    }
-
-    /// Drops the question whether to join the room `href` names, which
-    /// `panel` asks: its preview opened, and offers the join itself.
-    pub(super) fn drop_join_question(&mut self, panel: PanelId, href: &str) {
-        if let Some(ui) = self.timeline_ui.get_mut(&panel.raw()) {
-            ui.link
-                .take_if(|ask| matches!(ask, LinkAsk::Join { href: asked } if asked == href));
-        }
     }
 
     /// Whether panel `panel` waits for an answer to a link's question.

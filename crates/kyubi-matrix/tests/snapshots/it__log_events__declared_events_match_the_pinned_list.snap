@@ -64,13 +64,13 @@ account.members_failed warn reason:string
 account.member_chat_found debug 
 account.member_chat_refused info reason:string
 account.member_chat_started info|warn ok:boolean
-account.person_asked debug profile:boolean,mutual:boolean,devices:boolean
-account.person_looked debug rooms:boolean,names:boolean
-account.person_answered debug|warn what:string,outcome:string
 account.room_preview_opened info outcome:string
 account.room_preview_asked info what:string
 account.room_preview_answered info what:string,outcome:string
 account.room_preview_joined info ok:boolean
+account.person_asked debug profile:boolean,mutual:boolean,devices:boolean
+account.person_looked debug rooms:boolean,names:boolean
+account.person_answered debug|warn what:string,outcome:string
 account.search_run debug scope:string,looked:number,found:number,unreadable:number
 account.search_older debug|warn pages:number,brought:boolean,ok:boolean
 account.search_failed warn stage:string
