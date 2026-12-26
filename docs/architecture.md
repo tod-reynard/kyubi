@@ -14204,3 +14204,56 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1050. The poll dialog is the poll being written (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The owner asked for a button in the composer that opens and
+closes the dialog of a new poll, and for the dialog to be polished: it
+took one answer at a time in a field of its own, showed those it had as
+plain text, and could only take out the last.
+
+- **A button in a room's composer**, beside the one that attaches a
+  file, opens the dialog and closes it, and is drawn as on while the
+  dialog is open. It is the action `composer::TogglePoll`, on
+  `secondary-l` (**proposed**) in the composer and in the dialog. It
+  stands only where the polls module is offered. A thread's composer has
+  none, since a poll is started in the room.
+- **Every answer is a field**, so each can be changed where it stands.
+  There are two at first, and while the last one holds text there is an
+  empty one under it, up to the 20 answers a poll can have (MSC3381). An
+  empty field is no answer, wherever it stands, and is left out.
+- **It looks like the poll it makes.** Before each answer stands the
+  mark of a choice: round where a person chooses one answer, square
+  where they may choose several.
+- **An answer is taken out** by the button at its end, `alt-x`, or
+  `backspace` while it is empty, and **moved** by dragging the handle at
+  its start, or with `alt-up` and `alt-down`, as a line in VS Code.
+- **`enter` goes on**: from the question to the first answer, and from
+  one answer to the next. `up` and `down` go through the fields too.
+- **One answer or several** is a tick (`alt-m`). Ticked, a person may
+  choose as many as there are, whatever is added later, until a lower
+  number is set (`alt-pagedown`, `alt-pageup`, or the buttons beside
+  it). It is at least 2, and a number above the answers there are counts
+  as all of them.
+- **What is missing is said** beside the button that sends, which is
+  faint until then. Pressing it all the same goes to the field that is
+  missing. This departs from D261, by which an answer that cannot be
+  given is not drawn: a form whose button is not there yet does not say
+  how it ends.
+- **Closing keeps what was written** (**proposed**) while the panel is
+  open, as the composer keeps a draft; *Discard* empties it. Before,
+  `escape` threw a half-written poll away.
+- **Keys are in the tooltips**, except on the two buttons at the end:
+  key caps took as much room as the labels.
+- **Writing in it keeps a preview**, as writing in the composer does
+  (D99).
+
+The core decides what the form does (`kyubi_core::poll::form`,
+[verification.md §181](verification.md#181-the-poll-form)): which fields
+there are, which one the keys go to next, which are answers, and how
+many a person may choose. Whether the poll can be sent stays
+`check_poll_draft` (PL-17).
+
+Reason: the owner's request. A form in which each answer is a field is
+what WhatsApp, Telegram and Discord have, and what D200's newcomer
+expects; the keys are those of a list that is typed.
