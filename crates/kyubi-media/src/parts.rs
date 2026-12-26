@@ -753,7 +753,7 @@ mod model_check {
 
     /// One chunk with no data.
     #[kani::proof]
-    #[kani::unwind(4)]
+    #[kani::unwind(5)]
     fn a_webp_of_20_bytes_holds_what_it_claims() {
         claims_of::<20>();
     }

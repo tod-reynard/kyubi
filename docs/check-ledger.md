@@ -7271,6 +7271,18 @@ Backfilled on 2026-12-19 (issue 2).
   file's end is refused before the decoder is asked for them.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, Kani on `a_webp_of_20_bytes_holds_what_it_claims`, slip
+
+- **Check**: the Kani harness of `kyubi-media`'s `parts`, run on demand
+  (run 51920788515).
+- **Change under test**: B688's repair, before it landed.
+- **What failed**: "unwinding assertion loop 0" in `memcmp`.
+- **Cause**: an unwind of 4 for a comparison of four bytes, which needs
+  5, as the harness of 32 bytes had.
+- **Bug**: none.
+- **Follow-up**: the unwind is 5.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `jumps::back_and_forward_follow_the_rooms_looked_at`, wrong check
 
 - **Check**: the property test of `kyubi-ui`'s `layout_props`, in a
