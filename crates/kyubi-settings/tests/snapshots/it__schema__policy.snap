@@ -886,6 +886,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "composer.silly_commands": {
+      "type": "boolean",
+      "title": "Silly commands",
+      "description": "Offer /shrug, /tableflip, /unflip and /lenny, which put a\nface made of characters behind your message.",
+      "markdownDescription": "Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a\nface made of characters behind your message.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.spellcheck.languages": {
       "type": "array",
       "uniqueItems": true,
@@ -3765,6 +3775,16 @@ expression: s
           "markdownDescription": "The key that sends the message you are writing.",
           "default": "enter",
           "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "silly_commands": {
+          "type": "boolean",
+          "title": "Silly commands",
+          "description": "Offer /shrug, /tableflip, /unflip and /lenny, which put a\nface made of characters behind your message.",
+          "markdownDescription": "Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a\nface made of characters behind your message.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
