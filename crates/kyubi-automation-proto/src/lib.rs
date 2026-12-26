@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 74;
+pub const PROTOCOL_VERSION: u32 = 75;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -780,6 +780,10 @@ pub enum PanelModel {
         /// A link's question, while it waits (protocol 18).
         #[serde(default)]
         link: Option<Box<LinkAskSnapshot>>,
+        /// What stands in place of the composer where the account was put out
+        /// of the room (D438, protocol 75).
+        #[serde(default)]
+        put_out: Option<PutOutSnapshot>,
         /// The poll dialog, while it is open (polls module).
         #[serde(default)]
         poll: Option<PollDraftSnapshot>,
@@ -961,6 +965,10 @@ pub enum PanelModel {
         /// The question a link asks before it opens, while it waits.
         #[serde(default)]
         link: Option<Box<LinkAskSnapshot>>,
+        /// What stands in place of the composer where the account was put out
+        /// of the room (D438, protocol 75).
+        #[serde(default)]
+        put_out: Option<PutOutSnapshot>,
     },
     /// A members view of (account, room): the members of one membership,
     /// in the core's order under the filter.
@@ -1293,22 +1301,34 @@ pub enum PanelModel {
         /// The selected entry's position in `entries`; none when it is empty.
         selected: Option<usize>,
     },
-    /// The inbox (D430): the unread rooms of every account of
-    /// the window, each with the messages that notified, and the
+    /// The inbox (D430, D433): the unread messages of every account of the
+    /// window that would have notified, under their rooms, and the
     /// invitations.
     Inbox {
-        /// `all`, `mentions`, `direct`, `threads` or `invites`.
+        /// The tab shown (D437): `notifications` or `invites`.
+        tab: String,
+        /// Which messages the first tab lists: `all`, `mentions`, `direct`
+        /// or `threads`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many rooms and invitations wait, whatever the filter.
+        /// How many messages and invitations wait, whatever the tab and the
+        /// filter.
         waiting: usize,
+        /// How many of them are invitations.
+        invites: usize,
+        /// How many rooms are still to be looked through for older unread
+        /// messages (D434).
+        to_look: usize,
         /// The rows, in order.
         rows: Vec<InboxRowSnapshot>,
         /// The selected row's position in `rows`.
         selected: Option<usize>,
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
+        /// The question about an invitation, where one is open.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leaving: Option<Box<LeavingSnapshot>>,
     },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
@@ -1495,7 +1515,8 @@ pub struct PrivacyFindingSnapshot {
 /// One row of the inbox.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InboxRowSnapshot {
-    /// `room`, `invitation` or `message`.
+    /// `room`, `invitation`, `message`, `put_out` for having been removed or
+    /// banned (protocol 75), `more` or `older`.
     pub kind: String,
     /// `acct:<n>`.
     pub account: String,
@@ -1509,7 +1530,7 @@ pub struct InboxRowSnapshot {
     /// The message's text, or the room's latest message where its line
     /// shows it, or a length marker.
     pub text: Option<String>,
-    /// A room's unread messages.
+    /// A room's unread messages, or how many more a row would show.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,
@@ -1654,6 +1675,24 @@ pub struct InCommonSnapshot {
     pub all: usize,
     /// `room:<k>`: those the page lists, in its order.
     pub listed: Vec<String>,
+}
+
+/// What a panel says of a room the account was removed from or banned from,
+/// without who did it or what they wrote.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PutOutSnapshot {
+    /// `removed`, `banned`, or `ended` where the homeserver does not say.
+    pub how: String,
+    /// Whether the ban was lifted since.
+    pub lifted: bool,
+    /// Whether it names who did it.
+    pub by: bool,
+    /// How many characters of the reason are shown.
+    pub reason_chars: usize,
+    /// Whether it offers to join again.
+    pub rejoins: bool,
+    /// Whether the account is joining again.
+    pub rejoining: bool,
 }
 
 /// The page of a room the account is not in, without who invited it or

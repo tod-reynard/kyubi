@@ -1725,9 +1725,38 @@ pub fn waiting(groups: &[Group]) -> (answer: Waiting)
         groups@.len() == 1 && groups@[0].notes@.len() + groups@[0].more <= usize::MAX
             ==> answer.count == groups@[0].notes@.len() + groups@[0].more,
 {
-    // A stub of the frozen specification: nothing waits.
-    let _ = groups;
-    Waiting { count: 0, mention: false }
+    let mut count: usize = 0;
+    let mut mention = false;
+    let mut at: usize = 0;
+    while at < groups.len()
+        invariant
+            at <= groups@.len(),
+            count == if spec_waiting(groups@, at as nat) <= usize::MAX {
+                spec_waiting(groups@, at as nat) as int
+            } else {
+                usize::MAX as int
+            },
+            mention <==> exists|k: int| 0 <= k < at && (#[trigger] groups@[k]).mentions > 0,
+        decreases groups@.len() - at,
+    {
+        let group = &groups[at];
+        count = count.saturating_add(group.notes.len()).saturating_add(group.more);
+        if group.mentions > 0 {
+            mention = true;
+        }
+        at += 1;
+    }
+    proof {
+        lemma_waiting_in_words(groups@, groups@.len());
+        assert forall|k: int| 0 <= k < groups@.len() implies (#[trigger] groups@[k]).notes@.len()
+            <= usize::MAX by {
+            assert(groups@[k].notes.len() == groups@[k].notes@.len());
+        }
+        if groups@.len() == 1 {
+            assert(spec_waiting(groups@, 0) == 0);
+        }
+    }
+    Waiting { count, mention }
 }
 
 /// What the Invites tab says, for the groups of [`inbox_groups`] under
@@ -1757,9 +1786,27 @@ pub fn invites_waiting(rooms: &[InboxRoom], groups: &[Group]) -> (answer: Waitin
                 groups@[k].room < rooms@.len() && room.invited && !room.muted && !room.silenced
             },
 {
-    // A stub of the frozen specification: nothing waits.
-    let _ = (rooms, groups);
-    Waiting { count: 0, mention: false }
+    let mut count: usize = 0;
+    let mut at: usize = 0;
+    while at < groups.len()
+        invariant
+            count <= at <= groups@.len(),
+            count == spec_invites_waiting(rooms@, groups@, at as nat),
+        decreases groups@.len() - at,
+    {
+        let place = groups[at].room;
+        if place < rooms.len() {
+            let room = rooms[place];
+            if room.invited && !room.muted && !room.silenced {
+                count += 1;
+            }
+        }
+        at += 1;
+    }
+    proof {
+        lemma_invites_in_words(rooms@, groups@, groups@.len());
+    }
+    Waiting { count, mention: false }
 }
 
 /// What the inbox's button in the status bar says, for what each of the tabs
@@ -1787,9 +1834,32 @@ pub fn waiting_in_all(tabs: &[Waiting]) -> (answer: Waiting)
             == usize::MAX,
         tabs@.len() == 2 ==> answer.mention == (tabs@[0].mention || tabs@[1].mention),
 {
-    // A stub of the frozen specification: nothing waits.
-    let _ = tabs;
-    Waiting { count: 0, mention: false }
+    let mut count: usize = 0;
+    let mut mention = false;
+    let mut at: usize = 0;
+    while at < tabs.len()
+        invariant
+            at <= tabs@.len(),
+            count == if spec_sum(tabs@, at as nat) <= usize::MAX {
+                spec_sum(tabs@, at as nat) as int
+            } else {
+                usize::MAX as int
+            },
+            mention <==> exists|k: int| 0 <= k < at && (#[trigger] tabs@[k]).mention,
+        decreases tabs@.len() - at,
+    {
+        count = count.saturating_add(tabs[at].count);
+        mention = mention || tabs[at].mention;
+        at += 1;
+    }
+    proof {
+        lemma_sum_in_words(tabs@, tabs@.len());
+        if tabs@.len() == 2 {
+            assert(spec_sum(tabs@, 0) == 0);
+            assert(spec_sum(tabs@, 1) == tabs@[0].count);
+        }
+    }
+    Waiting { count, mention }
 }
 
 /// The rooms "Mark all read" covers, as places in `rooms`, for the groups the
@@ -2014,9 +2084,47 @@ pub fn turned(view: View, turn: Turn) -> (next: View)
         // IB-11. No turn makes the Notifications tab stand at `Invites`.
         !(view.filter is Invites) ==> !(next.filter is Invites),
 {
-    // A stub of the frozen specification: nothing changes.
-    let _ = turn;
-    view
+    proof {
+        lemma_stepped_in_words(view);
+    }
+    let (tab, filter, show_read) = (view.tab, view.filter, view.show_read);
+    let shown = matches!(tab, Tab::Notifications);
+    match turn {
+        Turn::Tab(tab) => View { tab, filter, show_read },
+        // Of two tabs each step, on or back, leads to the other.
+        Turn::NextTab | Turn::PrevTab => View {
+            tab: match tab {
+                Tab::Notifications => Tab::Invites,
+                Tab::Invites => Tab::Notifications,
+            },
+            filter,
+            show_read,
+        },
+        Turn::Filter(Filter::Invites) => View { tab: Tab::Invites, filter, show_read },
+        Turn::Filter(filter) => View { tab: Tab::Notifications, filter, show_read },
+        Turn::NextFilter if shown => View {
+            tab,
+            filter: match filter {
+                Filter::All => Filter::Mentions,
+                Filter::Mentions => Filter::Direct,
+                Filter::Direct => Filter::Threads,
+                Filter::Threads | Filter::Invites => Filter::All,
+            },
+            show_read,
+        },
+        Turn::PrevFilter if shown => View {
+            tab,
+            filter: match filter {
+                Filter::All => Filter::Threads,
+                Filter::Mentions | Filter::Invites => Filter::All,
+                Filter::Direct => Filter::Mentions,
+                Filter::Threads => Filter::Direct,
+            },
+            show_read,
+        },
+        Turn::ShowRead if shown => View { tab, filter, show_read: !show_read },
+        Turn::NextFilter | Turn::PrevFilter | Turn::ShowRead => view,
+    }
 }
 
 /// What [`inbox_groups`] is to be asked for a view: the filter, and whether the
@@ -2030,9 +2138,10 @@ pub fn listed_by(view: View) -> (by: (Filter, bool))
         view.tab is Invites ==> by.0 is Invites && !by.1,
         view.tab is Notifications ==> by.0 == view.filter && by.1 == view.show_read,
 {
-    // A stub of the frozen specification: every list is that of `All`.
-    let _ = view;
-    (Filter::All, false)
+    match view.tab {
+        Tab::Notifications => (view.filter, view.show_read),
+        Tab::Invites => (Filter::Invites, false),
+    }
 }
 
 /// The first place of a row.
@@ -2826,6 +2935,46 @@ proof fn lemma_waiting_in_words(groups: Seq<Group>, n: nat)
     }
 }
 
+/// How many of the first groups are invitations that count, in literal terms
+/// (IB-24).
+proof fn lemma_invites_in_words(rooms: Seq<InboxRoom>, groups: Seq<Group>, n: nat)
+    requires
+        n <= groups.len(),
+    ensures
+        spec_invites_waiting(rooms, groups, n) <= n,
+        spec_invites_waiting(rooms, groups, n) == 0 <==> forall|k: int|
+            0 <= k < n ==> {
+                let room = rooms[(#[trigger] groups[k]).room as int];
+                groups[k].room >= rooms.len() || !room.invited || room.muted || room.silenced
+            },
+        spec_invites_waiting(rooms, groups, n) == n <==> forall|k: int|
+            0 <= k < n ==> {
+                let room = rooms[(#[trigger] groups[k]).room as int];
+                groups[k].room < rooms.len() && room.invited && !room.muted && !room.silenced
+            },
+    decreases n,
+{
+    if n > 0 {
+        lemma_invites_in_words(rooms, groups, (n - 1) as nat);
+        assert(groups[n - 1].room >= 0);
+    }
+}
+
+/// What the first tabs come to, in literal terms (IB-24).
+proof fn lemma_sum_in_words(tabs: Seq<Waiting>, n: nat)
+    requires
+        n <= tabs.len(),
+    ensures
+        spec_sum(tabs, n) == 0 <==> forall|k: int| 0 <= k < n ==> (#[trigger] tabs[k]).count == 0,
+        forall|k: int| 0 <= k < n ==> spec_sum(tabs, n) >= (#[trigger] tabs[k]).count,
+    decreases n,
+{
+    if n > 0 {
+        lemma_sum_in_words(tabs, (n - 1) as nat);
+        assert(tabs[n - 1].count >= 0);
+    }
+}
+
 /// Groups that begin alike count alike up to there (IB-20).
 proof fn lemma_waiting_prefix(one: Seq<Group>, other: Seq<Group>, n: nat)
     requires
@@ -2876,7 +3025,12 @@ pub proof fn lemma_ib9_no_invitation_is_marked(
         spec_inbox(rooms, notes, Filter::Invites, show_read, groups),
     ensures
         spec_to_mark(rooms, groups, n) == Seq::<usize>::empty(),
+    decreases n,
 {
+    if 0 < n <= groups.len() {
+        lemma_ib9_no_invitation_is_marked(rooms, notes, show_read, groups, (n - 1) as nat);
+        assert(spec_grouped(rooms, notes, Filter::Invites, show_read, groups[n - 1].room as int));
+    }
 }
 
 /// IB-23. Each tab is one of those gone round, and stands there once. So
@@ -2888,6 +3042,41 @@ pub proof fn lemma_ib23_each_tab_stands_once(tab: Tab)
             0 <= i < j < spec_tabs().len() ==> #[trigger] spec_tabs()[i]
                 != #[trigger] spec_tabs()[j],
 {
+    assert(spec_tabs()[0] is Notifications && spec_tabs()[1] is Invites);
+}
+
+/// Where each step leads from the tab and from the filter of a view (IB-11,
+/// IB-23).
+proof fn lemma_stepped_in_words(view: View)
+    ensures
+        spec_stepped(spec_tabs(), view.tab, false) == if view.tab is Notifications {
+            Tab::Invites
+        } else {
+            Tab::Notifications
+        },
+        spec_stepped(spec_tabs(), view.tab, true) == if view.tab is Notifications {
+            Tab::Invites
+        } else {
+            Tab::Notifications
+        },
+        spec_stepped(spec_filters(), view.filter, false) == match view.filter {
+            Filter::All => Filter::Mentions,
+            Filter::Mentions => Filter::Direct,
+            Filter::Direct => Filter::Threads,
+            Filter::Threads | Filter::Invites => Filter::All,
+        },
+        spec_stepped(spec_filters(), view.filter, true) == match view.filter {
+            Filter::All => Filter::Threads,
+            Filter::Mentions | Filter::Invites => Filter::All,
+            Filter::Direct => Filter::Mentions,
+            Filter::Threads => Filter::Direct,
+        },
+{
+    let tabs = spec_tabs();
+    let filters = spec_filters();
+    assert(tabs[0] is Notifications && tabs[1] is Invites);
+    assert(filters[0] is All && filters[1] is Mentions && filters[2] is Direct
+        && filters[3] is Threads);
 }
 
 /// IB-11, IB-23. A step back undoes a step on, and a step on a step back,
@@ -2902,6 +3091,11 @@ pub proof fn lemma_ib23_a_step_back_undoes_one_on(view: View)
         spec_turned(spec_turned(view, Turn::PrevFilter), Turn::NextFilter) == view,
         spec_turned(spec_turned(view, Turn::ShowRead), Turn::ShowRead) == view,
 {
+    lemma_stepped_in_words(view);
+    lemma_stepped_in_words(spec_turned(view, Turn::NextTab));
+    lemma_stepped_in_words(spec_turned(view, Turn::PrevTab));
+    lemma_stepped_in_words(spec_turned(view, Turn::NextFilter));
+    lemma_stepped_in_words(spec_turned(view, Turn::PrevFilter));
 }
 
 /// IB-25. A filter asked for by name is what the list is then made with,
@@ -2932,6 +3126,9 @@ pub proof fn lemma_ib25_a_tab_lists_its_own(
         groups[k].room < rooms.len(),
         rooms[groups[k].room as int].invited <==> view.tab is Invites,
 {
+    let by = spec_listed_by(view);
+    lemma_inbox_in_words(rooms, notes, by.0, by.1, groups);
+    assert(spec_grouped(rooms, notes, by.0, by.1, groups[k].room as int));
 }
 
 /// Whether the room at place `r` is an invitation that counts, said of the
@@ -2939,6 +3136,111 @@ pub proof fn lemma_ib25_a_tab_lists_its_own(
 pub closed spec fn spec_invite_counts(rooms: Seq<InboxRoom>, r: int) -> bool {
     &&& spec_place_of(rooms, rooms[r].account, rooms[r].room, r)
     &&& rooms[r].invited && !rooms[r].muted && !rooms[r].silenced
+}
+
+/// The places of the first groups that are invitations that count (IB-24).
+spec fn spec_counting(rooms: Seq<InboxRoom>, groups: Seq<Group>, n: nat) -> Seq<int>
+    decreases n,
+{
+    if n == 0 || n > groups.len() {
+        Seq::empty()
+    } else {
+        let before = spec_counting(rooms, groups, (n - 1) as nat);
+        let at = groups[n - 1].room as int;
+        if at < rooms.len() && rooms[at].invited && !rooms[at].muted && !rooms[at].silenced {
+            before.push(at)
+        } else {
+            before
+        }
+    }
+}
+
+/// These places: as many as are counted, each once.
+proof fn lemma_counting(
+    rooms: Seq<InboxRoom>,
+    notes: Seq<Note>,
+    show_read: bool,
+    groups: Seq<Group>,
+    n: nat,
+)
+    requires
+        spec_inbox(rooms, notes, Filter::Invites, show_read, groups),
+        n <= groups.len(),
+    ensures
+        spec_counting(rooms, groups, n).len() == spec_invites_waiting(rooms, groups, n),
+        spec_counting(rooms, groups, n).no_duplicates(),
+        forall|r: int| #[trigger]
+            spec_counting(rooms, groups, n).contains(r) <==> spec_invite_counts(rooms, r) && exists|
+                k: int,
+            |
+                0 <= k < n && (#[trigger] groups[k]).room == r,
+    decreases n,
+{
+    if n > 0 {
+        let before = spec_counting(rooms, groups, (n - 1) as nat);
+        let list = spec_counting(rooms, groups, n);
+        let last = groups[n - 1].room as int;
+        lemma_counting(rooms, notes, show_read, groups, (n - 1) as nat);
+        assert(spec_grouped(rooms, notes, Filter::Invites, show_read, last));
+        assert forall|k: int| 0 <= k < n - 1 implies (#[trigger] groups[k]).room != last by {
+            assert(spec_before(
+                rooms,
+                notes,
+                Filter::Invites,
+                show_read,
+                groups[k].room as int,
+                groups[n - 1].room as int,
+            ));
+        }
+        assert(!before.contains(last));
+        assert forall|r: int| #[trigger]
+            list.contains(r) <==> before.contains(r) || r == last && spec_invite_counts(
+                rooms,
+                last,
+            ) by {
+            if spec_invite_counts(rooms, last) {
+                assert(list == before.push(last));
+                assert(list[before.len() as int] == last);
+                if before.contains(r) {
+                    let i = choose|i: int| 0 <= i < before.len() && before[i] == r;
+                    assert(list[i] == r);
+                }
+            }
+        }
+    }
+}
+
+/// The places before `n` that are kept.
+spec fn spec_places_kept(n: nat, keeps: spec_fn(int) -> bool) -> Seq<int> {
+    Seq::new(n, |i: int| i).filter(keeps)
+}
+
+/// Each of them is there once, and no other.
+proof fn lemma_places_kept(n: nat, keeps: spec_fn(int) -> bool)
+    ensures
+        spec_places_kept(n, keeps).no_duplicates(),
+        forall|r: int| #[trigger]
+            spec_places_kept(n, keeps).contains(r) <==> 0 <= r < n && keeps(r),
+    decreases n,
+{
+    reveal(Seq::filter);
+    let list = spec_places_kept(n, keeps);
+    if n > 0 {
+        let before = spec_places_kept((n - 1) as nat, keeps);
+        lemma_places_kept((n - 1) as nat, keeps);
+        assert(Seq::new(n, |i: int| i).drop_last() =~= Seq::new((n - 1) as nat, |i: int| i));
+        assert(!before.contains(n - 1));
+        assert forall|r: int| #[trigger]
+            list.contains(r) <==> before.contains(r) || r == n - 1 && keeps(r) by {
+            if keeps(n - 1) {
+                assert(list[before.len() as int] == n - 1);
+                if before.contains(r) {
+                    let i = choose|i: int| 0 <= i < before.len() && before[i] == r;
+                    assert(list[i] == r);
+                }
+            }
+        }
+    }
 }
 
 /// IB-24. The number on the Invites tab, said of the rooms alone: it is that of
@@ -2958,6 +3260,19 @@ pub proof fn lemma_ib24_each_invitation_counts_once(
             |i: int| i,
         ).filter(|r: int| spec_invite_counts(rooms, r)).len(),
 {
+    let list = spec_counting(rooms, groups, groups.len());
+    let keeps = |r: int| spec_invite_counts(rooms, r);
+    let kept = spec_places_kept(rooms.len(), keeps);
+    lemma_counting(rooms, notes, show_read, groups, groups.len());
+    lemma_places_kept(rooms.len(), keeps);
+    assert forall|r: int| list.contains(r) <==> #[trigger] kept.contains(r) by {
+        if spec_invite_counts(rooms, r) {
+            assert(spec_grouped(rooms, notes, Filter::Invites, show_read, r));
+        }
+    }
+    list.unique_seq_to_set();
+    kept.unique_seq_to_set();
+    assert(list.to_set() =~= kept.to_set());
 }
 
 /// IB-24. What waits is on one tab: under `Invites` no group has a message to
@@ -2976,7 +3291,29 @@ pub proof fn lemma_ib24_nothing_counts_twice(
     ensures
         filter is Invites ==> spec_waiting(groups, n) == 0,
         !(filter is Invites) ==> spec_invites_waiting(rooms, groups, n) == 0,
+    decreases n,
 {
+    if 0 < n <= groups.len() {
+        lemma_ib24_nothing_counts_twice(rooms, notes, filter, show_read, groups, (n - 1) as nat);
+        lemma_inbox_in_words(rooms, notes, filter, show_read, groups);
+        assert(groups[n - 1].room >= 0);
+    }
+}
+
+/// Tabs that begin alike come to the same up to there (IB-24).
+proof fn lemma_sum_prefix(one: Seq<Waiting>, other: Seq<Waiting>, n: nat)
+    requires
+        n <= one.len(),
+        n <= other.len(),
+        forall|k: int| 0 <= k < n ==> #[trigger] one[k] == other[k],
+    ensures
+        spec_sum(one, n) == spec_sum(other, n),
+    decreases n,
+{
+    if n > 0 {
+        lemma_sum_prefix(one, other, (n - 1) as nat);
+        assert(one[n - 1] == other[n - 1]);
+    }
 }
 
 /// IB-24. The button's number is a sum over the tabs: that of two lists, one
@@ -2988,7 +3325,18 @@ pub proof fn lemma_ib24_the_button_is_a_sum(one: Seq<Waiting>, other: Seq<Waitin
             other,
             other.len(),
         ),
+    decreases other.len(),
 {
+    let both = one + other;
+    if other.len() == 0 {
+        assert(both =~= one);
+    } else {
+        let front = other.drop_last();
+        lemma_ib24_the_button_is_a_sum(one, front);
+        lemma_sum_prefix(both, one + front, (both.len() - 1) as nat);
+        lemma_sum_prefix(other, front, front.len());
+        assert(both[both.len() - 1] == other[other.len() - 1]);
+    }
 }
 
 /// A room without marks, all of whose messages notify, for the examples below.
@@ -3615,6 +3963,20 @@ pub proof fn lemma_ib7_invitations_in_values(
             &&& spec_to_mark(rooms, groups, 4) == Seq::<usize>::empty()
         }),
 {
+    let rooms = spec_example_invites(ana, ben);
+    let notes = seq![spec_said(1, ana, 3, 40)];
+    assert(rooms[0].account == ana && rooms[0].room == 1);
+    assert(spec_place_of(rooms, ana, 1, 0));
+    assert(spec_place_of(rooms, ben, 1, 1));
+    assert(spec_place_of(rooms, ana, 2, 2));
+    assert(spec_place_of(rooms, ana, 3, 3));
+    assert(spec_place_of(rooms, ana, 4, 4));
+    lemma_unread_at(rooms, notes, 0, 3);
+    lemma_some_wanted(rooms, notes, Filter::All, show_read, r, 1);
+    assert(spec_wanted(rooms, notes, Filter::All, show_read, 3, 0));
+    reveal_with_fuel(spec_wanted_upto, 2);
+    reveal_with_fuel(spec_invites_waiting, 5);
+    reveal_with_fuel(spec_to_mark, 5);
 }
 
 /// IB-8 in values, three unread rooms: one whose own time is the latest and
@@ -3906,6 +4268,7 @@ pub proof fn lemma_ib24_the_button_in_values()
             &&& spec_sum(Seq::empty(), 0) == 0
         }),
 {
+    reveal_with_fuel(spec_sum, 4);
 }
 
 } // verus!

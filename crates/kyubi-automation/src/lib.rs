@@ -38,10 +38,10 @@ use kyubi_automation_proto::{
     MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
     PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot,
     PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot,
-    PrivacyFindingSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
-    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response,
-    RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
-    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
+    Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
     SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
     ViewerSnapshot, VimSnapshot,
 };
@@ -1431,6 +1431,18 @@ fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
     }
 }
 
+/// What a panel says of a room its account was put out of, for the wire.
+fn put_out_snapshot(out: &kyubi_ui::workspace::PutOutSnap) -> PutOutSnapshot {
+    PutOutSnapshot {
+        how: out.how.to_owned(),
+        lifted: out.lifted,
+        by: out.by,
+        reason_chars: out.reason_chars,
+        rejoins: out.rejoins,
+        rejoining: out.rejoining,
+    }
+}
+
 fn leaving_snapshot(question: &kyubi_ui::workspace::LeavingSnap) -> LeavingSnapshot {
     LeavingSnapshot {
         room: format!("room:{}", question.room),
@@ -1547,6 +1559,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             send_as,
             long_message,
             read_only,
+            put_out,
             paste,
             link,
             poll,
@@ -1647,6 +1660,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
+            put_out: put_out.as_ref().map(put_out_snapshot),
             paste: paste.as_deref().map(|text| shown(text, clear)),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
@@ -1870,6 +1884,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             send_as,
             long_message,
             read_only,
+            put_out,
             paste,
             link,
         } => PanelModel::Thread {
@@ -1939,6 +1954,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
+            put_out: put_out.as_ref().map(put_out_snapshot),
             paste: paste.as_deref().map(|text| shown(text, clear)),
         },
         ModelSnap::Members {
@@ -2381,9 +2397,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: *selected,
         },
         ModelSnap::Inbox(inbox) => PanelModel::Inbox {
+            tab: inbox.tab.to_owned(),
             filter: inbox.filter.to_owned(),
             show_read: inbox.show_read,
             waiting: inbox.waiting,
+            invites: inbox.invites,
+            to_look: inbox.to_look,
             rows: inbox
                 .rows
                 .iter()
@@ -2402,6 +2421,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             selected: inbox.selected,
             asking: inbox.asking,
+            leaving: inbox
+                .leaving
+                .as_deref()
+                .map(|q| Box::new(leaving_snapshot(q))),
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),

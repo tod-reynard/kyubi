@@ -341,9 +341,13 @@ pub(super) fn part(group: &Group) -> (part: u64)
             2
         },
 {
-    // A stub of the frozen specification: every group is in the first part.
-    let _ = group;
-    0
+    if group.mention {
+        0
+    } else if group.unread {
+        1
+    } else {
+        2
+    }
 }
 
 /// Whether the filter and "Show read" let a message be listed under its room,
@@ -495,9 +499,15 @@ pub(super) fn is_grouped(
     ensures
         answer == spec_grouped(rooms@, notes, filter, show_read, group.room as int),
 {
-    // A stub of the frozen specification: no room has a group.
-    let _ = (rooms, group, filter);
-    false
+    let room = rooms[group.room];
+    let some = !group.notes.is_empty();
+    let heard = !room.muted && !room.silenced;
+    match filter {
+        Filter::All | Filter::Mentions => heard && (some || group.further),
+        Filter::Direct => heard && room.direct && (some || group.further),
+        Filter::Threads => heard && some,
+        Filter::Invites => room.invited,
+    }
 }
 
 /// The groups of the rooms that have one, in the order of the rooms, and the
