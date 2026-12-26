@@ -67,7 +67,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
-use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
+use super::attachments::{
+    self, Attachment, AttachmentSend, Drawn, Items, NotSent, PrepareError, Review,
+};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
@@ -3985,6 +3987,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotSent(NotSent::ParseFailed) => "attachment_parse_failed",
             SendError::NotSent(NotSent::Refused) => "attachment_refused",
             SendError::NotSent(NotSent::Unconfirmed) => "attachment_unconfirmed",
+            SendError::NotSent(NotSent::NoName) => "attachment_no_name",
             SendError::UnstrippableUnread => "unstrippable_unread",
             SendError::PermitMismatch => "permit_mismatch",
             SendError::Gone => "gone",
@@ -5540,10 +5543,10 @@ impl Actor {
         let target = LookupFor::of(thread.as_ref());
         let unstrippable = self.unstrippable(room, target).await?;
         let permit = file.item.permit(
-            self.send_checks.acct(),
-            room,
+            (self.send_checks.acct(), room),
             Some(caption).filter(|text| !text.is_empty()),
-            file.keep_name,
+            // Bytes of this room's own (D583).
+            (file.name, Drawn::draw()),
             &file.confirmed,
             unstrippable,
         )?;

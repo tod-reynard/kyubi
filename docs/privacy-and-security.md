@@ -3117,8 +3117,10 @@ file came from.
   - `hash`: the first sixteen hexadecimal digits of the SHA-256 of the
     bytes that are sent, after stripping, orientation and re-encoding,
     never of the original file, which would let anyone who holds the
-    original check for a match. A file that is sent unchanged has the
-    hash of the original, and the review dialog says so (Q871).
+    original check for a match. Whoever holds the original and writes it
+    again as kyubi does, with the same settings, can still check. A file
+    that is sent unchanged has the hash of the original, and the review
+    dialog says so (Q871).
   - `original`: the file's own name.
 
   A hash is the same wherever the same file is sent. Whoever sees the
@@ -3212,9 +3214,9 @@ For each attachment it shows:
 - what was removed, and what remains that kyubi cannot remove.
 
 Every element is reachable from the keyboard. Confirming sends. One key
-toggles original quality and another keeps the name. An item that is not
-clean needs its own explicit confirmation, or is refused when
-`privacy.attachments.unstrippable` is `refuse`.
+toggles original quality and others choose how the file is named (D583).
+An item that is not clean needs its own explicit confirmation, or is
+refused when `privacy.attachments.unstrippable` is `refuse`.
 
 *Built 2026-12-07 (M6 R5-A), rebuilt 2026-12-22:* `kyubi-ui`'s review
 dialog (`workspace/attachment_review.rs`; its keys are in
@@ -3234,9 +3236,9 @@ what was removed beside what remains. Since 2026-12-12
 `privacy.attachments.strip`, `.original_quality`, `.filename_mode` and
 `.review` are registered and read for the room with `.unstrippable` when
 an item is prepared: the step runs under the room's `strip`, and the
-dialog's original-quality and keep-name toggles start from the room's
-values and replace them for one send. `privacy.attachments.review` is
-not applied yet: the dialog opens for every file.
+dialog's original quality and way of naming start from the room's values
+and replace them for one send. `privacy.attachments.review` is not
+applied yet: the dialog opens for every file.
 
 ### Core and shell
 
@@ -3257,7 +3259,7 @@ matrix-sdk's attachment types and calling the profile API fall to
 | What to do with an attachment (strip, re-encode, ask, refuse), from the inventory of segments and tags and the resolved settings | Parsing formats into that inventory: `img-parts`, `kamadak-exif` or `nom-exif`, `lofty`, `lopdf`, `zip` |
 | Which segments and chunks to keep: the allow-list | Splicing bytes, truncating after the end marker, rewriting `VP8X` |
 | The neutral name. Proof: every output is in the finite set of stems times extensions, uses only `[a-z0-9.-]`, and takes no input from the original name (the device-name proof pattern) | Sniffing the MIME type |
-| `body` and `filename`, from the caption, the keep-name flag, the neutral name and the original name | Giving the send queue the bytes, the name and an `AttachmentConfig` |
+| `body` and `filename`, from the caption and the way the file is named (D583) | Drawing the random bytes, hashing what is sent; giving the send queue the bytes, the name and an `AttachmentConfig` |
 | Generated fallback text. Proof: the output is a table constant joined with user-supplied fields only | Rendering the review panel (`kyubi-ui`) |
 | The orientation transform, and the eight synthetic EXIF byte strings | Decoding, resizing, colour conversion and encoding (`image`, `moxcms`); blurhash (`blurhash`) |
 | The **send permit**: a capability token issued only when the independently re-parsed inventory is clean, or the user explicitly confirmed an item that is not | Running ffmpeg; reading the clipboard |

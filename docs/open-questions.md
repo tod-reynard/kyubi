@@ -5820,6 +5820,9 @@ document in brackets at the end of an entry is the one that raised it.
   name. Whoever can open the file can compare it with the original in
   either case; the name matters only to someone who sees it without the
   file. Recommended: (a).
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), the name stays the
+  beginning of the hash, and the review dialog says so for such a file.
   [verification.md §17](verification.md#17-attachment-decisions)
 
 - **Q560. A long run of one person's messages.** Since

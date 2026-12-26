@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
+use kyubi_core::attachment::NameMode;
 use kyubi_core::broadcast::Relations;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::{OpenKind, PanelId};
@@ -1223,7 +1224,7 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
         };
         assert_eq!(send.body.text, "the menu");
         let file = send.file.as_ref().expect("the file");
-        assert!(!file.keep_name && file.confirmed.is_empty());
+        assert!(file.name == NameMode::Neutral && file.confirmed.is_empty());
     }
     home.one.end(home.cx, true);
     home.two.end(home.cx, true);
@@ -1280,4 +1281,56 @@ fn a_file_that_a_room_refuses_is_said_so(cx: &mut TestAppContext) {
     home.cx.run_until_parked();
     assert_eq!(home.one.out(), ["garden"]);
     assert_eq!(confirmed(&home), Some(vec![4]));
+}
+
+/// A file goes to several rooms the way its dialog says. A random name is
+/// another in each room, so the question shows none (D583), and a room for
+/// which the system gave no random bytes is said so and tried again.
+#[gpui::test]
+fn a_file_goes_to_several_rooms_under_the_name_chosen(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.module(true);
+    for (key, way, shown) in [
+        ("alt-4", NameMode::Original, "IMG_1.jpg"),
+        (
+            "alt-2",
+            NameMode::Random,
+            "A random name, another in each room",
+        ),
+    ] {
+        home.attach("");
+        home.keys(key);
+        home.keys("ctrl-shift-enter");
+        let said = home.workspace.read_with(home.cx, |ws, _| {
+            let flow = ws.broadcasts.flow.as_ref().expect("the picker");
+            flow.file().expect("its file").name.clone()
+        });
+        assert_eq!(said, shown);
+        home.cx.simulate_input("garden");
+        home.keys("tab ctrl-enter");
+        let chosen = {
+            let sends = home.one.sends.lock().expect("the sends");
+            let file = sends.first().and_then(|s| s.file.as_ref());
+            file.expect("the file").name
+        };
+        assert_eq!(chosen, way);
+        if way == NameMode::Original {
+            home.one.end(home.cx, true);
+            home.one.end(home.cx, true);
+        }
+    }
+    let nameless = SendError::NotSent(NotSent::NoName);
+    let refused = Err(BroadcastError::Refused(nameless));
+    home.one.end_with(home.cx, refused);
+    home.one.end(home.cx, true);
+    let unsent = home.workspace.read_with(home.cx, |ws, _| {
+        ws.broadcasts.unsent.as_ref().map(|u| u.text(2))
+    });
+    assert_eq!(
+        unsent.as_deref(),
+        Some("Not sent to kitchen (the system gave no random name)")
+    );
+    home.cx.dispatch_action(actions::RetryFailed);
+    home.cx.run_until_parked();
+    assert_eq!(home.one.out(), ["kitchen"]);
 }

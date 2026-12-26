@@ -520,7 +520,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr_opt("name", review.name.clone())
                         .attr("findings", review.findings.join(","))
                         .flag("confirmed", review.confirmed)
-                        .flag("keep-name", review.keep_name)
+                        .attr("naming", review.naming.clone())
                         .flag("original-quality", review.original_quality)
                         .attr("caption", format!("{} chars", review.caption_chars)),
                 );

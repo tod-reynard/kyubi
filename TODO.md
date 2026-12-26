@@ -5558,30 +5558,49 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       runtime plugins, or approves 3–5 motivating use cases and kicks
       off the Stage 1 WIT / `wasmi`-vs-`wasmtime` spike.
 
-- [ ] Optional hashed (or random) outbound attachment filenames
-      ([privacy-and-security.md](docs/privacy-and-security.md#file-names-bodies-and-generated-text),
-      [D15, D23](docs/architecture.md#decision-records)). *Problem:*
-      neutral outbound filenames (`image.png`, `image.jpg`) strip
-      original filename PII, but cause filename collisions when a
-      receiver saves multiple images from a room. *Intended outcome:*
-      add an optional switch beside metadata stripping (replacing or
-      extending `privacy.attachments.keep_filenames` with
-      `privacy.attachments.filename_mode` supporting `neutral`, `hash`,
-      `random` and `original`, default `neutral`, plus a per-send toggle
-      in `attachment_review.rs`). In `hash` mode, emit `<hex>.<ext>`
-      from a truncated lowercase hex digest (`blake3` 1.8.7 or `sha2`
-      0.11.1, both already locked) computed strictly over the
-      **processed output bytes** after stripping, orientation, re-encode
-      and any redaction — never the raw original bytes — keeping
-      `neutral` as the default because deterministic hashes make
-      duplicate sends linkable across rooms/accounts and fixed-length
-      hex names diverge from default `matrix-sdk` / Element filenames
-      (D23). *Done when:* `kyubi-core::attachment` (`AT-1`, `AT-2`) is
-      updated and proved so `hash`/`random` take shell-supplied bytes
-      and never read the original filename, emitting only
-      `[0-9a-f]{N}.<allow-listed-ext-or-bin>`, the setting and pre-send
-      review control ship with view tests, and a unit test checks the
-      digest reflects stripped output bytes rather than raw input bytes.
+- [ ] The proof of `clear_hidden` (component 96, WR-1 and WR-2) that a
+      random seed stops
+      ([verification-ledger.md](docs/verification-ledger.md),
+      "Attachment decisions (the ways of naming a file), verified").
+      *Problem:* under seed 7 its loop ran out of its resource limit at
+      31 million units, and under seven other seeds it took 1.6 to 3.1
+      million, so a new Verus release or an unrelated change can stop
+      the gate there. *Done when:* it verifies under the seeds 0 to 7
+      with less than 10 million units each, and the ledger says so.
+
+- [ ] The property test of the ways of naming a file (AT-42 to AT-46,
+      and AT-2, AT-4 and AT-7 with them;
+      [verification.md §17](docs/verification.md#17-attachment-decisions),
+      [D77, D583](docs/architecture.md#decision-records)). *Problem:*
+      `kyubi-media`'s `tests/attachment.rs` checks the four ways with
+      one set of bytes, and the shell's author wrote it, so nothing
+      checks that specification over many names apart from its author.
+      *Intended outcome:* tests by an agent of neither Verus role that
+      has read D583 and privacy-and-security.md's "Names that differ",
+      and not the specification functions: names compared with what the
+      standard library's formatting gives for random bytes and for the
+      first eight bytes of real SHA-256 digests, given whole, under
+      every sniffed type and none; every mode with each source there and
+      absent, where a name is missing exactly when the mode's own source
+      is; original names seeded with dates, languages and counters that
+      never reach `body`, `filename` or a permit in the other three
+      ways; a list of modes built through a `match` without a wildcard.
+      *Done when:* they pass on the proved bodies and section 17's row
+      in *Property tests in the shell* names them.
+
+- [ ] Naming the file of a long message as other uploads are named
+      ([D583, D670](docs/architecture.md#decision-records), component
+      17). *Problem:* such a file is called `message` with its extension
+      whatever `privacy.attachments.filename_mode` says. The name says
+      nothing of the user, but one who chose `random` or `hash` gets
+      neither. The core's names take their extension from the sniffed
+      type, so they would turn the `message.rs` of `/paste --as rs` into
+      `.txt`. *Intended outcome:* under `random` and `hash` the file
+      gets such a name with the extension it has now, and the event is
+      measured with that name; `neutral` and `original` stay as they
+      are. The extension is a new input of the core's `naming`, checked
+      as `/paste` checks it. *Done when:* the new clause is proved and a
+      test sends such a file in each of the four ways.
 
 - [ ] The privacy dashboard's third part
       ([plan](docs/plans/privacy-dashboard.md),
@@ -6899,6 +6918,17 @@ to a verified rule begins with the verus-specifier.
       their bodies. Evidence: `kyubi-core` verifies with 0 errors, and
       `rank_named` over 5,000 names is measured in the ledger entry "How
       well a text fits what is typed, verified".
+
+- [x] Names of uploaded files that differ
+      ([D583](docs/architecture.md#decision-records), component 17).
+      Done 2026-12-23: `privacy.attachments.filename_mode` with
+      `neutral` (default), `random`, `hash` and `original` in place of
+      `keep_filenames`, and the same choice in the review dialog for
+      each send. The hash is SHA-256 over the bytes that are uploaded,
+      after stripping, turning and re-encoding. Proved: AT-42 to AT-46.
+      Tested: `kyubi-matrix`'s `attachments::a_hash_is_of_what_is_sent`
+      and `message_edits::a_file_is_sent_under_the_name_that_was_shown`,
+      `kyubi-ui`'s `attaching::a_file_is_named_by_keys_or_by_clicks`.
 
 - [x] The palette lists what a query names (B550, built 2026-12-23,
       [D550](docs/architecture.md#decision-records), component 122).
