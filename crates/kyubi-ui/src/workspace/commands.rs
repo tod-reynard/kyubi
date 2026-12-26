@@ -148,6 +148,10 @@ impl Workspace {
                 let names = shown.map(|r| self.reaction_of(panel.raw(), r).name);
                 names.map(String::from).collect()
             }),
+            quick_reactions: match self.messages_at(panel) {
+                Some(at) if row.is_some() => self.quick_offers(at, cx),
+                _ => Vec::new(),
+            },
             failed_invite: self.focused_timeline().is_some_and(|(_, account, room)| {
                 !self.failed_invites_snap(account, room).is_empty()
             }),
@@ -298,12 +302,50 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_marks(line)),
             &["notifications::MarkRead"],
         );
+        needs(
+            line.is_some_and(|line| self.inbox_has_more(line)),
+            &["notifications::ShowMore"],
+        );
+        needs(
+            line.is_some_and(|line| self.inbox_has_older(line)),
+            &["notifications::LookFurther"],
+        );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
+        let task = self.task_offers(None);
+        let offers = |of: fn(&kyubi_core::tasks::Offers) -> bool| {
+            task.as_ref().is_some_and(|(offers, _)| of(offers))
+        };
+        needs(offers(|o| o.hold || o.go_on), &["tasks::TogglePause"]);
+        needs(offers(|o| o.end), &["tasks::Cancel"]);
+        needs(offers(|o| o.again), &["tasks::TryAgain"]);
+        needs(task.as_ref().is_some_and(|t| t.1), &["tasks::Clear"]);
+        let row = self.tasks.selected_row().is_some();
+        needs(
+            row,
+            &["tasks::OpenSelected", "tasks::Unfold", "tasks::Fold"],
+        );
+        let (pauses, goes_on, clears) = self.tasks.offered();
+        needs(pauses || goes_on, &["tasks::TogglePauseAll"]);
+        needs(clears, &["tasks::ClearFinished"]);
+        needs(
+            self.goes_to_background(panel.raw()),
+            &["tasks::ToBackground"],
+        );
         needs(
             self.privacy_can_act(),
             &["privacy::Fix", "privacy::Dismiss"],
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
+        needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.has_address(index)),
+            &["privacy::ToggleAddress"],
+        );
+        needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.network(index).is_some()),
+            &["privacy::MarkHomeNetwork"],
+        );
         needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
@@ -362,7 +404,11 @@ impl Workspace {
         );
         needs(
             self.room_acted_on().is_some(),
-            &["timeline::OpenMembers", "manage::Open"],
+            &[
+                "timeline::OpenMembers",
+                "timeline::OpenRequests",
+                "manage::Open",
+            ],
         );
         needs(
             matches!(self.nav.tab, Tab::Space(_)),
@@ -378,7 +424,12 @@ impl Workspace {
         );
         needs(!self.accounts.is_empty(), &["search::InAccount"]);
         needs(self.search_selected(panel.raw()), &["search::Open"]);
-        needs(self.search_has_room(panel), &["search::ToggleScope"]);
+        needs(self.search_has_scopes(panel), &["search::ToggleScope"]);
+        needs(
+            self.search_has_others(panel.raw()),
+            &["search::NextAccount"],
+        );
+        needs(self.several_accounts(), &["search::InAllAccounts"]);
         needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
         needs(
@@ -397,6 +448,13 @@ impl Workspace {
             person.rooms,
             &["person::SelectNextRoom", "person::SelectPreviousRoom"],
         );
+        needs(
+            person.devices,
+            &["person::SelectNextDevice", "person::SelectPreviousDevice"],
+        );
+        needs(person.blocks, &["person::BlockDevice"]);
+        needs(person.asks_all, &["person::BlockForAll"]);
+        needs(person.asks_others, &["person::BlockForOthers"]);
         needs(self.mutual_selected(), &["person::OpenRoom"]);
         needs(self.mutual_has_others(), &["person::NextAccount"]);
         let offered = self.membership_offers();
@@ -406,6 +464,8 @@ impl Workspace {
             &["room::DeclineInvitation", "room::DeclineWithReason"],
         );
         needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(self.may_ask_again(), &["room::AskToJoin"]);
+        needs(self.can_rejoin(), &["room::JoinAgain"]);
         needs(offered.leave, &["room::Leave"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
         needs(self.pins_offered(), &["timeline::ShowPinned"]);
@@ -465,6 +525,11 @@ impl Workspace {
         needs(warned, &["media::HideWarning"]);
         needs(tells, &["media::TellSender"]);
         needs(self.has_exposed(), &["media::ShowExposed"]);
+        needs(
+            self.photos_account().is_some(),
+            &["media::CheckOlderPhotos"],
+        );
+        needs(self.checks_photos(), &["media::StopCheckingPhotos"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

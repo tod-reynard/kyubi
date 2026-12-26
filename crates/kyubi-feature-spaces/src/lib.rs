@@ -39,7 +39,7 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 
 /// The module's ID: it names the `spaces::` action namespace. There is no
@@ -395,6 +395,7 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
 }
 
 const WORKSPACE: &str = "Workspace && !Input";
+const OPENS: &str = "(Navigator || SpaceBrowser) && !Input";
 const BROWSER: &str = "SpaceBrowser && !Input";
 const CONFIRMING: &str = "SpaceBrowser && confirming && !Input";
 const PREVIEWING: &str = "SpaceBrowser && previewing && !Input";
@@ -407,11 +408,24 @@ const CHOOSING_HOME: &str = "SpaceBrowser && home && !Input";
 /// its `enter`, `o`, `l`, `j` and `k` win over the navigator's; and the
 /// join question's `y` and `enter`, listed after `Open`'s, win while it
 /// waits, as do the leave question's. While the leave question waits,
-/// `j` and `k` move through the rooms it lists. `space o b` is bound for
-/// the whole workspace, but acts only on a navigator or a browser, where
-/// the handler is.
-static BINDINGS: [KeyBindingSpec; 34] = [
-    bind(WORKSPACE, "space o b", "spaces::OpenBrowser"),
+/// `j` and `k` move through the rooms it lists. The keys that open a
+/// browser act only on a navigator or a browser, where the handler is:
+/// `b` there, a chord in the `standard` preset, which has no bare letters
+/// of the core's, and `space o b` with Vim's keys, bound for the whole
+/// workspace (D564).
+static BINDINGS: [KeyBindingSpec; 36] = [
+    KeyBindingSpec {
+        layer: Layer::Kyubi,
+        ..bind(OPENS, "b", "spaces::OpenBrowser")
+    },
+    KeyBindingSpec {
+        layer: Layer::Standard,
+        ..bind("Workspace", "secondary-shift-b", "spaces::OpenBrowser")
+    },
+    KeyBindingSpec {
+        layer: Layer::Vim,
+        ..bind(WORKSPACE, "space o b", "spaces::OpenBrowser")
+    },
     bind(BROWSER, "j", "spaces::SelectNext"),
     bind(BROWSER, "down", "spaces::SelectNext"),
     bind(BROWSER, "k", "spaces::SelectPrev"),
@@ -453,6 +467,7 @@ const fn bind(
     action: &'static str,
 ) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Every,
         context,
         keystrokes,
         action,

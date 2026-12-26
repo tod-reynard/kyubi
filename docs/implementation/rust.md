@@ -653,6 +653,8 @@ Each sanctioned function carries
   bind are sanctioned in
   [testing-and-automation.md](../testing-and-automation.md)
   ([privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)).
+  `crates/wiremock`, the tests' mock server (D337), is exempt as a
+  whole: the inventory test checks that only tests depend on it.
 - **Room-key export and import**: only `kyubi-matrix/src/key_export.rs`
   (proposed), whose two call sites are the user's own file export and
   import of one account. No code moves keys between accounts
@@ -668,6 +670,11 @@ Each sanctioned function carries
   (`read_quoted`, D690). `clippy.toml` holds the entry since 2026-12-02
   (path `matrix_sdk::Room::decrypt_event`), with the second use in its
   reason since D114 and the third since D690.
+- **Requests to join**: `Client::knock` only in
+  `kyubi-matrix/src/account/knocking.rs`, under the core's
+  `KnockPermit`, which names the room and the reason
+  ([D740](../architecture.md#decision-records)). The scripted peer of
+  the end-to-end tests asks as another client would.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and
   attachment method (`Timeline::send_attachment`,
   `Timeline::edit_with_attachment`, `Room::send_attachment`,
@@ -684,11 +691,30 @@ Each sanctioned function carries
   dev-only exceptions upload eight bytes they made to test the
   transport: the leak probe's `account` and `wire.rs`'s header
   comparison.
+- **Decoding a file** (since 2026-12-25, D841, D850): the functions of
+  `kyubi-media` that decode or parse one, `image`'s own and GPUI's. A
+  received picture goes through `kyubi_decoder::Decoder`. The sites
+  elsewhere are the decoders themselves (`kyubi-media`'s `decode.rs`),
+  or read a file the user sends (`kyubi-media`'s `item.rs` and
+  `process.rs`, `kyubi_matrix::account::attachments::picture`) or a PNG
+  kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). One reads received
+  files: `file_facts.rs`, until its TODO.md item is done. `kyubi-e2e`'s
+  inventory test lists every site.
+- **Sockets that must fail** (since 2026-12-25, D850):
+  `kyubi_platform::reach` tries to bind and connect one in the confined
+  process.
+- **Starting a process** (since 2026-12-25, D850, B863): shipping code
+  that starts one holds `kyubi_platform::starting()` from before it
+  makes the child's pipes until the child has started. No lint sees
+  this.
 - **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
   `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
   trait impl the list cannot catch, so review does. Built 2026-12-13:
   `kyubi_ui::workspace::labels::system_zone`, for a timeline row's
   accessible label, under an `#[expect]` naming this reason.
+- **Decrypting an event in a test** (2026-12-23, dev-only): the `reads`
+  of `kyubi-matrix/tests/device_block.rs`, by which an invented account
+  shows whether it got the key of an invented message.
 - **`open_url` and `open_with_system`** (proposed): only the link
   opener, which asks `kyubi-core` whether the account's network policy
   allows leaving through the browser. Built 2026-12-07:
@@ -794,7 +820,7 @@ commit with its reason:
 
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
-| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); the locked pages that hold keys (`mmap`, `mlock` and `madvise` on Unix, `VirtualAlloc` and `VirtualLock` on Windows; D639, 2026-12-25); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12); the taskbar button's picture and flashing on Windows (`ITaskbarList3::SetOverlayIcon`, `ITaskbarList::ActivateTab`, `FlashWindowEx`, `GetForegroundWindow`, and a window subclass that hears `TaskbarButtonCreated`; 2026-12-23) | [D832](../architecture.md#decision-records), [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions), [keys in memory](../privacy-and-security.md#keys-in-memory) |
+| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); starting the decoding process with nothing but its two pipes, confining it (a restricted token, an integrity level, a job and mitigations on Windows, `seccomp` and `setrlimit` on Linux, a sandbox profile on macOS) and its attempts at what must fail (`confined.rs`, D850); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); the locked pages that hold keys (`mmap`, `mlock` and `madvise` on Unix, `VirtualAlloc` and `VirtualLock` on Windows; D639, 2026-12-25); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12); the taskbar button's picture and flashing on Windows (`ITaskbarList3::SetOverlayIcon`, `ITaskbarList::ActivateTab`, `FlashWindowEx`, `GetForegroundWindow`, and a window subclass that hears `TaskbarButtonCreated`; 2026-12-23) | [D832](../architecture.md#decision-records), [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions), [received media](../privacy-and-security.md#received-media), [keys in memory](../privacy-and-security.md#keys-in-memory) |
 | `kyubi-sqlite` | `sqlite3_auto_extension`, `sqlite3_db_filename` and `sqlite3_key_v2`, which `rusqlite` has no safe form of, and the function SQLite calls for each new connection (2026-12-23) | [the SDK's databases](../privacy-and-security.md#the-sdks-databases), [D631](../architecture.md#decision-records) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
@@ -1139,13 +1165,14 @@ implementer needs:
 | Static step names | Message bodies, display names, topics, any user-written text |
 | Variants of kyubi's own error types | `to_string()` of a foreign error chain |
 
-- **Levels**, with kyubi examples: `error` for a failure the user sees
-  (an actor exited, a store failed to open, the bridge refused every
-  request); `warn` for degraded operation or a security refusal (a
-  setting ignored above its max scope, a pooled result hidden by trust,
-  a disallowed scope); `info` for lifecycle (account started, Tor
-  bootstrap at 100%); `trace` for loop internals (each `VectorDiff`
-  batch's size).
+- **Levels** ([D770](../architecture.md#decision-records)): the table in
+  `kyubi-matrix`'s `log_events.rs` decides. In short, `error` for what
+  stopped or was lost for good, `warn` for every other failure and every
+  safety refusal, `info` for changes of state and what the user did that
+  lasts, `debug` for the steps of ordinary work, `trace` for the items
+  inside one. What repeats while kyubi is merely used is never `info`.
+  An event that reports an outcome is declared with two levels
+  (`debug|warn`) and emitted through `log_events::ended!`.
 - **Default filter** (**proposed**): `info` for kyubi's crates; `warn`
   for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. It comes
   from the `log.filter` setting, the `--log-filter` flag over it, and

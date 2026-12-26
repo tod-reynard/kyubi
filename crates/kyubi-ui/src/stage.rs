@@ -991,7 +991,6 @@ impl Stage {
     }
 
     /// Whether the window is hidden from capture for a switch.
-    #[cfg(test)]
     pub(crate) const fn hides(&self) -> bool {
         self.hidden_since.is_some()
     }
@@ -1498,7 +1497,10 @@ impl Stage {
         shown.update(cx, |ws, cx| ws.see_window(window, cx));
         let mut saves = Vec::new();
         for ws in self.seats.values() {
-            saves.extend(ws.update(cx, |ws, cx| ws.save_now(cx)));
+            saves.extend(ws.update(cx, |ws, cx| {
+                ws.cut_tasks(cx);
+                ws.save_now(cx)
+            }));
             saves.extend(ws.update(cx, Workspace::save_drafts_now));
         }
         if self.seats.len() <= 1 {

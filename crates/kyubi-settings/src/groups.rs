@@ -305,6 +305,11 @@ pub struct StatusBar {
     /// A button that shows the log and hides it again.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
     pub log: bool,
+    /// # Show the background tasks button
+    /// A button that shows the background tasks and hides them again, with
+    /// how many go on.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "tasks", "background", "progress", "button"])]
+    pub tasks: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -323,6 +328,7 @@ impl Default for StatusBar {
             shown: true,
             keys: true,
             log: true,
+            tasks: true,
             accounts: true,
             keep_messages: false,
         }
@@ -959,6 +965,13 @@ pub struct Navigator {
     /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
+    /// # Always show the open room
+    /// When you open another room or go to it, the list goes to that room
+    /// too: it shows a space that has it, selects it and scrolls to it. You
+    /// can still look at other spaces meanwhile. A right click on the
+    /// button that shows the open room changes this too.
+    #[setting(max_scope = "profile", keywords = ["active", "current", "focus", "follow", "reveal", "scroll", "sync", "rooms"])]
+    pub follow_open_room: bool,
 }
 
 /// The key that sends a message.
@@ -1041,6 +1054,67 @@ impl Default for Composer {
             paste_check: PasteCheck::default(),
             read_only: false,
             send_key: SendKey::default(),
+        }
+    }
+}
+
+/// Whether a long message goes as a file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendAsFile {
+    /// Send it as a file without asking. One that hides text, and one sent
+    /// with `/me` or `/notice`, still asks, since a file cannot do that.
+    Automatic,
+    /// Ask each time.
+    #[default]
+    Ask,
+    /// Send it as a message. One too long for Matrix still asks.
+    Off,
+}
+
+/// The kind of file a long message is sent as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LongFileType {
+    /// Markdown, `message.md`. A message that is not read as Markdown is
+    /// plain text all the same.
+    #[default]
+    Markdown,
+    /// Plain text, `message.txt`.
+    Text,
+}
+
+/// # Long messages
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "composer.long_messages", order = 505)]
+pub struct LongMessages {
+    /// # Send long messages as a file
+    /// What happens to a message that is longer than the limits below. The
+    /// `/paste` command sends a file whatever this says.
+    #[setting(keywords = ["long", "file", "paste", "markdown", "attachment", "automatic", "ask"])]
+    pub send_as_file: SendAsFile,
+    /// # Characters before a message is long
+    /// A message with more characters than this is long. 0 for no limit.
+    #[setting(keywords = ["long", "limit", "length", "size"])]
+    pub characters: u32,
+    /// # Lines before a message is long
+    /// A message with more lines than this is long. 0 for no limit.
+    #[setting(keywords = ["long", "limit", "length", "size"])]
+    pub lines: u32,
+    /// # File type
+    /// The kind of file a long message is sent as.
+    #[setting(keywords = ["markdown", "text", "md", "txt", "paste"])]
+    pub file_type: LongFileType,
+}
+
+impl Default for LongMessages {
+    /// Asking, past 4,000 characters or 100 lines (D670).
+    fn default() -> Self {
+        Self {
+            send_as_file: SendAsFile::default(),
+            characters: 4000,
+            lines: 100,
+            file_type: LongFileType::default(),
         }
     }
 }
@@ -1153,6 +1227,83 @@ pub struct Timeline {
     /// is never shown.
     #[setting(keywords = ["unknown", "custom", "fallback"])]
     pub unsupported_events: UnsupportedEvents,
+
+    /// # Quick reactions
+    /// The reactions offered in a message's menu and under an image, in
+    /// order; keys send the first three too. Each is an emoji or its name,
+    /// such as `:tada:`. A custom emoji goes by its name, and is offered in
+    /// the rooms that have it. The first eight count.
+    // A custom emoji may be named after a person or a room.
+    #[setting(identifies = true, keywords = ["emoji", "react", "default", "favourite"])]
+    pub quick_reactions: Vec<String>,
+
+    /// # Most used reactions
+    /// How many of the reactions you send most are offered behind the quick
+    /// ones, up to six. Kyubi counts what you send from this computer, for
+    /// each account apart, and keeps the counts encrypted on it. With 0
+    /// nothing is counted, and an account set to 0 has its counts deleted.
+    #[setting(tags = ["privacy"], keywords = ["emoji", "react", "frequent", "recent"])]
+    pub most_used_reactions: MostUsed,
+}
+
+/// How many of the most used reactions are offered: from none to six.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct MostUsed(u8);
+
+impl MostUsed {
+    /// The least value: nothing is offered or counted.
+    pub const MIN: u8 = 0;
+    /// The greatest value.
+    pub const MAX: u8 = 6;
+
+    /// How many.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for MostUsed {
+    /// Three (D515).
+    fn default() -> Self {
+        Self(3)
+    }
+}
+
+impl TryFrom<u32> for MostUsed {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        u8::try_from(value)
+            .ok()
+            .filter(|most| (Self::MIN..=Self::MAX).contains(most))
+            .map(Self)
+            .ok_or(OutOfBounds {
+                min: u32::from(Self::MIN),
+                max: u32::from(Self::MAX),
+            })
+    }
+}
+
+impl From<MostUsed> for u32 {
+    fn from(value: MostUsed) -> Self {
+        Self::from(value.0)
+    }
+}
+
+impl JsonSchema for MostUsed {
+    fn schema_name() -> Cow<'static, str> {
+        "MostUsed".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
 }
 
 impl Default for Timeline {
@@ -1161,6 +1312,10 @@ impl Default for Timeline {
             show_membership_events: true,
             event_visibility: BTreeMap::new(),
             unsupported_events: UnsupportedEvents::Show,
+            quick_reactions: ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f44e}"]
+                .map(str::to_owned)
+                .to_vec(),
+            most_used_reactions: MostUsed::default(),
         }
     }
 }
@@ -1178,6 +1333,15 @@ pub struct Privacy {
     /// set in the account manager's rename dialog is not kept here.
     #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
+
+    /// # Expect a VPN
+    /// This account should only be seen through a VPN on this computer, or
+    /// through a proxy. When its homeserver last saw it from a network that
+    /// is not known to sell a VPN or hosting, the privacy dashboard warns
+    /// you. It means nothing for an account over Tor, and changes how
+    /// nothing connects.
+    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["vpn", "home", "address", "ip", "leak", "provider"])]
+    pub expect_vpn: bool,
 }
 
 /// Where Kyubi keeps the keys of what it stores on this computer.

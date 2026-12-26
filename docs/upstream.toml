@@ -217,6 +217,17 @@ holds_up = "threads of a room that was not opened are not heard of"
 then = "see whether the SDK and the servers have it, and build the unread threads on it"
 check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4360" }]
 
+[resvg-hostile-files]
+for = "resvg and tiny-skia drawing or refusing three small hostile SVGs in good time: a crash on huge coordinates, dashes in quadratic time, and an arc that never ends, whose fix is on main and in no release"
+holds_up = "nothing here: such a file ends its own decoding process or runs into the time limit (D930)"
+then = "once releases have the fixes, take them in kyubi-decoder and draw the files of docs/research/2026-12-25-svg-and-mermaid.md again"
+nice = true
+check = [
+  { issue = "https://github.com/linebender/tiny-skia/issues/196" },
+  { issue = "https://github.com/linebender/tiny-skia/issues/213" },
+  { crate = "svgtypes", after = "0.16.2" },
+]
+
 [ruma-empty-path]
 for = "ruma no longer panicking on a matrix.to link with an empty part in its path"
 holds_up = "nothing here: kyubi reads links itself, and its differential test records the panic"
@@ -266,6 +277,15 @@ holds_up = "a reaction with a custom emoji has no name"
 then = "see whether the SDK's timeline gives the name out, and wait for that if not"
 check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4027" }]
 
+[sdk-device-block]
+for = "matrix-sdk-crypto giving a blocked device no key under any setting, and nothing but the user lifting a block"
+holds_up = "kyubi patches in a matrix-sdk-crypto of its own (D444)"
+then = "compare the release with the five changes crates/matrix-sdk-crypto/README.md names, and take out the copy, or those of them it has"
+report = "not sent"
+check = [
+  { crate = "matrix-sdk-crypto", after = "0.20.1", file = "src/session_manager/group_sessions/share_strategy.rs", within = '(?s)fn withheld_code_for_device_with_owner_for_identity_based_strategy.*?\n\}', has = "is_blacklisted" },
+]
+
 [sdk-device-code]
 for = "matrix-sdk logging in with a code that is typed on another device"
 holds_up = "no login through a browser elsewhere, such as Tor Browser (Q64)"
@@ -309,7 +329,6 @@ check = [
 for = "a matrix-sdk whose `Room::leave` is as D281 needs it"
 holds_up = "kyubi leaves rooms with a call of its own (B220)"
 then = "read `Room::leave` in the release; if it is the same, set `after` to it"
-report = "not sent"
 check = [{ crate = "matrix-sdk", after = "0.21.0" }]
 
 [sdk-raw-account-data]
@@ -345,7 +364,7 @@ check = [
 
 [sdk-sync-stop]
 for = "matrix-sdk-ui's `SyncService::stop` always returning"
-holds_up = "kyubi asks again every 100 ms, and a test still hung on it twice"
+holds_up = "kyubi asks again every 100 ms and ends a slow account with its runtime"
 then = "read the stop in the release; if it is the same, set `after` to it"
 report = "not sent"
 check = [{ crate = "matrix-sdk-ui", after = "0.21.0" }]
@@ -416,8 +435,8 @@ check = [
 
 [wiremock-drop]
 for = "a wiremock that does not block a thread of tokio as a server is dropped"
-holds_up = "the tests drop each mock server on a thread of its own"
-then = "read `Drop` in the release; if it no longer uses `block_on`, drop the thread, or else set `after` to it"
+holds_up = "kyubi patches in a wiremock of its own for the tests (D337)"
+then = "read `Drop` in the release; if it no longer uses `block_on`, or does so without a budget, remove crates/wiremock and its patch, or else set `after` to it"
 report = "not sent"
 check = [{ crate = "wiremock", after = "0.6.5" }]
 

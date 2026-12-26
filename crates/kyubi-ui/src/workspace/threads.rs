@@ -24,8 +24,8 @@ use std::rc::Rc;
 use eyeball_im::Vector;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, FollowMode, Global,
-    IntoElement as _, ListAlignment, ListState, ParentElement as _, Role, WeakEntity, Window,
-    WindowId, div, px,
+    IntoElement as _, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels, Role,
+    WeakEntity, Window, WindowId, div, px,
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
@@ -37,13 +37,15 @@ use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadListFacts, ThreadMark,
     UnreadCounts, UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
 };
-use kyubi_core::timeline_list::{ListCall, ListRow, Screen, list_call, selection_place};
+use kyubi_core::timeline::refills_first_screen;
+use kyubi_core::timeline_list::{ListCall, ListRow, PageWatch, Screen, list_call, selection_place};
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{
     Broadcast, HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
 };
-use kyubi_matrix::account::actor::{Command, SendError};
+use kyubi_matrix::account::actor::{Command, SendError, diff_kind};
 use kyubi_matrix::account::drafts::DraftPlace;
+use kyubi_matrix::account::long_messages::Goes;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
@@ -57,6 +59,7 @@ use kyubi_matrix::account::threads::{
 
 use super::composer_marks::new_composer;
 use super::focused_row::Shows;
+use super::long_message::{self, LongAsk};
 use super::rich_rows::as_said;
 use super::row_actions::{Act, Pointed};
 use super::runs::{self, LastRuns, Run};
@@ -65,7 +68,7 @@ use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::stickers::Sticker;
 use super::thread_reactions::{Asks, ThreadReaction};
-use super::timeline_list::{EARLIER_ROW_GONE, NO_EARLIER_ROW, RowMove};
+use super::timeline_list::{EARLIER_ROW_GONE, NO_EARLIER_ROW, Record, RowMove};
 use super::timeline_view::RowFrame;
 use super::who_reacted::Card;
 use super::{PanelKind, Workspace, move_in, row_readers};
@@ -172,6 +175,16 @@ enum ThreadWaiting {
     /// `PendingSend::Text` without a reply target, or a module's send held
     /// in it, such as a poll vote (`PendingSend::Module`).
     Send(PendingSend),
+    /// A long reply: how it goes is asked first (`long_message.rs`).
+    Long {
+        /// The question.
+        ask: LongAsk,
+        /// The reply.
+        body: DraftText,
+        /// Whether the user confirmed this reply to a pooled root, which it
+        /// carries again.
+        root_confirmed: bool,
+    },
     /// What `composer.confirm_send` asks about once the user has confirmed
     /// this reply to a pooled root, which it carries again.
     PooledSend(DraftText),
@@ -214,6 +227,8 @@ struct SentReply {
     send_confirmed: bool,
     /// Whether the user confirmed this reply to a pooled root.
     root_confirmed: bool,
+    /// The question it asks about its length, if it does.
+    ask: Option<LongAsk>,
 }
 
 /// Puts `arriving`, a thread panel's send that has to wait for the user,
@@ -287,6 +302,7 @@ impl PanelUi {
             Some(
                 ThreadWaiting::PooledRoot { .. }
                     | ThreadWaiting::PooledSend(_)
+                    | ThreadWaiting::Long { .. }
                     | ThreadWaiting::Send(PendingSend::Text { .. })
             )
         )
@@ -330,7 +346,12 @@ impl ThreadState {
                 Some(ThreadWaiting::Send(pending)) => pending.move_to(now),
                 Some(ThreadWaiting::PooledSticker { sticker, .. }) => sticker.move_to(now),
                 Some(ThreadWaiting::Reaction { reaction, .. }) => reaction.move_to(now),
-                Some(ThreadWaiting::PooledSend(_) | ThreadWaiting::PooledRoot { .. }) | None => {}
+                Some(
+                    ThreadWaiting::PooledSend(_)
+                    | ThreadWaiting::PooledRoot { .. }
+                    | ThreadWaiting::Long { .. },
+                )
+                | None => {}
             }
             self.panels.insert(now.raw(), ui);
         }
@@ -356,7 +377,9 @@ pub(super) struct ThreadsUi {
     /// no panel shows the thread.
     confirmed_roots: HashSet<(usize, RoomKey, ThreadKey)>,
     /// Each thread panel's list, by `PanelId`.
-    shown: HashMap<u64, ShownThread>,
+    pub(super) shown: HashMap<u64, ShownThread>,
+    /// The paging watch of each thread shown (`thread_paging.rs`).
+    pub(super) watches: HashMap<(usize, RoomKey, ThreadKey), Rc<RefCell<PageWatch>>>,
     /// The threads, as (account, room, thread), a diff of which did not fit
     /// their rows (TL-3): opened again at the next reconcile.
     unfit: Vec<(usize, RoomKey, ThreadKey)>,
@@ -365,11 +388,18 @@ pub(super) struct ThreadsUi {
 /// A thread panel's list: one item for each row of its thread's mirror,
 /// oldest first, drawn or not, as a timeline panel's list holds
 /// (`timeline_list.rs`).
-struct ShownThread {
+pub(super) struct ShownThread {
     /// The thread the panel shows, as (account, room, thread).
-    thread: (usize, RoomKey, ThreadKey),
+    pub(super) thread: (usize, RoomKey, ThreadKey),
     /// The list GPUI draws.
-    list: ListState,
+    pub(super) list: ListState,
+    /// The revision of the rows: it moves with every change of them.
+    pub(super) revision: u64,
+    /// What the list drew in its latest layout.
+    pub(super) record: Record,
+    /// What the panel's latest step of its thread's watch saw: the rows'
+    /// revision and the rows on screen. None before its first step.
+    pub(super) stepped: Option<(u64, Option<Screen>)>,
     /// How its rows stood among their senders' messages when they were last
     /// drawn (D264).
     runs: LastRuns,
@@ -408,6 +438,32 @@ fn carry_out(list: &ListState, call: ListCall) {
         ListCall::Replace { index } => list.splice(index..index + 1, 1),
         ListCall::Reset { count } => list.reset(count),
         ListCall::Nothing | ListCall::Unfit => {}
+    }
+}
+
+/// Where a thread panel's list stands before a batch that changes its rows
+/// `held`: the key of the row at the top of its view and how far into that
+/// row, as a timeline panel's (`TimelineLists::anchor`). None when the list
+/// follows its tail, which the batch keeps.
+fn anchor_of(list: &ListState, held: &Vector<TimelineRow>) -> Option<(RowKey, Pixels)> {
+    if list.is_following_tail() {
+        return None;
+    }
+    let top = list.logical_scroll_top();
+    held.get(top.item_ix)
+        .map(|row| (row.key, top.offset_in_item))
+}
+
+/// Puts the list back where `anchor` says it stood, unless it still stands
+/// there. A key no row of `rows` holds leaves the list where it is.
+fn restore(list: &ListState, (key, offset_in_item): (RowKey, Pixels), rows: &Vector<TimelineRow>) {
+    if let Some(item_ix) = rows.iter().position(|row| row.key == key)
+        && list.logical_scroll_top().item_ix != item_ix
+    {
+        list.scroll_to(ListOffset {
+            item_ix,
+            offset_in_item,
+        });
     }
 }
 
@@ -553,6 +609,8 @@ impl ThreadsUi {
                 let rows = data.timelines.entry((room, thread)).or_default();
                 let mut len = rows.len();
                 let mut calls = Vec::with_capacity(diffs.len());
+                let mut kinds = Vec::with_capacity(diffs.len());
+                let held = rows.clone();
                 for diff in diffs {
                     let step = list_call(len, crate::accounts::list_diff(&diff));
                     if step.call == ListCall::Unfit {
@@ -561,18 +619,36 @@ impl ThreadsUi {
                         }
                         break;
                     }
+                    kinds.push(diff_kind(&diff));
                     diff.apply(rows);
                     len = step.len;
                     calls.push(step.call);
                 }
                 for shown in self
                     .shown
-                    .values()
+                    .values_mut()
                     .filter(|s| s.thread == (index, room, thread))
                 {
+                    // A batch that replaces the rows, or takes them out and
+                    // puts them in again around older ones, loses the
+                    // list's scroll position: where it stood is read first.
+                    let anchor = anchor_of(&shown.list, &held);
                     for call in &calls {
                         carry_out(&shown.list, *call);
                     }
+                    if let Some(anchor) = anchor {
+                        restore(&shown.list, anchor, rows);
+                    }
+                    if calls.iter().any(|call| *call != ListCall::Nothing) {
+                        shown.revision = shown.revision.wrapping_add(1);
+                    }
+                }
+                // Whether the applied diffs replaced the rows is the core's
+                // (EF-10), as for a room's timeline.
+                if refills_first_screen(&kinds)
+                    && let Some(watch) = self.watches.get(&(index, room, thread))
+                {
+                    watch.borrow_mut().replaced();
                 }
             }
             ThreadEvent::Info {
@@ -652,6 +728,22 @@ impl ThreadsUi {
         self.panels
             .get(&panel)
             .is_some_and(|u| u.send_confirm.is_some())
+    }
+
+    /// The question thread panel `panel` asks about a long reply.
+    pub(super) fn long_ask(&self, panel: u64) -> Option<&LongAsk> {
+        match self.panels.get(&panel)?.send_confirm.as_ref()? {
+            ThreadWaiting::Long { ask, .. } => Some(ask),
+            _ => None,
+        }
+    }
+
+    /// As [`Self::long_ask`], to change what its box says.
+    pub(super) fn long_ask_mut(&mut self, panel: u64) -> Option<&mut LongAsk> {
+        match self.panels.get_mut(&panel)?.send_confirm.as_mut()? {
+            ThreadWaiting::Long { ask, .. } => Some(ask),
+            _ => None,
+        }
     }
 
     /// Drops an edit that waits for the user in thread panel `panel`.
@@ -1143,6 +1235,9 @@ impl Workspace {
                 _ => {}
             }
         }
+        self.threads
+            .watches
+            .retain(|key, _| shown_threads.contains(key));
         // A confirmation for a pooled root lasts while a panel shows its
         // thread: reopened later, the thread asks again (D46).
         self.threads
@@ -1290,6 +1385,9 @@ impl Workspace {
             ShownThread {
                 thread,
                 list,
+                revision: 0,
+                record: Record::default(),
+                stepped: None,
                 runs: LastRuns::default(),
             },
         );
@@ -1298,7 +1396,7 @@ impl Workspace {
     /// The rows of a thread as the selection reads them: every row of its
     /// mirror, in its order, with its key and the kind the panel draws it
     /// by (KS-35; a module's row by the core's choice for the room, D55).
-    fn thread_list_rows(
+    pub(super) fn thread_list_rows(
         &self,
         account: usize,
         room: RoomKey,
@@ -1374,6 +1472,7 @@ impl Workspace {
         }
         if step != RowMove::FromComposer {
             self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+            self.page_at_press(panel.raw(), cx);
         }
         self.data_revision += 1;
         cx.notify();
@@ -1448,6 +1547,7 @@ impl Workspace {
         }
         self.threads.panels.entry(panel.raw()).or_default().row = Some(RowKey(row));
         self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+        self.page_at_press(panel.raw(), cx);
         self.status = None;
         self.data_revision += 1;
         cx.notify();
@@ -1739,6 +1839,7 @@ impl Workspace {
                     move_in(at, keys.len(), step).and_then(|i| keys.get(i).copied())
                 };
                 self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+                self.page_at_press(panel.raw(), cx);
                 Ok(())
             }
             // Which thread is the next with something unread is the core's
@@ -2457,8 +2558,14 @@ impl Workspace {
         ui.sends.push(number);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(ThreadError::Gone));
+            let refused = match &outcome {
+                Err(ThreadError::SendAs(refused)) => Some(refused),
+                _ => None,
+            };
+            let ask = long_message::asked(&this, cx, (account, room, true), refused).await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 let sent = SentReply {
+                    ask,
                     place,
                     body,
                     send_confirmed: confirmed,
@@ -2489,6 +2596,7 @@ impl Workspace {
             body,
             send_confirmed,
             root_confirmed,
+            ask,
         } = sent;
         let _none = self.drafts.end_send(account, place);
         if outcome.is_ok() {
@@ -2514,6 +2622,11 @@ impl Workspace {
         // What waits for the user where the reply came from.
         let arriving = match outcome {
             Ok(()) => None,
+            Err(ThreadError::SendAs(SendError::Long(_))) => ask.map(|ask| ThreadWaiting::Long {
+                ask,
+                body,
+                root_confirmed,
+            }),
             Err(ThreadError::SendAs(SendError::ConfirmSend)) => Some(if root_confirmed {
                 ThreadWaiting::PooledSend(body)
             } else {
@@ -2602,6 +2715,8 @@ impl Workspace {
             | ThreadWaiting::PooledSend(_) => {
                 Some(("thread_reply", super::send_as::confirm_text(label)))
             }
+            // A question of its own (`long_message.rs`).
+            ThreadWaiting::Long { .. } | ThreadWaiting::Send(PendingSend::Long { .. }) => None,
             ThreadWaiting::PooledRoot { .. } | ThreadWaiting::PooledSticker { .. } => {
                 let by = self.root_decrypter(reader, account, room, thread);
                 Some((
@@ -2686,6 +2801,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // A long reply waits for its own answers.
+        if self.long_ask(panel.raw()).is_some() {
+            return;
+        }
         let Some(pending) = self
             .threads
             .panels
@@ -2720,9 +2839,15 @@ impl Workspace {
             ThreadWaiting::Reaction { reaction, asks } => {
                 self.send_thread_reaction(reaction.confirmed(asks), window, cx);
             }
-            // A thread panel holds its reactions as its own, and it sends no
-            // attachment.
-            ThreadWaiting::Send(PendingSend::React { .. } | PendingSend::Attachment { .. }) => {}
+            // A thread panel holds its reactions as its own, it sends no
+            // attachment, and its long reply is answered by
+            // `Self::thread_long_answer`.
+            ThreadWaiting::Send(
+                PendingSend::React { .. }
+                | PendingSend::Attachment { .. }
+                | PendingSend::Long { .. },
+            )
+            | ThreadWaiting::Long { .. } => {}
             ThreadWaiting::PooledRoot {
                 body,
                 send_confirmed,
@@ -2730,6 +2855,27 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Sends the long reply thread panel `panel` asks about again, as `goes`
+    /// says.
+    pub(super) fn thread_long_answer(
+        &mut self,
+        panel: PanelId,
+        goes: Goes,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let ui = self.threads.panels.get_mut(&panel.raw());
+        if let Some(ThreadWaiting::Long {
+            mut body,
+            root_confirmed,
+            ..
+        }) = ui.and_then(|ui| ui.send_confirm.take())
+        {
+            body.goes = goes;
+            self.send_thread_reply(panel, body, false, root_confirmed, window, cx);
+        }
     }
 
     /// `send_as::Cancel` in a thread panel: drops its waiting reply; the
@@ -3029,8 +3175,10 @@ impl Workspace {
                     send_as: self
                         .thread_send_waiting(Reader::Tree, panel)
                         .map(|(send, text)| SendAsSnap { send, text }),
+                    long_message: self.long_ask(panel.raw()).map(LongAsk::snap),
                     read_only: self.reads_only(panel),
                     paste: self.paste_question(Reader::Tree, panel),
+                    put_out: self.put_out_snap(account, room),
                 })
             }
             PanelKind::ThreadList(account, room) => self.thread_list_model(panel, account, room),

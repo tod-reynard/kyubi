@@ -29,20 +29,24 @@
 //! called. What one asks its homeserver is `kyubi_core::person::look_asks`'s
 //! answer, when its turn has come. The names are read past its crypto store,
 //! so that nothing of its trust goes with them.
+//!
+//! [`PersonCommand::Block`] blocks one device of a person for this account
+//! (D444, `device_blocks.rs`), whether or not a panel is open. [`DeviceOf`] and
+//! [`Seen`] say which devices the account blocks.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use futures_util::stream::{BoxStream, FuturesUnordered, SelectAll};
+use futures_util::stream::{self, BoxStream, FuturesUnordered, SelectAll};
 use futures_util::{FutureExt as _, StreamExt as _};
+use kyubi_core::membership::JoinRule;
 use kyubi_core::person::{
-    self, Cause, DeviceReads, Field, LookAsk, LookFacts, OwnIdentity, OwnerIdentity, PersonAsk,
-    PersonDevice, PersonFacts, RoomSeen, Trust,
+    self, BlockAct, Cause, DeviceReads, Field, LookAsk, LookFacts, OwnIdentity, OwnerIdentity,
+    PersonAsk, PersonDevice, PersonFacts, RoomSeen,
 };
-use matrix_sdk::encryption::LocalTrust;
 use matrix_sdk::encryption::identities::{Device, UserIdentity};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::RoomMemberRole;
@@ -50,19 +54,24 @@ use matrix_sdk::ruma::api::Metadata as _;
 use matrix_sdk::ruma::api::client::keys::get_keys;
 use matrix_sdk::ruma::api::client::membership::get_mutual_rooms;
 use matrix_sdk::ruma::events::room::MediaSource;
+use matrix_sdk::ruma::events::room::avatar::SyncRoomAvatarEvent;
+use matrix_sdk::ruma::events::room::join_rules::SyncRoomJoinRulesEvent;
 use matrix_sdk::ruma::events::room::member::{
     MembershipState, RoomMemberEventContent, SyncRoomMemberEvent,
 };
 use matrix_sdk::ruma::events::room::power_levels::SyncRoomPowerLevelsEvent;
 use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, OwnedUserId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
+use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use serde_json::Value;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
+use super::device_blocks::{BlockOf, BlockSaid, Blocks, DeviceRef, trust};
 use super::downloads::{FileKey, SentFile};
 use super::members::{self, Membership, Power, Role};
 use super::previews::{PreviewFiles, PreviewKey};
@@ -91,7 +100,7 @@ pub struct PersonIn {
 /// opaque handle with equality. The user ID in it is private, and its
 /// `Debug` prints none.
 #[derive(Clone, PartialEq, Eq)]
-pub struct PersonRef(OwnedUserId);
+pub struct PersonRef(pub(super) OwnedUserId);
 
 impl Hash for PersonRef {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -173,6 +182,35 @@ pub enum PersonCommand {
         /// The person.
         who: PersonRef,
     },
+    /// Block a device of the person for this account, or lift its block, and
+    /// say in [`PersonEvent::Block`] what came of it. It takes the place of an
+    /// earlier act on the device, and asks the homeserver nothing.
+    Block {
+        /// The device.
+        of: BlockOf,
+        /// Which way.
+        act: BlockAct,
+        /// The act's number, which its events carry.
+        id: u64,
+        /// The account is syncing.
+        online: bool,
+    },
+    /// The turn has come that act `id` needs ([`BlockSaid::NeedsTurn`]): the
+    /// account may ask its homeserver for the person's devices.
+    BlockTurn {
+        /// The device.
+        of: BlockOf,
+        /// The act's number.
+        id: u64,
+        /// The account is syncing.
+        online: bool,
+    },
+    /// Do nothing more for the device: what waits or is asked for ends
+    /// without a word.
+    EndBlock {
+        /// The device.
+        of: BlockOf,
+    },
 }
 
 /// How a panel looks through an account when its turn to ask has come: the
@@ -196,6 +234,9 @@ impl std::fmt::Debug for PersonCommand {
             Self::Look { .. } => return f.write_str("Look"),
             Self::LookAsk { .. } => return f.write_str("LookAsk"),
             Self::EndLook { .. } => return f.write_str("EndLook"),
+            Self::Block { .. } => return f.write_str("Block"),
+            Self::BlockTurn { .. } => return f.write_str("BlockTurn"),
+            Self::EndBlock { .. } => return f.write_str("EndBlock"),
         };
         f.debug_struct(name)
             .field("person", person)
@@ -319,6 +360,16 @@ pub struct DeviceOf {
     pub reads: DeviceReads,
     /// Whether it is the device kyubi runs as.
     pub this: bool,
+    /// What the store has of it, the trust set by hand among it.
+    pub facts: PersonDevice,
+}
+
+impl DeviceOf {
+    /// The device, as another account is asked about it.
+    #[must_use]
+    pub fn handle(&self) -> DeviceRef {
+        DeviceRef::of(&self.id)
+    }
 }
 
 /// A room or a space an account is joined to, and what it knows of the
@@ -335,6 +386,8 @@ pub struct SeenRoom {
     pub face: Face,
     /// Whether it is a space.
     pub space: bool,
+    /// Who can join it.
+    pub rule: JoinRule,
     /// Whether the person is in it, by this account's store or its
     /// homeserver's word (`kyubi_core::person::mutual_rooms`).
     pub person: bool,
@@ -415,6 +468,16 @@ impl std::fmt::Debug for PersonDetails {
     }
 }
 
+/// What another account of the profile knows of a person's devices, each by
+/// its device ID.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct DeviceNotes {
+    /// What they are called.
+    pub called: BTreeMap<String, CutText>,
+    /// Those it blocks (D444).
+    pub blocked: BTreeSet<String>,
+}
+
 /// What another account of the profile knows of a person (D442).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Seen {
@@ -428,8 +491,8 @@ pub struct Seen {
     /// Whether it is known to keep the person's device list up to date by
     /// itself.
     pub follows: bool,
-    /// What the person's devices are called, by device ID.
-    pub names: Arc<BTreeMap<String, CutText>>,
+    /// The names of the person's devices, and which of them it blocks.
+    pub names: Arc<DeviceNotes>,
     /// How far its request for the names got.
     pub names_asked: Asked,
 }
@@ -442,8 +505,9 @@ impl std::fmt::Debug for Seen {
             .field("rooms", &self.rooms.len())
             .field("rooms_asked", &self.rooms_asked)
             .field("follows", &self.follows)
-            .field("names", &self.names.len())
+            .field("names", &self.names.called.len())
             .field("names_asked", &self.names_asked)
+            .field("blocks", &self.names.blocked.len())
             .finish()
     }
 }
@@ -465,6 +529,15 @@ pub enum PersonEvent {
         who: PersonRef,
         /// What it knows.
         seen: Box<Seen>,
+    },
+    /// What came of an act on a device.
+    Block {
+        /// The device.
+        of: BlockOf,
+        /// The act's number.
+        id: u64,
+        /// How it ended, or that it needs a turn.
+        said: BlockSaid,
     },
 }
 
@@ -491,7 +564,10 @@ pub struct People {
     open: HashMap<PersonIn, Followed<Wanted>>,
     /// Those other accounts' panels look at through this one.
     looks: HashMap<PersonRef, Followed<LookWanted>>,
-    /// The tasks of the people followed, and of others until they ended.
+    /// The acts on people's devices, followed or not.
+    blocks: Blocks,
+    /// The tasks of the people followed and of the acts, and of others until
+    /// they ended.
     tasks: JoinSet<()>,
 }
 
@@ -505,6 +581,7 @@ impl People {
         send_to: SendTo,
     ) -> Self {
         Self {
+            blocks: Blocks::new(client.clone(), events.clone(), busy.clone()),
             client,
             keys,
             events,
@@ -537,6 +614,16 @@ impl People {
                     self.end(followed);
                 }
             }
+            PersonCommand::Block {
+                of,
+                act,
+                id,
+                online,
+            } => self.blocks.start(of, act, id, online, &mut self.tasks),
+            PersonCommand::BlockTurn { of, id, online } => {
+                self.blocks.turn(of, id, online, &mut self.tasks);
+            }
+            PersonCommand::EndBlock { of } => self.blocks.end(&of),
         }
     }
 
@@ -583,7 +670,7 @@ impl People {
     }
 
     /// A beat for each member event of `user` or of the account, and for each
-    /// change of a room's power levels.
+    /// change of a room's power levels, its avatar or who can join it.
     fn hear_of(
         &self,
         user: &UserId,
@@ -601,8 +688,22 @@ impl People {
                     std::future::ready(())
                 }
             }),
+            self.client.add_event_handler({
+                let changed = changed.clone();
+                move |_: SyncRoomPowerLevelsEvent| {
+                    let _gone = changed.send(());
+                    std::future::ready(())
+                }
+            }),
+            self.client.add_event_handler({
+                let changed = changed.clone();
+                move |_: SyncRoomJoinRulesEvent| {
+                    let _gone = changed.send(());
+                    std::future::ready(())
+                }
+            }),
             self.client
-                .add_event_handler(move |_: SyncRoomPowerLevelsEvent| {
+                .add_event_handler(move |_: SyncRoomAvatarEvent| {
                     let _gone = changed.send(());
                     std::future::ready(())
                 }),
@@ -799,8 +900,8 @@ impl Follower {
         mut wanted: mpsc::UnboundedReceiver<Wanted>,
         mut changes: mpsc::UnboundedReceiver<()>,
     ) {
-        let mut keys_changed =
-            key_changes(&self.client, [&self.user, self.room.own_user_id()]).await;
+        let mut store_changed =
+            store_changes(&self.client, [&self.user, self.room.own_user_id()]).await;
         // Held here, not in tasks of their own: they end with this one.
         let mut answers = Answers::new();
         loop {
@@ -809,7 +910,7 @@ impl Follower {
                 cause = wanted.recv() => {
                     let Some((cause, busy)) = cause else { return };
                     let ask = self.learnt.begin(person::person_asks(cause, self.facts().await));
-                    tracing::info!(
+                    tracing::debug!(
                         name: log_events::ACCOUNT_PERSON_ASKED,
                         profile = ask.profile,
                         mutual = ask.mutual,
@@ -826,11 +927,11 @@ impl Follower {
                         return;
                     }
                 }
-                Some(()) = keys_changed.next() => {}
+                Some(()) = store_changed.next() => {}
             }
             // A burst of changes is read once.
             while changes.try_recv().is_ok() {}
-            while keys_changed.next().now_or_never().flatten().is_some() {}
+            while store_changed.next().now_or_never().flatten().is_some() {}
             let details = answers.while_out(self.read()).await;
             if self.sent.as_ref() != Some(&details) {
                 let sent = self.events.send(AccountEvent::Person(PersonEvent::Read {
@@ -978,6 +1079,7 @@ impl Follower {
             .devices()
             .map(|device| {
                 let this = self.own() && self.client.device_id() == Some(device.device_id());
+                let facts = device_facts(&device, this, self.own());
                 DeviceOf {
                     name: device.display_name().and_then(device_name),
                     id: device.device_id().to_string(),
@@ -985,9 +1087,10 @@ impl Follower {
                         rule(self.send_to),
                         own,
                         owner_identity(owner.as_ref()),
-                        device_facts(&device, this, self.own()),
+                        facts,
                     ),
                     this,
+                    facts,
                 }
             })
             .collect();
@@ -1066,7 +1169,7 @@ impl Looker {
         mut wanted: mpsc::UnboundedReceiver<LookWanted>,
         mut changes: mpsc::UnboundedReceiver<()>,
     ) {
-        let mut keys_changed = key_changes(&self.client, [&self.who.0, &self.own]).await;
+        let mut store_changed = store_changes(&self.client, [&self.who.0, &self.own]).await;
         // Held here, not in tasks of their own: they end with this one.
         let mut answers = Answers::new();
         // What keeps the account busy until an answer was told.
@@ -1099,11 +1202,11 @@ impl Looker {
                         return;
                     }
                 }
-                Some(()) = keys_changed.next() => {}
+                Some(()) = store_changed.next() => {}
             }
             // A burst of changes is read once.
             while changes.try_recv().is_ok() {}
-            while keys_changed.next().now_or_never().flatten().is_some() {}
+            while store_changed.next().now_or_never().flatten().is_some() {}
         }
     }
 
@@ -1126,7 +1229,7 @@ impl Looker {
             rooms: turn.rooms,
         };
         let ask = self.learnt.begin(person::look_asks(cause, facts));
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_PERSON_LOOKED,
             rooms = ask.mutual,
             names = ask.names
@@ -1144,11 +1247,15 @@ impl Looker {
     /// What the account knows, from its store and from what its homeserver
     /// answered.
     async fn read(&self) -> Seen {
-        let mut names = self.learnt.names.clone();
+        let mut called = self.learnt.names.clone();
+        let mut blocked = BTreeSet::new();
         if let Ok(devices) = self.client.encryption().get_user_devices(&self.who.0).await {
             for device in devices.devices() {
                 if let Some(name) = device.display_name().and_then(device_name) {
-                    names.entry(device.device_id().to_string()).or_insert(name);
+                    called.entry(device.device_id().to_string()).or_insert(name);
+                }
+                if device.is_blacklisted() {
+                    blocked.insert(device.device_id().to_string());
                 }
             }
         }
@@ -1159,7 +1266,7 @@ impl Looker {
             ),
             rooms_asked: self.learnt.rooms_asked,
             follows: follows(&self.client, &self.who.0).await.unwrap_or(false),
-            names: Arc::new(names),
+            names: Arc::new(DeviceNotes { called, blocked }),
             names_asked: self.learnt.names_asked,
         }
     }
@@ -1174,11 +1281,32 @@ async fn follows(client: &Client, user: &UserId) -> Option<bool> {
     Some(tracked.contains(user))
 }
 
-/// A beat for each change of a device or an identity of one of `whose`.
-async fn key_changes(client: &Client, whose: [&UserId; 2]) -> SelectAll<BoxStream<'static, ()>> {
+/// A beat for each room that got another name or that the account joined or
+/// left.
+fn room_changes(client: &Client) -> BoxStream<'static, ()> {
+    let updates = client.room_info_notable_update_receiver();
+    stream::unfold(updates, async |mut updates| {
+        let told =
+            RoomInfoNotableUpdateReasons::DISPLAY_NAME | RoomInfoNotableUpdateReasons::MEMBERSHIP;
+        loop {
+            match updates.recv().await {
+                Ok(update) if !update.reasons.intersects(told) => {}
+                // One that was missed may have been such a change.
+                Ok(_) | Err(RecvError::Lagged(_)) => return Some(((), updates)),
+                Err(RecvError::Closed) => return None,
+            }
+        }
+    })
+    .boxed()
+}
+
+/// A beat for each change of a device or an identity of one of `whose`, and
+/// for each of [`room_changes`].
+async fn store_changes(client: &Client, whose: [&UserId; 2]) -> SelectAll<BoxStream<'static, ()>> {
     let encryption = client.encryption();
     let whose = whose.map(ToOwned::to_owned);
     let mut changes = SelectAll::new();
+    changes.push(room_changes(client));
     if let Ok(devices) = encryption.devices_stream().await {
         let whose = whose.clone();
         changes.push(
@@ -1255,6 +1383,7 @@ async fn seen_rooms(
                 .map_or_else(String::new, |name| name.to_string()),
             face: keys.room_face(room.room_id(), avatar.as_deref()),
             space: room.is_space(),
+            rule: super::membership::rule(room.join_rule().as_ref()),
             person,
             nick: nick.filter(|_| person),
             role,
@@ -1323,12 +1452,7 @@ fn device_facts(device: &Device, this: bool, own_user: bool) -> PersonDevice {
         this,
         signed: device.is_cross_signed_by_owner(),
         verified: device.is_verified_with_cross_signing(),
-        trust: match device.local_trust_state() {
-            LocalTrust::Unset => Trust::Unset,
-            LocalTrust::Verified => Trust::Verified,
-            LocalTrust::Ignored => Trust::Ignored,
-            LocalTrust::BlackListed => Trust::Blocked,
-        },
+        trust: trust(device),
         dehydrated: device.is_dehydrated(),
     }
 }
@@ -1372,7 +1496,11 @@ async fn answered<T, E>(
     let outcome = answer
         .as_ref()
         .map_or_else(|asked| *asked, |_| Asked::Answered);
-    tracing::info!(name: log_events::ACCOUNT_PERSON_ANSWERED, what, outcome = outcome.name());
+    log_events::ended!(
+        !matches!(outcome, Asked::Failed), debug | warn,
+        name: log_events::ACCOUNT_PERSON_ANSWERED,
+        what, outcome = outcome.name()
+    );
     answer
 }
 
@@ -1456,12 +1584,18 @@ fn device_name(name: &str) -> Option<CutText> {
 /// Fetches the person's devices and identity into the store
 /// (`POST /keys/query`).
 async fn devices(client: Client, user: OwnedUserId) -> Answer {
-    let encryption = client.encryption();
-    let answer = answered("devices", encryption.request_user_identity(&user), |_| {
-        false
+    Answer::Devices(if request_devices(&client, &user).await {
+        Asked::Answered
+    } else {
+        Asked::Failed
     })
-    .await;
-    Answer::Devices(answer.map_or_else(|asked| asked, |_| Asked::Answered))
+}
+
+/// The request itself: whether it was answered.
+pub(super) async fn request_devices(client: &Client, user: &UserId) -> bool {
+    let encryption = client.encryption();
+    let answer = answered("devices", encryption.request_user_identity(user), |_| false);
+    answer.await.is_ok()
 }
 
 /// The stable and the unstable name of the fields kyubi shows.

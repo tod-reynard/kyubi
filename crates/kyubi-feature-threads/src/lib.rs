@@ -46,7 +46,7 @@ use kyubi_feature_api::gate::{
 };
 use kyubi_feature_api::hooks::AccountHooks;
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::rows::RoomKey;
@@ -82,7 +82,8 @@ feature_flag! {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OpenIn {
-    /// Beside the room's messages. The room's next thread takes its place.
+    /// Beside the room's messages, in the split that is there or in a new one.
+    /// The room's next thread takes its place.
     #[default]
     Split,
     /// In a tab next to the room's own.
@@ -121,8 +122,9 @@ impl Notify {
 #[setting(group = "threads", order = 2100, feature = "threads")]
 pub struct ThreadSettings {
     /// # Where threads open
-    /// Where a thread opens: `split` beside its room, where the room's next
-    /// thread takes its place, or `tab` in a tab next to the room's.
+    /// Where a thread opens: `split` beside its room, in the split that is
+    /// there or in a new one if there is none, where the next thread takes its
+    /// place, or `tab` in a tab next to the room's.
     #[setting(max_scope = "profile", keywords = ["thread", "panel", "split", "tab"])]
     pub open_in: OpenIn,
     /// # Reuse the thread tab
@@ -376,7 +378,12 @@ const SIDEBAR: &str = "ThreadsSidebar && !Input";
 /// module's.
 static BINDINGS: [KeyBindingSpec; 28] = [
     bind(TIMELINE, "t", "threads::Open"),
-    bind(TIMELINE, "space o h", "threads::OpenList"),
+    // A list of its own has no key but this: `shift-t` shows the one beside
+    // the timeline (D564).
+    KeyBindingSpec {
+        layer: Layer::Vim,
+        ..bind(TIMELINE, "space o h", "threads::OpenList")
+    },
     bind(TIMELINE, "shift-t", "threads::FocusList"),
     bind(PANEL, "g r", "threads::SelectRoot"),
     bind(PANEL, "g p", "threads::FocusParent"),
@@ -411,6 +418,7 @@ const fn bind(
     action: &'static str,
 ) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Every,
         context,
         keystrokes,
         action,

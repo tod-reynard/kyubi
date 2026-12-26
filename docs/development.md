@@ -33,13 +33,14 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | [.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Opus 5.5 at `high`) |
 | [.claude/agents/shell-reviewer.md](../.claude/agents/shell-reviewer.md) | The subagent that reviews a change to unverified code touching networking, Tor, keys, account separation or what leaves the machine, once, before it lands (Opus 5.6 at `high`, D90, D195) |
 | [.agents/skills/](../.agents/skills/) | Canonical skills for agents working here; `.claude/skills/` is a byte-for-byte mirror |
-| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio` and `libsqlite3-sys` |
+| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio`, `libsqlite3-sys` and `matrix-sdk-crypto` |
 | [tor/](../tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([implementation/rust.md](implementation/rust.md)) |
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/make-small-mark.py` | Draws the nine-stroke mark (D129): `docs/design/brand/kyubi-icon-mono.svg`, its bundled copy `crates/kyubi-ui/assets/icons/kamon.svg`, and the small application icon `kyubi-icon-small.svg`; run it with `python3` when its parameters change, then render `kyubi-icon-small.png` (1024 px) and make the `.ico` again |
+| `scripts/build-network-tables.py` | Makes `crates/kyubi-matrix/assets/networks/`, the tables of countries and networks in which the privacy dashboard looks addresses up (D980): downloads the databases, checks them against their project's checksums, packs them and writes `sources.toml` with the day; run it with `uv run scripts/build-network-tables.py` before a release |
 | `scripts/make-icons.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, and the Linux menu's `packaging/linux/icons/`, from the small icon at 48 px and below and the detailed icon above (D129); run it with `uv run --no-project --with pillow python scripts/make-icons.py` when either changes |
 | `scripts/check-target.sh`, `scripts/check-seed.py` | Name the worktree's own target directory for `just check`, and seed a new one from the main checkout's registry-crate units; `scripts/check-target-test.sh` tests both (`just check-target-test`) |
 | `scripts/check-plan.py` | Chooses the cargo stages of `just check` and the files of `just lint`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/check-plan-test.py` tests it (`just check-plan-test`) |

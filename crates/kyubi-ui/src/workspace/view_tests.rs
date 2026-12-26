@@ -151,6 +151,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
         levels: std::collections::HashMap::new(),
+        muted_by_level: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -161,9 +162,13 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
+        out: Vec::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
+        most_used: Vec::new(),
+        gone: Vec::new(),
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {
@@ -1256,9 +1261,11 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         event: SharedEvent { room: 1, id: event },
         at: 0,
         root: None,
+        read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
+        loud: false,
         push_highlight: false,
         thread: None,
         sender_name: "a sender".to_owned(),
@@ -1774,6 +1781,8 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     let sub = room_of("!sub:example.org");
     let joined = room_of("!joined:example.org");
     let invited = room_of("!invited:example.org");
+    let banned = room_of("!banned:example.org");
+    let knocked = room_of("!knocked:example.org");
     let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
         acct: AcctId::new_random(),
         rooms: Vec::new(),
@@ -1796,6 +1805,8 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     rows.push_back(child(sub, true, Membership::None));
     rows.push_back(child(joined, false, Membership::Joined));
     rows.push_back(child(invited, false, Membership::Invited));
+    rows.push_back(child(banned, false, Membership::Banned));
+    rows.push_back(child(knocked, false, Membership::Knocked));
     let browser = workspace.update_in(cx, |ws, window, cx| {
         ws.browsers.insert(
             900,
@@ -1879,6 +1890,16 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         (Ok(()), None, Some(invited), in_browser),
         "a room not joined asks to join"
     );
+    assert_eq!(
+        ask(cx, HostRequest::JoinSpaceChild, 3),
+        (
+            Ok(()),
+            Some("Refused: this account is banned from the room".to_owned()),
+            None,
+            in_browser,
+        ),
+        "a banned account joins nothing"
+    );
 
     let kept = workspace.update(cx, |ws, _| {
         ws.browsers
@@ -1909,7 +1930,16 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         (Ok(()), None, None, PanelKind::Timeline(0, joined)),
         "a joined room opens its timeline through the browser's account"
     );
+    assert_eq!(
+        ask(cx, HostRequest::JoinSpaceChild, 4),
+        (Ok(()), None, None, PanelKind::Timeline(0, knocked)),
+        "a request that waits is shown, not sent again"
+    );
 }
+
+/// Asking to join a room, and the requests of others
+/// (`view_tests/knocking.rs`, D740 to D742).
+mod knocking;
 
 /// The members view's own tests (`view_tests/members.rs`).
 mod members;
@@ -1922,6 +1952,10 @@ mod moderation;
 /// sidebar (`view_tests/navigator.rs`).
 pub(super) mod navigator;
 
+/// The navigator that shows the open room by itself, and the selection that
+/// stays on its room (`navigator.rs`).
+mod follow;
+
 /// Identity colours: each element's switch, the focused panel's border,
 /// round avatars and the rails' choices without a ring, and an account's
 /// colours in every order of its facts (`view_tests/identity.rs`, D116,
@@ -1930,6 +1964,10 @@ mod identity;
 
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
+
+/// The question about a long message, and `/paste`
+/// (`view_tests/long_messages.rs`, D670).
+mod long_messages;
 
 /// What is marked by what is on screen and what was used last: docks'
 /// buttons, dimmed panels, the keys' row, fields and the way back
@@ -1995,6 +2033,7 @@ mod threads;
 mod room_sidebar;
 
 /// Reactions to a thread's messages (`thread_reactions.rs`).
+mod thread_paging;
 mod thread_reactions;
 
 /// The event panel's "in thread" link, reopening, pool marks and paging
@@ -2013,6 +2052,7 @@ mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
+mod tasks;
 
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
@@ -2030,11 +2070,14 @@ mod status_bar;
 mod space_order;
 
 /// The person view (`view_tests/person.rs`, D440).
-mod person;
+pub(super) mod person;
 
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).
 mod shared_rooms;
+
+/// Blocking one device of a person.
+mod device_blocks;
 
 /// The search view and the room info view.
 mod search;
@@ -2870,7 +2913,8 @@ impl AccountHandle for PageHolding {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         match command {
-            Command::Paginate { room, done } => {
+            Command::Paginate { room, done }
+            | Command::Threads(ThreadCommand::Page { room, done, .. }) => {
                 let answer: Answer = Box::new(move |outcome| {
                     let _answered = done.send(outcome);
                 });

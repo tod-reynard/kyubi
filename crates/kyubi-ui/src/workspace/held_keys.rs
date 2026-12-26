@@ -33,10 +33,11 @@ use super::{
     link_actions as link, manage_actions as manage, media_actions as media,
     media_viewer_actions as viewer, members_actions as members,
     membership_actions::leave_question as leave, message_edit_actions as edits,
-    poll_dialog_actions as poll, quiet_actions as quiet, report_dialog_actions as report,
-    room_commands_actions as rooms, unsent_actions as unsent, verification_actions as verification,
+    person_actions as person, poll_dialog_actions as poll, quiet_actions as quiet,
+    report_dialog_actions as report, room_commands_actions as rooms, unsent_actions as unsent,
+    verification_actions as verification,
 };
-use crate::accounts::{self, composer, paste, pooled_row, send_as};
+use crate::accounts::{self, composer, long_message, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
 
 /// The actions of the spaces module that answer a question, which this crate
@@ -164,6 +165,7 @@ fn once_a_press(action: &dyn Action) -> bool {
         || name == BROADCAST
         || [
             accounts::React::name_for_type(),
+            accounts::QuickReact::name_for_type(),
             accounts::ToggleNthReaction::name_for_type(),
             accounts::PickReaction::name_for_type(),
             accounts::Reply::name_for_type(),
@@ -174,6 +176,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             accounts::MentionSender::name_for_type(),
             pooled_row::Continue::name_for_type(),
             send_as::Confirm::name_for_type(),
+            long_message::SendAsFile::name_for_type(),
+            long_message::SendAsMessage::name_for_type(),
             paste::Confirm::name_for_type(),
             palette::Confirm::name_for_type(),
             switcher::Open::name_for_type(),
@@ -200,6 +204,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             facts::HideWarning::name_for_type(),
             facts::TellSender::name_for_type(),
             facts::ShowExposed::name_for_type(),
+            facts::CheckOlderPhotos::name_for_type(),
+            facts::StopCheckingPhotos::name_for_type(),
             viewer::Save::name_for_type(),
             viewer::ToggleSource::name_for_type(),
             viewer::CopyText::name_for_type(),
@@ -208,6 +214,10 @@ fn once_a_press(action: &dyn Action) -> bool {
             broadcast::Send::name_for_type(),
             broadcast::Confirm::name_for_type(),
             members::StartDm::name_for_type(),
+            person::StartChat::name_for_type(),
+            person::BlockHere::name_for_type(),
+            person::BlockForAll::name_for_type(),
+            person::BlockForOthers::name_for_type(),
             verification::Confirm::name_for_type(),
             verification::ConfirmQuestion::name_for_type(),
             verification::SubmitResetPassword::name_for_type(),
@@ -225,6 +235,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             rename::Submit::name_for_type(),
             rename::SendAnyway::name_for_type(),
             moderate::Confirm::name_for_type(),
+            super::knocking_actions::question::Confirm::name_for_type(),
             leave::Confirm::name_for_type(),
             rooms::Confirm::name_for_type(),
             manage::Save::name_for_type(),

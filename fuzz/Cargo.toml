@@ -20,7 +20,9 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 kyubi-core = { path = "../crates/kyubi-core" }
+kyubi-decoder = { path = "../crates/kyubi-decoder" }
 kyubi-media = { path = "../crates/kyubi-media" }
+kyubi-platform = { path = "../crates/kyubi-platform" }
 kyubi-settings = { path = "../crates/kyubi-settings" }
 kyubi-socks = { path = "../tor/kyubi-socks" }
 # The version of the root workspace's html5ever, which kyubi-matrix's parser uses
@@ -114,6 +116,13 @@ bench = false
 [[bin]]
 name = "session_file"
 path = "fuzz_targets/session_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decoder_answer"
+path = "fuzz_targets/decoder_answer.rs"
 test = false
 doc = false
 bench = false

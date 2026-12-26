@@ -666,7 +666,7 @@ fn edit_settings(ctl: &Ctl) {
         "settings_editor::SetTarget",
         Some(json!({ "scope": "application" })),
     );
-    let file = config.join("settings.jsonc");
+    let file = config.join("settings.toml");
     let editor = set_in_editor(ctl, "composer.send_key", "ctrl-enter");
     assert_eq!(editor["error"], false, "{editor}");
     let row = setting(&editor, "composer.send_key").expect("a row");
@@ -676,12 +676,9 @@ fn edit_settings(ctl: &Ctl) {
     let editor = set_in_editor(ctl, "timeline.show_membership_events", "false");
     assert_eq!(editor["error"], false, "{editor}");
     let before = std::fs::read_to_string(&file).expect("the application file");
+    assert!(before.contains("send_key = \"ctrl-enter\""), "{before}");
     assert!(
-        before.contains("\"composer.send_key\": \"ctrl-enter\""),
-        "{before}"
-    );
-    assert!(
-        before.contains("\"timeline.show_membership_events\": false"),
+        before.contains("show_membership_events = false"),
         "{before}"
     );
     let editor = set_in_editor(ctl, "composer.send_key", "enter");
@@ -773,7 +770,7 @@ fn edit_settings(ctl: &Ctl) {
     let row = setting(&editor, "log.filter").expect("a row");
     assert_eq!(row["here"], "\"info\"");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(text.contains("\"log.filter\": \"info\""), "{text}");
+    assert!(text.contains("filter = \"info\""), "{text}");
     ctl.act("settings_editor::Reset", None);
     let editor = ctl.until("the reset", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
@@ -783,7 +780,7 @@ fn edit_settings(ctl: &Ctl) {
     });
     assert_eq!(editor["error"], false, "{editor}");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(!text.contains("log.filter"), "{text}");
+    assert!(!text.contains("filter ="), "{text}");
 
     // The search narrows the rows and keeps the selected one.
     ctl.act("settings_editor::FocusSearch", None);
@@ -800,6 +797,30 @@ fn edit_settings(ctl: &Ctl) {
         (editor["total"] == rows.len() as u64 && setting(editor, "log.filter")?["selected"] == true)
             .then_some(())
     });
+
+    // A file saved outside kyubi is in force at once, saved in place and
+    // replaced as a text editor does (D533). Only here does a watch over
+    // real directories meet the running app, in a root that had no
+    // configuration directory when it started.
+    let shown = |what: &str, value: &str| {
+        ctl.until(what, Duration::from_secs(10), |s| {
+            let row = setting(model(s, "settings")?, "timeline.show_membership_events")?;
+            (row["value"] == value).then_some(())
+        });
+    };
+    let text = std::fs::read_to_string(&file).expect("the application file");
+    let turned = text.replacen(
+        "show_membership_events = false",
+        "show_membership_events = true",
+        1,
+    );
+    assert_ne!(turned, text);
+    std::fs::write(&file, turned).expect("saved in place");
+    shown("the value saved in place", "true");
+    let new = config.join("settings.toml.new");
+    std::fs::write(&new, text).expect("written beside it");
+    std::fs::rename(&new, &file).expect("replaced");
+    shown("the value of the new file", "false");
 
     // The rail's marker shows the tag, and only account 1's.
     ctl.act("workspace::OpenNavigator", None);
@@ -1271,14 +1292,14 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     }
 }
 
-/// Reporting from the navigator (`reporting::ReportRoom`, `space r r`):
-/// with `general` selected through account 1, the keys open the report
+/// Reporting from the navigator (`reporting::ReportRoom`):
+/// with `general` selected through account 1, the action opens the report
 /// dialog in the navigator panel, whose snapshot gives it; the reason is
 /// typed into its field, and the homeserver takes the report.
 fn report_from_navigator(ctl: &Ctl) {
     select_in_navigator(ctl, 1, "general");
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r r"]);
+    ctl.act("reporting::ReportRoom", None);
     let report = ctl.until(
         "the navigator's report dialog",
         Duration::from_secs(30),
@@ -1379,11 +1400,11 @@ fn members_of<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a 
 /// module, the T1b steps of TODO.md's "Reporting: the rest of the module").
 /// `peer-a` invites `kyubi-a` to the seeded `hall`, which joins through
 /// `kyubi-ctl peer kyubi-a join`, and sends a message there. In account
-/// 1's `hall` timeline, `space r e` on that row opens the timeline's report
+/// 1's `hall` timeline, `reporting::ReportEvent` on that row opens the timeline's report
 /// dialog for the event, and the homeserver takes the report. Then
 /// `timeline::OpenMembers` opens the room's members view through account
 /// 1, which lists `peer-a`, `peer-b` (a moderator at level 50, as seeded)
-/// and the account itself; `space r u` on a member other than the account
+/// and the account itself; `reporting::ReportUser` on a member other than the account
 /// opens the members view's report dialog for that member, and the
 /// homeserver takes that report too.
 #[expect(
@@ -1404,7 +1425,7 @@ fn report_from_timeline_and_members(ctl: &Ctl, fixture: &Fixture) {
 
     // The event, from the timeline panel.
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r e"]);
+    ctl.act("reporting::ReportEvent", None);
     let report = ctl.until(
         "the timeline's report dialog",
         Duration::from_secs(30),
@@ -1479,7 +1500,7 @@ fn report_from_timeline_and_members(ctl: &Ctl, fixture: &Fixture) {
         panic!("no member other than the account could be selected");
     };
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r u"]);
+    ctl.act("reporting::ReportUser", None);
     let report = ctl.until(
         "the members view's report dialog",
         Duration::from_secs(30),
@@ -1691,7 +1712,8 @@ fn several_rooms(ctl: &Ctl, fixture: &Fixture) {
 /// A picture with a caption goes to rooms of two accounts from its review
 /// dialog (D232), account 1's `general` having the focus. The question comes
 /// first, and `peer-a` then downloads the same processed picture in each
-/// room, from the right account and under the neutral name.
+/// room, from the right account and under the neutral name. The timeline
+/// shows it, decoded in the confined process beside the app (D850).
 fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
     let within = Duration::from_secs(30);
     let staged = |s: &Value, stage: &str| {
@@ -1701,6 +1723,7 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
     let photo =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../kyubi-media/tests/corpus/photo-camera.jpg");
     let given = std::fs::metadata(&photo).expect("the photo's size").len();
+    let seen = last_log_seq(ctl);
 
     ctl.act("composer::Attach", Some(json!({ "path": photo })));
     let reviewed = ctl.until("the picture reviewed", within, |s| {
@@ -1749,6 +1772,19 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
         assert_eq!(read["name"], "image.jpg", "in {room}");
         assert_eq!(read["bytes"], reviewed, "what was reviewed, in {room}");
     }
+    // The row draws pixels only once a decoding process answered with them.
+    ctl.until("the picture shown in its room", within, |s| {
+        timeline_in(s, "acct:1", "general")?["rows"]
+            .as_array()?
+            .iter()
+            .any(|row| row["rich"]["image"] == "shown")
+            .then_some(())
+    });
+    assert_eq!(
+        log_names_since(ctl, seen, &["decoder.start_failed", "decoder.ended"]),
+        Vec::<String>::new(),
+        "every decoding process was confined and answered"
+    );
 }
 
 /// The place of the first room of the second account in a broadcast's rows
@@ -1774,7 +1810,7 @@ fn room_of_two(flow: &Value) -> Option<usize> {
 /// sends a message there. In account 1's `archive` timeline, `timeline::ShowPinned`
 /// shows the list with the message `peer-a` pinned when it seeded the
 /// room, under so many later ones that the timeline has not loaded it;
-/// `space p p` on the peer's row pins it, and the row says `pinned` and
+/// `pins::Pin` on the peer's row pins it, and the row says `pinned` and
 /// the list holds both. With
 /// that entry selected, `g p` opens it in an event panel, focused, whose
 /// rows hold it as their target, and the timeline panel keeps its
@@ -1815,9 +1851,9 @@ fn pins_and_the_event_panel(ctl: &Ctl, fixture: &Fixture) {
             .then_some(())
     });
 
-    // Pinned through the module's binding, then listed beside it.
+    // Pinned through the module's action, then listed beside it.
     ctl.run(&["wait", "action", "pins::Pin", "--timeout", "30s"]);
-    ctl.run(&["keys", "space p p"]);
+    ctl.act("pins::Pin", None);
     ctl.until("the row marked pinned", Duration::from_secs(60), |s| {
         let archive = focused_timeline(s, ACCOUNT, ROOM)?;
         (row(archive, &text)?["pinned"] == true).then_some(())
@@ -3326,7 +3362,7 @@ fn select_member_by_keys(
 /// account 1 has no direct room, asks whether to start one (`AskChat`);
 /// `enter` again (`room::StartDm`) creates it and opens its timeline. Back
 /// in the view, `enter` on `peer-a` opens that same room and asks nothing.
-/// Reporting a member (`j`, `space r u`) is the two-account test's
+/// Reporting a member is the two-account test's
 /// `report_from_timeline_and_members`. Its name sorts it after the tier's
 /// other tests, whose navigators the new direct room and `kyubi-b` in
 /// `hall` would change.

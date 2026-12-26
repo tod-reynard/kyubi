@@ -612,6 +612,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.status_bar.tasks": {
+      "type": "boolean",
+      "title": "Show the background tasks button",
+      "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+      "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.zoom": {
       "type": "integer",
       "minimum": 50,
@@ -718,6 +728,77 @@ expression: s
       "title": "Confirm before sending",
       "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
       "default": "never",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.characters": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Characters before a message is long",
+      "description": "A message with more characters than this is long. 0 for no limit.",
+      "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+      "default": 4000,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.file_type": {
+      "description": "The kind of file a long message is sent as.",
+      "type": "string",
+      "enum": [
+        "markdown",
+        "text"
+      ],
+      "enumDescriptions": [
+        "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+        "Plain text, message.txt."
+      ],
+      "markdownEnumDescriptions": [
+        "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+        "Plain text, `message.txt`."
+      ],
+      "title": "File type",
+      "markdownDescription": "The kind of file a long message is sent as.",
+      "default": "markdown",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.lines": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Lines before a message is long",
+      "description": "A message with more lines than this is long. 0 for no limit.",
+      "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+      "default": 100,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.send_as_file": {
+      "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+      "type": "string",
+      "enum": [
+        "automatic",
+        "ask",
+        "off"
+      ],
+      "enumDescriptions": [
+        "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+        "Ask each time.",
+        "Send it as a message. One too long for Matrix still asks."
+      ],
+      "markdownEnumDescriptions": [
+        "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+        "Ask each time.",
+        "Send it as a message. One too long for Matrix still asks."
+      ],
+      "title": "Send long messages as a file",
+      "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+      "default": "ask",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1130,6 +1211,16 @@ expression: s
       "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
       "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
       "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "navigator.follow_open_room": {
+      "type": "boolean",
+      "title": "Always show the open room",
+      "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1962,6 +2053,20 @@ expression: s
         "privacy"
       ]
     },
+    "privacy.expect_vpn": {
+      "type": "boolean",
+      "title": "Expect a VPN",
+      "description": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+      "markdownDescription": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
     "privacy.logs.to_file": {
       "type": "boolean",
       "title": "Write log files",
@@ -2270,6 +2375,38 @@ expression: s
       "default": {},
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "timeline.most_used_reactions": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6,
+      "title": "Most used reactions",
+      "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+      "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+      "default": 3,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "timeline.quick_reactions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "Quick reactions",
+      "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+      "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+      "default": [
+        "👍",
+        "❤️",
+        "👎"
+      ],
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
     "timeline.show_membership_events": {
@@ -2927,6 +3064,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.tasks": {
+          "type": "boolean",
+          "title": "Show the background tasks button",
+          "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+          "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "zoom": {
           "type": "integer",
           "minimum": 50,
@@ -3337,6 +3484,16 @@ expression: s
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
+            },
+            "tasks": {
+              "type": "boolean",
+              "title": "Show the background tasks button",
+              "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+              "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             }
           },
           "additionalProperties": false
@@ -3457,6 +3614,77 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "long_messages.characters": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Characters before a message is long",
+          "description": "A message with more characters than this is long. 0 for no limit.",
+          "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+          "default": 4000,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.file_type": {
+          "description": "The kind of file a long message is sent as.",
+          "type": "string",
+          "enum": [
+            "markdown",
+            "text"
+          ],
+          "enumDescriptions": [
+            "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+            "Plain text, message.txt."
+          ],
+          "markdownEnumDescriptions": [
+            "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+            "Plain text, `message.txt`."
+          ],
+          "title": "File type",
+          "markdownDescription": "The kind of file a long message is sent as.",
+          "default": "markdown",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.lines": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Lines before a message is long",
+          "description": "A message with more lines than this is long. 0 for no limit.",
+          "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+          "default": 100,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.send_as_file": {
+          "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+          "type": "string",
+          "enum": [
+            "automatic",
+            "ask",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+            "Ask each time.",
+            "Send it as a message. One too long for Matrix still asks."
+          ],
+          "markdownEnumDescriptions": [
+            "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+            "Ask each time.",
+            "Send it as a message. One too long for Matrix still asks."
+          ],
+          "title": "Send long messages as a file",
+          "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "markdown": {
           "type": "boolean",
           "title": "Markdown",
@@ -3553,6 +3781,83 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
           "x-kyubi-sync": "never"
+        },
+        "long_messages": {
+          "type": "object",
+          "properties": {
+            "characters": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Characters before a message is long",
+              "description": "A message with more characters than this is long. 0 for no limit.",
+              "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+              "default": 4000,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "file_type": {
+              "description": "The kind of file a long message is sent as.",
+              "type": "string",
+              "enum": [
+                "markdown",
+                "text"
+              ],
+              "enumDescriptions": [
+                "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+                "Plain text, message.txt."
+              ],
+              "markdownEnumDescriptions": [
+                "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+                "Plain text, `message.txt`."
+              ],
+              "title": "File type",
+              "markdownDescription": "The kind of file a long message is sent as.",
+              "default": "markdown",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "lines": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Lines before a message is long",
+              "description": "A message with more lines than this is long. 0 for no limit.",
+              "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+              "default": 100,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "send_as_file": {
+              "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+              "type": "string",
+              "enum": [
+                "automatic",
+                "ask",
+                "off"
+              ],
+              "enumDescriptions": [
+                "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+                "Ask each time.",
+                "Send it as a message. One too long for Matrix still asks."
+              ],
+              "markdownEnumDescriptions": [
+                "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+                "Ask each time.",
+                "Send it as a message. One too long for Matrix still asks."
+              ],
+              "title": "Send long messages as a file",
+              "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
         },
         "spellcheck": {
           "type": "object",
@@ -3984,6 +4289,16 @@ expression: s
     "navigator": {
       "type": "object",
       "properties": {
+        "follow_open_room": {
+          "type": "boolean",
+          "title": "Always show the open room",
+          "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "rows": {
           "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
@@ -4889,6 +5204,20 @@ expression: s
             "privacy"
           ]
         },
+        "expect_vpn": {
+          "type": "boolean",
+          "title": "Expect a VPN",
+          "description": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+          "markdownDescription": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ]
+        },
         "logs.to_file": {
           "type": "boolean",
           "title": "Write log files",
@@ -5789,6 +6118,38 @@ expression: s
           "default": {},
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "most_used_reactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "title": "Most used reactions",
+          "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+          "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+          "default": 3,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "quick_reactions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "Quick reactions",
+          "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+          "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+          "default": [
+            "👍",
+            "❤️",
+            "👎"
+          ],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
         "show_membership_events": {

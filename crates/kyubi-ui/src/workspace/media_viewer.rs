@@ -664,6 +664,19 @@ impl Workspace {
         }
     }
 
+    /// `timeline::QuickReact` in the viewer: the same with the `nth` of the
+    /// user's quick reactions.
+    fn quick_react_to_viewed(
+        &mut self,
+        nth: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some((at, row)) = self.viewed_to_react(cx) {
+            self.quick_react_to(at, nth, &row, window, cx);
+        }
+    }
+
     /// `timeline::PickReaction` in the viewer: opens the emoji picker over it.
     fn pick_for_viewed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some((at, row)) = self.viewed_to_react(cx) {
@@ -1219,18 +1232,19 @@ impl MediaViewer {
     /// A button of the viewer, drawn by the caller.
     fn button(
         id: &str,
-        label: &'static str,
+        label: impl Into<SharedString>,
         action: Box<dyn gpui::Action>,
         ws: &Workspace,
         focus: &FocusHandle,
     ) -> gpui::Stateful<Div> {
         let selector = format!("media-viewer-{id}");
+        let label = label.into();
         let tipped = action.boxed_clone();
         div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector)
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
             .key_tipped(
                 ws.badge_tip_in(Words::say(label), vec![focus.clone()], move |_| {
                     vec![tipped.boxed_clone()]
@@ -1252,6 +1266,11 @@ impl MediaViewer {
         ws: &Workspace,
         t: &Tokens,
     ) -> AnyElement {
+        // Beside a text there is nothing to keep in the middle, and its
+        // scroll bar stands at the window's edge where nothing else does.
+        if !there && id == "next" && self.at.is_text() {
+            return div().into_any_element();
+        }
         let side = |d: Div| d.flex_none().w(scaled(SIDE)).h_full();
         if !there {
             return side(div()).into_any_element();
@@ -1271,7 +1290,13 @@ impl MediaViewer {
 
     /// What answers the message under its image: a reply, the reactions it
     /// has, the quick ones it has not, and the emoji picker (D303).
-    fn render_answers(&self, row: &TimelineRow, ws: &Workspace, t: &Tokens) -> AnyElement {
+    fn render_answers(
+        &self,
+        row: &TimelineRow,
+        ws: &Workspace,
+        t: &Tokens,
+        cx: &gpui::App,
+    ) -> AnyElement {
         let (hover, text) = (t.hover, t.text);
         let named = |id, label, which, action| {
             Self::button(id, label, action, ws, &self.focus)
@@ -1300,24 +1325,28 @@ impl MediaViewer {
                     move |_, window, cx| window.dispatch_action(react.boxed_clone(), cx),
                 )
         });
-        let has = |key: &str| row.reactions.iter().any(|r| r.key == key);
-        let quick = accounts::QUICK_REACTIONS
-            .iter()
-            .filter(|quick| !has(quick.reaction))
-            .map(|quick| {
-                let react = accounts::React {
-                    key: quick.reaction.to_owned(),
-                };
-                let id = quick.name.to_lowercase().replace(' ', "_");
-                Self::button(&id, quick.name, Box::new(react), ws, &self.focus)
-                    .flex_none()
-                    .px(scaled(7.))
-                    .py(scaled(3.))
-                    .rounded_full()
-                    .hover(move |d| d.bg(hover))
-                    .text_size(scaled(14.))
-                    .child(crate::emoji::reaction_key(quick.reaction.to_owned()))
-            });
+        // Those the message has stand beside them already (D515).
+        let quick = ws.messages_at(self.panel).map_or_else(Vec::new, |at| {
+            let has = row.reactions.iter().map(|r| r.key.as_str());
+            ws.quick_reactions(at, has, cx)
+        });
+        let ids = super::quick_reactions::ids(&quick);
+        let quick = ids.into_iter().zip(quick).map(|(id, quick)| {
+            let selector = format!("media-viewer-{id}");
+            let focus = Some(self.focus.clone());
+            ws.quick_button(&selector, &quick, self.place, focus)
+                .role(Role::Button)
+                .debug_selector(move || selector)
+                .pressable(format!("kyubi.media_viewer.{id}"), move |_, window, cx| {
+                    window.dispatch_action(Box::new(quick.action()), cx);
+                })
+                .px(scaled(7.))
+                // As high as the menu has it, which is no higher than
+                // "Reply": the row under the image grows for neither.
+                .h(scaled(28.))
+                .rounded_full()
+                .hover(move |d| d.bg(hover))
+        });
         let reactions = {
             div()
                 .min_w_0()
@@ -1334,7 +1363,14 @@ impl MediaViewer {
                         .gap(scaled(5.))
                         .children(pills.map(gpui::Styled::flex_none)),
                 )
-                .children(quick)
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .flex()
+                        .flex_row()
+                        .children(quick),
+                )
                 .child(
                     // One item, so that the open picker's line adds no gap
                     // and moves no button.
@@ -1491,7 +1527,7 @@ impl MediaViewer {
             .flex_row()
             .items_center()
             .gap(scaled(6.))
-            .px(scaled(12.))
+            .pl(scaled(12.))
             .py(scaled(5.))
             .border_b_1()
             .border_color(t.divider)
@@ -1509,12 +1545,23 @@ impl MediaViewer {
                     Box::new(actions::ShowDetails),
                 )
             }))
-            .child(small(
-                Icon::Close,
-                "close",
-                "Close",
-                Box::new(actions::Close),
-            ))
+            .child(
+                // The space round it, up to the window's corner, is part of
+                // it (D812).
+                Self::button("close", "Close", Box::new(actions::Close), ws, &self.focus)
+                    .group("media-viewer-close")
+                    .flex_none()
+                    .my(scaled(-5.))
+                    .py(scaled(5.))
+                    .pr(scaled(12.))
+                    .child(
+                        div()
+                            .p(scaled(6.))
+                            .rounded(scaled(3.))
+                            .group_hover("media-viewer-close", |d| d.bg(t.hover))
+                            .child(icon(Icon::Close, 16.).text_color(t.text_muted)),
+                    ),
+            )
             .into_any_element()
     }
 }
@@ -1595,8 +1642,33 @@ impl Render for MediaViewer {
         let under = [
             note.map(ToOwned::to_owned),
             viewed.as_ref().and_then(|v| v.caption.clone()),
-            ws.status.as_ref().map(ToString::to_string),
         ];
+        // The status bar's, which the viewer covers. It comes and goes by
+        // itself, so it lies over the file and takes no room from it (B247).
+        let message = ws.viewer_message().map(|message| {
+            div()
+                .debug_selector(|| "media-viewer-message".to_owned())
+                .absolute()
+                .bottom(scaled(12.))
+                .left(scaled(48.))
+                .right(scaled(48.))
+                .flex()
+                .flex_row()
+                .justify_center()
+                .child(
+                    div()
+                        .min_w_0()
+                        .occlude()
+                        .p(scaled(4.))
+                        .rounded(scaled(6.))
+                        .border_1()
+                        .border_color(t.divider)
+                        .bg(t.overlay)
+                        .shadow_lg()
+                        .text_size(scaled(12.))
+                        .child(message),
+                )
+        });
         let previous = self.render_side(
             beside(Step::Prev),
             ("previous", "Previous file", Icon::ChevronLeft),
@@ -1617,7 +1689,7 @@ impl Render for MediaViewer {
         let answers = viewed
             .as_ref()
             .and_then(|v| v.answered.as_ref())
-            .map(|answered| self.render_answers(answered, ws, &t));
+            .map(|answered| self.render_answers(answered, ws, &t, cx));
         // A press beside the open picker closes it, and does no more.
         let picking = ws.emoji_picker.is_some();
         let asks = ws.link_asking(self.panel.raw());
@@ -1723,19 +1795,25 @@ impl Render for MediaViewer {
                 let key = react.key.clone();
                 this.ask(|ws, w, cx| ws.react_to_viewed(key, w, cx), w, cx);
             }))
+            .on_action(cx.listener(|this, quick: &accounts::QuickReact, w, cx| {
+                let nth = quick.nth;
+                this.ask(move |ws, w, cx| ws.quick_react_to_viewed(nth, w, cx), w, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::PickReaction, w, cx| {
                 this.ask(Workspace::pick_for_viewed, w, cx);
             }))
             .child(head)
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_row()
                     .child(previous)
                     .child(stage)
-                    .child(next),
+                    .child(next)
+                    .children(message),
             )
             .children(under)
             .children(ask.map(|ask| div().flex_none().px(scaled(12.)).pb(scaled(8.)).child(ask)))

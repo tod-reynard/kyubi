@@ -70,22 +70,24 @@ fn tell(moved: &Moved) {
         Outcome::Kept(e) => ("kept", Some(e)),
         Outcome::Shut(e) => ("shut", e),
     };
-    tracing::info!(
+    log_events::ended!(
+        matches!(moved.outcome, Outcome::Encrypted), info | warn,
         name: log_events::ACCOUNT_DATABASE_MOVED,
         store = store_name(&moved.file),
         outcome,
         reason = error.map_or("none", |e| e.word()),
-        code = error.map_or(0, |e| e.code()),
+        code = error.map_or(0, |e| e.code())
     );
 }
 
-/// Which of matrix-sdk's stores a file is.
+/// Which of matrix-sdk's stores a file is, or the message index (D890).
 fn store_name(file: &OsStr) -> &'static str {
     match file.to_str() {
         Some("matrix-sdk-state.sqlite3") => "state",
         Some("matrix-sdk-crypto.sqlite3") => "crypto",
         Some("matrix-sdk-event-cache.sqlite3") => "events",
         Some("matrix-sdk-media.sqlite3") => "media",
+        Some(super::message_index::table::FILE) => "search",
         _ => "other",
     }
 }
