@@ -148,6 +148,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
   - [146. When an account is connected](#146-when-an-account-is-connected)
+  - [151. The badge of the log's button](#151-the-badge-of-the-logs-button)
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
   - [167. What an address says](#167-what-an-address-says)
@@ -39652,6 +39653,121 @@ other terms.
   (D596).
 
 **Effort.** The ledger entry gives what the specification took.
+
+### 151. The badge of the log's button
+
+**Purpose.** The log's button in the status bar (component 109) shows
+how many warnings and errors the log took since it was last on screen
+([D814](architecture.md#decision-records)). What counts, what is unseen
+and how loud the badge is are choices over plain data, so under D15 the
+core makes them: `kyubi-core::log_badge`, specified on 2026-12-26.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct LogCounts { pub warnings: u64, pub errors: u64 }
+pub struct LogBadge { pub warnings: u64, pub errors: u64, pub count: u64, pub loud: bool }
+pub fn LogCounts::none() -> (counts: LogCounts);
+pub fn LogCounts::counted(self, level: Level) -> (counts: LogCounts);
+pub fn log_badge(all: LogCounts, seen: LogCounts, on_screen: bool) -> (badge: Option<LogBadge>);
+pub fn seen_after(all: LogCounts, seen: LogCounts, on_screen: bool) -> (now: LogCounts);
+```
+
+**The callers**, written with D814 in `kyubi-ui`:
+
+- `LogRing::push` (`logs.rs`) calls `counted` for every record, once it
+  is in the ring.
+- `LogRing::look` (`logs.rs`) calls `seen_after` for the one `seen` that
+  all windows share. Only a window with a log panel on screen calls it,
+  so `on_screen` is always true there.
+- `Workspace::look_at_log` (`workspace/log_view.rs`), in each frame of a
+  window, has the log read and looked at if the window shows it, and
+  asks `log_badge` for the window's button. `draw_log_tally`, beside it,
+  asks `log_badge` again when the counts have changed, and asks for a
+  frame if the last one is behind.
+- `status_log` (`workspace/status_bar.rs`) draws the button and takes
+  its words from `LogBadge`.
+
+The windows are woken by a watch on `all` and `seen`. After a change of
+either, a window waits up to 250 ms and then draws the latest counts,
+not those of the change that woke it; a change after that wakes it
+again. One that shows the log draws at once, so that its look reaches
+the others before they draw. So a wake that comes too early is put off
+and none is lost, as long as a window subscribes to the watch before it
+reads the counts for its first frame.
+
+**What the specification assumes**, and does not check:
+
+- `all` starts at `LogCounts::none` with the ring and is counted once
+  for each record stored, whoever wrote it. `level` is the record's own
+  (`level_of`).
+- `on_screen` is what the calling window's own layout says of its own
+  log panels. What another window shows reaches this one through `seen`
+  alone, and that is how a look "in any window" (D814) clears the badge
+  of all: there is one `seen`.
+- The `all` given to `seen_after` is the one the window read *before*
+  its log panels read the ring. Reading it, the panels' reading and the
+  call are one frame, on the one UI thread. A record is counted only
+  once it is in the ring, so every record in that `all` was read by a
+  panel, but for those the full ring had dropped; and one stored
+  meanwhile, by any thread, stays unseen.
+- That `all` is never behind the `seen` it replaces: `all` only grows
+  (LU-1), and the frames of all windows follow one another on the UI
+  thread. So `seen` never goes back and is never ahead of `all`.
+- A window looks again, in a new frame, when records came while it shows
+  the log. A window that is not drawn, as a minimized one may be, does
+  not call `seen_after`, so it clears nothing.
+
+**Properties.**
+
+- LU-1. What counts. A record of level `warn` adds one to the warnings,
+  one of level `error` one to the errors, and any other nothing; a count
+  stops at the largest a `u64` has. Second statements: the literal
+  clauses of `counted`, and `lemma_lu4_a_look_clears_the_badge`.
+- LU-2. Whether a window's button has a badge. There is none exactly
+  while a log panel is on screen in that window or nothing is unseen.
+  Second statements: the literal clause of `log_badge`, on the counts
+  themselves, and `lemma_lu3_badges_in_values`.
+- LU-3. What it says: how many warnings and how many errors are unseen,
+  the number of both together, held alike, and that it is loud exactly
+  when an error is among the unseen. Second statements: the literal
+  clauses, and `lemma_lu3_badges_in_values`.
+- LU-4. What counts as seen: all of the `all` given while a log panel is
+  on screen in the window that asks, and else what did before. After a
+  look there is no badge in any window, and one more error is a loud 1.
+  Second statements: the literal clauses of `seen_after`, and
+  `lemma_lu4_a_look_clears_the_badge`.
+- LU-5. Over any run of records and looks, the badge says exactly how
+  many warnings and errors were stored since the log was last on screen,
+  in whichever window, or since the start. A record the full ring has
+  dropped still counts, as D814 says (proposed there), so the badge can
+  say more than the panel lists. This is D814's sentence as a relation
+  over runs, `lemma_lu5_the_badge_counts_what_came_since`: its
+  `spec_stored_since` reads the run backwards and knows no counts. The
+  clauses of the three functions are its second statement.
+
+All four functions are total: none has a precondition or panics.
+
+**Readings chosen**, where D814 is silent:
+
+1. **What the log filter (`log.filter`) turned away** was never stored,
+   so it does not count.
+2. **An error that was seen** makes no later badge loud.
+3. **On screen is not in front of the user.** A log panel in a window
+   that is not active, or behind another program's, counts as on screen
+   as long as the window is drawn. The layout, which `on_screen` is read
+   from, does not know whether the window is minimized. A minimized
+   window that the platform does not draw clears nothing (D814); one
+   that it goes on drawing clears like any other.
+4. **A record stored after the last look** counts as unseen, though the
+   panel closed only a moment later: nobody was shown it.
+
+**Not proved.** What is assumed, above; the colour, the exclamation mark
+and the words, which the shell makes of `LogBadge`; and the wakes: that
+each change of `all` or `seen` ends in a frame with the latest counts,
+and that they are at most four a second.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 152. The taskbar's icon
 
