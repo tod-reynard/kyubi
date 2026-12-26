@@ -667,16 +667,17 @@ Each sanctioned function carries
   and by the requesting account in its own client under an
   `OwnReadPermit` (KS-45, D114), and by an account in its own client for
   a replied-to message it fetched, once a key of its own came
-  (`read_quoted`, D690), and for a room's encrypted state
-  (`read_own_state`, D1090). `clippy.toml` holds the entry since
-  2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with the second
-  use in its reason since D114, the third since D690 and the fourth
-  since D1090.
+  (`read_quoted`, D690). `clippy.toml` holds the entry since 2026-12-02
+  (path `matrix_sdk::Room::decrypt_event`), with the second use in its
+  reason since D114 and the third since D690.
 - **Requests to join**: `Client::knock` only in
   `kyubi-matrix/src/account/knocking.rs`, under the core's
   `KnockPermit`, which names the room and the reason
   ([D740](../architecture.md#decision-records)). The scripted peer of
   the end-to-end tests asks as another client would.
+- **A room's encrypted state** (D1090): `Room::decrypt_event` too, by
+  an account in its own client, in `read_own_state` of the same
+  `key_pool` module.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and
   attachment method (`Timeline::send_attachment`,
   `Timeline::edit_with_attachment`, `Room::send_attachment`,
