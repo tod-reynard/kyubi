@@ -39,6 +39,8 @@ mod jumps;
 mod link_guard;
 #[path = "layout/profiles.rs"]
 mod profiles;
+#[path = "core/quiet_props.rs"]
+mod quiet_props;
 #[path = "core/received.rs"]
 mod received;
 #[path = "layout/refusals.rs"]
@@ -53,6 +55,8 @@ mod row_readers;
 mod settings_search;
 #[path = "core/space_order.rs"]
 mod space_order;
+#[path = "core/status_bar_props.rs"]
+mod status_bar_props;
 #[path = "core/sums.rs"]
 mod sums;
 #[path = "core/text_file.rs"]
