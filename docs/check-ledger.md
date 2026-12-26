@@ -7045,6 +7045,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, the second lockfile in a landing, slip
+
+- **Check**: `clippy (ubuntu-26.04)` of a landing run.
+- **Change under test**: the system's accent colour (D1001).
+- **What failed**: "cannot update the lock file tor/Cargo.lock because
+  --locked was passed".
+- **Cause**: `kyubi-platform` took a feature of `objc2-app-kit` for
+  macOS, which adds a crate to that one's dependencies. The `tor/`
+  workspace uses `kyubi-platform` too and has a lockfile of its own.
+- **Bug**: none.
+- **Follow-up**: fixed in this entry's commit. `cargo metadata --locked`
+  in both workspaces takes seconds and shows it before a landing.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, the random walk on the theme editor's frame, slip
 
 - **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` in a
