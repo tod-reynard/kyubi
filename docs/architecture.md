@@ -14949,7 +14949,11 @@ share the history with them. The design is
   the key pool reads for it, and across profiles nothing is shared.
 - **One question of one line** (**proposed**) names the person, the room
   and how far back they will be able to read, as far as this computer
-  knows. It says more only when something is unusual. `--yes` skips it.
+  knows. It says more only when something is unusual. `--yes` skips it,
+  but not where another member has the same name or the person's
+  identity is another one than Kyubi first saw. A yes is for what the
+  question said: if something unusual has come up since, Kyubi asks
+  again.
 - **The actions** are `/sharehistory`, an entry in a person's menu and
   on the line that says they joined, and a palette entry (**proposed**).
 
@@ -14969,12 +14973,20 @@ bundle and downloads nothing. Kyubi shows those as offers.
   that the two compared keys. The state is read again at the approval,
   not remembered from the offer.
 - **Only for rooms the account is in, from people who are in them**, and
-  nothing from somebody the account ignores.
-- **Limits** (**proposed**): 4 offers wait per room and 32 per account,
-  one per person and room, the newest. A bundle over 32 MiB or with more
-  than 50,000 keys is refused. The download stops at the limit.
-- **An approval is for the bundle that was shown.** If the person sends
-  another one meanwhile, that is a new offer.
+  nothing from somebody the account ignores or from another account
+  Kyubi holds (D46). A bundle that comes too early, before the account
+  has joined or before Kyubi knows of the sender's joining, is
+  remembered and offered once it may be.
+- **Limits** (**proposed**): one bundle per person and room is
+  remembered, the newest, 128 per person and 512 per account. Where they
+  are too many, those of people the account has nothing to do with go
+  first, and then the oldest of whoever has the most. A room shows 4
+  offers at a time. A bundle over 32 MiB or with more than 50,000 keys
+  is refused. The download stops at the limit.
+- **An approval is for the bundle and the person as they were shown.**
+  If the person sends another bundle meanwhile, that is a new offer, and
+  if less is known of them than the notice said, the notice is shown
+  again.
 
 ### D1102. Shared keys never pass for keys received from the sender (accepted; the choices listed as proposed are proposed)
 
@@ -14996,6 +15008,11 @@ message seem to come from somebody else.
   already held stays the SDK's: a shared copy adds earlier messages only
   where it proves to be the same session, and keeps what was known of
   its sender.
+- **A bad bundle can hide messages.** Somebody whose bundle is approved
+  can put a false key under the number of a session whose key has not
+  come yet. The SDK then drops the real one, and those messages stay
+  unreadable. MSC4268 names this. It is a reason to ask first, and Kyubi
+  cannot tell it apart.
 - **A backup forgets who shared a key**, since its format has no place
   for it. Restored elsewhere, such messages keep the grey shield without
   the name.
