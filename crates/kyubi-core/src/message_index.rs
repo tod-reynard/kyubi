@@ -207,7 +207,13 @@ pub fn event_step(held: Held, seen: Seen) -> (step: Option<Held>)
             None::<Held>
         },
 {
-    None
+    match (held, seen) {
+        (Held::Gone, _) | (Held::Unreadable, Seen::Unreadable) => None,
+        (_, Seen::Gone) => Some(Held::Gone),
+        (Held::Read, _) => None,
+        (_, Seen::Read) => Some(Held::Read),
+        (Held::Nothing, Seen::Unreadable) => Some(Held::Unreadable),
+    }
 }
 
 /// Decides whether an edit may change a message at all. Of those that may,
@@ -230,7 +236,12 @@ pub fn edit_may_change(message: Sent, edit: Sent, readable: bool) -> (may: bool)
         readable && edit.sender == message.sender && edit.kind == message.kind && (edit.encrypted
             || !message.encrypted) ==> may,
 {
-    false
+    let same_kind =
+        matches!(
+        (message.kind, edit.kind),
+        (Kind::Message, Kind::Message) | (Kind::Sticker, Kind::Sticker) | (Kind::Poll, Kind::Poll)
+    );
+    readable && message.sender == edit.sender && same_kind && (edit.encrypted || !message.encrypted)
 }
 
 /// Counts a write of a room that is about to begin; `out` is how many began
@@ -246,7 +257,11 @@ pub fn write_begins(out: u64) -> (now: u64)
         out < u64::MAX ==> now == out + 1,
         out == u64::MAX ==> now == u64::MAX,
 {
-    out
+    if out == u64::MAX {
+        out
+    } else {
+        out + 1
+    }
 }
 
 /// Counts off the writes of a room that the index holds now.
@@ -260,7 +275,11 @@ pub fn writes_applied(out: u64, applied: u64) -> (now: u64)
         out < u64::MAX && applied > out ==> now == 0,
         out == u64::MAX ==> now == u64::MAX,
 {
-    out
+    if out == u64::MAX {
+        out
+    } else {
+        out.saturating_sub(applied)
+    }
 }
 
 /// Decides whether a room is marked on disk as one with writes the index may
@@ -282,7 +301,20 @@ pub fn room_marked(out: u64) -> (marked: bool)
             spec_possible(steps) && #[trigger] spec_out_after(steps) == out && spec_unapplied(steps)
                 == 0 && steps.len() < u64::MAX ==> !marked,
 {
-    true
+    proof {
+        assert forall|steps: Seq<Step>|
+            spec_possible(steps) && #[trigger] spec_out_after(steps) == out && spec_unapplied(steps)
+                > 0 implies out > 0 by {
+            lemma_count(steps);
+        }
+        assert forall|steps: Seq<Step>|
+            spec_possible(steps) && #[trigger] spec_out_after(steps) == out && spec_unapplied(steps)
+                == 0 && steps.len() < u64::MAX implies out == 0 by {
+            lemma_count(steps);
+            lemma_few(steps);
+        }
+    }
+    out > 0
 }
 
 /// Decides at a start whether the events a room has stored are read into the
@@ -296,7 +328,7 @@ pub fn reads_again(whole: bool, marked: bool) -> (again: bool)
         !again ==> whole && !marked,
         whole && !marked ==> !again,
 {
-    true
+    marked || !whole
 }
 
 /// Decides whether an index is thrown away and made anew: `here` is the
@@ -311,7 +343,10 @@ pub fn starts_over(here: u64, kept: Option<u64>) -> (over: bool)
         kept is None ==> over,
         kept matches Some(kept) ==> (over <==> kept < here || kept > here),
 {
-    true
+    match kept {
+        None => true,
+        Some(kept) => kept != here,
+    }
 }
 
 /// MI-2. The order of the sights of an event does not matter, nor how often
@@ -322,6 +357,8 @@ pub proof fn lemma_mi2_any_order(one: Seq<Seen>, other: Seq<Seen>)
     ensures
         spec_after_all(one) == spec_after_all(other),
 {
+    lemma_after_all(one);
+    lemma_after_all(other);
 }
 
 /// MI-2 in words: deleted if a sight said so; else read if one could; else
@@ -339,6 +376,58 @@ pub proof fn lemma_after_all(sights: Seq<Seen>)
         },
     decreases sights.len(),
 {
+    if sights.len() > 0 {
+        let before = sights.drop_last();
+        let last = sights.last();
+        lemma_after_all(before);
+        assert(sights == before.push(last));
+        assert forall|seen: Seen| #[trigger]
+            sights.contains(seen) <==> before.contains(seen) || seen == last by {
+            if before.contains(seen) {
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == seen;
+                assert(sights[k] == seen);
+            }
+            if seen == last {
+                assert(sights[sights.len() - 1] == seen);
+            }
+            if sights.contains(seen) && seen != last {
+                let k = choose|k: int| 0 <= k < sights.len() && sights[k] == seen;
+                assert(before[k] == seen);
+            }
+        }
+    }
+}
+
+/// The count is right or lost.
+proof fn lemma_count(steps: Seq<Step>)
+    requires
+        spec_possible(steps),
+    ensures
+        spec_out_after(steps) == u64::MAX || spec_out_after(steps) == spec_unapplied(steps),
+    decreases steps.len(),
+{
+    if steps.len() > 0 {
+        let before = steps.drop_last();
+        assert forall|n: int| 0 <= n <= before.len() implies #[trigger] spec_unapplied(
+            before.subrange(0, n),
+        ) >= 0 by {
+            assert(before.subrange(0, n) == steps.subrange(0, n));
+        }
+        lemma_count(before);
+        assert(steps.subrange(0, steps.len() as int) == steps);
+        assert(spec_unapplied(steps.subrange(0, steps.len() as int)) >= 0);
+    }
+}
+
+/// The count of fewer steps than the greatest number is not lost.
+proof fn lemma_few(steps: Seq<Step>)
+    ensures
+        spec_out_after(steps) <= steps.len(),
+    decreases steps.len(),
+{
+    if steps.len() > 0 {
+        lemma_few(steps.drop_last());
+    }
 }
 
 /// MI-1 and MI-2 in sights written out: an event decrypted late, one deleted
@@ -352,6 +441,7 @@ pub proof fn lemma_mi2_in_values()
         spec_after_all(seq![Seen::Read, Seen::Gone, Seen::Read]) == Held::Gone,
         spec_after_all(seq![Seen::Gone, Seen::Unreadable]) == Held::Gone,
 {
+    reveal_with_fuel(spec_after_all, 4);
 }
 
 /// MI-4 and MI-5 in steps written out.
@@ -364,6 +454,7 @@ pub proof fn lemma_mi5_in_values()
         spec_out_after(seq![Step::Begins, Step::Begins, Step::Applied(2)]) == 0,
         spec_out_after(seq![Step::Applied(3), Step::Begins]) == 1,
 {
+    reveal_with_fuel(spec_out_after, 4);
 }
 
 } // verus!

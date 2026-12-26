@@ -464,6 +464,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] What the message search and the room info view leave out
       ([D360 to D362](docs/architecture.md#decision-records), built
       2026-12-22). Proposed, each on its own:
+  - a search of all accounts comes back with the layout as one of its
+    own account (D892);
   - messages only the key pool can decrypt (D46), which a search counts
     as not decrypted, and stable polls (`m.poll.start`), which it does
     not read;
@@ -998,7 +1000,10 @@ What M6 built is under Done. What is left of the rules in
   - Component 86, "Copied text".
   - Component 94, "Message heads".
   - Component 103, "Message search": misreadings by another agent than
-    the specifier, who ran the 39 planned mutants.
+    the specifier, who ran the 39 planned mutants; MS-12 to MS-14, whose
+    planned mutants are in "The message index, verified"; and MS-15 to
+    MS-21, whose are in "Search in all accounts, verified".
+  - Component 157, "The message index, verified".
   - Component 106, "Identity reset".
   - Component 111, "Person panel".
   - Component 112, "Message text" and "Message text, typed Matrix
@@ -5678,10 +5683,11 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Intended outcome:* the plan's five steps: an encrypted index per
       account, a search across the profile's accounts, old messages
       fetched in the background to a depth the user chooses, limits on
-      age and disk space, and finding by meaning on this computer.
-      *Done when* the steps are built and tested, and the fourth, a
-      measurement on the owner's accounts, has said whether the fifth is
-      needed.
+      age and disk space, and finding by meaning on this computer. The
+      index is built (D891, 2026-12-25), and so is the search over all
+      accounts (D892, 2026-12-26); the other three are not. *Done when*
+      the steps are built and tested, and the fourth, a measurement on
+      the owner's accounts, has said whether the fifth is needed.
 
 - [ ] Privacy-first in-app AI agent ([plan](docs/plans/ai-agent.md),
       [design mockup](docs/design/mockups/workspace.html),

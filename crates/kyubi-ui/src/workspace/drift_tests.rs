@@ -175,6 +175,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["search::SelectNext", "search::SelectPrev"],
     ),
     (
+        "search::SetScope",
+        "the buttons over the field, one for each scope",
+        &["search::ToggleScope"],
+    ),
+    (
         "log::Select",
         "absolute select",
         &["log::SelectNext", "log::SelectPrev"],

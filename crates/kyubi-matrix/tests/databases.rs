@@ -220,14 +220,19 @@ async fn an_accounts_keys_survive_the_move_into_encrypted_databases() {
     assert_eq!(files.len(), 4, "matrix-sdk has other databases than it had");
     assert!(files.iter().all(|file| is_plain(file)));
 
+    // Kyubi's own beside them, the message index (D890).
+    let mut all = files.clone();
+    all.push(dirs.cache.join("messages.sqlite3"));
+    all.sort();
+
     // Twice: as the databases are moved, and as they are found encrypted.
     for start in ["first", "second"] {
         let client = build_client(&fixture.spec())
             .await
             .expect("the client is built");
         restore(&client).await;
-        assert_eq!(databases(dirs), files, "{start}");
-        assert!(!files.iter().any(|file| is_plain(file)), "{start}");
+        assert_eq!(databases(dirs), all, "{start}");
+        assert!(!all.iter().any(|file| is_plain(file)), "{start}");
         assert_eq!(held(&client).await, before, "{start}");
         // The stores' later connections open too.
         client.pause().await.expect("the stores close");

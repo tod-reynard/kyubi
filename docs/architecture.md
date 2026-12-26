@@ -14408,16 +14408,17 @@ it to one.
   once: no server sees it.
 - **A message that several accounts have stands once,** with the mark of
   each. It counts as one only where the accounts hold it alike: the same
-  room, event, sender, time and text shown. Where they differ, both are
-  listed. Kyubi cannot tell which of two homeservers changed a message,
-  and one account may not have an edit yet.
+  room, event, sender, time, text and kind of file. Where they differ,
+  both are listed. Kyubi cannot tell which of two homeservers changed a
+  message, and one account may not have an edit yet.
 - **It opens as the search's own account** where that one has it, and
   otherwise as the first of the rail that has. A press on another
   account's mark, or `shift-a` before `enter`, opens it as that one
   (**proposed**; the person view does the same, D442).
-- **An account that is paused or signed out is not searched,** and the
-  search says how many are left out (**proposed**). Connecting one only
-  to search would show on its homeserver.
+- **An account that is paused or stopped is not searched,** and the
+  search says how many are left out (**proposed**). One that is only
+  offline is. Connecting one only to search would show on its
+  homeserver.
 - **The count is honest.** Each account lists its newest 200, and the
   newest 200 of all are shown. Where one found more and another found
   some too, a message may be counted twice, so the search then says "up

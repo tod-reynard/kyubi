@@ -1018,6 +1018,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         rows.extend([
             bare("/", search::InRoom, TL),
             vim("space o /", search::InAccount, WS),
+            vim("space /", search::InAllAccounts, WS),
             vim("space o i", info::Open, WS),
             bare("j", search::SelectNext, FOUND),
             all("down", search::SelectNext, FOUND),
@@ -1032,6 +1033,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("l", search::Open::default(), FOUND),
             bare("/", search::FocusField, FOUND),
             bare("a", search::ToggleScope, FOUND),
+            bare("shift-a", search::NextAccount, FOUND),
             all("alt-a", search::ToggleScope, FIELD),
             bare("b", search::LoadOlder, FOUND),
             all("enter", search::LeaveField, FIELD),
@@ -2240,6 +2242,11 @@ fn app_rows() -> Vec<Row> {
         kyubi(
             "secondary-shift-f",
             crate::workspace::search_actions::InAccount,
+            WS,
+        ),
+        kyubi(
+            "alt-shift-f",
+            crate::workspace::search_actions::InAllAccounts,
             WS,
         ),
         kyubi("secondary-,", actions::OpenSettings, WS),

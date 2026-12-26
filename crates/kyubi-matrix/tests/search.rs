@@ -13,25 +13,33 @@
 //! once its keys are here; a closed search sends nothing more; and a followed room is sent again when it changes. Every
 //! identifier is synthetic.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
+use kyubi_core::message_search::Stretch;
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
+use kyubi_matrix::account::message_index::MessageIndex;
 use kyubi_matrix::account::room_info::{
     History, RoomDetails, RoomInfoCommand, RoomInfoEvent, RoomInfos,
 };
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::account::search::{
-    Has, Older, SearchEvent, SearchResults, SearchScope, Searches,
+    Bounds, Has, Older, SearchEvent, SearchResults, SearchScope, Searches,
 };
 use kyubi_matrix::account::spaces::JoinRule;
-use matrix_sdk::Client;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
 use matrix_sdk::ruma::events::room::message::{
     RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
 };
-use matrix_sdk::ruma::{RoomVersionId, UserId, event_id, room_alias_id, room_id, user_id};
+use matrix_sdk::ruma::{
+    RoomVersionId, UserId, device_id, event_id, room_alias_id, room_id, user_id,
+};
+use matrix_sdk::store::StoreConfig;
+use matrix_sdk::test_utils::client::MockClientBuilder;
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTemplate};
+use matrix_sdk::{Client, SqliteEventCacheStore};
+use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use tokio::sync::mpsc;
@@ -44,6 +52,50 @@ fn ken() -> &'static UserId {
     user_id!("@ken:hs.test")
 }
 
+/// A message index in a directory of its own, which goes with it.
+struct Indexed {
+    index: MessageIndex,
+    dir: PathBuf,
+}
+
+impl Drop for Indexed {
+    fn drop(&mut self) {
+        let _gone = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Indexed {
+    async fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("kyubi-index-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a directory");
+        Self {
+            index: MessageIndex::open(&dir).await,
+            dir,
+        }
+    }
+
+    /// The client `builder` makes, with its event cache's store followed by
+    /// the index, as `build_client` has it.
+    async fn client(&self, builder: MockClientBuilder) -> Client {
+        let events = SqliteEventCacheStore::open(self.dir.join("events"), None);
+        let events = self.index.watch(events.await.expect("a store"));
+        let locks = CrossProcessLockConfig::multi_process("main");
+        builder
+            .on_builder(|builder| {
+                builder.store_config(StoreConfig::new(locks).event_cache_store(events))
+            })
+            .build()
+            .await
+    }
+
+    /// Such a client, with the index attended, as an actor has it.
+    async fn attended(&self, builder: MockClientBuilder) -> Client {
+        let client = self.client(builder).await;
+        self.index.attend(client.clone());
+        client
+    }
+}
+
 /// The account's searches, and what they send.
 struct Rig {
     searches: Searches,
@@ -51,10 +103,16 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(client: &Client, keys: &Keys) -> Self {
+    fn new(client: &Client, keys: &Keys, indexed: &Indexed) -> Self {
         let (events, received) = mpsc::unbounded_channel();
         Self {
-            searches: Searches::new(client.clone(), keys.clone(), events, Busy::default()),
+            searches: Searches::new(
+                client.clone(),
+                keys.clone(),
+                events,
+                Busy::default(),
+                indexed.index.clone(),
+            ),
             received,
         }
     }
@@ -77,7 +135,8 @@ impl Rig {
 
     /// The whole results of `text` in open search 1.
     async fn found(&mut self, asked: u64, text: &str) -> SearchResults {
-        self.searches.query(1, asked, text.to_owned());
+        self.searches
+            .query(1, asked, text.to_owned(), Bounds::default());
         self.next(|r| r.asked == asked && !r.running).await
     }
 }
@@ -89,7 +148,8 @@ fn texts(results: &SearchResults) -> Vec<&str> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_room_is_searched_as_its_latest_edits_say() {
     let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
     let room_id = room_id!("!tea:hs.test");
     let f = EventFactory::new().room(room_id).sender(hana());
     let edited = |text: &str| RoomMessageEventContentWithoutRelation::text_plain(text);
@@ -151,7 +211,7 @@ async fn a_room_is_searched_as_its_latest_edits_say() {
         )
         .await;
     let keys = Keys::default();
-    let mut rig = Rig::new(&client, &keys);
+    let mut rig = Rig::new(&client, &keys, &indexed);
     rig.searches.open(1, SearchScope::Room(keys.room(room_id)));
     // The cache takes the sync's events in a task of its own.
     let opened = loop {
@@ -205,7 +265,8 @@ async fn a_room_is_searched_as_its_latest_edits_say() {
 #[tokio::test(flavor = "multi_thread")]
 async fn every_joined_room_of_the_account_is_searched() {
     let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
     let keys = Keys::default();
     for (room_id, id, at) in [
         (room_id!("!one:hs.test"), event_id!("$one:hs.test"), 1_000),
@@ -220,7 +281,7 @@ async fn every_joined_room_of_the_account_is_searched() {
             )
             .await;
     }
-    let mut rig = Rig::new(&client, &keys);
+    let mut rig = Rig::new(&client, &keys, &indexed);
     rig.searches.open(1, SearchScope::Account);
     let mut asked = 0;
     let found = loop {
@@ -242,10 +303,84 @@ async fn every_joined_room_of_the_account_is_searched() {
     assert_eq!(found.older, Older::Never);
 }
 
+/// Words on where and when to look narrow the rooms and the account that are
+/// looked through, and find messages without a word of their text. Another
+/// account that has the same message says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_stays_where_the_query_says() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
+    let keys = Keys::default();
+    for (room_id, name, id, at) in [
+        (
+            room_id!("!one:hs.test"),
+            "Tea Garden",
+            event_id!("$one:hs.test"),
+            1_000,
+        ),
+        (
+            room_id!("!two:hs.test"),
+            "Trains",
+            event_id!("$two:hs.test"),
+            2_000,
+        ),
+    ] {
+        let f = EventFactory::new().room(room_id).sender(hana());
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_id)
+                    .add_state_event(f.room_name(name))
+                    .add_timeline_event(f.text_msg("More tea").server_ts(at).event_id(id)),
+            )
+            .await;
+        // The room list has it computed for each room it shows.
+        let room = client.get_room(room_id).expect("joined");
+        room.display_name().await.expect("a name");
+    }
+    let mut rig = Rig::new(&client, &keys, &indexed);
+    rig.searches.open(1, SearchScope::Account);
+    let mut asked = 0;
+    while rig.found(asked, "tea").await.looked != 2 {
+        asked += 1;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut seen = async |text: &str, from: Option<u64>, until: Option<u64>| {
+        asked += 1;
+        let bounds = Bounds {
+            names: vec!["Work".to_owned()],
+            stretch: Some(Stretch { from, until }),
+        };
+        rig.searches.query(1, asked, text.to_owned(), bounds);
+        let found = rig.next(|r| r.asked == asked && !r.running).await;
+        let times: Vec<u64> = found.hits.iter().map(|hit| hit.time).collect();
+        (times, found.looked)
+    };
+    for (query, from, until, times, looked) in [
+        ("tea in:gard", None, None, &[1_000_u64][..], 1),
+        ("in:teagarden", None, None, &[1_000], 1),
+        ("in:tea in:trains", None, None, &[], 0),
+        // Half typed, it narrows nothing.
+        ("tea in:", None, None, &[2_000, 1_000], 2),
+        ("in:", None, None, &[], 0),
+        ("tea account:work", None, None, &[2_000, 1_000], 2),
+        ("tea account:home", None, None, &[], 0),
+        ("after:1969", Some(1_001), None, &[2_000], 1),
+        ("tea before:2025", None, Some(2_000), &[1_000], 1),
+        ("water before:2025", None, Some(2_000), &[], 1),
+        ("before:soon", None, None, &[], 0),
+    ] {
+        let found = seen(query, from, until).await;
+        assert_eq!(found, (times.to_vec(), looked), "{query}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn older_messages_are_loaded_when_asked_and_searched() {
     let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
     let room_id = room_id!("!old:hs.test");
     let f = EventFactory::new().room(room_id).sender(hana());
     server
@@ -273,7 +408,7 @@ async fn older_messages_are_loaded_when_asked_and_searched() {
         )
         .await;
     let keys = Keys::default();
-    let mut rig = Rig::new(&client, &keys);
+    let mut rig = Rig::new(&client, &keys, &indexed);
     rig.searches.open(1, SearchScope::Room(keys.room(room_id)));
     let mut asked = 0;
     while {
@@ -308,7 +443,8 @@ async fn pages(server: &MatrixMockServer) -> usize {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_for_older_messages_is_bounded() {
     let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
     let own = client.user_id().expect("signed in").to_owned();
     let room_id = room_id!("!notes:hs.test");
     let f = EventFactory::new().room(room_id).sender(&own);
@@ -334,7 +470,7 @@ async fn a_request_for_older_messages_is_bounded() {
         )
         .await;
     let keys = Keys::default();
-    let mut rig = Rig::new(&client, &keys);
+    let mut rig = Rig::new(&client, &keys, &indexed);
     rig.searches.open(1, SearchScope::Room(keys.room(room_id)));
     let mut asked = 0;
     while {
@@ -355,7 +491,8 @@ async fn a_request_for_older_messages_is_bounded() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_page_that_fails_ends_the_request() {
     let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
     let room_id = room_id!("!refused:hs.test");
     let f = EventFactory::new().room(room_id).sender(hana());
     server
@@ -368,7 +505,7 @@ async fn a_page_that_fails_ends_the_request() {
         )
         .await;
     let keys = Keys::default();
-    let mut rig = Rig::new(&client, &keys);
+    let mut rig = Rig::new(&client, &keys, &indexed);
     rig.searches.open(1, SearchScope::Room(keys.room(room_id)));
     let mut asked = 0;
     while {
@@ -389,7 +526,8 @@ async fn a_page_that_fails_ends_the_request() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_deleted_meanwhile_goes_from_an_open_search() {
     let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
     let room_id = room_id!("!gone:hs.test");
     let f = EventFactory::new().room(room_id).sender(hana());
     server
@@ -400,9 +538,10 @@ async fn a_message_deleted_meanwhile_goes_from_an_open_search() {
         )
         .await;
     let keys = Keys::default();
-    let mut rig = Rig::new(&client, &keys);
+    let mut rig = Rig::new(&client, &keys, &indexed);
     rig.searches.open(1, SearchScope::Room(keys.room(room_id)));
-    rig.searches.query(1, 1, "tea".to_owned());
+    rig.searches
+        .query(1, 1, "tea".to_owned(), Bounds::default());
     rig.next(|r| r.asked == 1 && r.found == 1).await;
     server
         .sync_room(
@@ -417,11 +556,86 @@ async fn a_message_deleted_meanwhile_goes_from_an_open_search() {
     assert_eq!(after.hits.len(), 0);
 }
 
+/// The event cache forgets every message when the account ignores somebody,
+/// and so cannot tell what is deleted after that. The index can. It also
+/// keeps what the person ignored had said, and searches none of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_deleted_after_somebody_was_ignored_is_gone() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
+    let room_id = room_id!("!emptied:hs.test");
+    let f = EventFactory::new().room(room_id).sender(hana());
+    let (first, second) = (event_id!("$1:hs.test"), event_id!("$2:hs.test"));
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(f.text_msg("Secret tea").event_id(first))
+                .add_timeline_event(f.text_msg("Tea with milk").event_id(second))
+                .add_timeline_event(
+                    f.text_msg("Tea with salt")
+                        .sender(ken())
+                        .event_id(event_id!("$3:hs.test")),
+                ),
+        )
+        .await;
+    let keys = Keys::default();
+    let mut rig = Rig::new(&client, &keys, &indexed);
+    rig.searches.open(1, SearchScope::Room(keys.room(room_id)));
+    rig.searches
+        .query(1, 1, "tea".to_owned(), Bounds::default());
+    let before = rig.next(|r| r.asked == 1 && r.found == 3).await;
+    assert_eq!(before.looked, 3);
+
+    server
+        .mock_sync()
+        .ok_and_run(&client, |sync| {
+            sync.add_global_account_data(f.ignored_user_list([ken().to_owned()]));
+        })
+        .await;
+    let (cache, _tasks) = client
+        .event_cache()
+        .expect("followed")
+        .room(room_id)
+        .await
+        .expect("followed");
+    while cache.find_event(first).await.expect("asked").is_some() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    rig.searches
+        .query(1, 2, "tea".to_owned(), Bounds::default());
+    let ignored = rig.next(|r| r.asked == 2).await;
+    assert_eq!((ignored.found, ignored.looked), (2, 2));
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(f.redaction(first).event_id(event_id!("$4:hs.test"))),
+        )
+        .await;
+    let after = rig.next(|r| r.asked == 2 && r.found == 1).await;
+    assert_eq!(texts(&after), ["Tea with milk"]);
+
+    server
+        .mock_sync()
+        .ok_and_run(&client, |sync| {
+            sync.add_global_account_data(f.ignored_user_list([]));
+        })
+        .await;
+    rig.searches
+        .query(1, 3, "salt".to_owned(), Bounds::default());
+    let heard = rig.next(|r| r.asked == 3).await;
+    assert_eq!(texts(&heard), ["Tea with salt"]);
+}
+
 /// Closing a search ends it, and one opened under its number starts over.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_closed_search_sends_nothing_more() {
     let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.attended(server.client_builder()).await;
     let room_id = room_id!("!closed:hs.test");
     let f = EventFactory::new().room(room_id).sender(hana());
     server
@@ -432,12 +646,13 @@ async fn a_closed_search_sends_nothing_more() {
         )
         .await;
     let keys = Keys::default();
-    let mut rig = Rig::new(&client, &keys);
+    let mut rig = Rig::new(&client, &keys, &indexed);
     let scope = SearchScope::Room(keys.room(room_id));
     rig.searches.open(1, scope);
     rig.found(7, "tea").await;
     rig.searches.close(1);
-    rig.searches.query(1, 8, "tea".to_owned());
+    rig.searches
+        .query(1, 8, "tea".to_owned(), Bounds::default());
     rig.searches.open(1, scope);
     let first = rig.next(|r| r.asked != 7).await;
     assert_eq!(first.asked, 0, "the old search answered nothing more");
@@ -460,7 +675,15 @@ async fn a_closed_search_sends_nothing_more() {
 async fn an_encrypted_room_is_searched_once_its_key_is_here() {
     let server = MatrixMockServer::new().await;
     server.mock_crypto_endpoints_preset().await;
-    let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
+    let indexed = Indexed::new().await;
+    let (alice, bob) = (user_id!("@alice:hs.test"), user_id!("@bob:hs.test"));
+    let alice = server
+        .client_builder_for_crypto_end_to_end(alice, device_id!("ALICE"))
+        .build()
+        .await;
+    let bob = server.client_builder_for_crypto_end_to_end(bob, device_id!("BOB"));
+    let bob = indexed.attended(bob).await;
+    server.exchange_e2ee_identities(&alice, &bob).await;
     let room_id = room_id!("!sealed:hs.test");
     let alice_id = alice.user_id().expect("signed in").to_owned();
     let bob_id = bob.user_id().expect("signed in").to_owned();
@@ -523,9 +746,10 @@ async fn an_encrypted_room_is_searched_once_its_key_is_here() {
         )
         .await;
     let keys = Keys::default();
-    let mut rig = Rig::new(&bob, &keys);
+    let mut rig = Rig::new(&bob, &keys, &indexed);
     rig.searches.open(1, SearchScope::Room(keys.room(room_id)));
-    rig.searches.query(1, 1, "tea".to_owned());
+    rig.searches
+        .query(1, 1, "tea".to_owned(), Bounds::default());
     let before = rig.next(|r| r.asked == 1 && r.unreadable == 1).await;
     assert_eq!((before.found, before.looked), (0, 0));
 
@@ -538,6 +762,64 @@ async fn an_encrypted_room_is_searched_once_its_key_is_here() {
     let after = rig.next(|r| r.asked == 1 && r.found == 1).await;
     assert_eq!(texts(&after), ["Sealed tea"]);
     assert_eq!(after.unreadable, 0);
+}
+
+/// What the event cache stored before anybody attended the index is read
+/// once it is, for a search of the room and for one of every room.
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_stored_before_the_index_ran_are_found() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.client(server.client_builder()).await;
+    let rooms = [
+        (room_id!("!one:hs.test"), event_id!("$one:hs.test")),
+        (room_id!("!two:hs.test"), event_id!("$two:hs.test")),
+    ];
+    for (room_id, id) in rooms {
+        let f = EventFactory::new().room(room_id).sender(hana());
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_id)
+                    .add_timeline_event(f.text_msg("Old tea").server_ts(1_000).event_id(id)),
+            )
+            .await;
+        while room.load_or_fetch_event(id, None).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    let keys = Keys::default();
+    let mut rig = Rig::new(&client, &keys, &indexed);
+    rig.searches
+        .open(1, SearchScope::Room(keys.room(room_id!("!one:hs.test"))));
+    rig.searches
+        .query(1, 1, "tea".to_owned(), Bounds::default());
+    indexed.index.attend(client.clone());
+    let found = rig.next(|r| r.asked == 1).await;
+    assert_eq!((found.found, found.failed), (1, false));
+    rig.searches.open(2, SearchScope::Account);
+    rig.searches
+        .query(2, 2, "tea".to_owned(), Bounds::default());
+    let found = rig.next(|r| r.asked == 2 && !r.running).await;
+    assert_eq!((found.found, found.failed), (2, false));
+    indexed.index.stop().await;
+}
+
+/// Without an index a search says that it could not look.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_without_an_index_says_so() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let indexed = Indexed {
+        index: MessageIndex::none(),
+        dir: std::env::temp_dir().join(format!("kyubi-index-{}", uuid::Uuid::new_v4())),
+    };
+    indexed.index.attend(client.clone());
+    let keys = Keys::default();
+    let mut rig = Rig::new(&client, &keys, &indexed);
+    rig.searches.open(1, SearchScope::Account);
+    assert!(rig.found(1, "tea").await.failed);
+    indexed.index.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

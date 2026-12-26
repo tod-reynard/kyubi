@@ -781,26 +781,32 @@ impl Workspace {
                     .tooltip(self.key_tip_for(Words::say(role.exact), Some(p), |_| Vec::new()))
                     .child(role.short)
             }))
-            .children(
-                several.then(|| self.shared_badges(&id, (view, p), shared, as_account, &open)),
-            )
+            .children(several.then(|| {
+                let mark = format!("{view}-{p}-room-{number}");
+                self.account_badges((p, mark), &id, &shared.accounts(), as_account, |account| {
+                    open(Some(account))
+                })
+            }))
             .into_any_element()
     }
 
-    /// The badges of the accounts in a shared room, each of which opens it as
-    /// that account. The one a press on the room takes is outlined.
-    fn shared_badges(
+    /// The badges of `accounts`, each of which has or knows what a row of
+    /// panel `p` is about and opens it as that account, by the action `open`
+    /// gives for its position. The one a press on the row takes, `as_account`,
+    /// is outlined. `id` is the row's accessibility ID, and `mark` begins the
+    /// badges' element IDs.
+    pub(super) fn account_badges(
         &self,
+        (p, mark): (u64, String),
         id: &str,
-        (view, p): (&str, u64),
-        shared: &Shared,
+        accounts: &[usize],
         as_account: usize,
-        open: &impl Fn(Option<usize>) -> Box<dyn Action>,
+        open: impl Fn(usize) -> Box<dyn Action>,
     ) -> gpui::Div {
         let t = &self.tokens;
-        let more = shared.ways.len().saturating_sub(BADGES);
+        let more = accounts.len().saturating_sub(BADGES);
         // The account it opens as is never among those only counted.
-        let mut drawn: Vec<usize> = shared.accounts().into_iter().take(BADGES).collect();
+        let mut drawn: Vec<usize> = accounts.iter().copied().take(BADGES).collect();
         if !drawn.contains(&as_account)
             && let Some(last) = drawn.last_mut()
         {
@@ -816,8 +822,8 @@ impl Workspace {
                 let model = self.accounts.get(account)?;
                 let words = Text::new(|reader| format!("Open as {}", model.name(reader)));
                 let ids: Vec<&str> = model.drawn_id().into_iter().collect();
-                let mark = format!("{view}-{p}-room-{}-as-{}", shared.number, account + 1);
-                let action = open(Some(account + 1));
+                let mark = format!("{mark}-as-{}", account + 1);
+                let action = open(account + 1);
                 let press = crate::a11y::click_handler(Some(p), action.boxed_clone());
                 Some(
                     div()
@@ -848,7 +854,9 @@ impl Workspace {
                             gpui::transparent_black()
                         })
                         .hover(|d| d.border_color(t.text_muted))
-                        .child(self.account_avatar(account, BADGE, Element::TabAccountAvatar)),
+                        // One that is not here yet is not asked for: the row
+                        // may stand for what the user looked for (D892).
+                        .child(self.held_account_avatar(account, BADGE, Element::TabAccountAvatar)),
                 )
             }))
             .children((more > 0).then(|| {
