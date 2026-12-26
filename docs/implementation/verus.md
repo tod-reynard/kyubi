@@ -75,19 +75,19 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`room_preview`, `account_edit`, `reactions`, `taskbar`, plus `trusted`.
-The names for components 8 to 18 are **proposed**. A new decision gets
-its own module, or a fold into an existing one as verification.md
-proposes, never a helper in the shell crate that needed it. Kept sends
-(component 99) are `send_queue`'s. Message edits and forwarding
-(component 93) are `message_edit`'s, completion (component 108) is
-`completion`'s, and a broadcast's message in its room's send queue
-(component 91) is `broadcast_queue`'s. What a file gives away (component
-125) is `exposure`'s. Sealed settings (component 129) are
-`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
-`badges` module. The message a reply answers (component 139) is
-`replied`'s. Vim keys (component 123) are `vim`'s. Long messages
-(component 135) are `long_message`'s. Beyond the two crates,
+`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s, completion (component 108) is `completion`'s, and a
+broadcast's message in its room's send queue (component 91) is
+`broadcast_queue`'s. What a file gives away (component 125) is
+`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
+Key badges (component 154) are in `keys`, in its `badges` module. The
+message a reply answers (component 139) is `replied`'s. Vim keys
+(component 123) are `vim`'s. Long messages (component 135) are
+`long_message`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -107,6 +107,10 @@ depends on (`kyubi-core`, or `kyubi-socks` in `tor/`) under
 rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
+
+Previews of rooms not joined (component 143) are `room_preview`'s: their
+properties are `RV-`, and `PreviewPermit` (one request of a preview) is
+one more of the capability tokens below.
 
 Text files (component 124) are `text_file`'s.
 
@@ -244,11 +248,10 @@ From
   `CL-` (the command language), `RR-` (reading a room), `SW-` (feature
   switches), `NL-` (notification levels), `DB-` (encrypted databases),
   `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
-  (image packs), `PA-` (the palette's order), `RV-` (previews of rooms
-  not joined), `AE-` (editing an account), `RX-` (reactions of one
-  meaning; `RG-` is the registry's), `TB-` (the taskbar's icon). The
-  ranges are in the [summary table](../verification.md#summary). `LM-`
-  is long messages.
+  (image packs), `PA-` (the palette's order), `AE-` (editing an
+  account), `RX-` (reactions of one meaning; `RG-` is the registry's),
+  `TB-` (the taskbar's icon). The ranges are in the
+  [summary table](../verification.md#summary). `LM-` is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -324,8 +327,7 @@ account's actor turns it into the `OwnReceipt` its calls take),
 `TypingStop` (the end of a typing notice), `RequestPermit` (a step of a
 verification request), `GateOpening` (the opening of a Tor account's
 connect gate), `EgressPermit` (a route off the machine),
-`AttachmentPermit` (an upload), `PreviewPermit` (one request of a
-preview of a room not joined), `FilePermit` (one use of a received
+`AttachmentPermit` (an upload), `FilePermit` (one use of a received
 file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 `HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
 edit of a space's children), `LeavePermit` (leaving one room, one way),
@@ -1779,15 +1781,17 @@ that every other statement named. What that means in kyubi:
   (editing an account: AE-1 to AE-3, with which policy an account starts
   again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
   when a request that cannot be undone is sent and what is said of its
-  end) and 130 (encrypted databases: DB-1 to DB-6), 143 (previews of
-  rooms not joined: RV-1 to RV-5, what a preview asks the homeserver)
-  and 136 (the lock: LK-1) and 137 (log files: LE-1 to LE-6). A new
-  component that decides what leaves the machine, what is shown in
-  clear, or what is kept secret joins the list.
+  end) and 130 (encrypted databases: DB-1 to DB-6) and 136 (the lock:
+  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
+
+Component 143 (previews of rooms not joined) is on it too: RV-1 to RV-5,
+what a preview asks the homeserver.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.

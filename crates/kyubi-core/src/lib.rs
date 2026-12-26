@@ -133,18 +133,19 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For the preview of a room the account has not joined:
-//! which request may go out, which of the events that came are drawn and with
-//! which text, and what the panel says ([`room_preview`]). For what lies on the
-//! disk: what locks kyubi, and how long until a time without input does
-//! ([`lock`]); and what a log file is by its first bytes, which of its frames
-//! is read next, and what a run does with its own ([`log_file`]). For the
-//! reactions to a message: which keys are shown as one, who is counted for it,
-//! and what a press on one does ([`reactions`]).
+//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
+//! long until a time without input does ([`lock`]); and what a log file is by
+//! its first bytes, which of its frames is read next, and what a run does with
+//! its own ([`log_file`]). For the reactions to a message: which keys are shown
+//! as one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
 //! the file, while they are edited as text ([`sealed_settings`]).
+//!
+//! For the preview of a room the account has not joined: which request may go
+//! out, which of the events that came are drawn and with which text, and what
+//! the panel says ([`room_preview`]).
 //!
 //! For what a file gives away: which files are looked at for metadata, which
 //! are downloaded for that, which of the values found reach the window, and
