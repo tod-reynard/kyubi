@@ -1339,12 +1339,13 @@ What M6 built is under Done. What is left of the rules in
       0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
       where the client holds no create event.
 
-- [ ] The tests of deleting many messages (DL-1 to DL-10, component 176)
-      and of how a sum is spelled (SU-1 to SU-7, component 164), by
-      neither Verus role and by somebody who has not read their
-      specification functions (D77), each with a mutation pass over the
-      component. Done when both pass, and a mutant of each property
-      fails one of them.
+- [ ] The independent mutation pass (D84) of deleting many messages
+      (DL-1 to DL-10, component 176) and of the account's own name and
+      picture in one room (OM-1 to OM-6, component 182): wrong readings
+      of each property, in the specification function and the body
+      together, that a second statement must refuse. Done when each is
+      refused by Verus, or the statement that lets it through is made
+      stronger. Their property tests are built (2026-12-26).
 
 - [ ] A message that is deleted one at a time leaves the text of its
       edits on the homeserver: each edit is an event of its own, and
@@ -1354,17 +1355,6 @@ What M6 built is under Done. What is left of the rules in
       the edits named in its question. Done when a deleted message that
       was edited leaves no event with its text, tested against the mock
       homeserver.
-
-- [ ] The test of the account's own name and picture in one room (OM-1
-      to OM-6, component 182;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::own_member`'s specification functions (D77), written
-      from [D469](docs/architecture.md#decision-records) and the prose
-      of the properties, in `kyubi-matrix`. What it covers is in the
-      row. Done when it passes, and fails on a `step` that also writes
-      for an invited account and on a `carries` that carries
-      `join_authorised_via_users_server`.
 
 - [ ] The tests of joining and leaving a room, and of an invitation to a
       space (JL-1 to JL-5, JL-7, RL-24;
@@ -6289,6 +6279,17 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The tests of deleting many messages (DL-1 to DL-10, component 176)
+      and of the account's own name and picture in one room (OM-1 to
+      OM-6, component 182), by neither Verus role (D77), done
+      2026-12-26: `tests/sweep_properties.rs` and
+      `tests/own_member_properties.rs` in `kyubi-matrix`, written from
+      [D466 to D469](docs/architecture.md#decision-records) and the
+      prose of the properties. 37 wrong bodies, one after another in a
+      copy of `kyubi-core`, each failed a test, a `step` that writes for
+      an invited account and a `carries` that carries
+      `join_authorised_via_users_server` among them.
 
 - [x] Prove background tasks and a broadcast that is held (2026-12-23,
       [verification.md §138](docs/verification.md#138-background-tasks),

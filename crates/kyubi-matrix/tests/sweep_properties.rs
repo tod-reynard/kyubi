@@ -94,6 +94,7 @@ fn a_range_is_what_its_flags_say() {
         Some("18446744073709551615"),
         Some("18446744073709551616"),
         Some("0"),
+        Some("1x"),
         Some("-1"),
         Some("+1"),
         Some("\u{0661}"),
