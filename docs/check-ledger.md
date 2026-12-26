@@ -7696,6 +7696,18 @@ Backfilled on 2026-12-19 (issue 2).
   headers.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the path of a theme's picture on Windows, slip
+
+- **Check**: `theme_picture::a_theme_names_only_its_own_pictures`, on
+  Windows through on-ci.yml before the landing.
+- **Change under test**: the pictures that a theme brings (D1004).
+- **What failed**: the test compared paths as text, and its own had `/`
+  where the program's had `\`.
+- **Cause**: the test joined several parts of a path as one string.
+- **Bug**: none in the program.
+- **Follow-up**: the test takes its paths apart and joins them again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, a fuzz target behind the decoding process's font answer, slip
 
 - **Check**: `cargo check --bins` in `fuzz/`, as `check.yml` runs it

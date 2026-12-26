@@ -30,7 +30,7 @@ impl Dir {
     }
 
     fn put(&self, file: &str, bytes: &[u8]) -> PathBuf {
-        let path = self.0.join(file);
+        let path = self.0.join(file).components().collect::<PathBuf>();
         std::fs::create_dir_all(path.parent().expect("a directory")).expect("created");
         std::fs::write(&path, bytes).expect("written");
         path
