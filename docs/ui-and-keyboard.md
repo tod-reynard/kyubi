@@ -2082,7 +2082,9 @@ them, and opens the dashboard with those listed.
   so.
 - **Check** asks the account's own homeserver for its devices, its
   profile and the addresses bound to it (D591). Nothing else in the view
-  sends anything, but for the button that removes the time zone.
+  sends anything, but for the buttons that remove the time zone,
+  download older photos and show a device, and the one that goes to a
+  picture's message where kyubi has to load what stands around it.
 - **Where the address is from** (D980 to D982) comes from a table that
   is part of kyubi, so nobody is asked. After a check the line has a
   word for the network: *Home network*, *VPN network*,
@@ -2095,6 +2097,20 @@ them, and opens the dashboard with those listed.
   "Not my home network" takes the mark off. An account seen from a
   marked network is a High finding. So is one seen from no known VPN
   while `privacy.expect_vpn` is on for it.
+- **Older photos** (D584). Under an account's line stands how many of
+  the user's own pictures nobody has looked at because they are not on
+  this computer, with *Download and check* (`media::CheckOlderPhotos`).
+  It says that the homeserver sees each download. While a check runs,
+  the line says how many are left and has *Stop*
+  (`media::StopCheckingPhotos`). The view counts them from what is
+  stored, whenever it gets the focus, and downloads nothing. An account
+  with none to download has no such line, nor has one that is not
+  connected, and nothing says that its other pictures are clean. Where a
+  room could not be read, the line says that there may be more.
+- **The user's own pictures** that give something away (D581) are one
+  finding, whose *Show the newest* opens the newest of them where it was
+  posted; where some say a place, the newest that does. A picture whose
+  message was deleted is no longer counted.
 - **The findings** stand in four sections: between your accounts,
   devices, profile and chats, and settings less safe than kyubi's
   defaults. Each has its severity as a word and as a coloured bar, what
@@ -2103,8 +2119,11 @@ them, and opens the dashboard with those listed.
 - **The buttons**: a setting's default is put back, the rooms that set
   their own are reset, the settings editor opens at the setting, the
   time zone goes off the profile, direct chats are shown in the
-  navigator, and devices and connections lead to the account manager.
-  What kyubi cannot change, such as rooms in common, has no button.
+  navigator. *Show the device* opens the account's devices with that one
+  selected, which asks its homeserver for them; none is selected where
+  the homeserver no longer lists it. *Change the connection* opens the
+  form that changes how the account connects. What kyubi cannot change,
+  such as rooms in common, has no button.
 - **Dismiss** takes a finding out of the list and the status bar's count
   until it gets worse (D593). The line at the foot shows the dismissed
   ones again, each with "Bring back".
@@ -3051,6 +3070,7 @@ account as an argument too, for the palette and `kyubi-ctl`.
 | `c` / `shift-c` | ask the selected account's homeserver, or every account's in turn (`privacy::Check`, `CheckAll`, D591) |
 | `v` / `shift-v` | show or hide the selected account's addresses, or every account's (`privacy::ToggleAddress {account}`, `ToggleAddresses`) |
 | `h` | mark the network that the selected account was seen from as the home network, or take the mark off (`privacy::MarkHomeNetwork {account}`, D982) |
+| `p` / `shift-p` | download and check the selected account's older photos, or stop every such check of the window (`media::CheckOlderPhotos`, `media::StopCheckingPhotos`, D584); refused on a finding about several accounts |
 | `d` | show or hide the dismissed findings (`privacy::ToggleDismissed`) |
 | `]` / `[` | the next or previous severity (`privacy::NextFilter`, `PrevFilter`; `privacy::SetFilter {severity}`, `privacy::ShowAccount {account}`) |
 
@@ -5363,10 +5383,9 @@ only the key pool could decrypt.
   further download. The status line says when a check has ended, how
   many files give something away, and how many pictures were not
   downloaded and so not checked; it never says that the rest are clean.
-  The privacy dashboard ([D590](architecture.md#decision-records), not
-  built yet) is to have both as buttons, with how many pictures a check
-  would download and how many are left. A download that failed is tried
-  again by the next check alone.
+  [The privacy dashboard](#the-privacy-dashboard) has both as buttons,
+  with how many pictures a check would download and how many are left. A
+  download that failed is tried again by the next check alone.
 - **Telling the sender.** *Tell the sender* (`media::TellSender`, `g w`)
   is there while the details of somebody else's file are open. It opens
   the direct chat and puts a draft behind what stood there: when the

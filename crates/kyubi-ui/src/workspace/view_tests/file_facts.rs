@@ -90,7 +90,7 @@ impl AccountHandle for Holding {
 
 /// A message of somebody else, or of the account's own, with a picture whose
 /// keys are its row's.
-fn photo(key: u64, own: bool) -> TimelineRow {
+pub(super) fn photo(key: u64, own: bool) -> TimelineRow {
     let mut row = html_row(key, "fox.jpg", "");
     row.own = own;
     row.sender = Some(UserKey(if own { 1 } else { 9 }));
@@ -117,7 +117,7 @@ fn photo(key: u64, own: bool) -> TimelineRow {
 }
 
 /// What the actor answers of a file that holds `kinds`.
-fn holds(own: bool, kinds: &[TraceKind]) -> FileFacts {
+pub(super) fn holds(own: bool, kinds: &[TraceKind]) -> FileFacts {
     FileFacts {
         own,
         found: kinds

@@ -61,11 +61,11 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 173: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B780, B801, B820, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1116 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 178: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B780, B801, B820, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1116 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 52: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 20: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 7: B1, B91, B251, B457, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 20: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612, B901, B903, B1023 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 21: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612, B901, B903, B1023, B1026 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 14: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012, B1080 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
@@ -10871,6 +10871,109 @@ found is answered under I or V, which would have come before it.
   steps.
 - **Fixed by**: this entry's commit: the store's part is taken when the
   answer comes, and only the address waits.
+
+### B1024. 2026-12-26, a check of older photos seems to go on after its account stopped
+
+- **Found by**: the shell-reviewer, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/file_facts.rs`, unverified shell.
+- **What goes wrong**: an account that is paused, locked or connected
+  another way ends its check without a word. The dashboard went on
+  saying how many photos were left, *Stop* changed nothing, and a new
+  check was refused as one that ran already.
+- **Since**: this entry's change; it was never on `master`.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)): a check that the window says runs
+  has an actor that runs it.
+- **Regression test**: `a_check_of_photos_ends_with_its_account`, and
+  `open_tabs_go_on_with_the_new_actor`.
+- **Fixed by**: this entry's commit: what is known of the check goes
+  when the account's actor ends.
+
+### B1025. 2026-12-26, a deleted picture stays a finding
+
+- **Found by**: the shell-reviewer, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace.rs` and `workspace/file_facts.rs`,
+  unverified shell.
+- **What goes wrong**: the findings were not made again when the message
+  of a picture was deleted. The user did what the dashboard asked for,
+  and it still said "1 picture of yours says where you were".
+- **Since**: this entry's change made it a button's doing; the count
+  itself was as old since D590.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)): the findings listed are those of
+  a list made again from the same state.
+- **Regression test**: `a_deleted_picture_is_no_finding`.
+- **Fixed by**: this entry's commit: a file whose message a batch of the
+  timeline deletes is forgotten, and the list made again.
+
+### B1026. 2026-12-26, a count that comes late ends a check that has not begun
+
+- **Found by**: the shell-reviewer, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/file_facts.rs`,
+  `older_photos_counted`, unverified shell.
+- **What goes wrong**: the account counts beside its queue of commands.
+  A count that ended between the press on *Download and check* and the
+  start of the check read as the check's end. *Stop* then sent nothing,
+  and the photos were downloaded.
+- **Since**: this entry's change; it was never on `master`.
+- **Would have caught it first**: every order of the count's answer, the
+  press and the check's first word ([C](#checks-the-entries-call-for)):
+  after *Stop* nothing is downloaded.
+- **Regression test**: `a_late_count_does_not_end_a_check`.
+- **Fixed by**: this entry's commit: only the account's own word that
+  the check runs is followed by one that it ended.
+
+### B1027. 2026-12-26, the dashboard promises fewer downloads than a press makes
+
+- **Found by**: the shell-reviewer, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/privacy.rs`, unverified shell.
+- **What goes wrong**: the older photos were counted when an action
+  opened the dashboard, and not when it was opened from a new tab, come
+  back to after more of a room was loaded, or after
+  `privacy.media.check_own` changed. The line could say 3 where the
+  press downloaded 200.
+- **Since**: this entry's change; it was never on `master`.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)): the number on the line is the one
+  that a count made now gives.
+- **Regression test**: `older_photos_are_counted_when_it_is_looked_at`.
+- **Fixed by**: this entry's commit: they are counted whenever the
+  dashboard gets the focus, and when a setting changes.
+
+### B1028. 2026-12-26, "Show the newest" opens another picture than the one warned of
+
+- **Found by**: the shell-reviewer, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/file_facts.rs`, `newest_exposed`,
+  unverified shell.
+- **What goes wrong**: under "1 picture of yours says where you were"
+  the button opened the newest picture with any metadata, such as the
+  camera's name, which the user might then have deleted instead.
+- **Since**: this entry's change; it was never on `master`. A test built
+  the case and looked only whether the button was there.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)): what a finding's button opens is
+  one of those that it counts.
+- **Regression test**: `pictures_that_say_a_place_are_a_finding`.
+- **Fixed by**: this entry's commit: where some say a place, the newest
+  of those is opened.
+
+### B1029. 2026-12-26, "Show the device" selects a device that was not meant
+
+- **Found by**: the shell-reviewer, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/devices_sheet.rs`, unverified
+  shell.
+- **What goes wrong**: where the homeserver no longer listed the device,
+  the first one was selected, beside "Sign out", and nothing was said.
+  Where an open question kept the page of another account, the wish went
+  to that account's list and moved its selection.
+- **Since**: this entry's change; it was never on `master`.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)): a button about a device selects
+  that device or none.
+- **Regression test**: `a_device_leads_to_its_account`, of the first
+  half.
+- **Fixed by**: this entry's commit: none is selected and the window
+  says so, and a page that did not open is given no wish.
 
 ### B1030. 2026-12-25, the member list of a very large room freezes the window
 

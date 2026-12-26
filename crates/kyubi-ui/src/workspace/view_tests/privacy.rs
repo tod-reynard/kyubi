@@ -11,11 +11,21 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use eyeball_im::VectorDiff;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use kyubi_core::account_edit::SignOutWarnings;
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::exposure::TraceKind;
 use kyubi_core::privacy_audit::{DeviceName, Elsewhere};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
+use kyubi_matrix::account::devices::{
+    DeviceKey, DeviceList, DevicesCommand, ListedDevice, NoAnswer,
+};
+use kyubi_matrix::account::downloads::FileKey;
 use kyubi_matrix::account::exposure::{Bound, Checked, ExposureCommand, OwnDevice};
+use kyubi_matrix::account::file_facts::{
+    FileAnswer, FileFacts, Found, OlderPhotos, OlderPhotosAsk,
+};
 use kyubi_matrix::account::linked::{LinkFacts, Links};
 use kyubi_matrix::account::room_settings::OwnPlace;
 use kyubi_matrix::account::rows::{Membership, RoomKey};
@@ -25,6 +35,8 @@ use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::store::AccountInfo;
 use tokio::sync::oneshot;
 
+use super::super::account_manager::ManagerSnap;
+use super::super::file_facts::actions::CheckOlderPhotos;
 use super::super::privacy::actions::{
     Check, CheckAll, Dismiss, Fix, MarkHomeNetwork, OpenDashboard, Select, SetFilter, SeverityArg,
     ShowAccount, ToggleAddress, ToggleAddresses, ToggleDismissed, WayArg,
@@ -33,7 +45,8 @@ use super::super::privacy::{PrivacySnap, account_number};
 use super::super::session_file::Dismissals;
 use super::super::stage_tests::Config;
 use super::super::{PanelKind, SettingsOf, Workspace};
-use super::workspace_of;
+use super::file_facts::{holds, photo};
+use super::{click, workspace_of};
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::Tab;
 use crate::snapshot::ModelSnap;
@@ -51,6 +64,12 @@ struct Asked {
     checks: Vec<oneshot::Sender<Checked>>,
     clears: Vec<oneshot::Sender<bool>>,
     resets: Vec<(String, Vec<OwnPlace>, oneshot::Sender<usize>)>,
+    /// What was asked about its older photos.
+    photos: Vec<OlderPhotosAsk>,
+    /// The files whose message was looked for, which is gone.
+    located: Vec<FileKey>,
+    /// The account manager's questions for the devices.
+    lists: Vec<oneshot::Sender<Result<DeviceList, NoAnswer>>>,
     /// How often its store was read.
     reads: usize,
     /// What its store has beside this device.
@@ -81,6 +100,12 @@ impl AccountHandle for Exposed {
                 let _told = done.send(store);
             }
             Command::Exposure(ExposureCommand::Check { done }) => asked.checks.push(done),
+            Command::OlderPhotos(ask) => asked.photos.push(ask),
+            Command::LocateFile { file, done, .. } => {
+                asked.located.push(file);
+                let _told = done.send(None);
+            }
+            Command::Devices(DevicesCommand::List { done }) => asked.lists.push(done),
             Command::Exposure(ExposureCommand::ClearTimeZone { done }) => asked.clears.push(done),
             Command::RestoreRoomSetting { key, rooms, done } => {
                 asked.resets.push((key, rooms, done));
@@ -646,14 +671,86 @@ fn a_device_leads_to_its_account(cx: &mut TestAppContext) {
             way: None,
         },
     );
-    workspace.read_with(cx, |ws, _| {
-        let panel = ws.layout.focused_panel();
-        assert_eq!(
-            ws.panel_kind(panel),
-            PanelKind::View(ViewKind::AccountManager)
-        );
-        assert_eq!(ws.manager_selection(panel.raw()), Some(1));
+    assert!(asked(&logs[0]).lists.is_empty());
+    let ask = asked(&logs[1])
+        .lists
+        .pop()
+        .expect("its devices are asked for");
+    // The account manager has numbers of its own for the devices.
+    let listed = [(1, 71), (4, 74), (5, 75)].map(|(number, key)| ListedDevice {
+        key: DeviceKey(key),
+        number,
+        name: None,
+        seen: None,
+        address: None,
+        this: number == 1,
+        signed: None,
     });
+    let list = DeviceList {
+        devices: listed.to_vec(),
+        warnings: SignOutWarnings {
+            keys: false,
+            identity: false,
+        },
+        by_page: false,
+    };
+    ask.send(Ok(list.clone())).expect("the list is waited for");
+    cx.run_until_parked();
+    let shown = manager(&workspace, cx)
+        .devices
+        .expect("the devices are open");
+    assert_eq!(shown.account, 2);
+    let selected = shown.devices.iter().filter(|d| d.selected);
+    assert_eq!(selected.map(|d| d.device).collect::<Vec<_>>(), [75]);
+
+    // One that the homeserver no longer lists is not another one.
+    act(cx, OpenDashboard);
+    act(
+        cx,
+        Fix {
+            finding: Some(row.number),
+            way: None,
+        },
+    );
+    let ask = asked(&logs[1]).lists.pop().expect("they are asked for");
+    let mut left = list;
+    left.devices.pop();
+    ask.send(Ok(left)).expect("the list is waited for");
+    cx.run_until_parked();
+    let shown = manager(&workspace, cx).devices.expect("they are open");
+    assert!(shown.devices.iter().all(|d| !d.selected));
+    assert_eq!(
+        status(&workspace, cx),
+        "The homeserver no longer lists that device"
+    );
+}
+
+/// The account manager with the focus.
+fn manager(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> ManagerSnap {
+    workspace.read_with(cx, |ws, cx| {
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::AccountManager(manager)) => manager,
+            _ => panic!("the account manager has the focus"),
+        }
+    })
+}
+
+/// A finding about an account's address opens the form that changes how the
+/// account connects.
+#[gpui::test]
+fn an_address_leads_to_the_connection(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(2, false));
+    act(cx, Check { account: Some(2) });
+    answer(&logs[1], seen_at(ELSEWHERE), cx);
+    let mark = MarkHomeNetwork {
+        account: Some(2),
+        home: Some(true),
+    };
+    act(cx, mark);
+    pick(&workspace, cx, "home_network");
+    act(cx, Fix::default());
+    let form = manager(&workspace, cx).connection;
+    assert_eq!(form.expect("the form is open").account, 2);
 }
 
 /// A setting that is less safe than its default: the default is put back
@@ -761,7 +858,7 @@ fn plain_direct_chats_are_counted(cx: &mut TestAppContext) {
         chat.room = RoomKey(2);
         chat.direct = true;
         chat.encrypted = false;
-        let more = eyeball_im::VectorDiff::PushBack { value: chat };
+        let more = VectorDiff::PushBack { value: chat };
         ws.account_event(0, AccountEvent::Rooms(vec![more]), cx);
     });
     settle(cx);
@@ -860,11 +957,11 @@ fn a_room_that_was_joined_is_compared(cx: &mut TestAppContext) {
     };
     room.room = RoomKey(2);
     room.membership = Membership::Invited;
-    let _invited = rooms(eyeball_im::VectorDiff::PushBack {
+    let _invited = rooms(VectorDiff::PushBack {
         value: room.clone(),
     });
     room.messages += 1;
-    let changed = |value| eyeball_im::VectorDiff::Set { index: 1, value };
+    let changed = |value| VectorDiff::Set { index: 1, value };
     assert_eq!(rooms(changed(room.clone())), 0, "nothing to compare");
     room.membership = Membership::Joined;
     assert_eq!(rooms(changed(room)), 1);
@@ -1055,6 +1152,233 @@ fn where_an_address_is_from_is_in_no_label(cx: &mut TestAppContext) {
     }
 }
 
+/// Opening the dashboard counts the older photos that nobody looked at and
+/// downloads none; the button starts a check of that account alone and stops
+/// it, and nothing is said of an account with none to download (D584).
+#[gpui::test]
+fn older_photos_are_checked_from_their_line(cx: &mut TestAppContext) {
+    use OlderPhotosAsk::{Check, Count, Stop};
+    let (workspace, logs, cx) = window(cx, links(2, false));
+    for log in &logs {
+        assert_eq!(asked(log).photos, [Count]);
+    }
+    let tell = |cx: &mut VisualTestContext, account, older| {
+        workspace.update(cx, |ws, cx| {
+            ws.account_event(account, AccountEvent::OlderPhotos(older), cx);
+        });
+        cx.run_until_parked();
+    };
+    let ended = |missing| OlderPhotos {
+        missing: Some(missing),
+        ..OlderPhotos::default()
+    };
+    tell(cx, 0, ended(0));
+    tell(cx, 1, ended(12));
+    assert!(!tree(cx).contains("0 older photos"));
+    assert!(tree(cx).contains("12 older photos of yours have not been checked"));
+    click(cx, ".photos.2.check");
+    assert_eq!(asked(&logs[1]).photos, [Check]);
+
+    let runs = OlderPhotos {
+        missing: None,
+        left: 5,
+        running: true,
+    };
+    tell(cx, 1, runs);
+    assert!(tree(cx).contains("Checking older photos, 5 left to download"));
+    click(cx, ".photos.2.stop");
+    assert_eq!(asked(&logs[1]).photos, [Stop]);
+    tell(cx, 1, ended(5));
+
+    // The keys act on the selected line's account.
+    act(
+        cx,
+        Select {
+            account: Some(2),
+            finding: None,
+        },
+    );
+    cx.simulate_keystrokes("p");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("shift-p");
+    cx.run_until_parked();
+    assert_eq!(asked(&logs[1]).photos, [Check, Stop]);
+    assert_eq!(asked(&logs[0]).photos, []);
+}
+
+/// Tells the window what `account` says of its older photos.
+fn tell_photos(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    account: usize,
+    older: OlderPhotos,
+) {
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(account, AccountEvent::OlderPhotos(older), cx);
+    });
+    cx.run_until_parked();
+}
+
+/// `missing` photos that a check would download, and no check that runs.
+fn uncounted(missing: Option<usize>) -> OlderPhotos {
+    OlderPhotos {
+        missing,
+        ..OlderPhotos::default()
+    }
+}
+
+/// An account that stops ends its check without a word, so its line goes
+/// with the state, and a check can be started again after it (D584).
+#[gpui::test]
+fn a_check_of_photos_ends_with_its_account(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(2, false));
+    let photos = |cx: &mut VisualTestContext| {
+        let accounts = snap(&workspace, cx).accounts;
+        let at = |i: usize| (accounts[i].older_photos, accounts[i].checks_photos);
+        (at(0), at(1))
+    };
+    let none = (None, false);
+    for state in [AccountState::Paused, AccountState::Locked] {
+        tell_photos(&workspace, cx, 1, uncounted(Some(12)));
+        assert_eq!(photos(cx), (none, (Some(12), false)));
+        click(cx, ".photos.2.check");
+        let runs = OlderPhotos {
+            missing: None,
+            left: 5,
+            running: true,
+        };
+        tell_photos(&workspace, cx, 1, runs);
+        assert_eq!(photos(cx), (none, (Some(5), true)));
+        let turn = |cx: &mut VisualTestContext, state| {
+            workspace.update(cx, |ws, cx| {
+                ws.account_event(1, AccountEvent::State(state), cx);
+            });
+            settle(cx);
+        };
+        turn(cx, state);
+        assert_eq!(photos(cx), (none, none), "{state:?}");
+        assert!(!tree(cx).contains("Checking older photos"));
+        // One that is away goes on, once it is back.
+        turn(cx, AccountState::Offline);
+        tell_photos(&workspace, cx, 1, uncounted(Some(5)));
+        assert!(!tree(cx).contains("5 older photos of yours"), "not now");
+        let _counts = asked(&logs[1]);
+        act(cx, CheckOlderPhotos { account: Some(2) });
+        assert!(status(&workspace, cx).starts_with("Refused"));
+        assert_eq!(asked(&logs[1]).photos, []);
+        turn(cx, AccountState::Syncing);
+        assert!(tree(cx).contains("5 older photos of yours"));
+        let _counts = asked(&logs[1]);
+    }
+}
+
+/// A count that was under way when the user started the check does not end
+/// it, so that a stop still reaches the account.
+#[gpui::test]
+fn a_late_count_does_not_end_a_check(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(1, false));
+    tell_photos(&workspace, cx, 0, uncounted(Some(12)));
+    let _counts = asked(&logs[0]);
+    click(cx, ".photos.1.check");
+    let said = status(&workspace, cx);
+    tell_photos(&workspace, cx, 0, uncounted(Some(12)));
+    assert_eq!(status(&workspace, cx), said, "no end is said");
+    click(cx, ".photos.1.stop");
+    assert_eq!(
+        asked(&logs[0]).photos,
+        [OlderPhotosAsk::Check, OlderPhotosAsk::Stop]
+    );
+}
+
+/// The older photos are counted again when the dashboard gets the focus,
+/// however it does, and when a setting changes; and where a room could not
+/// be read, the line says so.
+#[gpui::test]
+fn older_photos_are_counted_when_it_is_looked_at(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(2, false));
+    let counts = |logs: &[Log]| -> Vec<usize> {
+        let asked = logs.iter().map(|log| asked(log).photos.len());
+        asked.collect()
+    };
+    assert_eq!(counts(&logs), [1, 1]);
+    workspace.update(cx, Workspace::privacy_changed);
+    settle(cx);
+    assert_eq!(counts(&logs), [0, 0], "nothing they rest on changed");
+    workspace.update(cx, Workspace::privacy_settings_changed);
+    settle(cx);
+    assert_eq!(counts(&logs), [1, 1]);
+    let other = ViewKind::AccountManager.facts();
+    let back = ViewKind::PrivacyDashboard.facts();
+    for (facts, asks) in [(other, 0), (back, 1)] {
+        workspace.update_in(cx, |ws, window, cx| ws.open_in_preview(facts, window, cx));
+        settle(cx);
+        assert_eq!(counts(&logs), [asks, asks]);
+    }
+
+    tell_photos(&workspace, cx, 0, uncounted(None));
+    assert!(tree(cx).contains("could not read every room"));
+    click(cx, ".photos.1.check");
+    assert_eq!(counts(&logs), [1, 0]);
+}
+
+/// `p` starts no download for one of the several accounts that a finding is
+/// about.
+#[gpui::test]
+fn a_check_of_photos_needs_one_account(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(2, true));
+    for log in &logs {
+        let _counts = asked(log);
+    }
+    pick(&workspace, cx, "name");
+    cx.simulate_keystrokes("p");
+    cx.run_until_parked();
+    assert!(status(&workspace, cx).starts_with("Refused: select an account"));
+    assert!(logs.iter().all(|log| asked(log).photos.is_empty()));
+}
+
+/// What Kyubi found in the user's own pictures is a finding, which leads to
+/// the newest of them (D581).
+#[gpui::test]
+fn pictures_that_say_a_place_are_a_finding(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(1, false));
+    for (file, kind) in [(1, TraceKind::Place), (2, TraceKind::Camera)] {
+        let facts = FileFacts {
+            own: true,
+            found: vec![Found {
+                kind,
+                values: Vec::new(),
+                held: false,
+            }],
+            unread: false,
+            check_own: None,
+            mark: None,
+            may_delete: false,
+            sent: Some(file),
+        };
+        let event = AccountEvent::FileFacts {
+            file: FileKey(file),
+            room: RoomKey(1),
+            answer: FileAnswer::Facts(facts),
+        };
+        workspace.update(cx, |ws, cx| {
+            ws.account_event(0, event, cx);
+        });
+    }
+    settle(cx);
+    assert_eq!(found(&workspace, cx), ["High pictures [1]"]);
+    let ways = snap(&workspace, cx).findings[0].ways.clone();
+    assert!(ways.contains(&"Show the newest"));
+    assert!(tree(cx).contains("1 picture of yours says where you were"));
+    // The one that the title warns of, though the other is newer.
+    pick(&workspace, cx, "pictures");
+    act(cx, Fix::default());
+    assert_eq!(asked(&logs[0]).located, [FileKey(1)]);
+    // The account answers that the message was deleted.
+    settle(cx);
+    assert!(status(&workspace, cx).starts_with("That message is not here"));
+    assert_eq!(found(&workspace, cx), ["Medium pictures [1]"]);
+}
+
 /// What is drawn of a device, an address or a bound address is in nothing a
 /// screen reader is given, while the user has the addresses shown.
 #[gpui::test]
@@ -1110,4 +1434,38 @@ fn what_is_not_known_is_said(cx: &mut TestAppContext) {
     ] {
         assert!(tree.contains(told), "{told}");
     }
+}
+
+/// A picture whose message was deleted leaves the findings with the
+/// message, not only when the button does not find it.
+#[gpui::test]
+fn a_deleted_picture_is_no_finding(cx: &mut TestAppContext) {
+    let (workspace, _logs, cx) = window(cx, links(1, false));
+    let tell = |cx: &mut VisualTestContext, row| {
+        let event = AccountEvent::Timeline {
+            room: RoomKey(1),
+            diffs: vec![VectorDiff::Reset {
+                values: [row].into_iter().collect(),
+            }],
+            carried: Vec::new(),
+        };
+        workspace.update(cx, |ws, cx| ws.account_event(0, event, cx));
+        settle(cx);
+    };
+    let row = photo(4, true);
+    tell(cx, row.clone());
+    workspace.update(cx, |ws, cx| {
+        let event = AccountEvent::FileFacts {
+            file: FileKey(4),
+            room: RoomKey(1),
+            answer: FileAnswer::Facts(holds(true, &[TraceKind::Place])),
+        };
+        ws.account_event(0, event, cx);
+    });
+    settle(cx);
+    assert_eq!(found(&workspace, cx), ["High pictures [1]"]);
+    let mut deleted = row;
+    deleted.source = None;
+    tell(cx, deleted);
+    assert_eq!(found(&workspace, cx), Vec::<String>::new());
 }

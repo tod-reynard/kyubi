@@ -52,6 +52,7 @@ use kyubi_matrix::networks::{self, Origin as NetworkOrigin};
 use kyubi_settings::{SettingMeta, store::Settings};
 use tokio::sync::oneshot;
 
+use super::file_facts::MediaExposure;
 use super::privacy_settings::{self, Postures};
 use super::privacy_words::{self, About, Said, counted};
 use super::status::StatusLine;
@@ -108,13 +109,18 @@ pub mod actions {
         Setting,
         /// Take the time zone off the profile.
         TimeZone,
-        /// Open the account manager at the account.
-        Account,
+        /// Open the account's devices at the one the finding is about,
+        /// which asks its homeserver for them.
+        Device,
+        /// Open the form that changes how the account connects.
+        Connection,
         /// Show the account's direct chats in the navigator.
         DirectChats,
         /// Mark the network the account was seen from as the user's home
         /// network, or take the mark off.
         HomeNetwork,
+        /// Go to the newest message whose picture gives something away.
+        Pictures,
         /// Pause the account, so that it is not connected at the same time
         /// as the account of the other profile.
         Pause,
@@ -378,6 +384,10 @@ pub(super) struct PrivacyUi {
     stale: bool,
     /// The accounts whose store is read again with the next list.
     reread: BTreeSet<usize>,
+    /// Whether every account's older photos are counted again then.
+    recount: bool,
+    /// Whether the dashboard had the focus when a panel last got it.
+    focused: bool,
     /// The wait before the list is made again.
     due: Option<Task<()>>,
     /// What each account's room list was when the findings were last made
@@ -650,9 +660,35 @@ impl Workspace {
     /// `privacy::OpenDashboard`.
     fn open_privacy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_in_preview(ViewKind::PrivacyDashboard.facts(), window, cx);
-        // What a store says of devices changes without a word to the window:
-        // another device may have been verified.
+        self.privacy_read_again(cx);
+    }
+
+    /// `panel` has the focus. When the dashboard gets it, however it was
+    /// opened, what it says is read again.
+    pub(super) fn privacy_focused(
+        &mut self,
+        panel: kyubi_core::layout::PanelId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let on = self.panel_kind(panel) == super::PanelKind::View(ViewKind::PrivacyDashboard);
+        if on && !std::mem::replace(&mut self.privacy.focused, on) {
+            self.privacy_read_again(cx);
+        }
+        self.privacy.focused = on;
+    }
+
+    /// Reads what every account's store says, and counts the older photos.
+    /// Both change without a word to the window: another device may have been
+    /// verified, and more of a room may have been loaded.
+    fn privacy_read_again(&mut self, cx: &mut Context<'_, Self>) {
         self.privacy.reread.extend(self.live_accounts());
+        self.privacy_changed(cx);
+    }
+
+    /// A setting changed, which may be one that says which photos a check
+    /// downloads.
+    pub(super) fn privacy_settings_changed(&mut self, cx: &mut Context<'_, Self>) {
+        self.privacy.recount = true;
         self.privacy_changed(cx);
     }
 
@@ -672,8 +708,16 @@ impl Workspace {
             cx.background_executor().timer(PAUSE).await;
             let _gone = this.update(cx, |ws, cx| {
                 ws.privacy.due = None;
-                for account in std::mem::take(&mut ws.privacy.reread) {
-                    ws.read_exposure(account, cx);
+                let open = ws.layout.find(ViewKind::PrivacyDashboard.key()).is_some();
+                let mut count = std::mem::take(&mut ws.privacy.reread);
+                for account in &count {
+                    ws.read_exposure(*account, cx);
+                }
+                if std::mem::take(&mut ws.privacy.recount) {
+                    count.extend(ws.live_accounts());
+                }
+                for account in count.into_iter().filter(|_| open) {
+                    ws.count_older_photos(account);
                 }
                 ws.refresh_privacy(cx);
             });
@@ -910,6 +954,11 @@ impl Workspace {
             .map(|(at, index)| {
                 let link = links.accounts.get(at);
                 let known = self.privacy.known(*index);
+                let pictures = self.media_exposure(*index);
+                let count = |of: fn(&MediaExposure) -> usize| {
+                    let count = pictures.as_ref().map_or(0, of);
+                    u32::try_from(count).unwrap_or(u32::MAX)
+                };
                 AccountFacts {
                     // An account the registry does not know is like no
                     // other.
@@ -924,9 +973,8 @@ impl Workspace {
                         .accounts
                         .get(*index)
                         .map_or(0, |m| u32::try_from(plain_chats(m)).unwrap_or(u32::MAX)),
-                    // "Show and warn about media metadata" fills these in.
-                    places: 0,
-                    others: 0,
+                    places: count(|pictures| pictures.places),
+                    others: count(|pictures| pictures.others),
                     pool: postures.pool.get(at).copied().unwrap_or(false),
                     sighting: self.sighting(*index, postures.expects_vpn.get(at) == Some(&true)),
                 }
@@ -1030,20 +1078,21 @@ impl Workspace {
             Finding::Common {
                 what: Shared::Address,
                 ..
-            }
-            | Finding::Device { .. } => vec![(WayArg::Account, "Open the account")],
+            } => vec![(WayArg::Connection, "Change the connection")],
+            Finding::Device { .. } => vec![(WayArg::Device, "Show the device")],
             Finding::KeyPool { .. } => vec![(WayArg::Setting, "Open the setting")],
             Finding::TimeZone { .. } => vec![(WayArg::TimeZone, "Remove the time zone")],
             Finding::HomeNetwork { marked: true, .. } => vec![
-                (WayArg::Account, "Open the account"),
+                (WayArg::Connection, "Change the connection"),
                 (WayArg::HomeNetwork, "Not my home network"),
             ],
             Finding::HomeNetwork { marked: false, .. } => vec![
-                (WayArg::Account, "Open the account"),
+                (WayArg::Connection, "Change the connection"),
                 (WayArg::HomeNetwork, "It is my home network"),
                 (WayArg::Setting, "Open the setting"),
             ],
             Finding::PlainChats { .. } => vec![(WayArg::DirectChats, "Show direct chats")],
+            Finding::Pictures { .. } => vec![(WayArg::Pictures, "Show the newest")],
             Finding::Relaxed { accounts, .. } => {
                 let mut ways = Vec::new();
                 if !accounts.is_empty() {
@@ -1061,8 +1110,7 @@ impl Workspace {
             Finding::Common { .. }
             | Finding::SharedRooms { .. }
             | Finding::RoomsElsewhere { .. }
-            | Finding::Bound { .. }
-            | Finding::Pictures { .. } => Vec::new(),
+            | Finding::Bound { .. } => Vec::new(),
         }
     }
 
@@ -1125,6 +1173,18 @@ impl Workspace {
                 _ => None,
             },
         }
+    }
+
+    /// The one account of the selected line, for what is not to happen to one
+    /// of several.
+    pub(super) fn privacy_only_account(&self) -> Option<usize> {
+        if let Some(Line::Finding(number)) = self.privacy.selected() {
+            let [only] = self.privacy.row(number)?.accounts[..] else {
+                return None;
+            };
+            return Some(only);
+        }
+        self.privacy_account()
     }
 
     /// `privacy::ShowAccount`.
@@ -1503,6 +1563,11 @@ impl Workspace {
             _ => self.setting_of(row).map(|meta| meta.key),
         };
         let first = row.accounts.first().copied();
+        let device = match row.finding {
+            Finding::Device { device, .. } => self.privacy.report.devices.get(device),
+            _ => None,
+        };
+        let device = device.map(|(_, device)| device.key);
         match way {
             WayArg::Restore => self.restore_default(key, window, cx),
             WayArg::Rooms => self.reset_rooms(key, cx),
@@ -1516,12 +1581,20 @@ impl Workspace {
                 let marked = matches!(row.finding, Finding::HomeNetwork { marked: true, .. });
                 self.mark_home_network(first, Some(!marked), cx);
             }
-            WayArg::Account => {
-                if let Some(index) = first {
-                    self.open_account(index, window, cx);
+            WayArg::Device => {
+                if let Some(number) = device {
+                    self.open_device(first.map(|index| index + 1), number, window, cx);
                 }
             }
+            WayArg::Connection => {
+                self.open_connection(first.map(|index| index + 1), window, cx);
+            }
             WayArg::Pause => self.pause_meant(first.map(|index| index + 1), cx),
+            WayArg::Pictures => {
+                // The one that the title warns of.
+                let places = matches!(row.finding, Finding::Pictures { places: 1.., .. });
+                self.show_newest_exposed(first, places, window, cx);
+            }
             WayArg::DirectChats => {
                 if let Some(index) = first {
                     self.browse_account(index, cx);
@@ -1864,6 +1937,11 @@ pub struct PrivacyAccountSnap {
     pub network: Option<&'static str>,
     /// Whether its line is selected.
     pub selected: bool,
+    /// How many of its older photos a check would download, or has yet to;
+    /// none before they were counted and where they could not be.
+    pub older_photos: Option<usize>,
+    /// Whether that check runs.
+    pub checks_photos: bool,
 }
 
 /// One finding of the dashboard.
@@ -1916,6 +1994,7 @@ impl Workspace {
                 .accounts()
                 .filter_map(|index| {
                     let known = privacy.known(index);
+                    let older = self.older_photos(index);
                     Some(PrivacyAccountSnap {
                         account: index + 1,
                         route: route_name(self.accounts.get(index)?.policy),
@@ -1931,6 +2010,14 @@ impl Workspace {
                         shows_address: privacy.shows_address(index),
                         network: privacy.network_kind(index).map(privacy_words::network_name),
                         selected: selected == Some(Line::Account(index)),
+                        older_photos: older.and_then(|older| {
+                            if older.running {
+                                Some(older.left)
+                            } else {
+                                older.missing
+                            }
+                        }),
+                        checks_photos: older.is_some_and(|older| older.running),
                     })
                 })
                 .collect(),

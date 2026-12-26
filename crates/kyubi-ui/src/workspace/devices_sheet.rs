@@ -116,6 +116,9 @@ pub(super) struct DevicesSheet {
     /// Whether the last question had no answer.
     failed: bool,
     selected: Option<DeviceKey>,
+    /// The device to select once the homeserver has answered, by its
+    /// [`ListedDevice::number`].
+    wanted: Option<u64>,
     /// Whether the addresses are drawn.
     addresses: bool,
     /// The homeserver's page, for an account that needs it.
@@ -250,10 +253,8 @@ impl Workspace {
         device: Option<u64>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) {
-        let Some((panel, account)) = self.open_page(number, window, cx) else {
-            return;
-        };
+    ) -> Option<u64> {
+        let (panel, account) = self.open_page(number, window, cx)?;
         let sheet = self
             .account_page
             .devices
@@ -264,14 +265,35 @@ impl Workspace {
                 asking: None,
                 failed: false,
                 selected: None,
+                wanted: None,
                 addresses: false,
                 page: ServerPage::default(),
             });
+        sheet.wanted = None;
         if let Some(device) = device {
             sheet.selected = Some(DeviceKey(device));
         }
         self.ask_devices(panel, window, cx);
         self.sync_focus(window, cx);
+        Some(panel)
+    }
+
+    /// The page with the account's devices, with the one of `number`
+    /// ([`ListedDevice::number`]) selected once they are listed. None is
+    /// where the homeserver no longer has it, which the window says: one that
+    /// was not asked for stands beside "Sign out".
+    pub(super) fn open_device(
+        &mut self,
+        account: Option<usize>,
+        number: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        // None where the page is held by an open question of another account's.
+        let panel = self.open_devices(account, None, window, cx);
+        if let Some(sheet) = panel.and_then(|panel| self.account_page.devices.get_mut(&panel)) {
+            sheet.wanted = Some(number);
+        }
     }
 
     /// Asks the homeserver for the devices panel `panel` lists. A question
@@ -324,7 +346,13 @@ impl Workspace {
         sheet.asking = None;
         if let Ok(list) = list {
             sheet.list = Some(list);
-            if sheet.selection().is_none() {
+            if let Some(number) = sheet.wanted.take() {
+                let wanted = sheet.devices().iter().find(|d| d.number == number);
+                sheet.selected = wanted.map(|device| device.key);
+                if sheet.selected.is_none() {
+                    self.status = Some("The homeserver no longer lists that device".into());
+                }
+            } else if sheet.selection().is_none() {
                 sheet.selected = sheet.devices().first().map(|device| device.key);
             }
         } else {
@@ -332,6 +360,7 @@ impl Workspace {
             // ground to sign something out.
             sheet.list = None;
             sheet.failed = true;
+            sheet.wanted = None;
         }
     }
 
@@ -350,6 +379,7 @@ impl Workspace {
         };
         match act {
             DevicesAct::Move(step) => {
+                sheet.wanted = None;
                 let at = sheet
                     .devices()
                     .iter()

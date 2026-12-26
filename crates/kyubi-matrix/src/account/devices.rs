@@ -24,6 +24,7 @@ use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata:
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
+use super::linked::{Of, number};
 use super::rows::Keys;
 use super::url_parts;
 use crate::log_events;
@@ -35,6 +36,11 @@ pub struct DeviceKey(pub u64);
 /// A device of the account.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ListedDevice {
+    /// The number of its ID that is the same in every run, by which the
+    /// privacy dashboard knows it ([`OwnDevice::key`]).
+    ///
+    /// [`OwnDevice::key`]: super::exposure::OwnDevice::key
+    pub number: u64,
     /// Its number.
     pub key: DeviceKey,
     /// Its name, as somebody gave it; the server's text.
@@ -168,6 +174,7 @@ async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceLis
         .into_iter()
         .map(|device| ListedDevice {
             key: keys.device(&device.device_id),
+            number: number(Of::Device, device.device_id.as_str()),
             this: client.device_id() == Some(&*device.device_id),
             signed: known
                 .as_ref()

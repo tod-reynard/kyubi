@@ -861,7 +861,7 @@ impl Workspace {
         let settings = cx.observe_global::<SettingsGlobal>(|this: &mut Self, cx| {
             this.say_lost(cx);
             this.report_rooms(cx);
-            this.privacy_changed(cx);
+            this.privacy_settings_changed(cx);
             this.look_at_uses(cx);
         });
         let mut this = Self {
@@ -2302,6 +2302,7 @@ impl Workspace {
         // An edit moved the focus to another panel than the viewer's.
         self.viewer = None;
         let panel = self.layout.focused_panel();
+        self.privacy_focused(panel, cx);
         // What `log::FilterFocusedAccount` filters by (D108).
         if let Some(account) = self.panel_account(panel) {
             self.log.account_focus = Some(account);
@@ -5993,7 +5994,7 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::FileFacts { file, room, answer } => {
-                this.file_looked_at(index, room, file, answer);
+                this.file_looked_at(index, room, file, answer, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::OlderPhotos(older) => {
@@ -6185,6 +6186,11 @@ impl Workspace {
                     None
                 }
             };
+            if let Some((room, _)) = &timeline
+                && this.forget_deleted_files(index, *room)
+            {
+                this.privacy_changed(cx);
+            }
             let rebuilt = this.features.take_rebuilt();
             for &(account, room) in &rebuilt {
                 this.lists.rebuilt(account, room);
@@ -6246,6 +6252,7 @@ impl Workspace {
         this.heard_failed(index, failed, cx);
         if let Some(state) = state {
             this.hear_tor(index, state, cx);
+            this.photos_follow(index, state);
             this.look_whether_unused(index, cx);
         }
         this.data_revision += 1;

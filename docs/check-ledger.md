@@ -4937,6 +4937,25 @@ Backfilled on 2026-12-19 (issue 2).
   program.
 - **Model**: not looked up.
 
+### 2026-12-26, `edit_account::require_tor_reaches_an_account_that_restarts` again, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, in the cloud container,
+  with the suites of five crates at three tests at a time.
+- **Change under test**: the older photos on the privacy dashboard
+  (D584), which touches neither restarts nor Tor.
+- **What failed**: it was still running after nine minutes.
+- **Cause**: the stacks show the account's runtime busy with its
+  connection to the mock server, so it was connected directly. The test
+  asks for a restart and then turns the setting on. Where the restart
+  has ended between the two, `require_tor_of` finds nothing to hold
+  back, and the test waited without end for a stop. Kyubi itself is not
+  concerned: the window looks at each new actor when it takes it over.
+  With two seconds between the two lines it happens every time.
+- **Bug**: none.
+- **Follow-up**: the test tries again where the account got connected,
+  in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, two tests over a mock server that never end, wrong check
 
 - **Check**: `kyubi-matrix`'s `downloads::a_row_names_its_file`, once in

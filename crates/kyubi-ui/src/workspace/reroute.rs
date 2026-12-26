@@ -482,6 +482,7 @@ impl Workspace {
 
     /// The change left account `index` stopped.
     pub(super) fn stayed_stopped(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        self.file_facts.photos_unknown(index);
         self.reroutes.running.remove(&index);
         self.reroutes.stopped.insert(index);
         if let Some(model) = self.accounts.get_mut(index)
@@ -497,6 +498,7 @@ impl Workspace {
     /// Account `index` was to rest or to connect, and nothing was listed for
     /// it: its actor has ended.
     fn not_listed(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        self.file_facts.photos_unknown(index);
         self.reroutes.running.remove(&index);
         if let Some(model) = self.accounts.get_mut(index) {
             model.state = AccountState::Stopped;
@@ -524,6 +526,7 @@ impl Workspace {
             return;
         }
         *self.reroutes.runs.entry(index).or_default() += 1;
+        self.file_facts.photos_unknown(index);
         self.reroutes.old_rooms.insert(index);
         self.reroutes.old_tab_rooms.insert(index);
         let Some(model) = self.accounts.get_mut(index) else {

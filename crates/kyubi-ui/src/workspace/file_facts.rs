@@ -30,7 +30,7 @@ use gpui::{
 use jiff::tz::TimeZone;
 use kyubi_core::exposure::{TraceKind, marks, may_tell, tally, value_shown, warns};
 use kyubi_core::message_edit::{Forwarded, Placed};
-use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::actor::{AccountState, Command};
 use kyubi_matrix::account::downloads::FileKey;
 use kyubi_matrix::account::file_facts::{
     FileAnswer, FileFacts, FileWant, Found, OlderPhotos, OlderPhotosAsk,
@@ -211,6 +211,9 @@ pub(super) struct FileFactsUi {
     seen: HashMap<(usize, FileKey), Seen>,
     /// What a check of each account's older photos would do, or does.
     older: HashMap<usize, OlderPhotos>,
+    /// The accounts asked for a check that have not said yet that it runs.
+    /// What they say before that is a count made earlier.
+    asked_check: HashSet<usize>,
     telling: Option<Telling>,
     wants: mpsc::UnboundedSender<(usize, FileWant)>,
 }
@@ -250,6 +253,7 @@ impl FileFactsUi {
             hidden: HashSet::new(),
             seen: HashMap::new(),
             older: HashMap::new(),
+            asked_check: HashSet::new(),
             telling: None,
             wants,
         }
@@ -309,8 +313,15 @@ impl FileFactsUi {
         self.open.retain(|_, (of, ..)| *of != account);
         self.hidden.retain(|(of, ..)| *of != account);
         self.seen.retain(|(of, _), _| *of != account);
-        self.older.remove(&account);
+        self.photos_unknown(account);
         self.telling.take_if(|telling| telling.account == account);
+    }
+
+    /// Forgets the check of `account`'s older photos and the last count: the
+    /// account stopped, which ends a check without a word (D584).
+    pub(super) fn photos_unknown(&mut self, account: usize) {
+        self.older.remove(&account);
+        self.asked_check.remove(&account);
     }
 
     /// How much is kept, of any account.
@@ -520,6 +531,7 @@ impl Workspace {
         room: RoomKey,
         file: FileKey,
         answer: FileAnswer,
+        cx: &mut Context<'_, Self>,
     ) {
         if self.accounts.get(account).is_none_or(|m| m.removed) {
             return;
@@ -543,7 +555,12 @@ impl Workspace {
                 sent: sent.unwrap_or_default(),
                 kinds: facts.kinds(),
             };
-            self.file_facts.seen.insert((account, file), seen);
+            let kinds = seen.kinds.clone();
+            let before = self.file_facts.seen.insert((account, file), seen);
+            // The privacy dashboard counts the own files by what they hold.
+            if before.is_none_or(|before| before.kinds != kinds) {
+                self.privacy_changed(cx);
+            }
         }
         if self.file_facts.answers.get(&place) == Some(&answer) {
             self.file_facts.again.remove(&place);
@@ -1335,6 +1352,22 @@ impl Workspace {
         })
     }
 
+    /// Forgets the files of `account` whose message in `room` was deleted,
+    /// and says whether there was one.
+    pub(super) fn forget_deleted_files(&mut self, account: usize, room: RoomKey) -> bool {
+        let seen = self.file_facts.seen.iter();
+        let gone: Vec<_> = seen
+            .filter(|((of, file), seen)| {
+                *of == account && seen.room == room && !self.is_still_there(*of, *file, seen)
+            })
+            .map(|(place, _)| *place)
+            .collect();
+        for place in &gone {
+            self.file_facts.seen.remove(place);
+        }
+        !gone.is_empty()
+    }
+
     /// Whether nothing says that the message of `seen` no longer has `file`.
     fn is_still_there(&self, account: usize, file: FileKey, seen: &Seen) -> bool {
         let Some(key) = seen.row else {
@@ -1348,14 +1381,19 @@ impl Workspace {
     }
 
     /// The newest message of `account`'s own, or of any account's, whose
-    /// file was found to give something away.
-    fn newest_exposed(&self, account: Option<usize>) -> Option<(usize, FileKey, &Seen)> {
+    /// file was found to give something away, or to say a place.
+    fn newest_exposed(
+        &self,
+        account: Option<usize>,
+        only_places: bool,
+    ) -> Option<(usize, FileKey, &Seen)> {
         self.file_facts
             .seen
             .iter()
             .filter(|((of, file), seen)| {
                 account.is_none_or(|account| account == *of)
                     && !seen.kinds.is_empty()
+                    && (!only_places || seen.kinds.contains(&TraceKind::Place))
                     && self.is_still_there(*of, *file, seen)
             })
             .max_by_key(|((of, file), seen)| (seen.sent, *of, *file))
@@ -1364,7 +1402,7 @@ impl Workspace {
 
     /// Whether [`Self::show_exposed`] has a message to go to.
     pub(super) fn has_exposed(&self) -> bool {
-        self.newest_exposed(None).is_some()
+        self.newest_exposed(None, false).is_some()
     }
 
     /// `media::ShowExposed`: goes to the newest message of the account's own
@@ -1375,16 +1413,29 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        match action.account {
+            None => self.show_newest_exposed(None, false, window, cx),
+            // There is no account 0, and none has the last index.
+            Some(number) => {
+                let account = number.checked_sub(1).unwrap_or(usize::MAX);
+                self.show_newest_exposed(Some(account), false, window, cx);
+            }
+        }
+    }
+
+    /// [`Self::show_exposed`], of `account` or of any, and of those that say
+    /// a place alone where `only_places`.
+    pub(super) fn show_newest_exposed(
+        &mut self,
+        account: Option<usize>,
+        only_places: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.viewer_covers(cx) {
             return;
         }
-        let newest = match action.account {
-            None => self.newest_exposed(None),
-            Some(number) => {
-                let account = number.checked_sub(1);
-                account.and_then(|account| self.newest_exposed(Some(account)))
-            }
-        };
+        let newest = self.newest_exposed(account, only_places);
         let newest = newest.map(|(account, file, seen)| (account, file, seen.room, seen.row));
         let Some((account, file, room, row)) = newest else {
             return self.say(
@@ -1442,6 +1493,7 @@ impl Workspace {
                     Ok(None) => {
                         // Deleted, so it is no longer counted either.
                         this.file_facts.seen.remove(&(account, file));
+                        this.privacy_changed(cx);
                         this.data_revision += 1;
                         this.say("That message is not here any more", cx);
                     }
@@ -1455,20 +1507,27 @@ impl Workspace {
 
     /// What a check of `account`'s older photos would do, or does; `None`
     /// until it was counted.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the privacy dashboard shows it (D590)")
-    )]
     pub(super) fn older_photos(&self, account: usize) -> Option<OlderPhotos> {
         self.file_facts.older.get(&account).copied()
     }
 
+    /// The state of `account` is `state` now: one whose actor has ended, or
+    /// ends, checks nothing any more.
+    pub(super) fn photos_follow(&mut self, account: usize, state: AccountState) {
+        use AccountState as S;
+        match state {
+            S::Starting | S::WaitingForTor | S::Syncing | S::Offline | S::Error => {}
+            S::Locked
+            | S::Paused
+            | S::Unsupported
+            | S::SoftLoggedOut
+            | S::SignedOut
+            | S::Stopped => self.file_facts.photos_unknown(account),
+        }
+    }
+
     /// Has the photos counted that a check of `account`'s older ones would
     /// download, for [`Self::older_photos`]. Downloads nothing.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the privacy dashboard asks when it opens (D590)")
-    )]
     pub(super) fn count_older_photos(&self, account: usize) {
         // Nothing is shown of an account that does not run.
         let _runs = self.ask_photos(account, OlderPhotosAsk::Count);
@@ -1493,13 +1552,18 @@ impl Workspace {
     }
 
     /// The account whose photos are checked where none is named: that of the
-    /// focused panel (in the account manager, the selected one), or else the
-    /// only one there is.
+    /// focused panel (in the account manager and on the privacy dashboard,
+    /// the selected one), or else the only one there is.
     pub(super) fn photos_account(&self) -> Option<usize> {
         let from = self.layout.focused_panel();
         let account = self
             .panel_account(from)
-            .or_else(|| self.manager_selection(from.raw()));
+            .or_else(|| self.manager_selection(from.raw()))
+            .or_else(|| {
+                let on_dashboard = self.panel_kind(from)
+                    == PanelKind::View(crate::views::ViewKind::PrivacyDashboard);
+                self.privacy_only_account().filter(|_| on_dashboard)
+            });
         let account = account.or_else(|| match self.live_accounts().as_slice() {
             [only] => Some(*only),
             _ => None,
@@ -1529,11 +1593,19 @@ impl Workspace {
         if self.checking_photos().contains(&account) {
             return self.say("The older photos are being checked already", cx);
         }
+        // Each download would fail, and the photo not be tried again before
+        // the next check.
+        let state = self.accounts.get(account).map(|model| model.state);
+        if state != Some(AccountState::Syncing) {
+            return self.say("Refused: the account is not connected", cx);
+        }
         if !self.ask_photos(account, OlderPhotosAsk::Check) {
             return self.say("Refused: the account is not running", cx);
         }
         // Said by the account only when it comes to the command, and a stop
-        // must not wait for that. It always answers.
+        // must not wait for that. It answers unless it stops before
+        // ([`FileFactsUi::photos_unknown`]).
+        self.file_facts.asked_check.insert(account);
         self.file_facts.older.entry(account).or_default().running = true;
         self.data_revision += 1;
         self.say(
@@ -1572,6 +1644,12 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if self.accounts.get(account).is_none_or(|m| m.removed) {
+            return;
+        }
+        if older.running {
+            self.file_facts.asked_check.remove(&account);
+        } else if self.file_facts.asked_check.contains(&account) {
+            // A count that was under way at the press: the check comes yet.
             return;
         }
         let before = self.file_facts.older.insert(account, older);

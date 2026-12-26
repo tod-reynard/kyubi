@@ -1822,6 +1822,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("v", privacy::ToggleAddress::default(), IN),
             bare("shift-v", privacy::ToggleAddresses, IN),
             bare("h", privacy::MarkHomeNetwork::default(), IN),
+            bare(
+                "p",
+                crate::workspace::file_facts_actions::CheckOlderPhotos::default(),
+                IN,
+            ),
+            bare(
+                "shift-p",
+                crate::workspace::file_facts_actions::StopCheckingPhotos::default(),
+                IN,
+            ),
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),

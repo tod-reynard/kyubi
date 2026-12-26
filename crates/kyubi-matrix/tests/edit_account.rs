@@ -280,21 +280,36 @@ fn a_connection_that_cannot_be_written_leaves_the_account_stopped() {
 fn require_tor_reaches_an_account_that_restarts() {
     run(async {
         let mut rig = Rig::new("required").await;
-        let answer = rig.restart(Some(NetworkPolicy::Tor), false);
-        let listing = step("it starts again", answer.expect("allowed")).await;
-        rig.take(listing.expect("answered").expect("it starts"))
-            .await;
-        while next_state(&mut rig.events, STEP).await != Some(AccountState::WaitingForTor) {}
+        // On a busy machine the next actor can have started before the setting
+        // comes, once in some hundred runs. Then nobody holds it back here, but
+        // the window that is told of the actor, so the test tries again.
+        for _ in 0..20 {
+            let answer = rig.restart(Some(NetworkPolicy::Tor), false);
+            let listing = step("it starts again", answer.expect("allowed")).await;
+            rig.take(listing.expect("answered").expect("it starts"))
+                .await;
+            while next_state(&mut rig.events, STEP).await != Some(AccountState::WaitingForTor) {}
 
-        let before = rig.requests().await;
-        let answer = rig.restart(Some(NetworkPolicy::Direct), false);
-        let answer = answer.expect("allowed, as the setting is off");
-        rig.manager.require_tor_of(rig.acct);
-        let listing = step("it is listed", answer).await.expect("answered");
-        rig.take(listing.expect("the registry allows it")).await;
-        while next_state(&mut rig.events, STEP).await != Some(AccountState::Stopped) {}
-        tokio::time::sleep(QUIET).await;
-        assert_eq!(rig.requests().await, before, "nothing was sent directly");
+            let before = rig.requests().await;
+            let answer = rig.restart(Some(NetworkPolicy::Direct), false);
+            let answer = answer.expect("allowed, as the setting is off");
+            rig.manager.require_tor_of(rig.acct);
+            let listing = step("it is listed", answer).await.expect("answered");
+            rig.take(listing.expect("the registry allows it")).await;
+            let stopped = loop {
+                match next_state(&mut rig.events, STEP).await {
+                    Some(AccountState::Stopped) => break true,
+                    Some(AccountState::Syncing) => break false,
+                    _ => {}
+                }
+            };
+            if stopped {
+                tokio::time::sleep(QUIET).await;
+                assert_eq!(rig.requests().await, before, "nothing was sent directly");
+                return;
+            }
+        }
+        panic!("the setting never came in time");
     });
 }
 

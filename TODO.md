@@ -3049,18 +3049,6 @@ What M6 built is under Done. What is left of the rules in
       Done when both are on the page with an action, a key and a palette
       row each, and pass the egress review.
 
-- [ ] The privacy dashboard's button that checks the user's own older
-      photos (D584, Q870; the owner asked for it on 2026-12-23). What it
-      starts is built (2026-12-23): `media::CheckOlderPhotos` and
-      `media::StopCheckingPhotos`, the actor's `Command::OlderPhotos`
-      and, for the dashboard, `Workspace::count_older_photos` and
-      `older_photos`; `kyubi-matrix`'s `file_facts` tests hold that
-      nothing is downloaded without it. What remains is the button
-      (D590). It says that the homeserver sees the downloads, how many
-      pictures a check would download, never that the rest are clean,
-      and while a check runs, how many are left. Done when the dashboard
-      has it.
-
 - [ ] The mutants of component 125, what a file gives away, in the next
       independent mutation pass (D84). The ledger entry "What a file
       gives away, not verified" lists them. Done when each is rejected
@@ -5463,22 +5451,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] What the privacy dashboard leaves out
       ([D590 to D593](docs/architecture.md#decision-records)).
-      *Problem:* the user's own pictures are not a finding yet: the core
-      rates them, and the view passes none until the reading of
-      pictures' metadata (D580) is on master. The buttons on a device
-      and on a shared address open the account manager at the account,
-      not at the device or the connection. Profile fields besides the
-      time zone, and names that differ in single rooms, are not looked
-      at. A direct chat counts as unencrypted while kyubi does not know
-      its state, which is until its first sync. An address is judged as
-      the homeserver last saw it; nothing asks from where the account
-      would be seen now, which needs a third party and the egress review
-      (D16, D980). *Intended outcome:* the pictures' line with its
-      button; the buttons lead to the device and the connection once the
-      account manager has them (D540); the other profile fields are
-      listed; a chat whose state is not known is no finding; and a press
-      checks the address the account goes out from. *Done when:* each
-      has a view test.
+      *Problem:* profile fields besides the time zone, and names that
+      differ in single rooms, are not looked at. A direct chat counts as
+      unencrypted while kyubi does not know its state, which is until
+      its first sync. An address is judged as the homeserver last saw
+      it; nothing asks from where the account would be seen now, which
+      needs a third party and the egress review (D16, D980).
+      *Intended outcome:* the other profile fields are listed; a chat
+      whose state is not known is no finding; and a press checks the
+      address the account goes out from. *Done when:* each has a view
+      test. (The buttons that lead to the device and to the connection
+      were built on 2026-12-26.)
 
 - [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
       ([plan](docs/plans/per-account-vpn-proxies.md),
@@ -6253,6 +6236,17 @@ to a verified rule begins with the verus-specifier.
       `view_tests/privacy.rs`, by the shell's author: the five tests of
       AF-1 to AF-11 fail on the stub bodies of the frozen spec and pass
       on the proved ones.
+
+- [x] The privacy dashboard's button that checks the user's own older
+      photos (D584, Q870), a button for each account. Its line says how
+      many pictures a check would download and that the homeserver sees
+      each download, and while a check runs, how many are left, with
+      *Stop*. An account with none to download has no line, and nothing
+      says that the other pictures are clean. What a check found, and
+      what was found before, is one finding that opens the newest
+      message. Tested 2026-12-26 by
+      `view_tests::privacy::older_photos_are_checked_from_their_line`
+      and `pictures_that_say_a_place_are_a_finding`.
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).
