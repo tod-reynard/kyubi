@@ -14540,19 +14540,30 @@ readable, such as the Mermaid source, in `body`.
   media waits for a click, the block is code with a button that draws
   it. Whether other servers' media loads does not matter, since no
   server is asked.
-- **The code stands until the drawing is there**, and stays where there
-  is none: waiting for a click, refused, or too slow. A block in a
-  masked spoiler is neither drawn nor asked for.
+- **A quiet tile stands while it is drawn**, with "Show code" under it,
+  since the code of a diagram can be a hundred lines. Where there is no
+  drawing, because it waits for a click, was refused or was too slow,
+  the code stands, with a button to draw it. A block in a masked spoiler
+  is neither drawn nor asked for, and says nothing of it.
 - **The code is a press away.** Under a drawing stands "Show code", and
   under code that has a drawing "Show drawing".
   `timeline::ToggleDrawing` does the same from the keyboard (`g k`), the
   palette and `kyubi-ctl`. A press on the drawing, or `o`, opens it
   large in the viewer.
-- **No larger than it says it is, and at most 480 pixels** on its longer
-  side (**proposed**), so that an icon stays an icon and a diagram can
-  be read. The process draws 960 pixels for a sharp picture on a display
-  at 200 %, and says what size the file gives itself. That is a hint for
-  the layout, like the size an event declares.
+- **At most 640 by 400 pixels in the timeline** (the limit is the
+  owner's wish of 2026-12-26, the numbers are **proposed**), never wider
+  than the message, and never larger than it says it is, so that an icon
+  stays an icon. A drawing that is up to half as tall again is shrunk to
+  fit. A taller one, as a long flowchart is, would have text too small
+  to read: its upper part is shown at two thirds of its size, with an
+  edge that shows it goes on, and a press opens all of it in the viewer.
+- **The process draws 2,560 pixels**, as for the viewer, and kyubi cuts
+  and shrinks its answer to twice what is shown. The process also says
+  what size the file gives itself. That is a hint for the layout, like
+  the size an event declares, and counts up to 3,840 pixels.
+- **The SVG of an image message is as large**, by the same rule, from
+  the size its event declares until it is drawn. That supersedes for it
+  the 640 pixels of [D931](#decision-records).
 - **Missing text is said.** resvg passes over `foreignObject`, which
   holds HTML, and Mermaid by default writes its labels so. A drawing
   whose code has one gets the words "Some text may be missing" beside
@@ -14591,8 +14602,9 @@ among them `light-dark()`, which draw.io offers for its diagrams.
   (**proposed**), since most are made for white paper and draw black
   lines on nothing. The process says whether it met one. On a light
   theme there is no ground.
-- **A change of theme draws again.** An answer made for other colours is
-  not shown.
+- **A change of theme draws again** what was drawn, and the old drawing
+  stands until the new one is there. One that failed is not tried again
+  for it ([D930](#decision-records)).
 - **The SVG of an image message** follows the theme in the same way. A
   person's picture in the viewer does too.
 
