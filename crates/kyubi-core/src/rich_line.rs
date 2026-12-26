@@ -3335,6 +3335,30 @@ spec fn spec_same(a: Walk, b: Walk) -> bool {
     &&& a.row =~= b.row
 }
 
+/// The walk starts where the examples start it.
+proof fn lemma_walk_starts(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>)
+    ensures
+        spec_same(spec_walk(input, tokens, 0), spec_start()),
+{
+}
+
+/// One step of an example's walk, from `w` to `next`.
+proof fn lemma_walk_step(
+    input: Seq<HtmlToken>,
+    tokens: Seq<RichTokenModel>,
+    k: int,
+    w: Walk,
+    next: Walk,
+)
+    requires
+        0 <= k < tokens.len(),
+        spec_same(spec_walk(input, tokens, k), w),
+        spec_same(spec_next(input, w, tokens[k], k), next),
+    ensures
+        spec_same(spec_walk(input, tokens, k + 1), next),
+{
+}
+
 /// The first texts of an example, of one byte each, show it.
 proof fn lemma_letters(input: Seq<HtmlToken>, count: int)
     requires
@@ -3590,6 +3614,7 @@ pub proof fn lemma_ol2_mentions_by_example(
             LinePartModel::Text { source: 3, len: 1, style: plain },
         ],
 {
+    hide(spec_walk);
     hide(spec_line);
     lemma_letters(input, 4);
     assert(plain == spec_plain());
@@ -3607,41 +3632,41 @@ pub proof fn lemma_ol2_mentions_by_example(
     ];
     assert(t.len() == 10);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::MatrixLink { href: first }, plain, false, false, false);
     let style_1 = LineStyle { mention: Some(0usize), ..plain };
     let w1 = Walk { frames: seq![f_1], style: style_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let f_2 = spec_mark(KindModel::Bold, style_1, false, false, false);
     let style_2 = LineStyle { mention: Some(0usize), bold: true, ..plain };
     let w2 = Walk { frames: seq![f_1, f_2], style: style_2, ..w1 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: style_2 }];
     let w3 = Walk { row: row_1, ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
     let w4 = Walk { row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
+    lemma_walk_step(input, t, 3, w3, w4);
     let row_2 = seq![
         LinePartModel::Text { source: 0, len: 1, style: style_2 },
         LinePartModel::Text { source: 1, len: 1, style: style_1 },
     ];
     let w5 = Walk { row: row_2, ..w4 };
-    assert(spec_same(spec_walk(input, t, 5), w5));
+    lemma_walk_step(input, t, 4, w4, w5);
     let w6 = Walk { row: row_2, ..w0 };
-    assert(spec_same(spec_walk(input, t, 6), w6));
+    lemma_walk_step(input, t, 5, w5, w6);
     let f_3 = spec_mark(KindModel::MatrixLink { href: second }, plain, false, false, false);
     let style_3 = LineStyle { mention: Some(6usize), ..plain };
     let w7 = Walk { frames: seq![f_3], style: style_3, ..w6 };
-    assert(spec_same(spec_walk(input, t, 7), w7));
+    lemma_walk_step(input, t, 6, w6, w7);
     let row_3 = seq![
         LinePartModel::Text { source: 0, len: 1, style: style_2 },
         LinePartModel::Text { source: 1, len: 1, style: style_1 },
         LinePartModel::Text { source: 2, len: 1, style: style_3 },
     ];
     let w8 = Walk { row: row_3, ..w7 };
-    assert(spec_same(spec_walk(input, t, 8), w8));
+    lemma_walk_step(input, t, 7, w7, w8);
     let w9 = Walk { row: row_3, ..w6 };
-    assert(spec_same(spec_walk(input, t, 9), w9));
+    lemma_walk_step(input, t, 8, w8, w9);
     let row_4 = seq![
         LinePartModel::Text { source: 0, len: 1, style: style_2 },
         LinePartModel::Text { source: 1, len: 1, style: style_1 },
@@ -3649,7 +3674,7 @@ pub proof fn lemma_ol2_mentions_by_example(
         LinePartModel::Text { source: 3, len: 1, style: plain },
     ];
     let w10 = Walk { row: row_4, ..w9 };
-    assert(spec_same(spec_walk(input, t, 10), w10));
+    lemma_walk_step(input, t, 9, w9, w10);
     lemma_short_line(input, t, row_4);
 }
 
@@ -3729,6 +3754,7 @@ pub proof fn lemma_ol2_by_example(
             },
         ],
 {
+    hide(spec_walk);
     hide(spec_line);
     lemma_a_whole_text(input, 2);
     lemma_a_whole_text(input, 4);
@@ -3745,35 +3771,35 @@ pub proof fn lemma_ol2_by_example(
     ];
     assert(t.len() == 8);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::Spoiler { reason }, spec_plain(), false, false, false);
     let style_1 = LineStyle { spoiler: true, ..spec_plain() };
     let w1 = Walk { frames: seq![f_1], style: style_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let f_2 = spec_mark(KindModel::Bold, style_1, false, false, false);
     let style_2 = LineStyle { spoiler: true, bold: true, ..spec_plain() };
     let w2 = Walk { frames: seq![f_1, f_2], style: style_2, ..w1 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let row_1 = seq![LinePartModel::Text { source: 2, len: 1, style: style_2 }];
     let w3 = Walk { row: row_1, ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
     let w4 = Walk { row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
+    lemma_walk_step(input, t, 3, w3, w4);
     let row_2 = seq![
         LinePartModel::Text { source: 2, len: 1, style: style_2 },
         LinePartModel::Text { source: 4, len: 1, style: style_1 },
     ];
     let w5 = Walk { row: row_2, ..w4 };
-    assert(spec_same(spec_walk(input, t, 5), w5));
+    lemma_walk_step(input, t, 4, w4, w5);
     let row_3 = seq![
         LinePartModel::Text { source: 2, len: 1, style: style_2 },
         LinePartModel::Text { source: 4, len: 1, style: style_1 },
         LinePartModel::Image { at: 5, style: style_1 },
     ];
     let w6 = Walk { row: row_3, ..w5 };
-    assert(spec_same(spec_walk(input, t, 6), w6));
+    lemma_walk_step(input, t, 5, w5, w6);
     let w7 = Walk { row: row_3, ..w0 };
-    assert(spec_same(spec_walk(input, t, 7), w7));
+    lemma_walk_step(input, t, 6, w6, w7);
     let row_4 = seq![
         LinePartModel::Text { source: 2, len: 1, style: style_2 },
         LinePartModel::Text { source: 4, len: 1, style: style_1 },
@@ -3781,7 +3807,7 @@ pub proof fn lemma_ol2_by_example(
         LinePartModel::Text { source: 8, len: 1, style: spec_plain() },
     ];
     let w8 = Walk { row: row_4, ..w7 };
-    assert(spec_same(spec_walk(input, t, 8), w8));
+    lemma_walk_step(input, t, 7, w7, w8);
     lemma_short_line(input, t, row_4);
 }
 
@@ -3917,24 +3943,25 @@ proof fn lemma_mixed_begins(input: Seq<HtmlToken>, plain: LineStyle)
             spec_same(spec_walk(input, spec_mixed(), 6), w3)
         }),
 {
+    hide(spec_walk);
     lemma_letters(input, 7);
     let t = spec_mixed();
     assert(t.len() == 17);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::Paragraph, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
     let w2 = Walk { gap: false, row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let w3 = Walk { gap: true, row: row_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
     let f_2 = spec_mark(KindModel::Quote, plain, false, false, false);
     let w4 = Walk { frames: seq![f_2], out: true, ..w3 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
-    assert(spec_same(spec_walk(input, t, 5), w4));
-    assert(spec_same(spec_walk(input, t, 6), w3));
+    lemma_walk_step(input, t, 3, w3, w4);
+    lemma_walk_step(input, t, 4, w4, w4);
+    lemma_walk_step(input, t, 5, w4, w3);
 }
 
 /// OL-3 and OL-6 by example, with one-byte texts: of
@@ -3980,6 +4007,7 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
             LinePartModel::Text { source: 6, len: 1, style: plain },
         ],
 {
+    hide(spec_walk);
     hide(spec_line);
     lemma_letters(input, 7);
     assert(plain == spec_plain());
@@ -3993,23 +4021,23 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     let w4 = Walk { frames: seq![f_2], out: true, ..w3 };
     let f_3 = spec_mark(KindModel::Details, plain, false, false, false);
     let w7 = Walk { frames: seq![f_3], ..w4 };
-    assert(spec_same(spec_walk(input, t, 7), w7));
+    lemma_walk_step(input, t, 6, spec_walk(input, t, 6), w7);
     let f_4 = spec_mark(KindModel::Details, plain, false, true, false);
     let f_5 = spec_mark(KindModel::Summary, plain, true, false, false);
     let w8 = Walk { frames: seq![f_4, f_5], ..w3 };
-    assert(spec_same(spec_walk(input, t, 8), w8));
+    lemma_walk_step(input, t, 7, w7, w8);
     let row_2 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
         LinePartModel::Text { source: 2, len: 1, style: plain },
     ];
     let w9 = Walk { gap: false, row: row_2, ..w8 };
-    assert(spec_same(spec_walk(input, t, 9), w9));
+    lemma_walk_step(input, t, 8, w8, w9);
     let w10 = Walk { frames: seq![f_4], row: row_2, ..w7 };
-    assert(spec_same(spec_walk(input, t, 10), w10));
-    assert(spec_same(spec_walk(input, t, 11), w10));
+    lemma_walk_step(input, t, 9, w9, w10);
+    lemma_walk_step(input, t, 10, w10, w10);
     let w12 = Walk { row: row_2, ..w3 };
-    assert(spec_same(spec_walk(input, t, 12), w12));
+    lemma_walk_step(input, t, 11, w10, w12);
     let row_3 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
@@ -4018,7 +4046,7 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
         LinePartModel::Text { source: 4, len: 1, style: plain },
     ];
     let w13 = Walk { row: row_3, ..w0 };
-    assert(spec_same(spec_walk(input, t, 13), w13));
+    lemma_walk_step(input, t, 12, w12, w13);
     let row_4 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
@@ -4030,10 +4058,10 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     ];
     let f_6 = spec_mark(KindModel::Table, plain, false, false, false);
     let w14 = Walk { frames: seq![f_6], out: true, row: row_4, ..w13 };
-    assert(spec_same(spec_walk(input, t, 14), w14));
-    assert(spec_same(spec_walk(input, t, 15), w14));
+    lemma_walk_step(input, t, 13, w13, w14);
+    lemma_walk_step(input, t, 14, w14, w14);
     let w16 = Walk { row: row_4, ..w12 };
-    assert(spec_same(spec_walk(input, t, 16), w16));
+    lemma_walk_step(input, t, 15, w14, w16);
     let row_5 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
@@ -4046,7 +4074,7 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
         LinePartModel::Text { source: 6, len: 1, style: plain },
     ];
     let w17 = Walk { row: row_5, ..w13 };
-    assert(spec_same(spec_walk(input, t, 17), w17));
+    lemma_walk_step(input, t, 16, w16, w17);
     lemma_short_line(input, t, row_5);
 }
 
@@ -4090,37 +4118,38 @@ proof fn lemma_nested_begins(input: Seq<HtmlToken>, plain: LineStyle)
             spec_same(spec_walk(input, spec_nested(), 9), w9)
         }),
 {
+    hide(spec_walk);
     lemma_letters(input, 6);
     let t = spec_nested();
     assert(t.len() == 14);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::Details, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], out: true, gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let f_2 = spec_mark(KindModel::Details, plain, false, true, false);
     let f_3 = spec_mark(KindModel::Summary, plain, true, false, false);
     let w2 = Walk { frames: seq![f_2, f_3], gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
     let w3 = Walk { gap: false, row: row_1, ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
     let w4 = Walk { frames: seq![f_2, f_3, f_1], row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
+    lemma_walk_step(input, t, 3, w3, w4);
     let w5 = Walk { frames: seq![f_2, f_3, f_2, f_3], gap: true, ..w3 };
-    assert(spec_same(spec_walk(input, t, 5), w5));
+    lemma_walk_step(input, t, 4, w4, w5);
     let row_2 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
         LinePartModel::Text { source: 1, len: 1, style: plain },
     ];
     let w6 = Walk { gap: false, row: row_2, ..w5 };
-    assert(spec_same(spec_walk(input, t, 6), w6));
+    lemma_walk_step(input, t, 5, w5, w6);
     let w7 = Walk { frames: seq![f_2, f_3, f_2], row: row_2, ..w4 };
-    assert(spec_same(spec_walk(input, t, 7), w7));
-    assert(spec_same(spec_walk(input, t, 8), w7));
+    lemma_walk_step(input, t, 6, w6, w7);
+    lemma_walk_step(input, t, 7, w7, w7);
     let w9 = Walk { row: row_2, ..w2 };
-    assert(spec_same(spec_walk(input, t, 9), w9));
+    lemma_walk_step(input, t, 8, w7, w9);
 }
 
 /// OL-3. The example of `<details><summary>a</summary>b<summary>c</summary></details>d`.
@@ -4149,6 +4178,7 @@ proof fn lemma_own_summary_second(input: Seq<HtmlToken>, plain: LineStyle)
             LinePartModel::Text { source: 3, len: 1, style: plain },
         ],
 {
+    hide(spec_walk);
     hide(spec_line);
     lemma_letters(input, 6);
     let t = seq![
@@ -4165,33 +4195,33 @@ proof fn lemma_own_summary_second(input: Seq<HtmlToken>, plain: LineStyle)
     ];
     assert(t.len() == 10);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::Details, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], out: true, gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let f_2 = spec_mark(KindModel::Details, plain, false, true, false);
     let f_3 = spec_mark(KindModel::Summary, plain, true, false, false);
     let w2 = Walk { frames: seq![f_2, f_3], gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
     let w3 = Walk { gap: false, row: row_1, ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
     let w4 = Walk { frames: seq![f_2], row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
-    assert(spec_same(spec_walk(input, t, 5), w4));
+    lemma_walk_step(input, t, 3, w3, w4);
+    lemma_walk_step(input, t, 4, w4, w4);
     let w6 = Walk { out: true, gap: true, ..w3 };
-    assert(spec_same(spec_walk(input, t, 6), w6));
-    assert(spec_same(spec_walk(input, t, 7), w6));
-    assert(spec_same(spec_walk(input, t, 8), w4));
+    lemma_walk_step(input, t, 5, w4, w6);
+    lemma_walk_step(input, t, 6, w6, w6);
+    lemma_walk_step(input, t, 7, w6, w4);
     let w9 = Walk { gap: true, row: row_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 9), w9));
+    lemma_walk_step(input, t, 8, w4, w9);
     let row_2 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
         LinePartModel::Text { source: 3, len: 1, style: plain },
     ];
     let w10 = Walk { row: row_2, ..w0 };
-    assert(spec_same(spec_walk(input, t, 10), w10));
+    lemma_walk_step(input, t, 9, w9, w10);
     lemma_short_line(input, t, row_2);
 }
 
@@ -4229,6 +4259,7 @@ proof fn lemma_own_summary_nested(input: Seq<HtmlToken>, plain: LineStyle)
             LinePartModel::Text { source: 5, len: 1, style: plain },
         ],
 {
+    hide(spec_walk);
     hide(spec_line);
     lemma_letters(input, 6);
     let t = spec_nested();
@@ -4257,12 +4288,12 @@ proof fn lemma_own_summary_nested(input: Seq<HtmlToken>, plain: LineStyle)
         LinePartModel::Text { source: 3, len: 1, style: plain },
     ];
     let w10 = Walk { row: row_3, ..w3 };
-    assert(spec_same(spec_walk(input, t, 10), w10));
+    lemma_walk_step(input, t, 9, spec_walk(input, t, 9), w10);
     let w11 = Walk { frames: seq![f_2], row: row_3, ..w7 };
-    assert(spec_same(spec_walk(input, t, 11), w11));
-    assert(spec_same(spec_walk(input, t, 12), w11));
+    lemma_walk_step(input, t, 10, w10, w11);
+    lemma_walk_step(input, t, 11, w11, w11);
     let w13 = Walk { gap: true, row: row_3, ..w0 };
-    assert(spec_same(spec_walk(input, t, 13), w13));
+    lemma_walk_step(input, t, 12, w11, w13);
     let row_4 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
@@ -4273,7 +4304,7 @@ proof fn lemma_own_summary_nested(input: Seq<HtmlToken>, plain: LineStyle)
         LinePartModel::Text { source: 5, len: 1, style: plain },
     ];
     let w14 = Walk { row: row_4, ..w0 };
-    assert(spec_same(spec_walk(input, t, 14), w14));
+    lemma_walk_step(input, t, 13, w13, w14);
     lemma_short_line(input, t, row_4);
 }
 
@@ -4304,6 +4335,7 @@ proof fn lemma_own_summary_further_in(input: Seq<HtmlToken>, plain: LineStyle)
             LinePartModel::Text { source: 2, len: 1, style: plain },
         ],
 {
+    hide(spec_walk);
     hide(spec_line);
     lemma_letters(input, 6);
     let t = seq![
@@ -4321,40 +4353,40 @@ proof fn lemma_own_summary_further_in(input: Seq<HtmlToken>, plain: LineStyle)
     ];
     assert(t.len() == 11);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::Details, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], out: true, gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let f_2 = spec_mark(KindModel::Bold, plain, true, false, false);
     let style_1 = LineStyle { bold: true, ..plain };
     let w2 = Walk { frames: seq![f_1, f_2], style: style_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let f_3 = spec_mark(KindModel::Bold, plain, true, true, false);
     let f_4 = spec_mark(KindModel::Summary, style_1, true, false, false);
     let w3 = Walk { frames: seq![f_1, f_3, f_4], ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
-    assert(spec_same(spec_walk(input, t, 4), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
+    lemma_walk_step(input, t, 3, w3, w3);
     let w5 = Walk { frames: seq![f_1, f_3], ..w3 };
-    assert(spec_same(spec_walk(input, t, 5), w5));
-    assert(spec_same(spec_walk(input, t, 6), w1));
+    lemma_walk_step(input, t, 4, w3, w5);
+    lemma_walk_step(input, t, 5, w5, w1);
     let f_5 = spec_mark(KindModel::Details, plain, false, true, false);
     let f_6 = spec_mark(KindModel::Summary, plain, true, false, false);
     let w7 = Walk { frames: seq![f_5, f_6], gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 7), w7));
+    lemma_walk_step(input, t, 6, w1, w7);
     let row_1 = seq![LinePartModel::Text { source: 1, len: 1, style: plain }];
     let w8 = Walk { gap: false, row: row_1, ..w7 };
-    assert(spec_same(spec_walk(input, t, 8), w8));
+    lemma_walk_step(input, t, 7, w7, w8);
     let w9 = Walk { frames: seq![f_5], row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 9), w9));
+    lemma_walk_step(input, t, 8, w8, w9);
     let w10 = Walk { gap: true, row: row_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 10), w10));
+    lemma_walk_step(input, t, 9, w9, w10);
     let row_2 = seq![
         LinePartModel::Text { source: 1, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
         LinePartModel::Text { source: 2, len: 1, style: plain },
     ];
     let w11 = Walk { row: row_2, ..w0 };
-    assert(spec_same(spec_walk(input, t, 11), w11));
+    lemma_walk_step(input, t, 10, w10, w11);
     lemma_short_line(input, t, row_2);
 }
 
@@ -5116,6 +5148,7 @@ proof fn lemma_first_line_text(input: Seq<HtmlToken>, plain: LineStyle, code: Li
             LinePartModel::Text { source: 2, len: 1, style: plain },
         ],
 {
+    hide(spec_walk);
     hide(spec_line);
     assert(plain == spec_plain());
     assert(code == (LineStyle { code: true, ..spec_plain() }));
@@ -5157,29 +5190,29 @@ proof fn lemma_first_line_text(input: Seq<HtmlToken>, plain: LineStyle, code: Li
     ];
     assert(t.len() == 7);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::CodeBlock, plain, false, false, true);
     let style_1 = LineStyle { code: true, ..plain };
     let w1 = Walk { frames: seq![f_1], style: style_1, code: CodeLine::Before, gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let f_2 = spec_mark(KindModel::Code { language: None }, style_1, false, false, false);
     let w2 = Walk { frames: seq![f_1, f_2], ..w1 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let row_1 = seq![LinePartModel::Text { source: 0, len: 3, style: style_1 }];
     let w3 = Walk { code: CodeLine::Ended, gap: false, row: row_1, ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
     let w4 = Walk { frames: seq![f_1], ..w3 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
-    assert(spec_same(spec_walk(input, t, 5), w4));
+    lemma_walk_step(input, t, 3, w3, w4);
+    lemma_walk_step(input, t, 4, w4, w4);
     let w6 = Walk { gap: true, row: row_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 6), w6));
+    lemma_walk_step(input, t, 5, w4, w6);
     let row_2 = seq![
         LinePartModel::Text { source: 0, len: 3, style: style_1 },
         LinePartModel::Space { spoiler: false },
         LinePartModel::Text { source: 2, len: 1, style: plain },
     ];
     let w7 = Walk { row: row_2, ..w0 };
-    assert(spec_same(spec_walk(input, t, 7), w7));
+    lemma_walk_step(input, t, 6, w6, w7);
     lemma_short_line(input, t, row_2);
 }
 
@@ -5202,6 +5235,7 @@ proof fn lemma_first_line_break(input: Seq<HtmlToken>, plain: LineStyle, code: L
             ],
         ) == seq![LinePartModel::Text { source: 1, len: 1, style: code }],
 {
+    hide(spec_walk);
     hide(spec_line);
     assert(plain == spec_plain());
     assert(code == (LineStyle { code: true, ..spec_plain() }));
@@ -5225,19 +5259,19 @@ proof fn lemma_first_line_break(input: Seq<HtmlToken>, plain: LineStyle, code: L
     ];
     assert(t.len() == 5);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::CodeBlock, plain, false, false, true);
     let style_1 = LineStyle { code: true, ..plain };
     let w1 = Walk { frames: seq![f_1], style: style_1, code: CodeLine::Before, gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let row_1 = seq![LinePartModel::Text { source: 1, len: 1, style: style_1 }];
     let w2 = Walk { code: CodeLine::Within, gap: false, row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let w3 = Walk { code: CodeLine::Ended, gap: true, ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
-    assert(spec_same(spec_walk(input, t, 4), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
+    lemma_walk_step(input, t, 3, w3, w3);
     let w5 = Walk { gap: true, row: row_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 5), w5));
+    lemma_walk_step(input, t, 4, w3, w5);
     lemma_short_line(input, t, row_1);
 }
 
@@ -5261,6 +5295,7 @@ proof fn lemma_first_line_leading_feed(input: Seq<HtmlToken>, plain: LineStyle, 
             ],
         ) == seq![LinePartModel::Text { source: 3, len: 6, style: code }],
 {
+    hide(spec_walk);
     hide(spec_line);
     assert(plain == spec_plain());
     assert(code == (LineStyle { code: true, ..spec_plain() }));
@@ -5299,23 +5334,23 @@ proof fn lemma_first_line_leading_feed(input: Seq<HtmlToken>, plain: LineStyle, 
     ];
     assert(t.len() == 6);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
+    lemma_walk_starts(input, t);
     let f_1 = spec_mark(KindModel::CodeBlock, plain, false, false, true);
     let style_1 = LineStyle { code: true, ..plain };
     let w1 = Walk { frames: seq![f_1], style: style_1, code: CodeLine::Before, gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
+    lemma_walk_step(input, t, 0, w0, w1);
     let f_2 = spec_mark(KindModel::Code { language: None }, style_1, false, false, false);
     let w2 = Walk { frames: seq![f_1, f_2], ..w1 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
+    lemma_walk_step(input, t, 1, w1, w2);
     let row_1 = seq![LinePartModel::Text { source: 3, len: 6, style: style_1 }];
     let w3 = Walk { code: CodeLine::Within, gap: false, row: row_1, ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
+    lemma_walk_step(input, t, 2, w2, w3);
     let w4 = Walk { code: CodeLine::Ended, ..w3 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
+    lemma_walk_step(input, t, 3, w3, w4);
     let w5 = Walk { frames: seq![f_1], ..w4 };
-    assert(spec_same(spec_walk(input, t, 5), w5));
+    lemma_walk_step(input, t, 4, w4, w5);
     let w6 = Walk { gap: true, row: row_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 6), w6));
+    lemma_walk_step(input, t, 5, w5, w6);
     lemma_short_line(input, t, row_1);
 }
 
