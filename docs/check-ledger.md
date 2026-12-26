@@ -6064,6 +6064,91 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `every_entry_does_something_from_…` on the shortcuts file's commands, bug in the change
+
+- **Check**: `kyubi-ui`'s palette tests, which run each entry of the
+  palette and expect that something is done or said.
+- **Change under test**: the user's keymap file (D531).
+- **What failed**: `keymap::OpenFile` and `keymap::Reload` did nothing,
+  and said nothing, in a window without a settings folder.
+- **Cause**: both returned early there. The new commands' own tests all
+  have a folder.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: both say so in the status line.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `sections_are_reached_by_key_and_by_press` on the settings view's header, bug in the change
+
+- **Check**: `kyubi-ui`'s view tests, after a merge that changed the
+  heights of rows.
+- **Change under test**: the button that opens a settings file as text
+  (D532).
+- **What failed**: a row stood 60 px under the scope tabs, not less.
+- **Cause**: the button beside the tabs is taller than they are, and
+  centring them lifted the tabs off the line they lie on.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the tabs stand at the bottom of their row.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the list of what writes a file on the keymap file's schema, slip
+
+- **Check**: `every_place_that_writes_a_file_is_listed`, in the `lint`
+  job of `check.yml`.
+- **Change under test**: the keymap file's schema (D531), whose writer
+  had moved to `kyubi-settings`'s `keymap.rs` to merge with another
+  branch.
+- **What failed**: that file writes one and is not on the list.
+- **Cause**: the crates' own tests ran after the move, not this one.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the writer stands in `schema.rs`, which is listed, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `verification_with_a_peer_user_…` once cancelled by itself, flake
+
+- **Check**: `just e2e --tier gui` through `on-ci.yml` on Linux, run
+  51360480793: 10 of 11 passed.
+- **Change under test**: saved settings files read again (D533).
+- **What failed**: the peer's call ended with "the emoji verification
+  was cancelled", after the emoji had matched and kyubi's side was done.
+- **Cause**: not found. The change touches no verification, and the same
+  test passed five times out of five on the same commit in run
+  51364166575. It was cancelled once before, on 2026-12-13.
+- **Bug**: none known.
+- **Follow-up**: none; a third sighting is worth the logs of both sides.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the fuzz workspace's lockfile kept a dropped crate, slip
+
+- **Check**: `cargo check --locked --bins` in `fuzz/`, run by the author
+  of a change built on this one.
+- **Change under test**: saved settings files read again (D533), which
+  then also dropped `notify-debouncer-full` from the manifests.
+- **What failed**: "cannot update the lock file because --locked was
+  passed".
+- **Cause**: `fuzz/` is a workspace of its own with a lockfile of its
+  own, and only the root's was written anew.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `fuzz/Cargo.lock` follows, and the fuzz targets build
+  without warnings.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `clippy::items_after_test_module` on what opens a text file, bug in the change
+
+- **Check**: lint, CI job `clippy (windows-2025)`; a landing's run,
+  51849242563.
+- **Change under test**: opening a settings file in the user's editor on
+  Windows (D532).
+- **What failed**: three functions of `kyubi-platform`'s `windows.rs`
+  stood below its test module.
+- **Cause**: they were added at the end of a file that only Windows
+  compiles. The change was built, tried and tested there, but linted on
+  Linux alone.
+- **Bug**: none.
+- **Follow-up**: they stand above the tests, and Windows' clippy ran on
+  the branch before the next landing was asked for.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the fuzz targets after `Outgoing::hides`, slip
 
 - **Check**: `CARGO_BUILD_WARNINGS=deny cargo check --bins` in `fuzz/`.
@@ -6681,6 +6766,51 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `no_frame_is_without_an_image` never ends, bug
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: the background tasks (D680), before they
+  landed.
+- **What failed**: the test draws a frame after each step the executor
+  takes, and there was always another step. Two shards of the run stood
+  still at full load.
+- **Cause**: each frame replaced the timer that waits for the list's
+  next change, and a new timer is a step. The app would only have made
+  one timer for each frame.
+- **Bug**: no number, since nothing had landed.
+- **Follow-up**: a frame leaves the wait for the same moment as it is.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `kyubi-ui`'s unit tests on commands that run in the background, bug
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: the background tasks (D681), before they
+  landed.
+- **What failed**: `rooms_are_changed` and
+  `the_end_of_a_run_leaves_the_palette_open`: a question on rooms stayed
+  after all of them were done. Three more tests asked for the old rules:
+  that a second command is refused, the list of views, and how several
+  rooms are joined; and a key sequence had no words.
+- **Cause**: the end of a run closed its question by the cancel, which
+  now ends the task instead.
+- **Bug**: no number, since nothing had landed.
+- **Follow-up**: the end closes the question by itself; the tests ask
+  for the new rules.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy on the background tasks, slip
+
+- **Check**: clippy with warnings denied, in the container and in
+  `check.yml` on the branch.
+- **Change under test**: the background tasks (D681).
+- **What failed**: eight warnings in `kyubi-matrix`, and in `kyubi-ui`
+  an `#[expect]` for a function that had lost the arguments it was
+  about.
+- **Cause**: `cargo check` alone was run before the push.
+- **Bug**: none.
+- **Follow-up**: all fixed; clippy passes on the crates changed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `cargo doc` on the search after a start, slip
 
 - **Check**: `just clippy` in the landing run, whose second half builds
@@ -7052,48 +7182,165 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-26, `the_viewer_is_worked_from_the_windows_edges` beside the quick reactions, slip
+### 2026-12-25, a proof that ends a block and a long type, clippy
 
-- **Check**: `kyubi-ui`'s view tests on two features that waited for one
-  landing, put together by another thread.
-- **Change under test**: the quick reactions (D515), with the clicks at
-  the window's edge (D812).
-- **What failed**: a click at the bottom edge under *Reply* in the image
-  viewer did not press it.
-- **Cause**: the quick reactions are drawn at 16 px, the emoji they
-  replace at 14, and with the same padding they made the row 3 px
-  higher. *Reply*, in its middle, ended above the band at the edge.
-- **Bug**: none on master; found before either landed.
-- **Follow-up**: they have a height that is no larger than that of
-  *Reply*, in this entry's commit.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, the quick reactions do not say whether they identify someone, slip
-
-- **Check**: `kyubi-settings`'
-  `registry::free_text_says_whether_it_identifies_someone`, in a cloud
-  container, in the full run before the landing.
-- **Change under test**: `timeline.quick_reactions` (D515).
-- **What failed**: a setting that takes free text and can be set for a
-  room must declare `identifies` (D621), and the list did not.
-- **Cause**: only the tests of the schemas ran while it was written.
-- **Bug**: none of its own, nothing had landed: the check asked for the
-  decision before anything could go wrong.
-- **Follow-up**: the list is declared as identifying, since a custom
-  emoji may be named after a person or a room, in this entry's commit.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, a new account event is not named in the end-to-end tests, slip
-
-- **Check**: clippy over the workspace, in a cloud container, before the
-  landing.
-- **Change under test**: `AccountEvent::ReactionUses` (D516).
-- **What failed**: two matches over every event in `kyubi-e2e`'s tests
-  lack it (E0004). Clippy also found two closures that name a method, an
-  unneeded path and an `assert!` on an empty list in new tests.
-- **Cause**: only the crates being written were built until then.
+- **Check**: `check.yml`'s clippy, on two pushes.
+- **Change under test**: the merge sort of a room's members (bug B1030).
+- **What failed**: `semicolon_if_nothing_returned`: with the proof block
+  after it erased, clippy took `proof` for the last statement of an
+  `if`. The next push failed on `type_complexity`, in a field of the
+  members view, which the first had not reached.
+- **Cause**: a `proof` block as the last thing in a block of an exec
+  function, and a tuple in a tuple in an `Option`.
 - **Bug**: none.
-- **Follow-up**: named and rewritten, in this entry's commit.
+- **Follow-up**: the proof stands before the statement it is about, and
+  the inner tuple has a name, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the format check of whom a message notifies, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` run
+  51842043626, job 160274824240, and the same check in `on-ci.yml` run
+  51842041168.
+- **Change under test**: the body of `calls_unseen` and the lemma beside
+  it (component 49, BR-15), on its working branch.
+- **What failed**: the layout of three clauses of
+  `lemma_br15_whom_a_message_notifies_in_values`, each the last before a
+  comment, which verusfmt 0.7.4 breaks over four lines.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand with the frozen spec.
+- **Bug**: none.
+- **Follow-up**: laid out as the check prints it, in this entry's
+  commit. No clause changes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `check.yml` on the mentions of a broadcast, slip
+
+- **Check**: `check.yml`'s clippy and `just md-check`, on a push before
+  the landing.
+- **Change under test**: D236's last fixes.
+- **What failed**: `wrong_self_convention` on a new
+  `DraftText::as_names` that takes `self`, and MD013 on a paragraph of
+  D235.
+- **Cause**: clippy had run before the method was added, and `rumdl` had
+  formatted the other changed files only.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the method is `names_only`, and the paragraph is
+  wrapped.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `quiet::rule_sets_are_read_as_what_they_mean`, flake
+
+- **Check**: all of `kyubi-matrix`'s `it` tests on a merge of the
+  mentions (D236) with the run ahead of them, in the cloud container.
+- **Change under test**: none that reaches it.
+- **What failed**: the test used a whole core without end, once in the
+  whole suite and in none of 8 runs by itself.
+- **Cause**: `wiremock` 0.6.5 waiting for a lock in a poll that has used
+  tokio's budget up (2026-12-22, above). The stack shows the `MockGuard`
+  that matrix-sdk's `ok_and_run_with_response` drops, called from the
+  test's own `account`, which runs for each of its 13 rule sets.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test runs unconstrained, as those of pins do. The
+  rest is in `TODO.md`, "Mock servers dropped in a fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, clippy on the bodies of NV-8 to NV-13, slip
+
+- **Check**: `check.yml`'s clippy, run 51842896338, on the push of the
+  bodies and proofs.
+- **Change under test**: `row_of` and `kept_row` of
+  `kyubi_core::navigator`.
+- **What failed**: `manual_abs_diff` and `len_zero`.
+- **Cause**: the distance of two rows was written out, since `vstd` has
+  no specification of `abs_diff`, and a length was compared with 0.
+- **Bug**: none.
+- **Follow-up**: an `expect` with that reason, and `is_empty`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `the_navigator_goes_to_the_room_that_is_opened` ends in another space, bug
+
+- **Check**: a new view test of the navigator's option to show the open
+  room (D453), on its first run.
+- **Change under test**: the option itself, before it landed.
+- **What failed**: with two rooms side by side, opening and closing the
+  settings took the navigator to the other room and back.
+- **Cause**: the shell passed the room last looked at while a view
+  without a room had the focus, and the panel beside the settings
+  counted as that.
+- **Bug**: B394.
+- **Follow-up**: the shell passes the focused panel's room, and D453
+  says so.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `every_sequence_has_words` on `space n a`, slip
+
+- **Check**: `kyubi-ui`'s unit tests in full, after those of the changed
+  modules had passed.
+- **Change under test**: the key of `navigator::ToggleFollow` (D453).
+- **What failed**: the hints of a started sequence had no plain words
+  for the key.
+- **Cause**: the palette's entry turns on the setting's value, which the
+  hints do not have, so such a key needs words of its own in `BY_KEYS`.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the words, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, rustdoc on the doc comment of `follow`, slip
+
+- **Check**: `check.yml`'s documentation step, on the push of the
+  navigator's part of D453.
+- **Change under test**: `kyubi_core::navigator::follow`.
+- **What failed**: a link to `spec_follow`, which is no item outside
+  Verus.
+- **Cause**: a specification function was linked as an exec one is.
+- **Bug**: none.
+- **Follow-up**: its name in code font.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the background tasks' tests press keys that moved, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, after the branch of the background
+  tasks (D680) was merged with master.
+- **Change under test**: the merge, with Vim's keys as a layer (D560),
+  reasons for joining and leaving (D463) and the tasks view.
+- **What failed**: four of the view's tests, which open it with
+  `space o t`: a key of Vim's layer alone now. And
+  `each_room_joined_is_told_why`, whose fake account left out the reason
+  of a join in a list.
+- **Cause**: both sides of the merge were right by themselves.
+- **Bug**: none; but the default preset had no key for the view, which
+  has `secondary-shift-b` since.
+- **Follow-up**: the tests press that key, and the fake notes the
+  reason, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a reader is not named by the member list, once, flake
+
+- **Check**: `kyubi-matrix`'s
+  `readers::a_reader_the_sync_left_out_is_named_by_the_member_list`, on
+  a cloud container with four cores, among 66 tests at once.
+- **Change under test**: a join in a list is refused by an alias (B690),
+  which that test does not reach.
+- **What failed**: the wait for the reader's name ran out.
+- **Cause**: not found. It passed in the whole run before, in six runs
+  of three tests and in one of 29.
+- **Bug**: none known.
+- **Follow-up**: none; an entry to count by, should it fail again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, rustdoc of kyubi-matrix on the background tasks, slip
+
+- **Check**: `check.yml`'s clippy job, its rustdoc step, on the pushed
+  branch.
+- **Change under test**: `account/steer.rs`, which pauses and cancels
+  bulk commands (D681).
+- **What failed**: the module's public text links to `Turns::put_off`,
+  which is private.
+- **Cause**: clippy and the tests ran before the push, rustdoc did not.
+- **Bug**: none.
+- **Follow-up**: the text names it without a link, and `cargo doc` runs
+  beside clippy before a push from here on.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, `a_list_of_invitations_reads_one_after_another`, slip
@@ -7127,37 +7374,6 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the tour opens no room without the space, and tries for
   up to ten seconds, in this entry's commit.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, the inventory test does not know the decoding process, wrong check
-
-- **Check**: `kyubi-e2e`'s `inventory` tests,
-  `every_lint_exception_is_a_sanctioned_site` and
-  `constructors_appear_only_at_sanctioned_sites`, in a cloud container
-  and in CI's `check`.
-- **Change under test**: `clippy.toml` refuses the decoders outside the
-  decoding process (D850).
-- **What failed**: fourteen new exceptions were not on the test's list,
-  nor the sockets that the confined process tries to open.
-- **Cause**: the list was not extended with the lint.
-- **Bug**: none.
-- **Follow-up**: the sites are listed, with two reasons of their own, in
-  this entry's commit.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, a large photo is refused in a build without optimisation, wrong check
-
-- **Check**: `kyubi-decoder`'s `large_photos_are_shown_in_the_viewer`,
-  on its first run.
-- **Change under test**: the resize that goes row by row, and the limit
-  on the processor time (B861, B862).
-- **What failed**: a photo of 20 megapixels was refused after twice 30
-  seconds, the new limit.
-- **Cause**: the decoders took minutes in a development build. There a
-  large photo would also have passed kyubi's own limit of 15 seconds.
-- **Bug**: none in what ships.
-- **Follow-up**: `Cargo.toml` optimises the picture decoders in
-  development builds too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, clippy on the window bar's edge, slip
@@ -7194,6 +7410,37 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the list has `workspace::ToggleLog` in its place, in
   this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the inventory test does not know the decoding process, wrong check
+
+- **Check**: `kyubi-e2e`'s `inventory` tests,
+  `every_lint_exception_is_a_sanctioned_site` and
+  `constructors_appear_only_at_sanctioned_sites`, in a cloud container
+  and in CI's `check`.
+- **Change under test**: `clippy.toml` refuses the decoders outside the
+  decoding process (D850).
+- **What failed**: fourteen new exceptions were not on the test's list,
+  nor the sockets that the confined process tries to open.
+- **Cause**: the list was not extended with the lint.
+- **Bug**: none.
+- **Follow-up**: the sites are listed, with two reasons of their own, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a large photo is refused in a build without optimisation, wrong check
+
+- **Check**: `kyubi-decoder`'s `large_photos_are_shown_in_the_viewer`,
+  on its first run.
+- **Change under test**: the resize that goes row by row, and the limit
+  on the processor time (B861, B862).
+- **What failed**: a photo of 20 megapixels was refused after twice 30
+  seconds, the new limit.
+- **Cause**: the decoders took minutes in a development build. There a
+  large photo would also have passed kyubi's own limit of 15 seconds.
+- **Bug**: none in what ships.
+- **Follow-up**: `Cargo.toml` optimises the picture decoders in
+  development builds too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, a module's fallback row after merging master, flake
@@ -7291,6 +7538,20 @@ Backfilled on 2026-12-19 (issue 2).
   says. The bar measured the whole window, its shadow on Linux included.
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, rustdoc of kyubi-matrix on the end of a command, slip
+
+- **Check**: rustdoc with warnings denied, for `kyubi-matrix` and
+  `kyubi-ui`, in a cloud container before landing.
+- **Change under test**: a quit ends the commands on several people
+  first (B1072).
+- **What failed**: the module text of `account/steer.rs`, which is
+  public, linked `Stop::send_out`, which is not.
+- **Cause**: the link was written before the method was made private to
+  the crate's module.
+- **Bug**: none.
+- **Follow-up**: a name without a link, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, all tests beside each other in a small container, environment
@@ -7499,6 +7760,34 @@ Backfilled on 2026-12-19 (issue 2).
   every contract stay as they were.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, fuzz target `attachment`, bug
+
+- **Check**: the fuzzer `attachment`, the nightly `fuzz` run 51889575749
+  (job 160427598818) on master at `987af2bb8`.
+- **Change under test**: master; the target, `image` 0.25.10 and
+  `image-webp` 0.2.4 had been in it unchanged.
+- **What failed**: "out-of-memory (malloc(3841982632))" on a synthetic
+  WebP of 1,534 bytes, now the seed `exif-past-the-end.webp`, rebuilt
+  from the run's log.
+- **Cause**: the file's EXIF chunk claims 3.8 GB, and the decoder takes
+  that much memory before it reads the chunk.
+- **Bug**: B688.
+- **Follow-up**: a WebP whose colour profile or EXIF block runs past the
+  file's end is refused before the decoder is asked for them.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, Kani on `a_webp_of_20_bytes_holds_what_it_claims`, slip
+
+- **Check**: the Kani harness of `kyubi-media`'s `parts`, run on demand
+  (run 51920788515).
+- **Change under test**: B688's repair, before it landed.
+- **What failed**: "unwinding assertion loop 0" in `memcmp`.
+- **Cause**: an unwind of 4 for a comparison of four bytes, which needs
+  5, as the harness of 32 bytes had.
+- **Bug**: none.
+- **Follow-up**: the unwind is 5.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `jumps::back_and_forward_follow_the_rooms_looked_at`, wrong check
 
 - **Check**: the property test of `kyubi-ui`'s `layout_props`, in a
@@ -7553,6 +7842,210 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none. A wait of nothing was one draw of many.
 - **Follow-up**: a draw of 0 waits 1 ms, so that nothing happens in the
   moment of waking. Both tests pass with the shortest wait.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the packages of the first landing, bug
+
+- **Check**: `packages.yml` run 51817210443, on master.
+- **Change under test**: the packages (D800), after their landing.
+- **What failed**: the fetch of the version tags, without a message.
+- **Cause**: `git fetch --depth 1` with a pattern that matches nothing
+  fails, and without `--depth` it does not. The line was written after
+  the workflow's last trial and not tried again.
+- **Bug**: B815.
+- **Follow-up**: the fetch waits for a tag to exist; the whole workflow
+  was run again on the programs of master before this landed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on the check of older pictures, slip
+
+- **Check**: clippy over the workspace with warnings denied, in the
+  cloud container.
+- **Change under test**: the check the user starts (D584) and the fixes
+  its review asked for (B900 to B904).
+- **What failed**: two match arms with one body, `assert!` on an empty
+  list, text formatted onto a string, and a reply's type written out.
+- **Cause**: clippy ran only once the tests had passed.
+- **Bug**: none.
+- **Follow-up**: all written as clippy asks; it passes.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, the inventory names a function the change took away, slip
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::inventory_rows_name_code_that_exists`, in the cloud
+  container, before the landing.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**: row 3 of the egress inventory still named
+  `file_facts::check`, which had become `file_facts::download`.
+- **Cause**: the function was renamed without a look at the inventory.
+- **Bug**: none.
+- **Follow-up**: the function has its old name back.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, two tests press keys that only the Vim presets have, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in the cloud container, before the
+  landing.
+- **Change under test**: the check of older pictures (D584), moved onto
+  a `master` with D560.
+- **What failed**: `older_photos_are_checked_on_request` and
+  `a_file_found_further_back_is_gone_to`: `space n p` did nothing.
+- **Cause**: `space` leads to commands only where Vim's keys are on now.
+- **Bug**: none; everybody else has the command palette.
+- **Follow-up**: the tests run the actions. The keymap's own tests hold
+  that the keys are bound.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a test takes a count for an answer under load, wrong test
+
+- **Check**: `kyubi-matrix`'s tests, run whole in another thread, on a
+  merge with its change; the landing had begun.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**:
+  `after_a_stop_the_rooms_setting_decides_for_a_drawn_message`, once,
+  and then 7 of 300 times with twelve running at once.
+- **Cause**: the counts of the older pictures come over the same channel
+  as the answers, and one more may come after the stop. The test's
+  helper took whatever came next for the answer.
+- **Bug**: none.
+- **Follow-up**: the helper passes over the counts.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a test of the older pictures hangs in the mock server, upstream
+
+- **Check**: `kyubi-matrix`'s tests, run whole in another thread, on a
+  merge with its change; it never landed so.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**: `a_picture_deleted_in_one_room_counts_for_the_other`
+  ran for 19 minutes with one core busy.
+- **Cause**: wiremock 0.6.5 waits for a lock while a scoped mock is
+  dropped, inside one poll. Once tokio's budget for that poll is used
+  up, which takes many syncs in one test, the lock is never given.
+- **Bug**: none in kyubi.
+- **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
+  runs unconstrained, as `tests/pins.rs` does.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, clippy on the names of uploaded files, slip
+
+- **Check**: clippy over the workspace with warnings denied, in the
+  cloud container, before the landing.
+- **Change under test**: D583, moved onto the newest `master`.
+- **What failed**: five `assert!` on an equality and a string built with
+  `format!` from an iterator, all in tests.
+- **Cause**: clippy had not run over the tests of the change.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks; it passes.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the names of files and long messages change one type, conflict of two features
+
+- **Check**: `clippy` in the cloud container, on this change merged with
+  the features that landed just before it.
+- **Change under test**: the names of uploaded files (D583).
+- **What failed**: `Reviewed::new`, `Reviewed::permit` and the field
+  `keep_name`, which this change replaces, were used by the new
+  `long_messages.rs` (D670) and its tests.
+- **Cause**: both features were written at the same time, and git saw a
+  conflict in one test only.
+- **Bug**: none.
+- **Follow-up**: a long message's file is sent the `original` way, which
+  keeps its name as before; the tests of long messages pass.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `message_search_rules::a_place_is_wanted_by_every_word_about_it`, bug
+
+- **Check**: property test of the core's rules in `kyubi-matrix`, in a
+  cloud container.
+- **Change under test**: the filters `account:` and `in:` (D892, MS-16),
+  proved, before landing.
+- **What failed**: for the query `in:` and a room without a name,
+  `place_wanted` said no and the test yes.
+- **Cause**: the specification of `place_wanted` took `in:` alone for a
+  name that has to begin one of the room's, where D892 and MS-15 say
+  that it narrows nothing. The body met the wrong specification, so the
+  proof passed, and neither the author nor the audit saw it. While
+  somebody typed `in:`, rooms without a name or an address would have
+  dropped out of the results.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: the specification, the body and a literal clause for
+  such a word are mended and proved again before the freeze.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy over the search of all accounts, the change
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features`, in
+  a cloud container, before landing.
+- **Change under test**: the search over all accounts and its filters
+  (D892).
+- **What failed**: `kyubi-ctl` did not compile: its text view of a
+  search panel names every field of the snapshot, and the snapshot has
+  three more. In `kyubi-core` ten lints on proved code: ranges, leap
+  years and casts written as the specification writes them, and a
+  closing `proof` block.
+- **Cause**: until then only the crates being worked on were built.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: the text view shows how far a search looks, how many
+  accounts are left out and which accounts found a message. The lints
+  are expected with their reasons, as in the core's other modules.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `every_action_is_offered_or_named_here`, the change
+
+- **Check**: `kyubi-ui`'s palette and drift tests
+  (`every_kyubi_action_is_documented_buildable_and_reachable` too), in a
+  cloud container, before landing.
+- **What failed**: `search::SetScope`, which the buttons over the search
+  field press, had no key, no palette entry and no reason why (D892).
+- **Cause**: only the search's own tests had run since it was added.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: it is named with the action the keys have instead,
+  `search::ToggleScope`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, two inventory tests over the message index, the change
+
+- **Check**: `inventory::every_place_that_writes_a_file_is_listed` and
+  `inventory::received_bytes_are_written_under_a_permit`, on the message
+  index (D890) merged with the features landed since, before landing.
+- **What failed**: `message_index/table.rs` writes a file and was not
+  listed, and `account.rs` no longer opens its stores by the SDK's
+  `sqlite_store_with_config_and_cache_path`.
+- **Cause**: both tests came to master (D637, D841) after the index was
+  begun. The file is `messages.behind`, which holds one word at most.
+  The stores are opened one by one, the store of received files with the
+  account's key as before.
+- **Bug**: none.
+- **Follow-up**: the file is listed, and the test asks for the one place
+  that opens the store of received files, and that nothing uses the
+  SDK's shorter way.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `log_events::declared_events_match_the_pinned_list`, wrong check
+
+- **Check**: `kyubi-matrix`'s integration tests, in a cloud container.
+- **Change under test**: `account.file_saved` has a second field, `code`
+  (D304).
+- **What failed**: the pinned list separates an event's fields by a
+  comma; the line edited by hand had a space.
+- **Cause**: the snapshot was edited without running its test.
+- **Bug**: none.
+- **Follow-up**: the line is as the test writes it, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_message_moves_nothing_in_the_viewer`, wrong check
+
+- **Check**: `kyubi-ui`'s view test, new with D304, run 20 times in a
+  cloud container.
+- **Change under test**: messages in the image viewer lie over the image
+  (D304).
+- **What failed**: the test found no message to look at.
+- **Cause**: its window was never made active.
+- **Bug**: none.
+- **Follow-up**: the test activates its window first, in this entry's
+  commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, the tests of a lying player after its audit, code bug

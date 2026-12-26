@@ -278,8 +278,6 @@ pub struct Offer {
     pub muted_accounts: Vec<usize>,
     /// The reactions the focused timeline's selected message has.
     pub reactions: Vec<String>,
-    /// The user's own quick reactions there: each one's place and name.
-    pub quick_reactions: Vec<(usize, String)>,
     /// Whether an invite of the focused timeline's room failed and waits
     /// for a choice.
     pub failed_invite: bool,
@@ -328,7 +326,6 @@ impl Offer {
             muted: true,
             muted_accounts: Vec::new(),
             reactions: Vec::new(),
-            quick_reactions: Vec::new(),
             failed_invite: true,
             status_bar: kyubi_settings::groups::StatusBar::default(),
             own_settings: [true; 2],

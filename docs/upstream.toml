@@ -324,7 +324,7 @@ check = [{ crate = "matrix-sdk-base", after = "0.21.0" }]
 
 [sdk-redaction-retry]
 for = "matrix-sdk letting the caller say how long a deletion is repeated"
-holds_up = "a deletion the server refuses for a while holds up its room for up to 15 minutes, with a note over the composer and no way to give it up (B208, D794)"
+holds_up = "a deletion the server refuses for a while holds up its room without a word (B208)"
 then = "read `Room::redact` in the release; if it is the same, set `after` to it"
 report = "not sent"
 check = [{ crate = "matrix-sdk", after = "0.21.0" }]
@@ -348,7 +348,7 @@ check = [
 
 [sdk-sync-stop]
 for = "matrix-sdk-ui's `SyncService::stop` always returning"
-holds_up = "kyubi asks again every 100 ms, and a test still hung on it twice"
+holds_up = "kyubi asks again every 100 ms and ends a slow account with its runtime"
 then = "read the stop in the release; if it is the same, set `after` to it"
 report = "not sent"
 check = [{ crate = "matrix-sdk-ui", after = "0.21.0" }]

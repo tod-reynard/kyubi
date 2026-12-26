@@ -74,8 +74,8 @@ pub(super) fn account_one() -> AccountModel {
         out: Vec::new(),
         tab_rooms_for: Some(Tab::Outside),
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
-        most_used: Vec::new(),
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {

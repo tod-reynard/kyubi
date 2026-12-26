@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 77,
+  "protocol_version": 78,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1834,7 +1834,7 @@ expression: schema
             ]
           },
           {
-            "description": "A search view (D360, protocol 43): the messages of one room, or of\nevery room of the account, that hold what is typed, newest first.",
+            "description": "A search view (D360, protocol 43): the messages of one room, of\nevery room of the account or of every account (protocol 74) that hold\nwhat is typed, newest first.",
             "type": "object",
             "properties": {
               "kind": {
@@ -1848,6 +1848,16 @@ expression: schema
               "account_label": {
                 "description": "That account's label, or a length marker.",
                 "type": "string"
+              },
+              "scope": {
+                "description": "How far it looks: `room`, `account` or `all`.",
+                "type": "string"
+              },
+              "left_out": {
+                "description": "How many accounts are not searched, as they are paused or stopped.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
               },
               "room": {
                 "description": "`room:<k>`: the room searched; none for every room.",
@@ -1877,8 +1887,12 @@ expression: schema
                 "format": "uint",
                 "minimum": 0
               },
+              "exact": {
+                "description": "Whether there are exactly as many, or at most.",
+                "type": "boolean"
+              },
               "looked": {
-                "description": "How many messages were looked through.",
+                "description": "How many messages were looked through; one that several accounts\nhave counts for each.",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -1912,9 +1926,12 @@ expression: schema
               "kind",
               "account",
               "account_label",
+              "scope",
+              "left_out",
               "query",
               "state",
               "found",
+              "exact",
               "looked",
               "unreadable",
               "older",
@@ -2730,6 +2747,50 @@ expression: schema
               "invites",
               "to_look",
               "rows"
+            ]
+          },
+          {
+            "description": "The background tasks (D680): nobody and no room by name\n(protocol 74).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "tasks"
+              },
+              "tasks": {
+                "description": "The tasks that are listed, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TaskSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected row's position among the tasks and the steps that\nare listed.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              },
+              "active": {
+                "description": "How many tasks go on.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "missed": {
+                "description": "How many ended with a part not done and were not looked at since.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "tasks",
+              "active",
+              "missed"
             ]
           },
           {
@@ -4065,9 +4126,9 @@ expression: schema
             "description": "Whether the user confirmed every finding.",
             "type": "boolean"
           },
-          "keep_name": {
-            "description": "Whether the original name is kept.",
-            "type": "boolean"
+          "naming": {
+            "description": "How the file is named: `neutral`, `random`, `hash` or `original`\n(D583, protocol 65).",
+            "type": "string"
           },
           "original_quality": {
             "description": "Whether original quality is asked for.",
@@ -4138,7 +4199,7 @@ expression: schema
           "findings",
           "parse_ok",
           "confirmed",
-          "keep_name",
+          "naming",
           "original_quality",
           "sending",
           "animated",
@@ -4793,6 +4854,17 @@ expression: schema
             "description": "`found:<n>`.",
             "type": "string"
           },
+          "accounts": {
+            "description": "`acct:<n>` of each account that found it.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "opens_as": {
+            "description": "`acct:<n>`: the one it opens as.",
+            "type": "string"
+          },
           "room": {
             "description": "`room:<k>`.",
             "type": "string"
@@ -4824,6 +4896,8 @@ expression: schema
         },
         "required": [
           "ref",
+          "accounts",
+          "opens_as",
           "room",
           "time",
           "text"
@@ -5594,6 +5668,91 @@ expression: schema
           "read"
         ]
       },
+      "TaskSnapshot": {
+        "description": "One background task.",
+        "type": "object",
+        "properties": {
+          "task": {
+            "description": "Its number: what `tasks::Select` and the other actions take.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "account": {
+            "description": "`acct:<n>`; none for a message that goes out through several.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,\n`cancelled` or `cut_off`.",
+            "type": "string"
+          },
+          "put_off": {
+            "description": "Whether it waits because the homeserver asked for a pause.",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "How many steps it has.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "done": {
+            "description": "How many were done.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "not_done": {
+            "description": "How many were refused or failed.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "unclear": {
+            "description": "How many may be done, since no answer came.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "not_sent": {
+            "description": "How many were never sent.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "open": {
+            "description": "Whether its steps are listed.",
+            "type": "boolean"
+          },
+          "offers": {
+            "description": "What it offers now: `pause`, `go_on`, `cancel` and `try_again`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task",
+          "kind",
+          "state",
+          "put_off",
+          "steps",
+          "done",
+          "not_done",
+          "unclear",
+          "not_sent",
+          "open",
+          "offers"
+        ]
+      },
       "PrivacyAccountSnapshot": {
         "description": "One account of the privacy dashboard's table.",
         "type": "object",
@@ -6013,7 +6172,7 @@ expression: schema
             ]
           },
           "image": {
-            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 77).",
+            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 78).",
             "type": "string"
           },
           "text": {
@@ -6035,7 +6194,7 @@ expression: schema
             "default": null
           },
           "position_ms": {
-            "description": "Where a video is, in milliseconds (protocol 77).",
+            "description": "Where a video is, in milliseconds (protocol 78).",
             "type": [
               "integer",
               "null"
@@ -6045,7 +6204,7 @@ expression: schema
             "default": null
           },
           "length_ms": {
-            "description": "How long it is, as far as it says so (protocol 77).",
+            "description": "How long it is, as far as it says so (protocol 78).",
             "type": [
               "integer",
               "null"
@@ -6055,7 +6214,7 @@ expression: schema
             "default": null
           },
           "volume": {
-            "description": "How loud videos play, in hundredths (protocol 77).",
+            "description": "How loud videos play, in hundredths (protocol 78).",
             "type": [
               "integer",
               "null"
@@ -6066,7 +6225,7 @@ expression: schema
             "default": null
           },
           "muted": {
-            "description": "Whether they are muted (protocol 77).",
+            "description": "Whether they are muted (protocol 78).",
             "type": [
               "boolean",
               "null"

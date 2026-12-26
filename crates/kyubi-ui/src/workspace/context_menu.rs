@@ -26,11 +26,9 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
-use kyubi_core::completion::GridStep;
 use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
-use kyubi_core::quick_reactions::{MenuPlace, menu_start, menu_step};
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
 use kyubi_matrix::account::actor::Tab;
@@ -45,7 +43,6 @@ use super::inbox::Line;
 use super::members::MemberAct;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
-use super::messages_at::MessagesAt;
 use super::navigator::tab_key;
 use super::pointed::pointed;
 use super::quiet::actions as quiet_actions;
@@ -61,7 +58,6 @@ use crate::assets::MONO;
 use crate::features::{self, PaletteOffer};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::views::ViewKind;
-use crate::workspace::quick_reactions::{self, Quick};
 
 /// The context menu's actions (D25).
 pub mod actions {
@@ -111,6 +107,11 @@ pub mod actions {
             /// The navigator's panel number.
             panel: u64,
         },
+        /// The navigator's button that shows the open room.
+        OpenRoom {
+            /// The navigator's panel number.
+            panel: u64,
+        },
         /// An account of the navigator's rail.
         Account {
             /// Its position on the rail, from 1.
@@ -146,6 +147,14 @@ pub mod actions {
             /// The message's number, as in its `.message.<n>` ID.
             #[serde(default)]
             message: Option<u64>,
+        },
+        /// A row of the background tasks: a task's, or one of its steps'.
+        Task {
+            /// The task's number, as in its `.task.<n>` ID.
+            task: u64,
+            /// The step's place, from 0, as in its `.step.<n>` ID.
+            #[serde(default)]
+            step: Option<usize>,
         },
         /// The composer of a timeline or a thread panel.
         Composer {
@@ -207,10 +216,6 @@ pub mod actions {
             SelectNext,
             /// Select the previous entry of the open context menu.
             SelectPrev,
-            /// Select the quick reaction to the left in a message's menu.
-            SelectLeft,
-            /// Select the quick reaction to the right in a message's menu.
-            SelectRight,
             /// Run the selected entry of the open context menu.
             Confirm,
             /// Close the context menu and do nothing.
@@ -370,25 +375,11 @@ pub(super) trait HasMenu: InteractiveElement + Sized {
 
 impl<E: InteractiveElement> HasMenu for E {}
 
-/// A quick reaction of a message's menu.
-struct QuickCell {
-    /// The end of its accessibility ID.
-    id: String,
-    quick: Quick,
-    /// Whether the account sent it, so that a press takes it back.
-    own: bool,
-}
-
 /// The open context menu.
 pub(super) struct ContextMenu {
     workspace: WeakEntity<Workspace>,
     subject: Subject,
     label: &'static str,
-    /// The quick reactions above the entries of a message's menu, and where
-    /// they are sent (D515).
-    quick: Option<(MessagesAt, Vec<QuickCell>)>,
-    /// The selected one of them. Then `selected` is the first entry.
-    quick_at: Option<usize>,
     items: Vec<Item>,
     selected: usize,
     at: Point<Pixels>,
@@ -423,6 +414,7 @@ impl Workspace {
                 | Subject::Member { .. }
                 | Subject::Thread { .. }
                 | Subject::Inbox { .. }
+                | Subject::Task { .. }
         );
         if selects && !self.choose(&subject, window, cx) {
             return;
@@ -432,9 +424,6 @@ impl Workspace {
             self.read_rights(account, room, cx);
         }
         let (label, items) = self.menu_items(&subject, window, cx);
-        let quick = self.menu_reactions(&subject, &items, cx);
-        let entries = items.iter().filter(|item| item.action.is_some()).count();
-        let start = menu_start(quick.as_ref().map_or(0, |(_, q)| q.len()), entries);
         let first = items.iter().position(|item| item.action.is_some());
         let Some(selected) = first else {
             self.status = Some("Refused: there is nothing to do with that".into());
@@ -463,11 +452,6 @@ impl Workspace {
                 workspace,
                 subject,
                 label,
-                quick,
-                quick_at: match start {
-                    MenuPlace::Quick(ix) => Some(ix),
-                    MenuPlace::Entry(_) => None,
-                },
                 items,
                 selected,
                 at,
@@ -512,6 +496,14 @@ impl Workspace {
         match self.panel_kind(focused) {
             PanelKind::View(ViewKind::Navigator) => self.selected_place().unwrap_or(panel),
             PanelKind::View(ViewKind::Notifications) => self.selected_in_inbox().unwrap_or(panel),
+            PanelKind::View(ViewKind::Tasks) => {
+                self.tasks
+                    .selected_row()
+                    .map_or(panel, |row| Subject::Task {
+                        task: row.task,
+                        step: row.step,
+                    })
+            }
             PanelKind::Timeline(..) if self.active_list(p) == Some(SidebarList::Members) => {
                 member().unwrap_or(panel)
             }
@@ -633,6 +625,12 @@ impl Workspace {
                     self.select_inbox_row(*room, *message, None, cx);
                 }
             }
+            Subject::Task { task, step } => {
+                self.focus_view(ViewKind::Tasks, window, cx);
+                if self.status.is_none() {
+                    self.select_task_row(*task, *step, cx);
+                }
+            }
             Subject::Composer { panel } => {
                 self.activate_panel(*panel, window, cx);
                 if self.status.is_none() {
@@ -649,6 +647,7 @@ impl Workspace {
             }
             // Their actions name them.
             Subject::RoomOrder { .. }
+            | Subject::OpenRoom { .. }
             | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
@@ -677,34 +676,6 @@ impl Workspace {
             let name = view.title().to_lowercase();
             self.status = Some(format!("Refused: the {name} is not open").into());
         }
-    }
-
-    /// The quick reactions at the top of `subject`'s menu, whose entries are
-    /// `items`: where it is of a message that takes reactions.
-    fn menu_reactions(
-        &self,
-        subject: &Subject,
-        items: &[Item],
-        cx: &App,
-    ) -> Option<(MessagesAt, Vec<QuickCell>)> {
-        let Subject::Row { panel, row } = subject else {
-            return None;
-        };
-        let panel = self.panel_numbered(*panel)?;
-        if !items.iter().any(|item| item.id == "react") || self.reads_only(panel) {
-            return None;
-        }
-        let at = self.messages_at(panel)?;
-        let row = self.row_of(at, RowKey(*row))?;
-        let quick = self.quick_reactions(at, std::iter::empty(), cx);
-        let ids = quick_reactions::ids(&quick);
-        let cells = ids.into_iter().zip(quick).map(|(id, quick)| QuickCell {
-            id,
-            own: row.reactions.iter().any(|r| r.own && r.key == quick.key),
-            quick,
-        });
-        let cells: Vec<QuickCell> = cells.collect();
-        (!cells.is_empty()).then_some((at, cells))
     }
 
     /// The entries of `subject`'s menu, and what a screen reader calls it.
@@ -758,6 +729,18 @@ impl Workspace {
                 self.order_items(&mut items);
                 "Room order"
             }
+            Subject::OpenRoom { .. } => {
+                items.named("show", "Show the open room", navigator::RevealFocused);
+                if self.browses_an_account() {
+                    let label = if self.nav_style().follow_open_room {
+                        "Stop always showing the open room"
+                    } else {
+                        "Always show the open room"
+                    };
+                    items.named("follow", label, navigator::ToggleFollow);
+                }
+                "Open room"
+            }
             Subject::Account { account } => {
                 self.account_items(&mut items, *account);
                 "Account"
@@ -809,6 +792,10 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.inbox_items(&mut items, *room, *message);
                 if message.is_some() { "Message" } else { "Room" }
+            }
+            Subject::Task { task, step } => {
+                self.task_items(&mut items, *task, *step);
+                if step.is_some() { "Step" } else { "Task" }
             }
             Subject::Composer { panel } => {
                 let emoji = accounts::composer::PickEmoji;
@@ -1179,6 +1166,45 @@ impl Workspace {
         }
     }
 
+    /// The entries of a row of the background tasks.
+    fn task_items(&self, items: &mut Items, id: u64, step: Option<usize>) {
+        use super::tasks::actions::{Cancel, Clear, Fold, OpenSelected, TogglePause, TryAgain};
+        let (Some(task), Some((offers, clears))) =
+            (self.tasks.task(id), self.task_offers(Some(id)))
+        else {
+            return;
+        };
+        if step.is_none() && task.folds() {
+            let label = if task.is_open() {
+                "Hide the steps"
+            } else {
+                "Show the steps"
+            };
+            items.on_chosen("open", label, OpenSelected);
+        } else if self.task_room(task, step).is_some() {
+            items.on_chosen("open", "Open the room", OpenSelected);
+        }
+        if step.is_some() {
+            items.on_chosen("fold", "Hide the steps", Fold);
+        }
+        items.line();
+        if offers.hold {
+            items.on_chosen("pause", "Pause", TogglePause::default());
+        }
+        if offers.go_on {
+            items.on_chosen("go_on", "Go on", TogglePause::default());
+        }
+        if offers.again {
+            items.on_chosen("try_again", self.again_words(id), TryAgain::default());
+        }
+        if offers.end {
+            items.on_chosen("cancel", "Cancel", Cancel::default());
+        }
+        if clears {
+            items.on_chosen("clear", "Take off the list", Clear::default());
+        }
+    }
+
     /// The entries for the own settings of the chosen room or subspace, or
     /// of the space whose `tab` was chosen (D146).
     fn settings_items(items: &mut Items, tab: bool) {
@@ -1476,8 +1502,12 @@ impl Workspace {
                 items.push(id, label, action, false);
             }
         };
-        let everywhere = super::search::actions::InAccount;
-        offer(items, "search", "Search your rooms", Box::new(everywhere));
+        let everywhere: Box<dyn Action> = if self.several_accounts() {
+            Box::new(super::search::actions::InAllAccounts)
+        } else {
+            Box::new(super::search::actions::InAccount)
+        };
+        offer(items, "search", "Search your rooms", everywhere);
         offer(items, "new_tab", "New tab", Box::new(ws::NewTab));
         offer(
             items,
@@ -1622,6 +1652,7 @@ impl Workspace {
             }
             Subject::Space { tab, .. } => (NAVIGATOR, format!(".tab.{tab}")),
             Subject::RoomOrder { panel } => (NAVIGATOR, format!(".{panel}.sort")),
+            Subject::OpenRoom { panel } => (NAVIGATOR, format!(".{panel}.reveal")),
             Subject::Account { account } => (NAVIGATOR, format!(".account.{account}")),
             Subject::Panel { panel } => {
                 of(*panel);
@@ -1642,6 +1673,10 @@ impl Workspace {
                     (None, None) => String::new(),
                 };
                 ("kyubi.panel.notifications.", end)
+            }
+            Subject::Task { task, step } => {
+                let step = step.map_or_else(String::new, |at| format!(".step.{at}"));
+                ("kyubi.panel.tasks.", format!(".task.{task}{step}"))
             }
             Subject::Composer { panel } => {
                 of(*panel);
@@ -1725,54 +1760,19 @@ impl Workspace {
 }
 
 impl ContextMenu {
-    fn cells(&self) -> &[QuickCell] {
-        self.quick.as_ref().map_or(&[], |(_, cells)| cells)
-    }
-
-    /// The entries that do something, which [`MenuPlace::Entry`] numbers, each
-    /// with its place among all.
-    fn entries(&self) -> impl Iterator<Item = (usize, &Item)> {
-        let all = self.items.iter().enumerate();
-        all.filter(|(_, item)| item.action.is_some())
-    }
-
-    /// The selected place, as the core counts them.
-    fn place(&self) -> MenuPlace {
-        let before = self.entries().take_while(|(ix, _)| *ix < self.selected);
-        self.quick_at
-            .map_or_else(|| MenuPlace::Entry(before.count()), MenuPlace::Quick)
-    }
-
-    /// Moves the selection where the core says (QR-8).
-    fn step(&mut self, step: GridStep, cx: &mut Context<'_, Self>) {
-        let (quick, entries) = (self.cells().len(), self.entries().count());
-        let (quick_at, nth) = match menu_step(self.place(), step, quick, entries) {
-            MenuPlace::Quick(ix) => (Some(ix), 0),
-            MenuPlace::Entry(nth) => (None, nth),
-        };
-        self.quick_at = quick_at;
-        let to = self.entries().nth(nth).map_or(0, |(ix, _)| ix);
-
+    /// Selects the next or the previous entry that does something.
+    fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        let n = self.items.len().max(1);
+        let by = if forward { 1 } else { n - 1 };
+        let mut to = self.selected;
+        for _ in 0..n {
+            to = (to + by) % n;
+            if self.items.get(to).is_some_and(|item| item.action.is_some()) {
+                break;
+            }
+        }
         self.selected = to;
         cx.notify();
-    }
-
-    /// Selects the entry at `ix` among all.
-    fn select(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
-        if self.selected != ix || self.quick_at.is_some() {
-            (self.selected, self.quick_at) = (ix, None);
-            cx.notify();
-        }
-    }
-
-    /// Selects the quick reaction at `ix`.
-    fn select_quick(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
-        if self.quick_at != Some(ix) {
-            self.quick_at = Some(ix);
-            let first = self.entries().next().map_or(0, |(first, _)| first);
-            self.selected = first;
-            cx.notify();
-        }
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -1783,19 +1783,13 @@ impl ContextMenu {
     }
 
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let run: Option<(Box<dyn Action>, bool)> = match self.quick_at {
-            None => {
-                let item = self.items.get(self.selected);
-                item.and_then(|item| Some((item.action.as_ref()?.boxed_clone(), item.on_chosen)))
-            }
-            Some(ix) => {
-                let cell = self.cells().get(ix);
-                cell.map(|cell| (Box::new(cell.quick.action()) as _, true))
-            }
-        };
-        let Some(run) = run else {
+        let Some(item) = self.items.get(self.selected) else {
             return self.close(window, cx);
         };
+        let Some(action) = &item.action else {
+            return;
+        };
+        let run = (action.boxed_clone(), item.on_chosen);
         let (subject, back) = (self.subject.clone(), self.back.clone());
         let _gone = self.workspace.update(cx, |w, cx| {
             w.close_menu(back.as_ref(), window, cx);
@@ -1806,85 +1800,7 @@ impl ContextMenu {
     /// The entries' IDs, and the selected one's place.
     #[cfg(test)]
     pub(super) fn shown(&self) -> (Vec<&'static str>, usize) {
-        let selected = self.quick_at.map_or(self.selected, |_| usize::MAX);
-        (self.items.iter().map(|i| i.id).collect(), selected)
-    }
-
-    /// The quick reactions, each with whether the account sent it, and the
-    /// selected one's place.
-    #[cfg(test)]
-    pub(super) fn quick_shown(&self) -> (Vec<(String, bool)>, Option<usize>) {
-        let cells = self.cells().iter();
-        let cells = cells.map(|c| (c.quick.key.clone(), c.own));
-        (cells.collect(), self.quick_at)
-    }
-
-    /// The line of quick reactions, and the one that parts it from the
-    /// entries.
-    fn render_quick(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
-        let t = &self.tokens;
-        let (at, cells) = self.quick.as_ref()?;
-        let workspace = self.workspace.upgrade()?;
-        let ws = workspace.read(cx);
-        let count = cells.len();
-        let drawn = cells.iter().enumerate().map(|(ix, cell)| {
-            let selected = self.quick_at == Some(ix);
-            let menu = cx.entity().downgrade();
-            let button = ws.quick_button(
-                &format!("menu-{}", cell.id),
-                &cell.quick,
-                (at.account, at.room),
-                self.back.clone(),
-            );
-            let selector = format!("menu-{}", cell.id);
-            button
-                .debug_selector(move || selector)
-                .role(Role::MenuItemCheckBox)
-                .aria_toggled(cell.own.into())
-                .keys_on(selected)
-                .aria_position_in_set(ix + 1)
-                .aria_size_of_set(count)
-                .pressable(
-                    format!("kyubi.menu.{}", cell.id),
-                    cx.listener(move |this, _, window, cx| {
-                        this.select_quick(ix, cx);
-                        this.confirm(window, cx);
-                    }),
-                )
-                .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
-                    let _gone = menu.update(cx, |this, cx| {
-                        this.select_quick(ix, cx);
-                        this.confirm(window, cx);
-                    });
-                })
-                // Not where the menu opened under a resting pointer: `enter`
-                // sends no reaction nobody pointed at.
-                .on_mouse_move(cx.listener(move |this, _, _, cx| this.select_quick(ix, cx)))
-                .min_w(scaled(28.))
-                .h(scaled(28.))
-                .px(scaled(3.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .when(cell.own, |d| {
-                    d.border_color(t.accent).bg(t.mention_highlight)
-                })
-                .when(selected, |d| d.bg(t.selection))
-        });
-        let line = div().flex_none().h(px(1.)).mx(scaled(4.)).my(scaled(4.));
-        let row = div()
-            .flex()
-            .flex_row()
-            .gap(scaled(2.))
-            .px(scaled(3.))
-            .children(drawn);
-        Some(
-            div()
-                .flex_none()
-                .child(row)
-                .child(line.bg(t.divider))
-                .into_any_element(),
-        )
+        (self.items.iter().map(|i| i.id).collect(), self.selected)
     }
 
     fn render_item(
@@ -1913,7 +1829,7 @@ impl ContextMenu {
                 .child(item.label.clone())
                 .into_any_element();
         };
-        let selected = self.quick_at.is_none() && ix == self.selected;
+        let selected = ix == self.selected;
         // The binding in force where the focus was, as the palette has it.
         let keys = self
             .back
@@ -1934,21 +1850,22 @@ impl ContextMenu {
             .pressable(
                 format!("kyubi.menu.item.{}", item.id),
                 cx.listener(move |this, _, window, cx| {
-                    this.select(ix, cx);
+                    this.selected = ix;
                     this.confirm(window, cx);
                 }),
             )
             // As the palette's entries have it, and for the same reason.
             .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
                 let _gone = menu.update(cx, |this, cx| {
-                    this.select(ix, cx);
+                    this.selected = ix;
                     this.confirm(window, cx);
                 });
             })
             // The pointer and the keys move one selection.
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                if *over {
-                    this.select(ix, cx);
+                if *over && this.selected != ix {
+                    this.selected = ix;
+                    cx.notify();
                 }
             }))
             .cursor_pointer()
@@ -1992,16 +1909,6 @@ impl Render for ContextMenu {
             }
             rows.push(self.render_item(ix, item, window, cx));
         }
-        // The quick reactions stand in one line, however many they are, and in
-        // one element with the first entry: what brings that one into sight
-        // brings them too.
-        let quick = self.render_quick(cx);
-        let widest = quick.is_none().then(|| scaled(WIDTH.1));
-        if let (Some(quick), Some(first)) = (quick, rows.first_mut()) {
-            let both = div().flex_none().flex().flex_col().child(quick);
-            let entry = std::mem::replace(first, gpui::Empty.into_any_element());
-            *first = both.child(entry).into_any_element();
-        }
         let height = window.viewport_size().height - px(2. * MARGIN);
         let menu = div()
             .id("context-menu")
@@ -2015,7 +1922,7 @@ impl Render for ContextMenu {
             .child(crate::paint::overlay_mark())
             .occlude()
             .min_w(scaled(WIDTH.0))
-            .when_some(widest, gpui::Styled::max_w)
+            .max_w(scaled(WIDTH.1))
             .max_h(height)
             .overflow_y_scroll()
             .flex()
@@ -2029,18 +1936,8 @@ impl Render for ContextMenu {
             // A press outside closes the menu and then acts where it fell,
             // as it does for the palette (B70).
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))
-            .on_action(cx.listener(|this, _: &actions::SelectNext, _, cx| {
-                this.step(GridStep::Down, cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::SelectPrev, _, cx| {
-                this.step(GridStep::Up, cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::SelectLeft, _, cx| {
-                this.step(GridStep::Left, cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::SelectRight, _, cx| {
-                this.step(GridStep::Right, cx);
-            }))
+            .on_action(cx.listener(|this, _: &actions::SelectNext, _, cx| this.step(true, cx)))
+            .on_action(cx.listener(|this, _: &actions::SelectPrev, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &actions::Confirm, w, cx| this.confirm(w, cx)))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
             .children(rows)

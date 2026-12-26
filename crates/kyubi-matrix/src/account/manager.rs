@@ -1574,7 +1574,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         };
         tor = Some(lease);
     }
-    let client = loop {
+    let (client, index) = loop {
         if let Some(tor) = &tor
             && tor.lease().access().is_none()
         {
@@ -1599,7 +1599,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         let (_waited, built) = Box::pin(pending.hold(&state, restoring)).await;
         match built {
             None => return,
-            Some(Ok(client)) => break client,
+            Some(Ok(restored)) => break restored,
             // Tor went away between the gate's opening and the build.
             Some(Err(LoginError::Build(BuildError::Tor(_)))) if tor.is_some() => {}
             Some(Err(e)) => {
@@ -1630,6 +1630,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         threading: settings.threading,
         halt,
         tor,
+        index: Some(index),
         decoder: shared.decoder.clone(),
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)

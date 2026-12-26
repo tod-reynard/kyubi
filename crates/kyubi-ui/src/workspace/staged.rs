@@ -174,6 +174,8 @@ impl Workspace {
     /// The profile is being disconnected: its last layout is saved, and its
     /// accounts are handed over to be stopped.
     pub(crate) fn retire(&mut self, cx: &mut Context<'_, Self>) -> Vec<Arc<dyn AccountHandle>> {
+        // Its accounts can be stopped a while from now.
+        self.cut_tasks(cx);
         drop(self.save_now(cx));
         drop(self.save_drafts_now(cx));
         // Nothing of it is saved after this: its accounts stop, and what

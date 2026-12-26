@@ -170,6 +170,7 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         for (keys, action) in [
             ("secondary-f", "search::InRoom"),
             ("secondary-shift-f", "search::InAccount"),
+            ("alt-shift-f", "search::InAllAccounts"),
             ("secondary-k", "switcher::Open"),
             ("secondary-p", "palette::Open"),
             ("secondary-shift-p", "palette::Open"),
@@ -177,6 +178,7 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("secondary-,", "workspace::OpenSettings"),
             ("secondary-shift-a", "workspace::OpenAccountManager"),
             ("secondary-shift-m", "notifications::OpenInbox"),
+            ("secondary-shift-b", "tasks::Open"),
             ("secondary-shift-l", "workspace::OpenLog"),
             ("secondary-shift-y", "privacy::OpenDashboard"),
             ("secondary-shift-o", "workspace::OpenLayout"),
@@ -354,7 +356,7 @@ fn vims_keys_come_before_the_presets() {
                 .map(|d| d.keystrokes)
                 .collect()
         };
-        for name in ["timeline::QuickReact", "timeline::ToggleNthReaction"] {
+        for name in ["timeline::React", "timeline::ToggleNthReaction"] {
             assert_eq!(of(vim, name), Vec::<&str>::new(), "{os:?}: {name}");
             assert!(!of(modes, name).is_empty(), "{os:?}: {name}");
         }
@@ -686,7 +688,7 @@ fn the_message_keys_rest_while_something_waits() {
         .into_iter()
         .filter(|d| {
             let name = d.action.name();
-            name == accounts::QuickReact::name_for_type()
+            name == accounts::React::name_for_type()
                 || name == accounts::ToggleNthReaction::name_for_type()
                 || name == accounts::PickReaction::name_for_type()
                 || (name == accounts::Reply::name_for_type() && d.keystrokes == "enter")

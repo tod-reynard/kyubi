@@ -43,7 +43,7 @@ use kyubi_automation_proto::{
     ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
     RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
     SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
-    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
+    TaskSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1704,7 +1704,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     findings: a.findings.iter().map(|k| (*k).to_owned()).collect(),
                     parse_ok: a.parse_ok,
                     confirmed: a.confirmed,
-                    keep_name: a.keep_name,
+                    naming: a.naming.to_owned(),
                     original_quality: a.original_quality,
                     sending: a.sending,
                     name: a.name.clone(),
@@ -2049,11 +2049,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
         ModelSnap::Search {
             account,
             account_label,
+            scope,
+            left_out,
             room,
             room_name,
             query,
             state,
             found,
+            exact,
             looked,
             unreadable,
             older,
@@ -2062,11 +2065,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
         } => PanelModel::Search {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
+            scope: (*scope).to_owned(),
+            left_out: *left_out,
             room: room.map(|k| format!("room:{k}")),
             room_name: room_name.as_deref().map(|n| shown(n, clear)),
             query: shown(query, clear),
             state: (*state).to_owned(),
             found: *found,
+            exact: *exact,
             looked: *looked,
             unreadable: *unreadable,
             older: (*older).to_owned(),
@@ -2074,6 +2080,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .iter()
                 .map(|f| FoundSnapshot {
                     reference: format!("found:{}", f.result),
+                    accounts: f.accounts.iter().map(|a| format!("acct:{a}")).collect(),
+                    opens_as: format!("acct:{}", f.opens_as),
                     room: format!("room:{}", f.room),
                     sender: f.sender.as_deref().map(|n| shown(n, clear)),
                     time: f.time,
@@ -2436,6 +2444,29 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .leaving
                 .as_deref()
                 .map(|q| Box::new(leaving_snapshot(q))),
+        },
+        ModelSnap::Tasks(tasks) => PanelModel::Tasks {
+            tasks: tasks
+                .tasks
+                .iter()
+                .map(|task| TaskSnapshot {
+                    task: task.id,
+                    account: task.account.map(|n| format!("acct:{n}")),
+                    kind: task.kind.to_owned(),
+                    state: task.state.to_owned(),
+                    put_off: task.put_off,
+                    steps: task.steps,
+                    done: task.done,
+                    not_done: task.not_done,
+                    unclear: task.unclear,
+                    not_sent: task.not_sent,
+                    open: task.open,
+                    offers: task.offers.iter().map(|&offer| offer.to_owned()).collect(),
+                })
+                .collect(),
+            selected: tasks.selected,
+            active: tasks.active,
+            missed: tasks.missed,
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),
@@ -3444,16 +3475,21 @@ mod reveal {
         let search = ModelSnap::Search {
             account: 1,
             account_label: "first".to_owned(),
+            scope: "room",
+            left_out: 0,
             room: Some(1),
             room_name: Some("general".to_owned()),
             query: "green tea".to_owned(),
             state: "shown",
             found: 1,
+            exact: true,
             looked: 1,
             unreadable: 0,
             older: "can",
             results: vec![kyubi_ui::snapshot::FoundSnap {
                 result: 1,
+                accounts: vec![1],
+                opens_as: 1,
                 room: 1,
                 sender: Some("Hana".to_owned()),
                 time: 0,

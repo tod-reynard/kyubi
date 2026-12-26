@@ -282,7 +282,7 @@ fn the_picture_of_a_video_plays_it(cx: &mut TestAppContext) {
     let answered = |shown: &mut Shown<'_>, answer| {
         let workspace = shown.workspace.clone();
         workspace.update(shown.cx, |ws, cx| {
-            ws.preview_answered(0, RoomKey(1), PreviewKey(4), answer);
+            ws.preview_answered(0, RoomKey(1), PreviewKey(4), answer, cx);
             cx.notify();
         });
         shown.settle();

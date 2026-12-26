@@ -83,9 +83,9 @@
 //! rendered and highlighted ([`text_file`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
-//! which order they are sent ([`broadcast`]); and whether a room's send queue
-//! takes such a message, and what one that failed there comes to
-//! ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! which order they are sent, also after a pause ([`broadcast`]); and whether a
+//! room's send queue takes such a message, and what one that failed there comes
+//! to ([`broadcast_queue`]). For a room an account is invited to, has joined or
 //! has asked to join: what it may do about it, which way it is left, and what
 //! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
@@ -103,6 +103,10 @@
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
+//! For the index a search looks messages up in: what it holds of an event
+//! however often and in whatever order the event is seen, which edits may
+//! change a message, and which rooms are read again after a crash
+//! ([`message_index`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -136,11 +140,11 @@
 //! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
 //! long until a time without input does ([`lock`]); and what a log file is by
 //! its first bytes, which of its frames is read next, and what a run does with
-//! its own ([`log_file`]). For the reactions to a message: which keys are shown
-//! as one, who is counted for it, and what a press on one does ([`reactions`]).
-//! For the quick reactions: which are offered and which one a key sends, how
-//! the most used are counted, and the moves in a menu with a row of them
-//! ([`quick_reactions`]).
+//! its own ([`log_file`]). For the background tasks view: how far a task is,
+//! what may be done to it, when its next request may begin, what of it is left,
+//! and which tasks are listed and for how long ([`tasks`]). For the reactions
+//! to a message: which keys are shown as one, who is counted for it, and what a
+//! press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -293,6 +297,8 @@ pub mod members;
 
 pub mod message_search;
 
+pub mod message_index;
+
 pub mod message_edit;
 
 pub mod membership;
@@ -322,8 +328,6 @@ pub mod poll;
 pub mod privacy_audit;
 
 pub mod profiles;
-
-pub mod quick_reactions;
 
 pub mod quiet;
 
@@ -378,6 +382,8 @@ pub mod switch;
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod tasks;
 
 pub mod text_file;
 

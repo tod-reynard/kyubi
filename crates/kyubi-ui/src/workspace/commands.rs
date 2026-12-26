@@ -148,10 +148,6 @@ impl Workspace {
                 let names = shown.map(|r| self.reaction_of(panel.raw(), r).name);
                 names.map(String::from).collect()
             }),
-            quick_reactions: match self.messages_at(panel) {
-                Some(at) if row.is_some() => self.quick_offers(at, cx),
-                _ => Vec::new(),
-            },
             failed_invite: self.focused_timeline().is_some_and(|(_, account, room)| {
                 !self.failed_invites_snap(account, room).is_empty()
             }),
@@ -311,6 +307,26 @@ impl Workspace {
             &["notifications::LookFurther"],
         );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
+        let task = self.task_offers(None);
+        let offers = |of: fn(&kyubi_core::tasks::Offers) -> bool| {
+            task.as_ref().is_some_and(|(offers, _)| of(offers))
+        };
+        needs(offers(|o| o.hold || o.go_on), &["tasks::TogglePause"]);
+        needs(offers(|o| o.end), &["tasks::Cancel"]);
+        needs(offers(|o| o.again), &["tasks::TryAgain"]);
+        needs(task.as_ref().is_some_and(|t| t.1), &["tasks::Clear"]);
+        let row = self.tasks.selected_row().is_some();
+        needs(
+            row,
+            &["tasks::OpenSelected", "tasks::Unfold", "tasks::Fold"],
+        );
+        let (pauses, goes_on, clears) = self.tasks.offered();
+        needs(pauses || goes_on, &["tasks::TogglePauseAll"]);
+        needs(clears, &["tasks::ClearFinished"]);
+        needs(
+            self.goes_to_background(panel.raw()),
+            &["tasks::ToBackground"],
+        );
         needs(
             self.privacy_can_act(),
             &["privacy::Fix", "privacy::Dismiss"],
@@ -400,7 +416,12 @@ impl Workspace {
         );
         needs(!self.accounts.is_empty(), &["search::InAccount"]);
         needs(self.search_selected(panel.raw()), &["search::Open"]);
-        needs(self.search_has_room(panel), &["search::ToggleScope"]);
+        needs(self.search_has_scopes(panel), &["search::ToggleScope"]);
+        needs(
+            self.search_has_others(panel.raw()),
+            &["search::NextAccount"],
+        );
+        needs(self.several_accounts(), &["search::InAllAccounts"]);
         needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
         needs(
@@ -489,6 +510,11 @@ impl Workspace {
         needs(warned, &["media::HideWarning"]);
         needs(tells, &["media::TellSender"]);
         needs(self.has_exposed(), &["media::ShowExposed"]);
+        needs(
+            self.photos_account().is_some(),
+            &["media::CheckOlderPhotos"],
+        );
+        needs(self.checks_photos(), &["media::StopCheckingPhotos"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

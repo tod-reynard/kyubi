@@ -28,7 +28,6 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::Workspace;
 use super::custom_emoji::ReactionKey;
-use super::key_tip::key_cap;
 use super::navigator_view::Tip;
 use super::rich_rows::pill_pieces;
 use super::who_reacted::{CardOf, LARGE, key_drawn};
@@ -155,19 +154,8 @@ impl Large {
 
     /// The tooltip that shows it.
     fn tip(self, tokens: Rc<Tokens>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-        self.tip_with(tokens, |_, _| None)
-    }
-
-    /// The tooltip that shows it with the key that sends it, which is read
-    /// when the tooltip opens.
-    pub(super) fn tip_with(
-        self,
-        tokens: Rc<Tokens>,
-        key: impl Fn(&Window, &App) -> Option<SharedString> + 'static,
-    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
         move |window, cx| {
             let (large, tokens) = (self.clone(), Rc::clone(&tokens));
-            let key = key(window, cx);
             let tooltip = Tooltip::element(move |_, _| {
                 div()
                     .flex()
@@ -185,9 +173,6 @@ impl Large {
                             .words(&tokens)
                             .map(|words| words.max_w(scaled(WORDS_WIDEST))),
                     )
-                    .children(key.as_ref().map(|key| {
-                        key_cap(&tokens, key).debug_selector(|| format!("tip-key-{key}"))
-                    }))
             })
             .build(window, cx);
             cx.new(|_| Tip(tooltip)).into()

@@ -87,7 +87,8 @@ broadcast's message in its room's send queue (component 91) is
 Key badges (component 154) are in `keys`, in its `badges` module. The
 message a reply answers (component 139) is `replied`'s. Vim keys
 (component 123) are `vim`'s. Long messages (component 135) are
-`long_message`'s. Beyond the two crates,
+`long_message`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -115,8 +116,6 @@ Text files (component 124) are `text_file`'s.
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
-
-Quick reactions (component 165) are `quick_reactions`'s.
 
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
@@ -261,6 +260,13 @@ From
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **Background tasks** (component 138) are the module `tasks`, and their
+  properties are `BT-`. They decide whether another ban goes out after a
+  cancel, so they are on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, what is sent after a
+  pause, a cancel or a restart, what is asked about again, and what is
+  written to the session file.
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
@@ -273,13 +279,15 @@ From
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`KW-`** is the prefix of the operating system in a key binding's
+  `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
+- **`DC-`** is the prefix of the decoding process (component 153).
 - **`VI-`** is the prefix of Vim keys (component 123).
-- **`QR-`** is the prefix of quick reactions (component 165).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
-- **`DC-`** is the prefix of the decoding process (component 153).
+- **`MI-`** is the prefix of the message index (component 157).
 - **`TF-`** is the prefix of text files (component 124).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
@@ -1473,6 +1481,31 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
+### Findings of 2026-12-23, conditions on the operating system
+
+Found by the verus-specifier's run on component 120 and on D530's
+amendment of component 2, at the pinned release; both are in their
+ledger entries.
+
+- **`when` is a keyword too.** A variable named `when` before
+  `decreases` or in it is a syntax error, "expected an expression"
+  (`decreases x when y via z` is Verus's grammar). A module, an enum's
+  variant and an enum may keep the name in other cases of letters; the
+  parameter is `cond` in `keys::when`.
+- **A recursive specification function may call itself under a
+  quantifier**, and over a tree of `Box`es: `spec_holds` recurs inside a
+  `forall` over depths and an `exists` over places, with
+  `decreases cond` alone, and `Box::new` builds a tree in a
+  specification function.
+- **A struct pattern without `..` works in a specification function**,
+  and makes the compiler ask about a field added later (E0027, in a run
+  of Verus and not in a plain build, which erases the function). Use it
+  where a flag left out of a list would fail open, as in
+  `settings::layer`'s `asks_room`.
+- **A stub that takes an owned tree must use it.** Clippy's
+  `needless_pass_by_value` refuses one that ignores or only borrows it,
+  and `let_underscore_drop` a `let _ =` of it. Return it in one case.
+
 ### Findings of 2026-12-23, editing an account
 
 Found by the verus-prover's run on AE-1 to AE-13, at the pinned release;
@@ -1674,35 +1707,6 @@ Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
 to one `-L dependency=`.
 ```
 
-### Findings of 2026-12-25, quick reactions
-
-Found by the verus-prover's run on QR-1 to QR-10, at the pinned release;
-the ledger entry is "Quick reactions, verified".
-
-- **A guard on a `match` over an indexed place panics Verus.**
-  `match list[i] { Some(key) if key > 3 => .. }` stops it with
-  "assertion failed: stms0.len() == 0" (`vir/src/ast_to_sst.rs`, line
-  3928), and so does `matches!(list[i], Some(key) if ..)`, whatever the
-  guard is. In a crate's focused run only "could not compile" shows. A
-  `match` on a local that holds the item verifies.
-- **A clause whose own triggers stand only inside a nested `exists` is
-  not found from an equal `forall`.** `spec_left` and `spec_counts` say
-  "for all `a < b` there are `x < y` with `all[x] == r[a]` and
-  `all[y] == r[b]`". In the negated goal `r[a]` and `r[b]` occur only
-  under the inner quantifier, so no ground term matches the triggers of
-  an `assert forall` in the same words, and it fails although proved.
-  What worked: a specification function from a place in `r` to its place
-  in `all`, one fact for each place, one fact that the function keeps
-  the order, and two ground terms of `all` to begin with, those of the
-  first and the last place of `r` (`lemma_filter_is_left`,
-  `lemma_places_are_counts`).
-- **A trim can leave a proof that holds by luck.** After a trim that
-  kept only what a function's own run needed, the module verified three
-  times, and a lemma ran out of its budget as soon as an unrelated
-  function changed. Runs with `--smt-option smt.random_seed=<n>` and a
-  look at the rlimit units before and after a removal are cheap; put a
-  hint back whose removal multiplies the cost.
-
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
@@ -1824,6 +1828,10 @@ that every other statement named. What that means in kyubi:
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
+
+MX-12 and MX-14 of component 125 are on it as well: what a check that
+the user starts may download, whether a download for a look alone may
+start, and what is kept of one that has ended.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.

@@ -427,6 +427,73 @@ fn frame_chunk_spans(data: &[u8]) -> Option<Vec<(Verdict, Range<usize>)>> {
     Some(chunks)
 }
 
+/// Whether a WebP file is as large as what it says of itself (B688):
+/// `image-webp` 0.2.4 takes memory for two claims before it looks further,
+/// and cannot be given a limit through `image` 0.25.10.
+///
+/// - A colour profile or an EXIF block gets the size its chunk claims, up to
+///   4 GiB. Here it must lie within the file.
+/// - A lossy frame gets the size its own header claims, up to 400 MB, and is
+///   compared with the picture's size only once it is decoded. Here it must
+///   be no larger than the picture, whose size the decoder's limits judge.
+///
+/// The decoder looks for chunks at the places this walk visits.
+pub(crate) fn webp_claims_fit(b: &[u8]) -> bool {
+    let canvas = match b.get(12..30) {
+        Some(head) if head.starts_with(b"VP8X") => Some((
+            u32::from_le_bytes([head[12], head[13], head[14], 0]) + 1,
+            u32::from_le_bytes([head[15], head[16], head[17], 0]) + 1,
+        )),
+        _ => None,
+    };
+    let mut at = 12;
+    while let Some((code, data, next)) = webp_chunk(b, at) {
+        let fits = match &code {
+            b"ICCP" | b"EXIF" => data.end <= b.len(),
+            b"VP8 " => webp_frame_fits(b, data.start, canvas),
+            // An animation's frame: 16 bytes, then chunks of its own.
+            b"ANMF" => {
+                let frame = &b[..data.end.min(b.len())];
+                let mut at = data.start.saturating_add(16);
+                let mut fits = true;
+                while let Some((code, data, next)) = webp_chunk(frame, at) {
+                    fits &= code != *b"VP8 " || webp_frame_fits(b, data.start, canvas);
+                    at = next;
+                }
+                fits
+            }
+            _ => true,
+        };
+        if !fits {
+            return false;
+        }
+        at = next;
+    }
+    true
+}
+
+/// The RIFF chunk whose header is at `at`: its code, where its data would
+/// lie, which may be past the end of `b`, and where the next chunk begins.
+fn webp_chunk(b: &[u8], at: usize) -> Option<([u8; 4], Range<usize>, usize)> {
+    let head = b.get(at..)?.get(..8)?;
+    let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+    let end = (at + 8).saturating_add(size);
+    let code = [head[0], head[1], head[2], head[3]];
+    Some((code, at + 8..end, end.saturating_add(size % 2)))
+}
+
+/// Whether the lossy frame whose data begins at `at` is no larger than
+/// `canvas`. A frame too short to say its size is the decoder's to refuse.
+fn webp_frame_fits(b: &[u8], at: usize, canvas: Option<(u32, u32)>) -> bool {
+    match (canvas, b.get(at..).and_then(|frame| frame.get(6..10))) {
+        (Some((width, height)), Some(size)) => {
+            u32::from(u16::from_le_bytes([size[0], size[1]]) & 0x3fff) <= width
+                && u32::from(u16::from_le_bytes([size[2], size[3]]) & 0x3fff) <= height
+        }
+        _ => true,
+    }
+}
+
 fn gif(b: &[u8]) -> Option<Listing> {
     // The header ("GIF87a" or "GIF89a") and the logical screen descriptor,
     // whose packed byte says whether a global colour table follows.
@@ -537,7 +604,7 @@ fn sub_blocks(b: &[u8], mut at: usize) -> Option<usize> {
 mod model_check {
     use std::mem::ManuallyDrop;
 
-    use super::{Listing, frame_chunk_spans, gif, jpeg};
+    use super::{Listing, frame_chunk_spans, gif, jpeg, webp_claims_fit};
 
     /// Checks that `listing` lists `bytes` in order: the head first, then
     /// parts that are not empty and do not overlap, the last ending the
@@ -656,5 +723,45 @@ mod model_check {
     #[kani::unwind(6)]
     fn a_frame_of_40_bytes_reads_as_whole_chunks() {
         frame_of::<40>();
+    }
+
+    /// Every file of `N` bytes: the walk never panics or loops for ever, and
+    /// a profile or an EXIF block that is the first or the second chunk and
+    /// claims more than the file holds is found.
+    fn claims_of<const N: usize>() {
+        let file: [u8; N] = kani::any();
+        let fits = webp_claims_fit(&file);
+        let claims = |at: usize| {
+            let size = u32::from_le_bytes([file[at + 4], file[at + 5], file[at + 6], file[at + 7]]);
+            let named = file[at..at + 4] == *b"ICCP" || file[at..at + 4] == *b"EXIF";
+            (named, size as usize)
+        };
+        let (named, size) = claims(12);
+        if named && size > N - 20 {
+            assert!(!fits);
+        }
+        if N >= 28 && size == 0 {
+            let (named, size) = claims(20);
+            if named && size > N - 28 {
+                assert!(!fits);
+            }
+        }
+        if N < 28 && !(named && size > N - 20) {
+            assert!(fits);
+        }
+    }
+
+    /// One chunk with no data.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn a_webp_of_20_bytes_holds_what_it_claims() {
+        claims_of::<20>();
+    }
+
+    /// Two chunks and a few bytes.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn a_webp_of_32_bytes_holds_what_it_claims() {
+        claims_of::<32>();
     }
 }

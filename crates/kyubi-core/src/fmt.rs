@@ -947,6 +947,38 @@ debug_variants!(crate::keys::System {
     Linux,
 });
 
+// A key binding's condition (KW-1 to KW-6): the systems it names, and the
+// places of its other leaves, whose text the shell keeps.
+impl fmt::Debug for crate::keys::When {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Os { system, is } => f
+                .debug_struct("Os")
+                .field("system", system)
+                .field("is", is)
+                .finish(),
+            Self::Atom(at) => f.debug_tuple("Atom").field(at).finish(),
+            Self::Not(inner) => f.debug_tuple("Not").field(inner).finish(),
+            Self::And(left, right) => f.debug_tuple("And").field(left).field(right).finish(),
+            Self::Or(left, right) => f.debug_tuple("Or").field(left).field(right).finish(),
+            Self::Under(parent, child) => {
+                f.debug_tuple("Under").field(parent).field(child).finish()
+            }
+        }
+    }
+}
+
+impl fmt::Debug for crate::keys::Settled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Always => f.write_str("Always"),
+            Self::Never => f.write_str("Never"),
+            Self::When(when) => f.debug_tuple("When").field(when).finish(),
+            Self::BesideArrow => f.write_str("BesideArrow"),
+        }
+    }
+}
+
 // A chord of a keymap (KT-20 to KT-22): modifiers and a key's name, which
 // are the keymap's own and name nothing of an account.
 impl fmt::Debug for crate::keys::ChordKey {
@@ -2253,6 +2285,9 @@ impl fmt::Debug for crate::settings::CondSet {
             .field("favourite", &self.favourite)
             .field("invite", &self.invite)
             .field("low_priority", &self.low_priority)
+            .field("linux", &self.linux)
+            .field("macos", &self.macos)
+            .field("windows", &self.windows)
             .field("public", &self.public)
             .field("thread", &self.thread)
             .finish()
@@ -2269,6 +2304,7 @@ impl fmt::Debug for crate::settings::Facts {
             .field("low_priority", &self.low_priority)
             .field("favourite", &self.favourite)
             .field("thread", &self.thread)
+            .field("os", &self.os)
             .finish()
     }
 }
@@ -3622,6 +3658,39 @@ impl fmt::Debug for crate::attachment::UploadDest {
     }
 }
 
+debug_variants!(crate::attachment::NameMode {
+    Neutral,
+    Random,
+    Hash,
+    Original
+});
+
+/// Neither the bytes, which are the name that is sent, nor the original
+/// name.
+impl fmt::Debug for crate::attachment::NameSources<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NameSources")
+            .field("original_len", &self.original.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The way, and of the original name its length: no name can be read from
+/// it.
+impl fmt::Debug for crate::attachment::Naming<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Neutral => f.write_str("Neutral"),
+            Self::Random(_) => f.write_str("Random"),
+            Self::Hash(_) => f.write_str("Hash"),
+            Self::Original(original) => f
+                .debug_struct("Original")
+                .field("len", &original.len())
+                .finish(),
+        }
+    }
+}
+
 impl fmt::Debug for crate::attachment::Upload<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Upload")
@@ -3630,8 +3699,7 @@ impl fmt::Debug for crate::attachment::Upload<'_> {
             .field("item", &self.item)
             .field("sniffed", &self.sniffed)
             .field("caption_len", &self.caption.map(str::len))
-            .field("keep_name", &self.keep_name)
-            .field("original_len", &self.original.len())
+            .field("naming", &self.naming)
             .finish()
     }
 }
@@ -5961,7 +6029,7 @@ impl fmt::Debug for crate::timeline_list::EventOpen {
     }
 }
 
-// What a file gives away (MX-1 to MX-11): kinds, settings, a size and counts.
+// What a file gives away (MX-1 to MX-15): kinds, settings, a size and counts.
 // No value a file holds comes to the core, so none can be written here. The
 // files a queue holds are left out of what it writes.
 debug_variants!(crate::exposure::TraceKind {
@@ -5982,6 +6050,11 @@ debug_variants!(crate::exposure::CheckOwn {
     Fetch
 });
 debug_variants!(crate::exposure::Look { No, Here, Fetch });
+debug_variants!(crate::exposure::End {
+    Arrived,
+    TooLarge,
+    Failed
+});
 debug_variants!(crate::exposure::TagGroup {
     Image,
     Exif,
@@ -6005,6 +6078,30 @@ debug_variants!(crate::exposure::TrackTag {
 impl fmt::Debug for crate::exposure::Checks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Checks").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::exposure::Tried {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::No => f.write_str("No"),
+            Self::Running => f.write_str("Running"),
+            Self::Done => f.write_str("Done"),
+            Self::Failed { check } => f.debug_struct("Failed").field("check", check).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::exposure::Asker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Drawn { newest } => f.debug_struct("Drawn").field("newest", newest).finish(),
+            Self::Older { check, runs } => f
+                .debug_struct("Older")
+                .field("check", check)
+                .field("runs", runs)
+                .finish(),
+        }
     }
 }
 
@@ -6604,6 +6701,78 @@ impl fmt::Debug for crate::message_search::EditSeen {
         f.debug_struct("EditSeen")
             .field("valid", &self.valid)
             .finish_non_exhaustive()
+    }
+}
+
+// Days, moments and what is left of a query (MS-15 to MS-18) are what the user
+// typed, so only what they ask for in general is said.
+impl fmt::Debug for crate::message_search::Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Day").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Period {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Period").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Narrowing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Narrowing")
+            .field("narrows", &self.narrows)
+            .field("first", &self.first.is_some())
+            .field("end", &self.end.is_some())
+            .field("unread", &self.unread)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Account => "Account",
+            Self::Room => "Room",
+        })
+    }
+}
+
+impl fmt::Debug for crate::message_search::Stretch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stretch")
+            .field("from", &self.from.is_some())
+            .field("until", &self.until.is_some())
+            .finish()
+    }
+}
+
+// The results of several accounts (MS-19), as a hit is.
+impl fmt::Debug for crate::message_search::Joined {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Joined")
+            .field("hits", &self.hits)
+            .field("different", &self.different)
+            .finish()
+    }
+}
+
+// How much accounts found (MS-21): counts.
+impl fmt::Debug for crate::message_search::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("found", &self.found)
+            .field("listed", &self.listed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Total {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Total")
+            .field("most", &self.most)
+            .field("exact", &self.exact)
+            .finish()
     }
 }
 
@@ -7492,7 +7661,7 @@ impl fmt::Debug for crate::identity_reset::SaferWays {
     }
 }
 
-// Sending to several rooms (BR-1 to BR-14). The numbers are interned and name
+// Sending to several rooms (BR-1 to BR-15). The numbers are interned and name
 // nothing, but a list of targets ties accounts together: a selection, a plan, a
 // question and a run print how many they hold, never which.
 impl fmt::Debug for crate::broadcast::Target {
@@ -7537,6 +7706,15 @@ impl fmt::Debug for crate::broadcast::TargetFacts {
             .field("may_send_encrypted", &self.may_send_encrypted)
             .field("threads_active", &self.threads_active)
             .field("online", &self.online)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Calls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Calls")
+            .field("people", &self.people)
+            .field("everyone", &self.everyone)
             .finish()
     }
 }
@@ -7621,6 +7799,7 @@ impl fmt::Debug for crate::broadcast::Heard {
         match self {
             Self::Sent(target) => f.debug_tuple("Sent").field(target).finish(),
             Self::Failed(target) => f.debug_tuple("Failed").field(target).finish(),
+            Self::Hold => f.write_str("Hold"),
             Self::Stop => f.write_str("Stop"),
         }
     }
@@ -7651,6 +7830,7 @@ impl fmt::Debug for crate::broadcast::Run {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Run")
             .field("tally", &self.tally())
+            .field("held", &self.held())
             .finish_non_exhaustive()
     }
 }
@@ -9611,6 +9791,134 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
     }
 }
 
+// Background tasks (BT-1 to BT-18): kinds, states, flags, counts and times.
+// What a task is about never comes into the core.
+debug_variants!(crate::tasks::Kind {
+    People,
+    Rooms,
+    Settings,
+    Broadcast,
+    Save,
+    Images
+});
+debug_variants!(crate::tasks::Item {
+    Waiting,
+    Out,
+    Done,
+    Refused,
+    Failed,
+    Unclear,
+    NotSent
+});
+debug_variants!(crate::tasks::Wish { Go, Hold, End });
+debug_variants!(crate::tasks::Over {
+    Done,
+    Missed,
+    Stopped,
+    Cut
+});
+
+impl fmt::Debug for crate::tasks::Can {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Can")
+            .field("hold", &self.hold)
+            .field("end", &self.end)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Phase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Running => f.write_str("Running"),
+            Self::Holding => f.write_str("Holding"),
+            Self::Held => f.write_str("Held"),
+            Self::Ending => f.write_str("Ending"),
+            Self::Over(over) => f.debug_tuple("Over").field(over).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::tasks::Offers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offers")
+            .field("hold", &self.hold)
+            .field("go_on", &self.go_on)
+            .field("end", &self.end)
+            .field("again", &self.again)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("waiting", &self.waiting)
+            .field("out", &self.out)
+            .field("done", &self.done)
+            .field("refused", &self.refused)
+            .field("failed", &self.failed)
+            .field("unclear", &self.unclear)
+            .field("not_sent", &self.not_sent)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Work {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Work")
+            .field("kind", &self.kind())
+            .field("phase", &self.phase())
+            .field("tally", &self.tally())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Gate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Go => f.write_str("Go"),
+            Self::Hold => f.write_str("Hold"),
+            Self::Wait(ms) => f.debug_tuple("Wait").field(ms).finish(),
+            Self::End => f.write_str("End"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::tasks::PutOff {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PutOff")
+            .field("until_ms", &self.until_ms)
+            .field("again", &self.again)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Entry")
+            .field("quiet", &self.quiet)
+            .field("began_ms", &self.began_ms)
+            .field("over", &self.over)
+            .field("seen", &self.seen)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Summary")
+            .field("active", &self.active)
+            .field("missed", &self.missed)
+            .finish()
+    }
+}
+
+debug_model!(
+    crate::tasks::Act => "Act",
+    crate::tasks::WorkModel => "WorkModel",
+);
+
 // A long message (LM-1 to LM-12): counts, settings and answers, never the text.
 debug_variants!(crate::long_message::LongMode {
     Automatic,
@@ -10109,6 +10417,25 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
     }
 }
 
+// The message index (MI-1 to MI-8): how much is known of an event, and its
+// kind, which name nothing.
+debug_variants!(crate::message_index::Held {
+    Nothing,
+    Unreadable,
+    Read,
+    Gone
+});
+debug_variants!(crate::message_index::Seen {
+    Unreadable,
+    Read,
+    Gone
+});
+debug_variants!(crate::message_index::Kind {
+    Message,
+    Sticker,
+    Poll
+});
+
 // The decoding process (DC-1 to DC-10): variants, flags, sizes and counts,
 // which name no account, room or file. Permits show nothing.
 debug_variants!(crate::decoding::Unfit {
@@ -10182,41 +10509,6 @@ impl fmt::Debug for crate::decoding::Starts {
         f.debug_struct("Starts")
             .field("failures", &self.failures())
             .finish()
-    }
-}
-
-// The quick reactions (QR-1 to QR-10): the shell's own numbers, places and
-// counts, never an emoji.
-debug_variants!(crate::quick_reactions::Counting {
-    Count,
-    Skip,
-    Forget
-});
-
-impl fmt::Debug for crate::quick_reactions::Use {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Use")
-            .field("key", &self.key)
-            .field("count", &self.count)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::quick_reactions::Offered {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Offered")
-            .field("key", &self.key)
-            .field("nth", &self.nth)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::quick_reactions::MenuPlace {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Quick(cell) => f.debug_tuple("Quick").field(cell).finish(),
-            Self::Entry(entry) => f.debug_tuple("Entry").field(entry).finish(),
-        }
     }
 }
 

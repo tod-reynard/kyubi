@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
+use kyubi_core::attachment::NameMode;
 use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
@@ -283,8 +284,6 @@ pub(crate) struct Account {
     pub(crate) packs: Vec<Vec<ImagePack>>,
     /// The same of other rooms.
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
-    /// The reactions the account sent most, as each report gave them.
-    pub(crate) uses: Vec<Vec<String>>,
     /// The spaces the actor lists.
     pub(crate) spaces: Vector<SpaceTab>,
     /// For each batch that replaced the list, the messages it held.
@@ -363,7 +362,6 @@ impl Account {
             room,
             rows: Vector::new(),
             thread_rows: Vector::new(),
-            uses: Vec::new(),
             rights: Vec::new(),
             held: None,
             listed,
@@ -404,11 +402,6 @@ impl Account {
                 for diff in diffs {
                     diff.apply(&mut self.spaces);
                 }
-                return;
-            }
-            AccountEvent::ReactionUses(uses) => {
-                let uses = uses.iter().map(ToString::to_string);
-                self.uses.push(uses.collect());
                 return;
             }
             AccountEvent::ImagePacks { room, packs } => {
@@ -1055,6 +1048,9 @@ async fn every_send_goes_out_as_markdown() {
 /// thread whose panel is closed is refused and gets nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
+    use kyubi_matrix::account::mentions::{DraftMention, MentionTo};
+    use kyubi_matrix::account::rows::UserKey;
+
     let mut account = Account::start("broadcast", 3, 3).await;
     account
         .server
@@ -1134,7 +1130,38 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     let (done, sent) = oneshot::channel();
     account.command(send_text(None, typed, done));
     account.answer(sent).await.expect("the server has it");
-    let sent: Vec<Value> = account
+    // Whom a message mentions by this account's keys becomes links, which
+    // any account can send (D236); a custom emoji becomes its name (D512).
+    let sender = account.rows.iter().find_map(|r| r.sender).expect("a key");
+    let mention = |range, to| DraftMention { range, to };
+    let draft = DraftText {
+        mentions: vec![
+            mention(4..10, MentionTo::User(sender)),
+            mention(11..18, MentionTo::Room(room)),
+            mention(19..24, MentionTo::Everyone),
+            mention(25..31, MentionTo::Emoji("mxc://hs.test/wave".to_owned())),
+            mention(32..36, MentionTo::User(UserKey(u64::MAX))),
+        ],
+        ..DraftText::from("ask @Carol #garden @room :wave: @Bob")
+    };
+    assert!(draft.has_keys() && draft.calls_room());
+    assert_eq!(draft.people(), 2);
+    let (done, carried) = oneshot::channel();
+    let asked = BroadcastCommand::Carry { draft, done };
+    account.command(Command::Broadcast(asked));
+    let carried = account.answer(carried).await;
+    assert!(!carried.has_keys() && carried.calls_room());
+    assert_eq!(carried.people(), 1);
+    // Neither the emoji nor a key the account does not know.
+    assert!(
+        carried.mentions[3..]
+            .iter()
+            .all(|m| m.to == MentionTo::Nobody)
+    );
+    let (done, sent) = oneshot::channel();
+    account.command(send_text(None, carried, done));
+    account.answer(sent).await.expect("the server has it");
+    let mut sent: Vec<Value> = account
         .server
         .server()
         .received_requests()
@@ -1144,7 +1171,22 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .filter(|r| r.url.path().contains("/send/m.room.message/"))
         .filter_map(|r| serde_json::from_slice(&r.body).ok())
         .collect();
-    assert_eq!(sent.len(), 3, "{sent:?}");
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    let calls = sent.pop().expect("the last");
+    assert_eq!(calls["body"], "ask @Carol #garden @room :wave: @Bob");
+    assert_eq!(calls["m.mentions"]["room"], true);
+    let people = calls["m.mentions"]["user_ids"].as_array().expect("people");
+    assert_eq!(people.len(), 1, "{calls}");
+    let person = people[0].as_str().expect("a user ID");
+    let html = calls["formatted_body"].as_str().expect("HTML");
+    assert!(
+        html.contains(&format!(
+            "<a href=\"https://matrix.to/#/{person}\">@Carol</a>"
+        )),
+        "{html}"
+    );
+    assert!(html.contains(">#garden</a>"), "{html}");
+    assert!(html.contains(":wave:") && !html.contains("mxc:"), "{html}");
     assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
     let formatted = |at: usize| sent[at].get("formatted_body").is_some();
     assert_eq!([0, 1, 2].map(formatted), [true, true, false]);
@@ -1332,9 +1374,8 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
                 Some(match key {
                     "composer.confirm_send" => json!("never"),
                     attachments::STRIP => json!(true),
-                    READ_ONLY | attachments::ORIGINAL_QUALITY | attachments::KEEP_FILENAMES => {
-                        json!(false)
-                    }
+                    READ_ONLY | attachments::ORIGINAL_QUALITY => json!(false),
+                    attachments::FILENAME_MODE => json!("neutral"),
                     attachments::UNSTRIPPABLE => json!(unstrippable),
                     attachments::REVIEW => json!("always"),
                     attachments::MAX_DIMENSION => json!(2048),
@@ -1440,7 +1481,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     let item = Prepared::new(crate::attachments::photo(), &step).expect("a photo");
     let found: Vec<u64> = item.inventory().findings.iter().map(|f| f.id).collect();
     assert_ne!(found, [] as [u64; 0]);
-    let item = Reviewed::new("The plan.jpg".to_owned(), item);
+    let item = Reviewed::new("The plan.jpg", [0; 32], item);
     let send_as = SendAs::new(account.handle.acct());
     let mut answers = Vec::new();
     for (refuse, confirmed, thread) in [
@@ -1459,7 +1500,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             body: "as **agreed**".into(),
             file: Some(ReviewedFile {
                 item: item.clone(),
-                keep_name: false,
+                name: NameMode::Random,
                 confirmed,
             }),
             again: false,
@@ -1492,7 +1533,22 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     for event in &sent {
         assert_eq!(event["msgtype"], "m.image");
         assert_eq!(event["body"], "as **agreed**");
-        assert_eq!(event["filename"], "image.jpg");
+    }
+    // Named at random, each room's upload by bytes of its own (D583).
+    let names: Vec<&str> = sent
+        .iter()
+        .filter_map(|event| event["filename"].as_str())
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1]);
+    for name in names {
+        let digits = name.strip_suffix(".jpg").expect("the type that is sent");
+        assert_eq!(digits.len(), 16);
+        assert!(
+            digits
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        );
     }
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
@@ -1638,144 +1694,6 @@ async fn a_read_only_account_s_actor_sends_nothing() {
     .await
     .expect("both reach the homeserver");
     account.stop().await;
-}
-
-/// D516: a reaction the account sends is counted by its plain key, one it
-/// takes back is not, nor one sent where its setting is 0, and the counts go
-/// where that is the account's. They are told after each change.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_reactions_an_account_sends_are_counted() {
-    /// What is set for the account and for the room.
-    static MOST: Mutex<(u64, u64)> = Mutex::new((3, 3));
-    let set = |most| *MOST.lock().expect("one test") = most;
-    let (route, mut asked) = RoomSettingsLookups::channel();
-    tokio::spawn(async move {
-        while let Some(request) = asked.recv().await {
-            let Some(lookup) = request.into_lookup() else {
-                continue;
-            };
-            let (account, room) = *MOST.lock().expect("one test");
-            let most = if lookup.room_id.is_some() {
-                room
-            } else {
-                account
-            };
-            let answers = lookup.keys.iter().map(|key| match key.as_str() {
-                "timeline.most_used_reactions" => Some(json!(most)),
-                "composer.confirm_send" => Some(json!("never")),
-                READ_ONLY => Some(json!(false)),
-                _ => None,
-            });
-            let _answered = lookup.reply.send(answers.collect());
-        }
-    });
-    let options = Options {
-        room_settings: Some(route),
-        ..Options::default()
-    };
-    let mut account = Account::start_with("uses", 3, 3, options).await;
-    let server = &account.server;
-    let encryption = server.mock_room_state_encryption();
-    encryption.ignore_access_token().plain().mount().await;
-    let sends = server.mock_room_send().ignore_access_token();
-    sends.ok(event_id!("$sent:hs.test")).mount().await;
-    let redacts = server.mock_room_redact().ignore_access_token();
-    redacts.ok(event_id!("$gone:hs.test")).mount().await;
-    account.open(TimelineClaims::none()).await;
-    account.settle().await;
-    let (room, acct) = (account.room, account.handle.acct());
-    let messages = account.rows.iter();
-    let messages = messages.filter(|row| matches!(row.content, RowContent::Message { .. }));
-    let rows: Vec<_> = messages.map(|row| row.key).collect();
-    let press = async |account: &mut Account, row: usize, key: &str| {
-        let (done, answer) = oneshot::channel();
-        account.command(Command::React {
-            send_as: SendAs::new(acct),
-            room,
-            thread: None,
-            row: rows[row],
-            target: Target { acct, room },
-            key: key.to_owned(),
-            confirmed: false,
-            done,
-        });
-        account.answer(answer).await.expect("queued");
-        account.settle().await;
-        std::mem::take(&mut account.uses)
-    };
-    let (party, thumb) = ("\u{1f389}", "\u{1f44d}");
-    let told = |uses: &[&str]| vec![uses.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>()];
-    let none = Vec::<Vec<String>>::new();
-    assert_eq!(press(&mut account, 0, ":tada:").await, told(&[party]));
-    assert_eq!(press(&mut account, 0, thumb).await, told(&[thumb, party]));
-    assert_eq!(press(&mut account, 0, thumb).await, none, "taken back");
-    assert_eq!(
-        press(&mut account, 0, "see you there").await,
-        none,
-        "a text"
-    );
-    set((3, 0));
-    assert_eq!(
-        press(&mut account, 1, party).await,
-        none,
-        "not in this room"
-    );
-    set((3, 3));
-    assert_eq!(press(&mut account, 2, party).await, told(&[party, thumb]));
-
-    // The settings changed, and still count them.
-    account.command(Command::LookAtReactionUses);
-    account.settle().await;
-    assert_eq!(std::mem::take(&mut account.uses), told(&[party, thumb]));
-    set((0, 3));
-    account.command(Command::LookAtReactionUses);
-    account.settle().await;
-    assert_eq!(std::mem::take(&mut account.uses), told(&[]));
-    assert_eq!(press(&mut account, 1, thumb).await, none, "nor in any room");
-    account.stop().await;
-}
-
-/// D516: at its start an account set to 0 deletes counts it still has, also
-/// what does not open, and one whose setting cannot be read deletes nothing.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_start_deletes_the_counts_that_are_off() {
-    const USES: &[u8] = b"reactions.uses.v1";
-    for (name, most) in [
-        ("uses-off", Some(0)),
-        ("uses-unread", None),
-        ("uses-on", Some(3)),
-    ] {
-        let (route, mut asked) = RoomSettingsLookups::channel();
-        tokio::spawn(async move {
-            while let Some(request) = asked.recv().await {
-                let Some(lookup) = request.into_lookup() else {
-                    continue;
-                };
-                let answers = lookup.keys.iter().map(|key| {
-                    let most = most.map(|most: u64| json!(most));
-                    most.filter(|_| key == "timeline.most_used_reactions")
-                });
-                let _answered = lookup.reply.send(answers.collect());
-            }
-        });
-        let options = Options {
-            room_settings: Some(route),
-            ..Options::default()
-        };
-        let syncs = Syncs {
-            first: Mutex::new(Some(first_sync(1, 1))),
-        };
-        let earlier = async |client: &Client| {
-            let store = client.state_store();
-            let kept = store.set_custom_value(USES, b"no counts".to_vec()).await;
-            kept.expect("written");
-        };
-        let mut account = Account::start_over(name, syncs, options, earlier).await;
-        account.settle().await;
-        let held = account.client.state_store().get_custom_value(USES).await;
-        assert_eq!(held.expect("readable").is_none(), most == Some(0), "{name}");
-        account.stop().await;
-    }
 }
 
 /// D340: the mutes are told before the account reports anything a sync

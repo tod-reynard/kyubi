@@ -8,8 +8,8 @@
 //! At its left stands what belongs to the focused panel: the view, the room
 //! and the account that acts there, and the keys that lead on, or in their
 //! stead what the last action said. At its right stands what belongs to the
-//! window: "Do not disturb", the log, the inbox and the accounts. Every part is a
-//! button that dispatches a named action (D25).
+//! window: "Do not disturb", the log, the background tasks, the inbox and the
+//! accounts. Every part is a button that dispatches a named action (D25).
 //!
 //! How long a message stays, whether the bar is drawn, how an account's
 //! state counts, whether routes are said, which accounts are drawn and what
@@ -89,6 +89,9 @@ pub(crate) mod actions {
         Accounts,
         /// The button that shows the log: `appearance.status_bar.log`.
         Log,
+        /// The button that shows the background tasks:
+        /// `appearance.status_bar.tasks`.
+        Tasks,
         /// Whether a message stays until it is dismissed:
         /// `appearance.status_bar.keep_messages`.
         KeepMessages,
@@ -118,9 +121,10 @@ pub(crate) mod actions {
 
 impl Part {
     /// Every part, in the order the menu and the palette list them.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Keys,
         Self::Log,
+        Self::Tasks,
         Self::Accounts,
         Self::KeepMessages,
         Self::Shown,
@@ -132,6 +136,7 @@ impl Part {
             Self::Shown => "appearance.status_bar.shown",
             Self::Keys => "appearance.status_bar.keys",
             Self::Log => "appearance.status_bar.log",
+            Self::Tasks => "appearance.status_bar.tasks",
             Self::Accounts => "appearance.status_bar.accounts",
             Self::KeepMessages => "appearance.status_bar.keep_messages",
         }
@@ -143,6 +148,7 @@ impl Part {
             Self::Shown => bar.shown,
             Self::Keys => bar.keys,
             Self::Log => bar.log,
+            Self::Tasks => bar.tasks,
             Self::Accounts => bar.accounts,
             Self::KeepMessages => bar.keep_messages,
         }
@@ -165,6 +171,16 @@ impl Part {
                 "log",
                 "Show the log button",
                 "Show the log button in the status bar",
+            ),
+            (Self::Tasks, true) => (
+                "tasks",
+                "Hide the background tasks button",
+                "Hide the background tasks button in the status bar",
+            ),
+            (Self::Tasks, false) => (
+                "tasks",
+                "Show the background tasks button",
+                "Show the background tasks button in the status bar",
             ),
             (Self::Accounts, true) => (
                 "accounts",
@@ -458,7 +474,8 @@ impl Workspace {
     /// (BA-3). How far a message to several rooms is counts as something to
     /// say: the button that stops it is there.
     pub(super) fn render_status_bar(&self, cx: &App) -> Option<AnyElement> {
-        let message = self.message();
+        // The media viewer lies over the bar and shows the message itself.
+        let message = self.message().filter(|_| self.viewer.is_none());
         let broadcast = self.render_broadcast_status();
         if !bar_drawn(
             self.status_bar.shown,
@@ -504,6 +521,7 @@ impl Workspace {
             .gap(scaled(2.))
             .children(notifier::do_not_disturb(cx).then(|| self.status_quiet()))
             .children(self.status_bar.log.then(|| self.status_log()))
+            .children(self.status_bar.tasks.then(|| self.render_tasks_button()))
             .child(self.render_inbox_button())
             .children(self.status_bar.accounts.then(|| self.status_accounts()));
         let bar = div()
@@ -689,6 +707,11 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// The bar's message for the media viewer, which covers the bar.
+    pub(super) fn viewer_message(&self) -> Option<AnyElement> {
+        self.message().map(|message| self.status_message(message))
+    }
+
     /// What the last action said. A click dismisses it; one too long for
     /// the bar is whole in its tooltip.
     fn status_message(&self, message: &StatusLine) -> AnyElement {
@@ -830,8 +853,13 @@ impl Workspace {
         }))
     }
 
-    /// `notifications::ToggleInbox` and `workspace::ToggleLog`: shows
-    /// `view`, or puts its dock away while it is on screen there.
+    /// Whether a press on `view`'s button would put the view away.
+    pub(super) fn goes_away(&self, view: ViewKind) -> bool {
+        self.press_on(view) != ViewPress::Open
+    }
+
+    /// `notifications::ToggleInbox`, `workspace::ToggleLog` and
+    /// `tasks::Toggle`: shows `view`, or puts its dock away while it is on screen there.
     pub(super) fn toggle_view(
         &mut self,
         view: ViewKind,

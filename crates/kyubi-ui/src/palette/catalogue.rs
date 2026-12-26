@@ -69,6 +69,7 @@ const VERIFICATION: &str = "Verification";
 const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
+const TASKS: &str = "Background tasks";
 const PRIVACY: &str = "Privacy";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
@@ -93,6 +94,9 @@ const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
+const IN_TASKS: &str = "BackgroundTasks";
+/// Where a command that goes on has its question or its row.
+const AT_TASK: &str = "BackgroundTasks || Acting || RoomsQuestion || manage_saving";
 const IN_PRIVACY: &str = "PrivacyDashboard";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
@@ -384,6 +388,85 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         GO,
         ANYWHERE,
+        "tasks::Open",
+        "Open the background tasks",
+        "queue progress running jobs bulk downloads activity",
+    ),
+    found_by(
+        TASKS,
+        ANYWHERE,
+        "tasks::Toggle",
+        "Show or hide the background tasks",
+        "progress queue toggle",
+    ),
+    found_by(
+        TASKS,
+        AT_TASK,
+        "tasks::TogglePause",
+        "Pause this task or go on with it",
+        "resume continue hold",
+    ),
+    found_by(
+        TASKS,
+        IN_TASKS,
+        "tasks::Cancel",
+        "Cancel the selected task",
+        "stop abort end",
+    ),
+    found_by(
+        TASKS,
+        IN_TASKS,
+        "tasks::TryAgain",
+        "Try the rest of the selected task again",
+        "retry continue",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Clear",
+        "Take the selected task off the list",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::OpenSelected",
+        "Open the selected task or its room",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Unfold",
+        "Show the steps of the selected task",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Fold",
+        "Hide the steps of the selected task",
+    ),
+    found_by(
+        TASKS,
+        ANYWHERE,
+        "tasks::TogglePauseAll",
+        "Pause all background tasks or go on with them",
+        "resume continue hold",
+    ),
+    one(
+        TASKS,
+        ANYWHERE,
+        "tasks::ClearFinished",
+        "Clear the finished background tasks",
+    ),
+    found_by(
+        TASKS,
+        AT_TASK,
+        "tasks::ToBackground",
+        "Continue this command in the background",
+        "hide close question",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
         "privacy::OpenDashboard",
         "Open the privacy dashboard",
         "security audit exposure findings sessions address",
@@ -582,7 +665,6 @@ pub(crate) const ROWS: &[Row] = &[
         "Mention the selected message's sender",
         "ping @",
     ),
-    each(MESSAGE, REACTABLE, "timeline::QuickReact", quick_reactions),
     each(
         MESSAGE,
         REACTABLE,
@@ -682,6 +764,20 @@ pub(crate) const ROWS: &[Row] = &[
         "media::ShowExposed",
         "Go to your newest file that gives something away",
         "metadata exif location own privacy",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::CheckOlderPhotos",
+        "Download and check your older photos for what they give away",
+        "metadata exif location own privacy pictures scan",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::StopCheckingPhotos",
+        "Stop checking your older photos",
+        "metadata exif cancel download pictures scan",
     ),
     one(
         MESSAGE,
@@ -914,6 +1010,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         SEARCH,
+        ANYWHERE,
+        "search::InAllAccounts",
+        "Search the messages of all your accounts",
+    ),
+    one(
+        SEARCH,
         IN_SEARCH,
         "search::Open",
         "Go to the selected message",
@@ -923,7 +1025,13 @@ pub(crate) const ROWS: &[Row] = &[
         SEARCH,
         "MessageSearch || (SearchField > Input)",
         "search::ToggleScope",
-        "Search every room, or only this one",
+        "Search this room, this account or all accounts",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::NextAccount",
+        "Open the selected message as another account",
     ),
     one(
         SEARCH,
@@ -1187,6 +1295,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Sort this space in the usual order again",
     ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
+    each(NAVIGATOR, ANYWHERE, "navigator::ToggleFollow", follow_open),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -1424,6 +1533,27 @@ pub(crate) const ROWS: &[Row] = &[
         IN_SETTINGS,
         "settings_editor::PrevTarget",
         "Edit the previous, broader scope",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "settings_editor::OpenFile",
+        "Edit the settings file",
+        "open config configuration toml jsonc yaml text editor",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "keymap::OpenFile",
+        "Edit keyboard shortcuts",
+        "open keymap keybindings keys hotkeys file text editor",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "keymap::Reload",
+        "Read the keyboard shortcuts file again",
+        "reload keymap keybindings keys hotkeys",
     ),
     one(
         SETTINGS,
@@ -1684,13 +1814,18 @@ fn jump_in_sound(_: &Offer) -> Vec<Filled> {
 }
 
 /// Words for the actions that a sequence of keys runs and that no row
-/// above names with its arguments: the which-key overlay's. The palette
-/// offers none of them as they are.
+/// above names with its arguments, or only by what a setting says now: the
+/// which-key overlay's.
 const BY_KEYS: &[(&str, &str)] = &[
     ("event::SelectOldestRow", "Go to the oldest loaded message"),
     ("log::SelectFirst", "Go to the first entry"),
     ("navigator::NextSort", "Put the rooms in the next order"),
     ("notifications::SelectFirst", "Go to the first notification"),
+    (
+        "navigator::ToggleFollow",
+        "Always show the open room, or stop that",
+    ),
+    ("tasks::SelectFirst", "Go to the first task"),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
@@ -2218,21 +2353,21 @@ fn room_rows(offer: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+/// Whether the navigator shows the open room by itself, the other way.
+fn follow_open(offer: &Offer) -> Vec<Filled> {
+    let title = match offer.listed.as_ref().map(|listed| listed.follow_open_room) {
+        Some(true) => "Stop always showing the open room in the navigator",
+        Some(false) => "Always show the open room in the navigator",
+        None => return Vec::new(),
+    };
+    vec![filled(navigator::ToggleFollow, title)]
+}
+
 fn reveal_room(offer: &Offer) -> Vec<Filled> {
     offer
         .room
         .then(|| filled(navigator::RevealFocused, "Show this room in the navigator"))
         .into_iter()
-        .collect()
-}
-
-fn quick_reactions(offer: &Offer) -> Vec<Filled> {
-    let quick = offer.quick_reactions.iter();
-    quick
-        .map(|(nth, name)| {
-            let title = format!("React to the selected message with {name}");
-            filled(accounts::QuickReact { nth: *nth }, title)
-        })
         .collect()
 }
 

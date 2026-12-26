@@ -18,7 +18,7 @@
 //! session task and the shutdown each hand what happened to the account's
 //! [`StateCell`], which asks the core for the next state and publishes it.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -32,7 +32,6 @@ use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::levels::RoomLevel;
 use kyubi_core::notify::SharedEvent;
-use kyubi_core::quick_reactions::{Counting, counting};
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use kyubi_decoder::Decoder;
@@ -66,7 +65,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
-use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
+use super::attachments::{
+    self, Attachment, AttachmentSend, Drawn, Items, NotSent, PrepareError, Review,
+};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
@@ -85,7 +86,7 @@ use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
-use super::file_facts::{FileAnswer, FileLooks, FileWant};
+use super::file_facts::{FileAnswer, FileLooks, FileWant, OlderPhotos, OlderPhotosAsk};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::heard::Heard;
@@ -95,13 +96,14 @@ use super::image_packs::{ImagePack, PackImage, Packs};
 use super::late;
 use super::levels::Levels;
 use super::linked::Linked;
-use super::links::{self, LinkCommand};
+use super::links::{self, LinkCommand, LinkedEvent};
 use super::long_messages::{self, Composed, LongMessage, TextFile, TooLarge};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
-use super::mentions::DraftText;
-use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
+use super::mentions::{self, DraftText};
+use super::message_index::MessageIndex;
+use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_users::ProfileUsers;
@@ -113,7 +115,6 @@ use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::put_out::{self, OutOf, PutOut};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
 use super::quotes::QuoteCommand;
-use super::reaction_uses::{self, ReactionUses};
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
@@ -123,7 +124,7 @@ use super::reporting::{self, ReportCommand};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
     Discarded, LookupFor, OwnPlace, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
-    RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs, read_inputs_for,
+    RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs,
 };
 use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
@@ -138,6 +139,7 @@ use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
 };
+use super::steer::Turns;
 use super::streams::Streamed;
 use super::texts::{NoText, TextHead, TextWant, Texts, WholeText};
 use super::threads::ThreadKeys;
@@ -314,6 +316,20 @@ pub enum Command {
     /// Ask the account's homeserver for a message that a reply answers and
     /// this device does not hold (`super::quotes`, D690).
     Quotes(QuoteCommand),
+    /// Count, check or stop checking the account's own older pictures
+    /// (D584). Answered with [`AccountEvent::OlderPhotos`].
+    OlderPhotos(OlderPhotosAsk),
+    /// Say where the newest message of a room is that holds a file which was
+    /// looked at, for the UI to go to it.
+    LocateFile {
+        /// The file.
+        file: FileKey,
+        /// The room.
+        room: RoomKey,
+        /// Answered with the room and the message's place, or `None` where
+        /// the account has no such message any more.
+        done: oneshot::Sender<Option<(RoomKey, LinkedEvent)>>,
+    },
     /// Read the image packs a room's custom emoji and stickers come from
     /// (`super::image_packs`, D511). Answered with
     /// [`AccountEvent::ImagePacks`] at once, and again when asking the
@@ -324,12 +340,6 @@ pub enum Command {
         /// Whether nobody asked for them: a reaction was drawn that they
         /// name.
         drawn: bool,
-    },
-    /// The same from what the account holds alone, for a most used reaction
-    /// that may be one (D515): nothing is asked of the homeserver.
-    HeldImagePacks {
-        /// The room.
-        room: RoomKey,
     },
     /// Send a pack's picture as a sticker, under the send-as check.
     SendSticker(StickerSend),
@@ -891,9 +901,6 @@ pub enum Command {
     Saved(super::saved::SavedCommand),
     /// Read or store the account's drafts (`super::drafts`, D412).
     Drafts(DraftCommand),
-    /// Read again whether the account counts the reactions it sends, since
-    /// its settings changed, and delete the counts where it does not (D516).
-    LookAtReactionUses,
     /// Stop syncing and end every task.
     Shutdown,
     /// Read what the key-loss check of "Remove account" needs
@@ -983,6 +990,11 @@ pub struct Options {
     /// in to a profile, which "require Tor" ends (NP-4). Given before the
     /// start, the account's sync never starts.
     pub halt: Option<Halt>,
+    /// The message index that follows the event cache of the account's
+    /// client (D890), which the actor attends and stops; none, and every
+    /// search says that it could not look. The account manager gives every
+    /// account one.
+    pub index: Option<MessageIndex>,
     /// What decodes the pictures the account receives (D850); the default
     /// one decodes none. The account manager gives every account the
     /// application's.
@@ -1086,10 +1098,6 @@ pub enum AccountEvent {
         /// The packs.
         packs: Vec<ImagePack>,
     },
-    /// The reactions the account sent most from this computer, the most used
-    /// first, each with its plain key (D516): at the start where there are
-    /// any, and whenever the counts changed.
-    ReactionUses(Vec<Arc<str>>),
     /// The account's top-level joined spaces changed: the navigator's
     /// space tabs, in the SDK's order.
     Spaces(Vec<VectorDiff<SpaceTab>>),
@@ -1189,6 +1197,9 @@ pub enum AccountEvent {
         /// What it gives away, or why that is not known.
         answer: FileAnswer,
     },
+    /// What a check of the account's older pictures would do, or does, after
+    /// [`Command::OlderPhotos`] and whenever a number changes.
+    OlderPhotos(OlderPhotos),
     /// A verification flow moved on.
     Verification {
         /// The flow.
@@ -1376,10 +1387,6 @@ pub enum SendError {
     /// What was to be sent again or given up holds nothing back any more.
     #[error("it no longer waits to be sent")]
     NothingFailed,
-    /// The SDK still deletes something in the room and lets nothing else in
-    /// (D794); nothing was done.
-    #[error("the homeserver has not finished a deletion in this room yet; try again in a while")]
-    Busy,
     /// The user was asked about a message that had not been sent, and it
     /// has been since; nothing was redacted.
     #[error("it has been sent meanwhile, so deleting it asks again")]
@@ -2160,12 +2167,15 @@ pub async fn start_prepared(
     );
     // What holds back a room's sends (D251), whatever is open.
     let (held, looks) = HeldSends::new();
-    let watch = held::Watch::new(
-        client.clone(),
-        keys.clone(),
-        events.clone(),
-        (held.clone(), looks),
-    );
+    let watch = held::Watch {
+        client: client.clone(),
+        keys: keys.clone(),
+        events: events.clone(),
+        held: held.clone(),
+        looks,
+        failures: HashMap::new(),
+        made: HashSet::new(),
+    };
     let held_watch = tokio::spawn(watch.run().instrument(span.clone()));
     // Encryption: the recovery, backup and own-device states, and incoming
     // verification requests, which the SDK hands to event handlers: to-device
@@ -2363,7 +2373,6 @@ pub async fn start_prepared(
         threads.ids().clone(),
         Arc::clone(&thread_key),
     );
-    let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
@@ -2374,8 +2383,16 @@ pub async fn start_prepared(
         busy.clone(),
         options.send_to,
     );
-    let searches = Searches::new(client.clone(), keys.clone(), events.clone(), busy.clone())
-        .with_numbers(found);
+    let index = options.index.clone().unwrap_or_else(MessageIndex::none);
+    index.attend(client.clone());
+    let searches = Searches::new(
+        client.clone(),
+        keys.clone(),
+        events.clone(),
+        busy.clone(),
+        index.clone(),
+    )
+    .with_numbers(found);
     let focused =
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
@@ -2396,12 +2413,14 @@ pub async fn start_prepared(
         acct,
         options.room_settings.clone(),
     );
+    let turns = Turns::default();
     let moderation = Moderation::new(
         client.clone(),
         keys.clone(),
         read_only.clone(),
         events.clone(),
         busy.clone(),
+        turns.clone(),
     );
     let pictures = Pictures::new(options.decoder.clone());
     let avatars = Avatars::new(
@@ -2504,9 +2523,11 @@ pub async fn start_prepared(
             pins,
             members,
             moderation,
+            turns,
             room_infos,
             people,
             searches,
+            index,
             focused,
             links,
             threads,
@@ -2531,9 +2552,7 @@ pub async fn start_prepared(
             linked: options.linked.clone(),
             finds: super::saved::Finds::default(),
             drafts,
-            reaction_uses,
             list_loaded,
-            put_off: PutOff::new(),
             bridge: bridge::Bridge::new(options.tor),
         })
         .instrument(span),
@@ -2641,12 +2660,16 @@ struct Actor {
     /// The followed member lists.
     members: Members,
     moderation: Moderation,
+    /// The turns of what acts on many rooms or people (D681).
+    turns: Turns,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
     /// The people the person panels follow.
     people: People,
     /// The open searches.
     searches: Searches,
+    /// What the searches look in.
+    index: MessageIndex,
     /// The open event-focused timelines (D68).
     focused: Focused,
     /// The events Matrix links named that were not loaded.
@@ -2698,11 +2721,8 @@ struct Actor {
     finds: super::saved::Finds,
     /// The account's stored drafts.
     drafts: DraftStore,
-    /// How often the account sent each reaction from here (D516).
-    reaction_uses: ReactionUses,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
-    put_off: PutOff,
     /// The account's connect gate, for a `tor` account.
     bridge: bridge::Bridge,
 }
@@ -2841,31 +2861,10 @@ pub(super) fn membership(state: RoomState) -> kyubi_core::room_list::Membership 
     }
 }
 
-/// The commands that open a room or a thread whose send queue the SDK keeps
-/// locked (D794): a timeline is built from that queue, and the account would
-/// wait with it. Each comes back once the queue answers.
-struct PutOff {
-    again: mpsc::UnboundedSender<Command>,
-    commands: mpsc::UnboundedReceiver<Command>,
-    waiting: HashMap<(RoomKey, Option<ThreadKey>), tokio::task::AbortHandle>,
-}
-
-impl PutOff {
-    fn new() -> Self {
-        let (again, commands) = mpsc::unbounded_channel();
-        Self {
-            again,
-            commands,
-            waiting: HashMap::new(),
-        }
-    }
-}
-
 /// The command loop. What the SDK's event handlers hand over is taken
 /// first, so a flow's SAS is held before the UI, which hears of it only
 /// afterwards, can send a command for it.
 async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
-    actor.look_at_reaction_uses().await;
     loop {
         let command = tokio::select! {
             biased;
@@ -2936,13 +2935,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor.unread(question).await;
                 continue;
             }
-            Some(put_off) = actor.put_off.commands.recv() => Some(put_off),
             command = actor.commands.recv() => command,
         };
         let command = command?;
-        let Some(command) = actor.put_off_opening(command).await else {
-            continue;
-        };
         // A read-only room or account refuses here what others would see
         // (D350). Counted as busy until the command is carried out, so the
         // idle signal does not fall in between.
@@ -3033,11 +3028,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             {
                 Box::pin(actor.send_held(command)).await;
             }
+            Command::OlderPhotos(ask) => actor.file_looks.older(ask),
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
             }
-            Command::HeldImagePacks { room } => actor.packs.load(room, true, false),
             Command::SendSticker(send) => {
                 let _busy = actor.busy.raise();
                 let StickerSend {
@@ -3248,18 +3243,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let (sent, added) = oneshot::channel();
-                let action = RowAction::React(Press { key, sent });
+                let action = RowAction::React(key);
                 let place = edits::Place { room, thread, row };
                 let result = actor
                     .check_and_act(send_as, place, target, action, confirmed)
                     .await;
                 let _answered = done.send(sent_logged(result));
-                // After the answer: whoever waits for it waits for no setting.
-                if let Ok(key) = added.await {
-                    let target = LookupFor::of(place.thread.as_ref());
-                    actor.count_reaction(room, target, &key).await;
-                }
             }
             Command::ChangeMessage(ChangeMessage {
                 send_as,
@@ -3415,10 +3404,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Drafts(command) => {
                 let _busy = actor.busy.raise();
                 actor.draft_command(command).await;
-            }
-            Command::LookAtReactionUses => {
-                let _busy = actor.busy.raise();
-                actor.look_at_reaction_uses().await;
             }
             Command::Saved(super::saved::SavedCommand::Name {
                 rooms,
@@ -3605,13 +3590,32 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Moderation(command) => actor.moderation.command(command),
             Command::RoomInfo(command) => actor.room_infos.command(command),
             Command::Person(command) => actor.people.command(command),
+            Command::LocateFile { file, room, done } => {
+                let _busy = actor.busy.raise();
+                let timelines = &actor.timelines;
+                let answer = match actor.file_looks.message(file, room).await {
+                    Some(event) => {
+                        let live = |room| {
+                            timelines.get(&room).map(|open: &OpenTimeline| {
+                                (Arc::clone(&open.timeline), open.generation)
+                            })
+                        };
+                        let links = &mut actor.links;
+                        let place = links::locate(&actor.keys, links, &live, room, event).await;
+                        Some((room, place))
+                    }
+                    None => None,
+                };
+                let _gone = done.send(answer);
+            }
             Command::Search(command) => match command {
                 SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
                 SearchCommand::Query {
                     search,
                     asked,
                     text,
-                } => actor.searches.query(search, asked, text),
+                    bounds,
+                } => actor.searches.query(search, asked, text, bounds),
                 SearchCommand::Older { search } => actor.searches.older(search),
                 SearchCommand::Close { search } => actor.searches.close(search),
                 SearchCommand::Locate { hit, done } => {
@@ -3708,6 +3712,14 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Unread(command) => {
                 let _busy = actor.busy.raise();
                 actor.unread(command).await;
+            }
+            Command::Links(LinkCommand::Join {
+                href,
+                reason,
+                stop,
+                done,
+            }) => {
+                actor.join_listed(href, reason, stop, done);
             }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
@@ -3835,6 +3847,9 @@ async fn serve(mut actor: Actor) {
     for task in actor.tasks.drain(..) {
         let _ended = task.await;
     }
+    // Nothing writes to the event cache any more. The index lets go of the
+    // client here.
+    actor.index.stop().await;
     actor.asking.drop_request().await;
     if let Some(seat) = &actor.seat {
         seat.leave();
@@ -3889,7 +3904,6 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotEditable => "not_editable",
             SendError::NotDeletable => "not_deletable",
             SendError::NothingFailed => "nothing_failed",
-            SendError::Busy => "busy",
             SendError::SentMeanwhile => "sent_meanwhile",
             SendError::MarkdownChanged => "markdown_changed",
             SendError::ConfirmSend => "confirm_send",
@@ -3908,6 +3922,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotSent(NotSent::ParseFailed) => "attachment_parse_failed",
             SendError::NotSent(NotSent::Refused) => "attachment_refused",
             SendError::NotSent(NotSent::Unconfirmed) => "attachment_unconfirmed",
+            SendError::NotSent(NotSent::NoName) => "attachment_no_name",
             SendError::UnstrippableUnread => "unstrippable_unread",
             SendError::PermitMismatch => "permit_mismatch",
             SendError::Gone => "gone",
@@ -3984,18 +3999,9 @@ enum RowAction {
     /// Reply with this text.
     Reply(DraftText),
     /// Toggle this reaction.
-    React(Press),
+    React(String),
     /// Reply with this sticker.
     Sticker(Box<StickerEventContent>),
-}
-
-/// The press of a reaction.
-struct Press {
-    /// The reaction's key, in any form.
-    key: String,
-    /// Told the plain key where the press sent the reaction, and dropped
-    /// where it took one back or failed (D516).
-    sent: oneshot::Sender<String>,
 }
 
 /// Logs a failed command by its name, never its cause, and passes the
@@ -4286,7 +4292,8 @@ impl Actor {
     /// keeps, so a `Stop` ends it: joining a large room can take a
     /// homeserver half a minute, and the account's other commands do not
     /// wait for it.
-    fn change_membership(&mut self, command: ChangeMembership) {
+    fn change_membership(&mut self, mut command: ChangeMembership) {
+        command.stop = command.stop.map(|stop| stop.at(&self.turns));
         let client = self.client.clone();
         let keys = self.keys.clone();
         let busy = self.busy.raise();
@@ -4294,6 +4301,32 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 room_membership::run(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`LinkCommand::Join`], on a task of its own, as a change of
+    /// membership is.
+    fn join_listed(
+        &mut self,
+        href: String,
+        reason: Option<Reason>,
+        stop: Stop,
+        done: oneshot::Sender<Result<(), Failure>>,
+    ) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let read_only = self.read_only.clone();
+        let stop = stop.at(&self.turns);
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let why = reason.as_ref();
+                let joined = links::join_listed(&client, &keys, &read_only, &href, why, &stop);
+                let _gone = done.send(joined.await);
                 drop(busy);
             }
             .in_current_span(),
@@ -4760,48 +4793,6 @@ impl Actor {
             self.open_timeline(room, claims).await;
             self.look_at_sends(room);
         }
-    }
-
-    /// Puts off `command` where it opens a room or a thread whose send queue
-    /// does not answer; `None` then. Closing it meanwhile drops the opening.
-    async fn put_off_opening(&mut self, command: Command) -> Option<Command> {
-        let (at, opens) = match &command {
-            Command::OpenTimeline { room, .. } => ((*room, None), true),
-            Command::CloseTimeline { room } => ((*room, None), false),
-            Command::Threads(ThreadCommand::Open { room, thread }) => {
-                ((*room, Some(*thread)), true)
-            }
-            Command::Threads(ThreadCommand::Close { room, thread }) => {
-                ((*room, Some(*thread)), false)
-            }
-            _ => return Some(command),
-        };
-        if let Some(before) = self.put_off.waiting.remove(&at) {
-            before.abort();
-        }
-        let id = self.keys.room_id(at.0).filter(|_| opens);
-        let Some(room) = id
-            .and_then(|id| self.client.get_room(&id))
-            .filter(|room| room.state() == RoomState::Joined)
-        else {
-            return Some(command);
-        };
-        if held::is_free(&room).await {
-            return Some(command);
-        }
-        // The bar over the composer says that something is on its way.
-        self.held.look(&room);
-        let again = self.put_off.again.clone();
-        let task = tokio::spawn(
-            async move {
-                held::freed(&room).await;
-                let _stopped = again.send(command);
-            }
-            .in_current_span(),
-        );
-        self.put_off.waiting.insert(at, task.abort_handle());
-        self.tasks.push(task);
-        None
     }
 
     /// Opens a room's live timeline once and streams its rows from one
@@ -5300,6 +5291,17 @@ impl Actor {
                 }
                 let _answered = done.send(quiet);
             }
+            BroadcastCommand::Carry { draft, done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                self.tasks.push(tokio::spawn(
+                    async move {
+                        let _answered = done.send(mentions::carried(&client, &keys, draft).await);
+                        drop(busy);
+                    }
+                    .in_current_span(),
+                ));
+            }
             BroadcastCommand::Send(send) => {
                 let BroadcastSend {
                     send_as,
@@ -5425,10 +5427,10 @@ impl Actor {
         let target = LookupFor::of(thread.as_ref());
         let unstrippable = self.unstrippable(room, target).await?;
         let permit = file.item.permit(
-            self.send_checks.acct(),
-            room,
+            (self.send_checks.acct(), room),
             Some(caption).filter(|text| !text.is_empty()),
-            file.keep_name,
+            // Bytes of this room's own (D583).
+            (file.name, Drawn::draw()),
             &file.confirmed,
             unstrippable,
         )?;
@@ -5655,18 +5657,18 @@ impl Actor {
                     .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
-            RowAction::React(press) => self.press_reaction(&timeline, &item, press).await,
+            RowAction::React(key) => self.press_reaction(&timeline, &item, &key).await,
         }
     }
 
-    /// Carries out the press of a reaction to `item`, a message of
+    /// Carries out a press on the reaction `key` to `item`, a message of
     /// `timeline`: sends the plain key, or takes back each of the account's reactions that mean
     /// the same (D513).
     async fn press_reaction(
         &self,
         timeline: &Timeline,
         item: &EventTimelineItem,
-        Press { key, sent }: Press,
+        key: &str,
     ) -> Result<(), SendError> {
         // The SDK can only toggle a reaction, and would send one that is gone,
         // so what the account sent is read with nothing awaited but the
@@ -5676,14 +5678,9 @@ impl Actor {
             let toggled = timeline.toggle_reaction(&target, key).await;
             toggled.map_err(|e| SendError::Queue(Box::new(e)))
         };
-        let taken = Reacted::to(item, self.client.user_id()).taken_back(&key);
+        let taken = Reacted::to(item, self.client.user_id()).taken_back(key);
         if taken.is_empty() {
-            let key = reactions::plain(&key);
-            // The SDK may have found one after all, and taken it back.
-            if toggle(key).await? {
-                let _counted = sent.send(key.to_owned());
-            }
-            return Ok(());
+            return toggle(reactions::plain(key)).await.map(|_added| ());
         }
         // Together: each leaves the row before its request goes, so the
         // reaction is seen to go at once, as one of a single form is, and a
@@ -5691,68 +5688,6 @@ impl Actor {
         // one fails, and that one stands on the row again.
         let gone = futures_util::future::join_all(taken.into_iter().map(toggle)).await;
         gone.into_iter().try_for_each(|one| one.map(|_added| ()))
-    }
-
-    /// Counts the reaction `key` the account just sent in `room`, or in a
-    /// thread of it, where its settings say so (D516). A setting that cannot
-    /// be read counts nothing and deletes nothing.
-    async fn count_reaction(&mut self, room: RoomKey, target: LookupFor, key: &str) {
-        let Some(account) = self.most_used_setting(None).await else {
-            return;
-        };
-        let Some(in_room) = self.most_used_setting(Some((room, target))).await else {
-            return;
-        };
-        let changed = match counting(account, in_room) {
-            Counting::Count => self.reaction_uses.count(key).await,
-            Counting::Skip => false,
-            Counting::Forget => self.reaction_uses.forget().await,
-        };
-        if changed {
-            self.say_reaction_uses().await;
-        }
-    }
-
-    /// Says which reactions the account sent most, or deletes the counts where
-    /// it is set to keep none (D516). Nothing is asked where there are none.
-    async fn look_at_reaction_uses(&mut self) {
-        if !self.reaction_uses.any().await {
-            return;
-        }
-        let setting = self.most_used_setting(None).await;
-        if setting.is_some_and(|most| matches!(counting(most, most), Counting::Forget)) {
-            self.reaction_uses.forget().await;
-        }
-        self.say_reaction_uses().await;
-    }
-
-    async fn say_reaction_uses(&mut self) {
-        let uses = self.reaction_uses.most_used().await;
-        let _sent = self.events.send(AccountEvent::ReactionUses(uses));
-    }
-
-    /// `timeline.most_used_reactions` for a room or a thread of it, or for the
-    /// account as a whole; the registered default for an actor started without
-    /// settings, and `None` where it cannot be read.
-    async fn most_used_setting(&self, place: Option<(RoomKey, LookupFor)>) -> Option<usize> {
-        let Some(lookups) = self.send_checks.lookups() else {
-            return Some(reaction_uses::DEFAULT);
-        };
-        let (acct, asked) = (
-            self.own_acct().to_string(),
-            [reaction_uses::MOST_USED.to_owned()],
-        );
-        let values = match place {
-            Some((room, target)) => {
-                let room = self.keys.room_id(room);
-                let room = room.and_then(|id| self.client.get_room(&id))?;
-                let inputs = read_inputs_for(&self.client, &room, target).await;
-                lookups.ask(&acct, &inputs, &asked).await?
-            }
-            None => lookups.ask_account(&acct, &asked).await?,
-        };
-        let value = values.into_iter().next().flatten()?.as_u64()?;
-        usize::try_from(value).ok()
     }
 }
 

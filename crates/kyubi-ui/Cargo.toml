@@ -33,6 +33,7 @@ kyubi-matrix.workspace = true
 # Pictures resized to the device pixels they cover, and modules'
 # thumbnails decoded, through kyubi's own decoders (D143).
 kyubi-media.workspace = true
+kyubi-platform.workspace = true
 # Plays a video in its own process, and says which picture is now (D851).
 kyubi-player.workspace = true
 kyubi-settings.workspace = true
@@ -88,6 +89,8 @@ kyubi-player = { workspace = true, features = ["scripted"] }
 # GPUI's test dispatcher for the feature-module tests (`features::tests`).
 gpui = { workspace = true, features = ["test-support"] }
 insta.workspace = true
+# The keymap file's schema (`keymap::schema::tests`).
+jsonschema.workspace = true
 # The custom-event T0 test (`features::tests`): a sync through
 # `MatrixMockServer` into a live timeline under kyubi's filter.
 matrix-sdk = { workspace = true, features = ["testing"] }

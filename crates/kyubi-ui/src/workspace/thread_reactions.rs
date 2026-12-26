@@ -182,7 +182,7 @@ impl Workspace {
             return self.refuse("Refused: the account is not connected", cx);
         }
         // Sending from a preview keeps it (D99).
-        self.keep_used(at.panel.raw(), cx);
+        self.keep_preview(at.panel.raw(), cx);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(SendError::Gone));
             let _updated = this.in_place(cx, |this, window, cx| {

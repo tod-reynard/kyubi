@@ -16,6 +16,7 @@
 
 use std::ffi::{OsStr, c_void};
 use std::io::{self, PipeReader, PipeWriter};
+use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
@@ -54,7 +55,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{PCWSTR, PWSTR};
 
 use super::Allowance;
-use crate::windows::{AttributeList, Handle, OwnedSid, push_arg, well_known_sid, wide, win_err};
+use crate::windows::{AttributeList, Handle, OwnedSid, push_arg, well_known_sid, win_err};
 
 /// The mitigations of winbase.h, `PROCESS_CREATION_MITIGATION_POLICY_*`, each
 /// `ALWAYS_ON`; the `windows` crate has none of them.
@@ -348,6 +349,11 @@ unsafe fn attribute<T: ?Sized>(list: &mut AttributeList, name: u32, value: &T) -
         )
     }
     .map_err(|e| win_err(&e))
+}
+
+/// `text` in UTF-16, with a zero behind it.
+fn wide(text: &OsStr) -> Vec<u16> {
+    text.encode_wide().chain(std::iter::once(0)).collect()
 }
 
 /// The variables Windows itself needs to load a program, and no other.

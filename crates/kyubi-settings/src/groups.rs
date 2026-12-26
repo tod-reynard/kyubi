@@ -305,6 +305,11 @@ pub struct StatusBar {
     /// A button that shows the log and hides it again.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
     pub log: bool,
+    /// # Show the background tasks button
+    /// A button that shows the background tasks and hides them again, with
+    /// how many go on.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "tasks", "background", "progress", "button"])]
+    pub tasks: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -323,6 +328,7 @@ impl Default for StatusBar {
             shown: true,
             keys: true,
             log: true,
+            tasks: true,
             accounts: true,
             keep_messages: false,
         }
@@ -959,33 +965,13 @@ pub struct Navigator {
     /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
-}
-
-/// What makes a preview a tab of its own.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum KeepPreviews {
-    /// Using it: writing in the room, sending from it, or changing
-    /// something in a view. Looking at it does not.
-    #[default]
-    WhenUsed,
-    /// Only asking for it: a double click, the pin, "Open in new tab", or
-    /// moving it. Until then the next thing opened takes its place, and
-    /// what was written waits in its room.
-    WhenAsked,
-}
-
-/// # Tabs
-/// What you open shows in one place, as a preview: the next thing you open
-/// takes that place, unless the preview has become a tab.
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "tabs", order = 130)]
-pub struct Tabs {
-    /// # When a preview becomes a tab
-    /// Whether what you do in a preview makes it a tab, or only asking for
-    /// a tab does.
-    #[setting(max_scope = "profile", keywords = ["tab", "preview", "pin", "keep", "composer"])]
-    pub keep_previews: KeepPreviews,
+    /// # Always show the open room
+    /// When you open another room or go to it, the list goes to that room
+    /// too: it shows a space that has it, selects it and scrolls to it. You
+    /// can still look at other spaces meanwhile. A right click on the
+    /// button that shows the open room changes this too.
+    #[setting(max_scope = "profile", keywords = ["active", "current", "focus", "follow", "reveal", "scroll", "sync", "rooms"])]
+    pub follow_open_room: bool,
 }
 
 /// The key that sends a message.
@@ -1241,83 +1227,6 @@ pub struct Timeline {
     /// is never shown.
     #[setting(keywords = ["unknown", "custom", "fallback"])]
     pub unsupported_events: UnsupportedEvents,
-
-    /// # Quick reactions
-    /// The reactions offered in a message's menu and under an image, in
-    /// order; keys send the first three too. Each is an emoji or its name,
-    /// such as `:tada:`. A custom emoji goes by its name, and is offered in
-    /// the rooms that have it. The first eight count.
-    // A custom emoji may be named after a person or a room.
-    #[setting(identifies = true, keywords = ["emoji", "react", "default", "favourite"])]
-    pub quick_reactions: Vec<String>,
-
-    /// # Most used reactions
-    /// How many of the reactions you send most are offered behind the quick
-    /// ones, up to six. Kyubi counts what you send from this computer, for
-    /// each account apart, and keeps the counts encrypted on it. With 0
-    /// nothing is counted, and an account set to 0 has its counts deleted.
-    #[setting(tags = ["privacy"], keywords = ["emoji", "react", "frequent", "recent"])]
-    pub most_used_reactions: MostUsed,
-}
-
-/// How many of the most used reactions are offered: from none to six.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "u32", into = "u32")]
-pub struct MostUsed(u8);
-
-impl MostUsed {
-    /// The least value: nothing is offered or counted.
-    pub const MIN: u8 = 0;
-    /// The greatest value.
-    pub const MAX: u8 = 6;
-
-    /// How many.
-    #[must_use]
-    pub const fn get(self) -> u8 {
-        self.0
-    }
-}
-
-impl Default for MostUsed {
-    /// Three (D515).
-    fn default() -> Self {
-        Self(3)
-    }
-}
-
-impl TryFrom<u32> for MostUsed {
-    type Error = OutOfBounds;
-
-    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
-        u8::try_from(value)
-            .ok()
-            .filter(|most| (Self::MIN..=Self::MAX).contains(most))
-            .map(Self)
-            .ok_or(OutOfBounds {
-                min: u32::from(Self::MIN),
-                max: u32::from(Self::MAX),
-            })
-    }
-}
-
-impl From<MostUsed> for u32 {
-    fn from(value: MostUsed) -> Self {
-        Self::from(value.0)
-    }
-}
-
-impl JsonSchema for MostUsed {
-    fn schema_name() -> Cow<'static, str> {
-        "MostUsed".into()
-    }
-
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
-    }
 }
 
 impl Default for Timeline {
@@ -1326,10 +1235,6 @@ impl Default for Timeline {
             show_membership_events: true,
             event_visibility: BTreeMap::new(),
             unsupported_events: UnsupportedEvents::Show,
-            quick_reactions: ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f44e}"]
-                .map(str::to_owned)
-                .to_vec(),
-            most_used_reactions: MostUsed::default(),
         }
     }
 }
@@ -1546,6 +1451,27 @@ pub enum Unstrippable {
     Ask,
 }
 
+/// What a file is called when it is sent (D583). Variants are listed from the
+/// safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum FilenameMode {
+    /// By its type, such as `image.jpg`. Files of one type all have the same
+    /// name.
+    #[default]
+    Neutral,
+    /// A random name for each send, such as `3f9c07d2a41be856.jpg`.
+    Random,
+    /// The start of the SHA-256 hash of the file as it is sent. Whoever sees
+    /// two copies can tell that they are the same file, in two rooms or from
+    /// two accounts. A random name does not show that.
+    Hash,
+    /// The name it has on your computer.
+    Original,
+}
+
 /// When the pre-send review panel appears for an attachment. Variants are
 /// listed from the safest: a scope someone else shapes may ask for more
 /// reviews, never fewer (D145).
@@ -1717,13 +1643,12 @@ pub struct Attachments {
     #[setting(safe = false, tags = ["privacy"], keywords = ["quality", "resolution", "re-encode"])]
     pub original_quality: bool,
 
-    /// # Keep file names
-    /// Send a file under the name it has on your computer. Off, Kyubi names
-    /// it by its type, such as `image.jpg`, because names often hold the
-    /// time, the language or the app that made the file. The review panel's
-    /// toggle changes it for one file.
-    #[setting(safe = false, tags = ["privacy"], keywords = ["file name", "filename", "name"])]
-    pub keep_filenames: bool,
+    /// # File names
+    /// What a file you send is called. Its own name often holds the time,
+    /// the language or the app that made it. The review's choice changes it
+    /// for one file.
+    #[setting(safe = "variants", tags = ["privacy"], keywords = ["file name", "filename", "name", "hash", "random"])]
+    pub filename_mode: FilenameMode,
 
     /// # When metadata cannot be removed
     /// What happens to a file whose metadata Kyubi cannot remove. A narrower
@@ -1762,7 +1687,7 @@ impl Default for Attachments {
         Self {
             strip: true,
             original_quality: false,
-            keep_filenames: false,
+            filename_mode: FilenameMode::Neutral,
             unstrippable: Unstrippable::Ask,
             review: AttachmentReview::Always,
             max_dimension: MaxDimension::default(),

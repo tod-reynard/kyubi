@@ -287,6 +287,14 @@ pub const ACCOUNT_SEARCH_OLDER: &str = "account.search_older";
 /// A search could not go on; `stage` is `room` (the account knows no such
 /// room), `read` (the event cache's store) or `older`.
 pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
+/// The message index was opened (D890); `outcome` is `kept`, `new` for the
+/// account's first, or `anew` where the one kept was of another version or
+/// could not be read and gave way to an empty one.
+pub const MESSAGE_INDEX_OPENED: &str = "message_index.opened";
+/// The message index could not be used; `stage` is `open`, `rooms` (which
+/// rooms it holds), `mark`, `unmark` or `miss` (noting that a room is written
+/// to), `write`, `stored` (the event cache's store) or `read`.
+pub const MESSAGE_INDEX_FAILED: &str = "message_index.failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -412,11 +420,6 @@ pub const ACCOUNT_PREVIEW: &str = "account.preview";
 /// `outcome` is `loaded`, `not_loaded` (only when it is opened), `held`,
 /// `too_large`, `not_text` or `failed`.
 pub const ACCOUNT_TEXT_PREVIEW: &str = "account.text_preview";
-/// The store took the counts of the reactions the account sent, or deleted
-/// them (D516).
-pub const ACCOUNT_REACTION_USES_WRITTEN: &str = "account.reaction_uses_written";
-/// The store did not take those counts, or did not delete them.
-pub const ACCOUNT_REACTION_USES_FAILED: &str = "account.reaction_uses_failed";
 /// A room's image packs were read from the account's store; `packs` counts
 /// them.
 pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
@@ -427,12 +430,17 @@ pub const ACCOUNT_IMAGE_PACKS_ASKED: &str = "account.image_packs_asked";
 /// `fetched`, `held` (by the room's media settings) or `failed`.
 pub const ACCOUNT_FILE: &str = "account.file";
 /// A fetched file was written where the user chose, or not; `outcome` is
-/// `saved`, `unmarked` (saved, without the system's mark of a file from the
-/// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
+/// `saved`, `no_room_for_mark` (saved on a file system that cannot hold the
+/// system's mark of a file from the internet), `unmarked` (saved where it
+/// could, and the system refused), `exists`, `no_folder`, `not_allowed`,
+/// `full` or `failed`. `code` is the system's error number, or -1.
 pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
 /// An image or a text was fetched for the media viewer, or not; `outcome` is
 /// as `account.preview`'s or `account.text_preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
+/// The schemas a text editor reads beside the settings and keymap files
+/// could not be written at the start.
+pub const CONFIG_SCHEMAS_NOT_WRITTEN: &str = "config.schemas_not_written";
 /// A message's file was fetched to be played, or not; `outcome` is `here` (it
 /// was in the account's store), `whole`, `altered`, `too_large`, `lost` (its
 /// rest didn't come), `left` (nobody plays it any more), `held` (by the room's
@@ -446,6 +454,12 @@ pub const ACCOUNT_FILE_LOOKED_AT: &str = "account.file_looked_at";
 /// An own picture was downloaded to be looked at; `outcome` is `fetched`,
 /// `too_large` or `failed`.
 pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
+/// A check of the account's older pictures that the user started has ended
+/// (D584): how many it had left, and whether the user stopped it.
+pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked";
+/// The system reports no changes of the settings and keymap files, so they
+/// are read at the start alone.
+pub const CONFIG_FILES_NOT_WATCHED: &str = "config.files_not_watched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -1007,6 +1021,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("stage", "string")],
     },
     EventDecl {
+        name: MESSAGE_INDEX_OPENED,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: MESSAGE_INDEX_FAILED,
+        level: "warn",
+        fields: &[("stage", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_REPORT_SENT,
         level: "info",
         fields: &[("subject", "string")],
@@ -1183,6 +1207,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("reason", "string")],
     },
     EventDecl {
+        name: CONFIG_SCHEMAS_NOT_WRITTEN,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
+        name: CONFIG_FILES_NOT_WATCHED,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
         name: UI_FONTS_NOT_LOADED,
         level: "warn",
         fields: &[("count", "number")],
@@ -1198,19 +1232,14 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("outcome", "string")],
     },
     EventDecl {
+        name: ACCOUNT_OLDER_PICTURES_CHECKED,
+        level: "info",
+        fields: &[("left", "number"), ("stopped", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_TEXT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
-    },
-    EventDecl {
-        name: ACCOUNT_REACTION_USES_WRITTEN,
-        level: "debug",
-        fields: &[],
-    },
-    EventDecl {
-        name: ACCOUNT_REACTION_USES_FAILED,
-        level: "warn",
-        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_IMAGE_PACKS,
@@ -1230,7 +1259,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_FILE_SAVED,
         level: "info|warn",
-        fields: &[("outcome", "string")],
+        fields: &[("outcome", "string"), ("code", "number")],
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,

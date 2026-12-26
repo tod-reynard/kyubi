@@ -612,6 +612,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.status_bar.tasks": {
+      "type": "boolean",
+      "title": "Show the background tasks button",
+      "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+      "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.zoom": {
       "type": "integer",
       "minimum": 50,
@@ -1201,6 +1211,16 @@ expression: s
       "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
       "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
       "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "navigator.follow_open_room": {
+      "type": "boolean",
+      "title": "Always show the open room",
+      "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1835,6 +1855,45 @@ expression: s
         "privacy"
       ]
     },
+    "privacy.attachments.filename_mode": {
+      "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+      "type": "string",
+      "enum": [
+        "neutral",
+        "random",
+        "hash",
+        "original"
+      ],
+      "enumDescriptions": [
+        "By its type, such as image.jpg. Files of one type all have the same\nname.",
+        "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+        "The name it has on your computer."
+      ],
+      "markdownEnumDescriptions": [
+        "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+        "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+        "The name it has on your computer."
+      ],
+      "title": "File names",
+      "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+      "default": "neutral",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "neutral",
+          "random",
+          "hash",
+          "original"
+        ]
+      }
+    },
     "privacy.attachments.jpeg_quality": {
       "type": "integer",
       "minimum": 1,
@@ -1849,22 +1908,6 @@ expression: s
       "x-kyubi-tags": [
         "privacy"
       ]
-    },
-    "privacy.attachments.keep_filenames": {
-      "type": "boolean",
-      "title": "Keep file names",
-      "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-      "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-      "default": false,
-      "x-kyubi-max-scope": "room",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "privacy"
-      ],
-      "x-kyubi-safe-order": {
-        "safe": false
-      }
     },
     "privacy.attachments.max_dimension": {
       "type": "integer",
@@ -2313,28 +2356,6 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "tabs.keep_previews": {
-      "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
-      "type": "string",
-      "enum": [
-        "when-used",
-        "when-asked"
-      ],
-      "enumDescriptions": [
-        "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
-        "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
-      ],
-      "markdownEnumDescriptions": [
-        "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
-        "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
-      ],
-      "title": "When a preview becomes a tab",
-      "markdownDescription": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
-      "default": "when-used",
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "timeline.event_visibility": {
       "type": "object",
       "additionalProperties": {
@@ -2363,38 +2384,6 @@ expression: s
       "default": {},
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "deep-merge",
-      "x-kyubi-sync": "never"
-    },
-    "timeline.most_used_reactions": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 6,
-      "title": "Most used reactions",
-      "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
-      "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
-      "default": 3,
-      "x-kyubi-max-scope": "room",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "privacy"
-      ]
-    },
-    "timeline.quick_reactions": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "title": "Quick reactions",
-      "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
-      "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
-      "default": [
-        "👍",
-        "❤️",
-        "👎"
-      ],
-      "x-kyubi-max-scope": "room",
-      "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
     "timeline.show_membership_events": {
@@ -3052,6 +3041,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.tasks": {
+          "type": "boolean",
+          "title": "Show the background tasks button",
+          "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+          "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "zoom": {
           "type": "integer",
           "minimum": 50,
@@ -3458,6 +3457,16 @@ expression: s
               "title": "Show the status bar",
               "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
               "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tasks": {
+              "type": "boolean",
+              "title": "Show the background tasks button",
+              "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+              "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -4257,6 +4266,16 @@ expression: s
     "navigator": {
       "type": "object",
       "properties": {
+        "follow_open_room": {
+          "type": "boolean",
+          "title": "Always show the open room",
+          "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "rows": {
           "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
@@ -4964,6 +4983,45 @@ expression: s
             "privacy"
           ]
         },
+        "attachments.filename_mode": {
+          "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "random",
+            "hash",
+            "original"
+          ],
+          "enumDescriptions": [
+            "By its type, such as image.jpg. Files of one type all have the same\nname.",
+            "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "markdownEnumDescriptions": [
+            "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+            "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "title": "File names",
+          "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "default": "neutral",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "neutral",
+              "random",
+              "hash",
+              "original"
+            ]
+          }
+        },
         "attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -4978,22 +5036,6 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
-        },
-        "attachments.keep_filenames": {
-          "type": "boolean",
-          "title": "Keep file names",
-          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "attachments.max_dimension": {
           "type": "integer",
@@ -5506,6 +5548,45 @@ expression: s
         "attachments": {
           "type": "object",
           "properties": {
+            "filename_mode": {
+              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "random",
+                "hash",
+                "original"
+              ],
+              "enumDescriptions": [
+                "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "markdownEnumDescriptions": [
+                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "title": "File names",
+              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "default": "neutral",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "neutral",
+                  "random",
+                  "hash",
+                  "original"
+                ]
+              }
+            },
             "jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -5520,22 +5601,6 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
-            },
-            "keep_filenames": {
-              "type": "boolean",
-              "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "max_dimension": {
               "type": "integer",
@@ -6017,34 +6082,6 @@ expression: s
       },
       "additionalProperties": false
     },
-    "tabs": {
-      "type": "object",
-      "properties": {
-        "keep_previews": {
-          "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
-          "type": "string",
-          "enum": [
-            "when-used",
-            "when-asked"
-          ],
-          "enumDescriptions": [
-            "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
-            "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
-          ],
-          "markdownEnumDescriptions": [
-            "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
-            "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
-          ],
-          "title": "When a preview becomes a tab",
-          "markdownDescription": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
-          "default": "when-used",
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        }
-      },
-      "additionalProperties": false
-    },
     "timeline": {
       "type": "object",
       "properties": {
@@ -6076,38 +6113,6 @@ expression: s
           "default": {},
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
-          "x-kyubi-sync": "never"
-        },
-        "most_used_reactions": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 6,
-          "title": "Most used reactions",
-          "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
-          "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
-          "default": 3,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ]
-        },
-        "quick_reactions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "title": "Quick reactions",
-          "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
-          "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
-          "default": [
-            "👍",
-            "❤️",
-            "👎"
-          ],
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
         "show_membership_events": {
@@ -6154,7 +6159,18 @@ expression: s
     }
   },
   "patternProperties": {
-    "^(\\[[a-z_]+\\])+$": {
+    "^(\\[os=(linux|macos|windows)\\])+$": {
+      "type": "object",
+      "properties": {
+        "(as in the section)": {
+          "without": [
+            "$schema"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
       "type": "object",
       "properties": {
         "composer.confirm_send": {
@@ -6675,6 +6691,45 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.filename_mode": {
+          "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "random",
+            "hash",
+            "original"
+          ],
+          "enumDescriptions": [
+            "By its type, such as image.jpg. Files of one type all have the same\nname.",
+            "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "markdownEnumDescriptions": [
+            "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+            "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "title": "File names",
+          "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "default": "neutral",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "neutral",
+              "random",
+              "hash",
+              "original"
+            ]
+          }
+        },
         "privacy.attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -6689,22 +6744,6 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
-        },
-        "privacy.attachments.keep_filenames": {
-          "type": "boolean",
-          "title": "Keep file names",
-          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "privacy.attachments.max_dimension": {
           "type": "integer",
@@ -6996,38 +7035,6 @@ expression: s
           "default": {},
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
-          "x-kyubi-sync": "never"
-        },
-        "timeline.most_used_reactions": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 6,
-          "title": "Most used reactions",
-          "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
-          "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
-          "default": 3,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ]
-        },
-        "timeline.quick_reactions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "title": "Quick reactions",
-          "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
-          "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
-          "default": [
-            "👍",
-            "❤️",
-            "👎"
-          ],
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
         "timeline.show_membership_events": {
@@ -7732,6 +7739,45 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.filename_mode": {
+              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "random",
+                "hash",
+                "original"
+              ],
+              "enumDescriptions": [
+                "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "markdownEnumDescriptions": [
+                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "title": "File names",
+              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "default": "neutral",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "neutral",
+                  "random",
+                  "hash",
+                  "original"
+                ]
+              }
+            },
             "attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -7746,22 +7792,6 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
-            },
-            "attachments.keep_filenames": {
-              "type": "boolean",
-              "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "attachments.max_dimension": {
               "type": "integer",
@@ -8028,6 +8058,45 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "filename_mode": {
+                  "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "type": "string",
+                  "enum": [
+                    "neutral",
+                    "random",
+                    "hash",
+                    "original"
+                  ],
+                  "enumDescriptions": [
+                    "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                    "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                    "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "title": "File names",
+                  "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "default": "neutral",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "neutral",
+                      "random",
+                      "hash",
+                      "original"
+                    ]
+                  }
+                },
                 "jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -8042,22 +8111,6 @@ expression: s
                   "x-kyubi-tags": [
                     "privacy"
                   ]
-                },
-                "keep_filenames": {
-                  "type": "boolean",
-                  "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "default": false,
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy"
-                  ],
-                  "x-kyubi-safe-order": {
-                    "safe": false
-                  }
                 },
                 "max_dimension": {
                   "type": "integer",
@@ -8382,38 +8435,6 @@ expression: s
               "default": {},
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "deep-merge",
-              "x-kyubi-sync": "never"
-            },
-            "most_used_reactions": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 6,
-              "title": "Most used reactions",
-              "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
-              "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
-              "default": 3,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ]
-            },
-            "quick_reactions": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "title": "Quick reactions",
-              "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
-              "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
-              "default": [
-                "👍",
-                "❤️",
-                "👎"
-              ],
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
             "show_membership_events": {

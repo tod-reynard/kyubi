@@ -182,6 +182,7 @@ fn asks(command: &Command) -> Asks<'_> {
         // is read from the account's own store.
         Command::Links(
             LinkCommand::Open { .. }
+            | LinkCommand::Join { .. }
             | LinkCommand::Permalink { .. }
             | LinkCommand::Locate { .. }
             | LinkCommand::Replied { .. },
@@ -216,8 +217,9 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ViewText { .. }
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
+        | Command::OlderPhotos(_)
+        | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
-        | Command::HeldImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::PlayFile { .. }
@@ -300,8 +302,13 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
         )
-        // The rooms a message could go to, and which of them ask first.
-        | Command::Broadcast(BroadcastCommand::Rooms { .. } | BroadcastCommand::Quiet { .. })
+        // The rooms a message could go to, which of them ask first, and
+        // whom it mentions.
+        | Command::Broadcast(
+            BroadcastCommand::Rooms { .. }
+            | BroadcastCommand::Quiet { .. }
+            | BroadcastCommand::Carry { .. },
+        )
         | Command::Focus(_)
         | Command::Members(
             MembersCommand::Open { .. }
@@ -318,8 +325,6 @@ fn asks(command: &Command) -> Asks<'_> {
             | DraftCommand::Settle { .. }
             | DraftCommand::FindReply { .. },
         )
-        // How often each reaction was sent is kept here too (D516).
-        | Command::LookAtReactionUses
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
         | Command::Shutdown

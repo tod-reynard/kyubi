@@ -289,6 +289,9 @@ Key query parameters on `mockups/workspace.html`:
 | Videos and sounds in a room | [mockups/workspace-video-room-dark.png](mockups/workspace-video-room-dark.png) | A video's card with its thumbnail, length and size, a voice message that plays, a sound file |
 | Video player | [mockups/workspace-video-player-dark.png](mockups/workspace-video-player-dark.png) | The media viewer's page for a video that still loads: the bar shows what was seen and what is here; the other states are waiting ahead of the download, an index at the file's end, a hash that differs, and a file that can't be played ([plan](../plans/video-playback.md)) |
 | Background tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
+| Search — All accounts | [mockups/workspace-search-dark.png](mockups/workspace-search-dark.png) | One search across accounts, what it covers, results by meaning, and fetching old messages as background tasks (`?scene=search`) |
+| Search — The question asked once | [mockups/workspace-search-ask-dark.png](mockups/workspace-search-ask-dark.png) | How far back to fetch, asked at a profile's first search (`&search=ask`) |
+| Search — Settings | [mockups/workspace-search-setup-dark.png](mockups/workspace-search-setup-dark.png) | Depth, age and space limits, finding by meaning, and per-room choices (`&search=setup`) |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
 | Runtime theming — Cards | [mockups/workspace-theming-cards.png](mockups/workspace-theming-cards.png) | `suzuri-floating-cards.toml` live recipe |

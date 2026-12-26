@@ -15,7 +15,8 @@
 //! nothing.
 //!
 //! Requests go one at a time to the account's own homeserver. When it wants
-//! a pause it gets one, and the user can stop the rest at any time.
+//! a pause it gets one, and the user can pause or cancel the rest at any
+//! time (`super::steer`).
 //!
 //! What a room is set to, and the edits of it, are in `super::room_admin`.
 
@@ -32,7 +33,7 @@ use matrix_sdk::config::RequestConfig;
 use matrix_sdk::deserialized_responses::RawSyncOrStrippedState;
 use matrix_sdk::ruma::api::client::membership::{ban_user, kick_user, unban_user};
 use matrix_sdk::ruma::api::client::state::{get_state_event_for_key, send_state_event};
-use matrix_sdk::ruma::api::error::{ErrorKind, RetryAfter};
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::{
     RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource, UserPowerLevel,
@@ -42,7 +43,7 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::{Client, EncryptionState, ROOM_VERSION_RULES_FALLBACK, Room, RoomState};
 use serde_json::{Map, Value};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
@@ -51,6 +52,8 @@ use super::members::{self, Member};
 use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
+use super::steer::{Kept, Turns};
+pub use super::steer::{Stop, Stopper, Way, Ways, stopper};
 use crate::log_events;
 use crate::reason::Reason;
 use crate::room::invite_without_history;
@@ -153,6 +156,14 @@ pub enum Failure {
     /// it failed (D463).
     #[error("the invitation was sent, but without its reason")]
     ReasonNotSent,
+    /// The account is invited to the room, and a join that takes up an
+    /// invitation cannot carry a reason (D463). Nothing was sent.
+    #[error("you are invited to this room, and an invitation is accepted without a reason")]
+    ReasonForInvitation,
+    /// The account is in the room, so there is no join to give a reason for
+    /// (D463). Nothing was sent.
+    #[error("you are in this room already, so there is no join to give a reason for")]
+    ReasonForJoined,
     /// The user stopped before this one was sent.
     #[error("stopped before this one")]
     Stopped,
@@ -175,6 +186,8 @@ impl Failure {
             Self::Unclear => "unclear",
             Self::HistoryUnshared => "history_unshared",
             Self::ReasonNotSent => "reason_not_sent",
+            Self::ReasonForInvitation => "reason_for_invitation",
+            Self::ReasonForJoined => "reason_for_joined",
             Self::Stopped => "stopped",
             Self::HeldBack(why) => why.name(),
         }
@@ -249,71 +262,6 @@ pub const fn refusal_name(refusal: Refusal) -> &'static str {
 /// The answers of a batch, each with the place of its pair in the list, as
 /// they come. The channel closes after the last.
 pub type Answers = mpsc::UnboundedReceiver<(usize, Answer)>;
-
-/// Asks for the rest of a batch not to be sent. Dropping it stops nothing.
-#[derive(Debug)]
-pub struct Stopper(watch::Sender<bool>);
-
-impl Stopper {
-    /// Nothing more is sent. The request already on its way is not taken
-    /// back, and its answer still comes.
-    pub fn stop(&self) {
-        self.0.send_replace(true);
-    }
-}
-
-/// Whether the user has asked for a batch to stop.
-#[derive(Clone, Debug)]
-pub struct Stop(watch::Receiver<bool>);
-
-impl Stop {
-    /// Whether to stop now.
-    #[must_use]
-    pub fn asked(&self) -> bool {
-        *self.0.borrow()
-    }
-
-    /// Waits until the user stops, and for ever when they do not.
-    async fn stopped(&mut self) {
-        if self.0.wait_for(|stop| *stop).await.is_err() {
-            // The view is gone; the batch goes on.
-            std::future::pending::<()>().await;
-        }
-    }
-
-    /// Waits for `pause`, or less when the user stops.
-    async fn pause(&mut self, pause: Duration) {
-        let _either = tokio::time::timeout(pause, self.stopped()).await;
-    }
-
-    /// Carries out `work` of the SDK's that sends requests again by itself,
-    /// for no longer than `longest`. After a stop it has [`GRACE`] to
-    /// answer, and is dropped then: what it did is not known.
-    pub(super) async fn within<T>(
-        &mut self,
-        longest: Duration,
-        work: impl Future<Output = T>,
-    ) -> Result<T, Failure> {
-        if self.asked() {
-            return Err(Failure::Stopped);
-        }
-        let ended = async {
-            self.stopped().await;
-            tokio::time::sleep(GRACE).await;
-        };
-        tokio::select! {
-            done = tokio::time::timeout(longest, work) => done.map_err(|_late| Failure::Unclear),
-            () = ended => Err(Failure::Unclear),
-        }
-    }
-}
-
-/// A stop button and what it stops.
-#[must_use]
-pub fn stopper() -> (Stopper, Stop) {
-    let (sender, receiver) = watch::channel(false);
-    (Stopper(sender), Stop(receiver))
-}
 
 /// A moderation command from the UI.
 #[derive(Debug)]
@@ -619,15 +567,6 @@ const ASK_WAITS: Duration = Duration::from_secs(120);
 /// which can be a download of keys and an upload.
 const SHARE_WAITS: Duration = Duration::from_secs(600);
 
-/// How long a request under way may still answer after a stop.
-const GRACE: Duration = Duration::from_secs(3);
-
-/// The longest pause a homeserver gets when it asks for one.
-const LONGEST_PAUSE: Duration = Duration::from_secs(60);
-
-/// How often one request is sent again after such a pause.
-const PAUSES: u32 = 5;
-
 /// One request, sent once: the SDK's own retries would go on for up to 15
 /// minutes, and past the user's stop (matrix-sdk 0.20.1,
 /// `http_client/native.rs`).
@@ -635,38 +574,17 @@ pub(super) fn once() -> RequestConfig {
     RequestConfig::new().disable_retry().timeout(ASK_WAITS)
 }
 
-/// What a failed request leads to.
-#[derive(Debug, PartialEq, Eq)]
-enum Next {
-    /// Wait, then send it again.
-    Pause(Duration),
-    /// Give up.
-    Fail(Failure),
-}
-
-/// What to do about a homeserver's error answer. `kind` is its error code,
-/// `None` where no answer of the specification's form came; `broken` says
-/// that the server answered with its own fault (a 5xx status), which does
-/// not say whether it did what was asked. `paused` counts the pauses made.
-fn next(kind: Option<&ErrorKind>, broken: bool, paused: u32) -> Next {
+/// Why a request failed, from the homeserver's error answer. `kind` is its
+/// error code, `None` where no answer of the specification's form came;
+/// `broken` says that the server answered with its own fault (a 5xx status),
+/// which does not say whether it did what was asked.
+const fn failed(kind: Option<&ErrorKind>, broken: bool) -> Failure {
     match kind {
-        Some(ErrorKind::LimitExceeded(limit)) => {
-            let wanted = match limit.retry_after {
-                Some(RetryAfter::Delay(delay)) => delay,
-                // A date is what the server's clock says, which need not be
-                // this one's.
-                Some(RetryAfter::DateTime(_)) | None => Duration::from_secs(5),
-            };
-            if paused < PAUSES && wanted <= LONGEST_PAUSE {
-                Next::Pause(wanted.max(Duration::from_millis(100)))
-            } else {
-                Next::Fail(Failure::TooManyTries)
-            }
-        }
-        _ if broken => Next::Fail(Failure::Unclear),
-        None => Next::Fail(Failure::Unclear),
-        Some(ErrorKind::Forbidden) => Next::Fail(Failure::NotAllowed),
-        Some(_) => Next::Fail(Failure::Refused),
+        Some(ErrorKind::LimitExceeded(_)) => Failure::TooManyTries,
+        _ if broken => Failure::Unclear,
+        None => Failure::Unclear,
+        Some(ErrorKind::Forbidden) => Failure::NotAllowed,
+        Some(_) => Failure::Refused,
     }
 }
 
@@ -679,11 +597,7 @@ fn broken(error: &matrix_sdk::Error) -> bool {
 
 /// Why something failed that the SDK tried for as long as it does.
 pub(super) fn failure(error: &matrix_sdk::Error) -> Failure {
-    match next(error.client_api_error_kind(), broken(error), PAUSES) {
-        Next::Fail(failure) => failure,
-        // Not after the last of the pauses.
-        Next::Pause(_) => Failure::TooManyTries,
-    }
+    failed(error.client_api_error_kind(), broken(error))
 }
 
 /// What came of sending a request once.
@@ -691,33 +605,72 @@ pub(super) fn failure(error: &matrix_sdk::Error) -> Failure {
 pub(super) enum Sent<T> {
     /// It was done, with this answer.
     Got(T),
-    /// The homeserver wanted a pause and got it. The room may have changed
-    /// meanwhile, so an act is judged again before it is sent again.
+    /// Nothing was done: the homeserver or the user wanted a pause first.
+    /// The room may have changed meanwhile, so an act is judged again before
+    /// it is sent.
     Paused,
 }
 
-/// The tries of one act: its stop, and the pauses it had.
+/// The tries of one act: what steers it, and how often the homeserver put it
+/// off.
 pub(super) struct Tries {
     pub(super) stop: Stop,
-    paused: u32,
+    /// The places of the steps the act is, which are reported on.
+    pub(super) places: Vec<usize>,
+    put_off: u32,
 }
 
 impl Tries {
-    pub(super) fn new(stop: &Stop) -> Self {
+    pub(super) fn new(stop: &Stop, places: Vec<usize>) -> Self {
         Self {
             stop: stop.clone(),
-            paused: 0,
+            places,
+            put_off: 0,
         }
     }
 
-    /// Sends `request` once, unless the user stopped.
-    pub(super) async fn send<T>(
+    /// Sends a request that acts, once and in the account's turn. After a
+    /// pause it is not sent: what it does is judged again first.
+    pub(super) async fn act<T>(
         &mut self,
         request: impl Future<Output = matrix_sdk::Result<T>>,
     ) -> Result<Sent<T>, Failure> {
-        if self.stop.asked() {
-            return Err(Failure::Stopped);
+        let (_turn, waited) = self.stop.turn().await?;
+        if self.stop.lost() || waited {
+            return Ok(Sent::Paused);
         }
+        self.stop.send_out(&self.places)?;
+        self.send(request).await
+    }
+
+    /// Sends a request that only reads, once and in the account's turn.
+    async fn read<T>(
+        &mut self,
+        request: impl Future<Output = matrix_sdk::Result<T>>,
+    ) -> Result<Sent<T>, Failure> {
+        let (_turn, _waited) = self.stop.turn().await?;
+        self.send(request).await
+    }
+
+    /// Carries out work of the SDK's that acts, in the account's turn, for
+    /// no longer than `longest` ([`Stop::within`]).
+    pub(super) async fn sdk<T>(
+        &mut self,
+        longest: Duration,
+        work: impl Future<Output = T>,
+    ) -> Result<Sent<T>, Failure> {
+        let (_turn, waited) = self.stop.turn().await?;
+        if self.stop.lost() || waited {
+            return Ok(Sent::Paused);
+        }
+        self.stop.send_out(&self.places)?;
+        self.stop.within(longest, work).await.map(Sent::Got)
+    }
+
+    async fn send<T>(
+        &mut self,
+        request: impl Future<Output = matrix_sdk::Result<T>>,
+    ) -> Result<Sent<T>, Failure> {
         let Ok(answer) = tokio::time::timeout(ASK_WAITS, request).await else {
             return Err(Failure::Unclear);
         };
@@ -725,14 +678,17 @@ impl Tries {
             Ok(answer) => return Ok(Sent::Got(answer)),
             Err(error) => error,
         };
-        match next(error.client_api_error_kind(), broken(&error), self.paused) {
-            Next::Fail(failure) => Err(failure),
-            Next::Pause(pause) => {
-                self.paused += 1;
-                self.stop.pause(pause).await;
-                Ok(Sent::Paused)
+        if let Some(ErrorKind::LimitExceeded(limit)) = error.client_api_error_kind() {
+            let again = self.stop.put_off(limit.retry_after.as_ref(), self.put_off);
+            self.put_off = self.put_off.saturating_add(1);
+            if again {
+                for place in &self.places {
+                    self.stop.tell(*place, Way::PutOff);
+                }
+                return Ok(Sent::Paused);
             }
         }
+        Err(failure(&error))
     }
 }
 
@@ -745,11 +701,20 @@ pub(super) async fn patiently<T, F>(
 where
     F: Future<Output = matrix_sdk::Result<T>>,
 {
-    let mut tries = Tries::new(stop);
+    let mut tries = Tries::new(stop, Vec::new());
     loop {
-        if let Sent::Got(answer) = tries.send(send()).await? {
+        if let Sent::Got(answer) = tries.read(send()).await? {
             return Ok(answer);
         }
+    }
+}
+
+/// Why an act was not sent whose read failed with `failure`: a read that
+/// got no answer leaves nothing unclear.
+pub(super) const fn unread(failure: Failure) -> Failure {
+    match failure {
+        Failure::Stopped => Failure::Stopped,
+        _ => Failure::Unreadable,
     }
 }
 
@@ -782,10 +747,7 @@ pub(super) async fn state(
         }
     })
     .await
-    .map_err(|failure| match failure {
-        Failure::Stopped => Failure::Stopped,
-        _ => Failure::Unreadable,
-    })?;
+    .map_err(unread)?;
     answer
         .map(|content| serde_json::from_str(content.get()).map_err(|_unread| Failure::Unreadable))
         .transpose()
@@ -810,7 +772,7 @@ pub(super) async fn write_state(
     );
     let request = client.send(request).with_request_config(once());
     tries
-        .send(async move { request.await.map(|_event| ()).map_err(Into::into) })
+        .act(async move { request.await.map(|_event| ()).map_err(Into::into) })
         .await
 }
 
@@ -898,6 +860,15 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// Keeps the account's turn while a step is judged and sent; a dry run
+    /// sends nothing.
+    async fn keep(&mut self) -> Result<Option<Kept>, Failure> {
+        if self.dry {
+            return Ok(None);
+        }
+        self.stop.keep().await.map(Some)
+    }
+
     /// Whether the user keeps `room` read-only (D350), which holds back
     /// every act its members would see.
     async fn held_back(&self, room: RoomKey) -> Result<(), Failure> {
@@ -945,9 +916,13 @@ impl Run<'_> {
 
     /// Judges one pair and, unless this is a dry run, acts on it. After a
     /// pause it is judged again.
-    async fn one(&mut self, pair: Pair) -> Answer {
-        let mut tries = Tries::new(&self.stop);
+    async fn one(&mut self, at: usize, pair: Pair) -> Answer {
+        let mut tries = Tries::new(&self.stop, vec![at]);
         loop {
+            let kept = match self.keep().await {
+                Ok(kept) => kept,
+                Err(failure) => return Answer::Failed(failure),
+            };
             let judged = async {
                 self.held_back(pair.room).await?;
                 let room = room_of(self.client, self.keys, pair.room)?;
@@ -965,7 +940,7 @@ impl Run<'_> {
             };
             match self.send(permit, pair, &room, &mut tries).await {
                 Ok(Sent::Got(())) => return Answer::Done,
-                Ok(Sent::Paused) => {}
+                Ok(Sent::Paused) => drop(kept),
                 Err(failure) => return Answer::Failed(failure),
             }
         }
@@ -999,13 +974,21 @@ impl Run<'_> {
             // once more with it: the server puts the newer in the place of
             // the first.
             Act::Invite if !self.batch.unshared && shares_history(room).await => {
-                let sent = tries
-                    .stop
-                    .within(SHARE_WAITS, room.invite_user_by_id(&user))
-                    .await?;
-                sent.map_err(|_unsent| Failure::HistoryUnshared)?;
+                let shared = room.invite_user_by_id(&user);
+                match tries.sdk(SHARE_WAITS, Box::pin(shared)).await? {
+                    Sent::Paused => return Ok(Sent::Paused),
+                    Sent::Got(Ok(())) => {}
+                    // One of several requests failed. Only where the last
+                    // one, the invitation, did not arrive is it known that
+                    // nothing was done.
+                    Sent::Got(Err(_)) => match self.membership(pair, room).await {
+                        Ok(Some(Membership::Invited | Membership::Joined)) => {}
+                        Ok(_) => return Err(Failure::HistoryUnshared),
+                        Err(_unread) => return Err(Failure::Unclear),
+                    },
+                }
                 if given.is_some() {
-                    self.say_why(pair, room, &user, tries)
+                    self.say_why(pair, room, &user)
                         .await
                         .map_err(|_without| Failure::ReasonNotSent)?;
                 }
@@ -1014,7 +997,7 @@ impl Run<'_> {
             Act::Invite => {
                 let request = invite_without_history(client, room, &user, given, Some(once()));
                 tries
-                    .send(async move { request.await.map_err(Into::into) })
+                    .act(async move { request.await.map_err(Into::into) })
                     .await
             }
             Act::Remove => {
@@ -1022,7 +1005,7 @@ impl Run<'_> {
                 request.reason = reason;
                 let request = client.send(request).with_request_config(once());
                 tries
-                    .send(async move { request.await.map(|_done| ()).map_err(Into::into) })
+                    .act(async move { request.await.map(|_done| ()).map_err(Into::into) })
                     .await
             }
             Act::Ban => {
@@ -1030,7 +1013,7 @@ impl Run<'_> {
                 request.reason = reason;
                 let request = client.send(request).with_request_config(once());
                 tries
-                    .send(async move { request.await.map(|_done| ()).map_err(Into::into) })
+                    .act(async move { request.await.map(|_done| ()).map_err(Into::into) })
                     .await
             }
             Act::Unban => {
@@ -1038,7 +1021,7 @@ impl Run<'_> {
                 request.reason = reason;
                 let request = client.send(request).with_request_config(once());
                 tries
-                    .send(async move { request.await.map(|_done| ()).map_err(Into::into) })
+                    .act(async move { request.await.map(|_done| ()).map_err(Into::into) })
                     .await
             }
             // Written for a whole room at once, by `levels`.
@@ -1048,19 +1031,15 @@ impl Run<'_> {
 
     /// Sends the invitation of `pair`, which is out, once more with the
     /// batch's reason. After a pause it goes only where the invitation still
-    /// stands: whoever declined it meanwhile is not invited again.
-    async fn say_why(
-        &mut self,
-        pair: Pair,
-        room: &Room,
-        user: &UserId,
-        tries: &mut Tries,
-    ) -> Result<(), Failure> {
+    /// stands: whoever declined it meanwhile is not invited again. It reports
+    /// no step: the invitation is out whatever becomes of its reason.
+    async fn say_why(&mut self, pair: Pair, room: &Room, user: &UserId) -> Result<(), Failure> {
+        let mut tries = Tries::new(&self.stop, Vec::new());
         loop {
             let why = self.batch.reason.as_ref();
             let request = invite_without_history(self.client, room, user, why, Some(once()));
             let sent = tries
-                .send(async move { request.await.map_err(Into::into) })
+                .act(async move { request.await.map_err(Into::into) })
                 .await?;
             if let Sent::Got(()) = sent {
                 return Ok(());
@@ -1074,11 +1053,12 @@ impl Run<'_> {
 
     /// Sets the levels of everyone the batch names in one room with one
     /// event, so that no change is written over by the next. The levels are
-    /// read from the homeserver last, just before they are written, and all
+    /// read from the homeserver last, just before they are written and in the
+    /// same turn, and all
     /// is read again after a pause: a level somebody else changed meanwhile
     /// is not put back.
     async fn levels(&mut self, pairs: &[(usize, Pair)]) -> Vec<(usize, Answer)> {
-        let mut tries = Tries::new(&self.stop);
+        let mut tries = Tries::new(&self.stop, Vec::new());
         loop {
             match self.levels_once(pairs, &mut tries).await {
                 Ok(Sent::Got(answers)) => return answers,
@@ -1101,6 +1081,7 @@ impl Run<'_> {
         let Some((_, first)) = pairs.first() else {
             return Ok(Sent::Got(Vec::new()));
         };
+        let _kept = self.keep().await?;
         self.held_back(first.room).await?;
         let room = room_of(self.client, self.keys, first.room)?;
         let mut memberships = Vec::with_capacity(pairs.len());
@@ -1132,6 +1113,10 @@ impl Run<'_> {
         if self.dry || permits.is_empty() {
             return Ok(Sent::Got(answers));
         }
+        tries.places = permits
+            .iter()
+            .filter_map(|(n, _)| answers.get(*n).map(|(at, _)| *at))
+            .collect();
         for (_, permit) in &permits {
             if let Act::SetLevel(level) = permit.act()
                 && let Some(user) = self.keys.user_id(UserKey(permit.user()))
@@ -1217,7 +1202,7 @@ pub async fn run_batch(
             let answer = if run.stop.asked() {
                 Answer::Failed(Failure::Stopped)
             } else {
-                run.one(*pair).await
+                run.one(at, *pair).await
             };
             say(at, answer);
         }
@@ -1231,6 +1216,7 @@ pub struct Moderation {
     read_only: ReadOnly,
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
+    turns: Turns,
     rooms: HashMap<RoomKey, room_admin::Followed>,
     tasks: Vec<JoinHandle<()>>,
 }
@@ -1243,6 +1229,7 @@ impl Moderation {
         read_only: ReadOnly,
         events: mpsc::UnboundedSender<AccountEvent>,
         busy: Busy,
+        turns: Turns,
     ) -> Self {
         Self {
             client,
@@ -1250,6 +1237,7 @@ impl Moderation {
             read_only,
             events,
             busy,
+            turns,
             rooms: HashMap::new(),
             tasks: Vec::new(),
         }
@@ -1316,6 +1304,7 @@ impl Moderation {
                 let client = self.client.clone();
                 let keys = self.keys.clone();
                 let gate = self.read_only.clone();
+                let stop = stop.at(&self.turns);
                 self.spawn(async move {
                     room_admin::run_edits(&client, &keys, &gate, &changes, dry, stop, &answers)
                         .await;
@@ -1341,6 +1330,7 @@ impl Moderation {
         let client = self.client.clone();
         let keys = self.keys.clone();
         let gate = self.read_only.clone();
+        let stop = stop.at(&self.turns);
         self.spawn(async move {
             run_batch(&client, &keys, &gate, &batch, dry, stop, &answers).await;
         });
@@ -1381,64 +1371,17 @@ mod tests {
 
     use super::*;
 
-    fn limit(retry_after: Option<RetryAfter>) -> ErrorKind {
-        let mut data = LimitExceededErrorData::new();
-        data.retry_after = retry_after;
-        ErrorKind::LimitExceeded(data)
-    }
-
-    /// A homeserver gets the pause it asks for, but not a pause without end
-    /// or one longer than a minute.
-    #[test]
-    fn a_homeserver_gets_the_pause_it_asks_for() {
-        let two = Duration::from_secs(2);
-        let asked = limit(Some(RetryAfter::Delay(two)));
-        assert_eq!(next(Some(&asked), false, 0), Next::Pause(two));
-        assert_eq!(
-            next(Some(&asked), false, PAUSES),
-            Next::Fail(Failure::TooManyTries)
-        );
-        let hour = limit(Some(RetryAfter::Delay(Duration::from_secs(3600))));
-        assert_eq!(
-            next(Some(&hour), false, 0),
-            Next::Fail(Failure::TooManyTries)
-        );
-        assert_eq!(
-            next(Some(&limit(None)), false, 0),
-            Next::Pause(Duration::from_secs(5))
-        );
-    }
-
     /// Only a clear answer says that nothing was done.
     #[test]
     fn a_fault_of_the_server_is_unclear() {
-        assert_eq!(next(None, false, 0), Next::Fail(Failure::Unclear));
+        let limit = ErrorKind::LimitExceeded(LimitExceededErrorData::new());
+        assert_eq!(failed(None, false), Failure::Unclear);
+        assert_eq!(failed(Some(&ErrorKind::Unknown), true), Failure::Unclear);
         assert_eq!(
-            next(Some(&ErrorKind::Unknown), true, 0),
-            Next::Fail(Failure::Unclear)
+            failed(Some(&ErrorKind::Forbidden), false),
+            Failure::NotAllowed
         );
-        assert_eq!(
-            next(Some(&ErrorKind::Forbidden), false, 0),
-            Next::Fail(Failure::NotAllowed)
-        );
-    }
-
-    /// A stop ends a pause at once, and a view that goes away stops nothing.
-    #[tokio::test]
-    async fn a_stop_ends_a_pause() {
-        let (stopper, mut stop) = stopper();
-        stopper.stop();
-        let before = std::time::Instant::now();
-        stop.pause(Duration::from_secs(60)).await;
-        assert!(before.elapsed() < Duration::from_secs(30));
-        assert!(stop.asked());
-
-        let (gone, mut goes_on) = super::stopper();
-        drop(gone);
-        let before = std::time::Instant::now();
-        goes_on.pause(Duration::from_millis(30)).await;
-        assert!(before.elapsed() >= Duration::from_millis(30));
-        assert!(!goes_on.asked());
+        assert_eq!(failed(Some(&limit), false), Failure::TooManyTries);
     }
 
     /// Rooms keep the order of the list, and each pair its place.

@@ -171,7 +171,7 @@ pub(super) fn empties(cx: &mut VisualTestContext, view: &str, field: &str, has_s
 }
 
 /// Opens account 1's verification from its row in the account manager.
-pub(super) fn verify(cx: &mut VisualTestContext) {
+fn verify(cx: &mut VisualTestContext) {
     choose(cx, "accounts");
     let row = drawn(cx, "kyubi.panel.account_manager.", ".entry.1");
     right_click(cx, row);

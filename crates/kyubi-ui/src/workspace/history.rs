@@ -51,10 +51,9 @@ impl Workspace {
         }
     }
 
-    /// Makes the preview numbered `raw` an ordinary tab, since the user
-    /// asked for that; what they do in it asks [`Self::keep_used`]. Any
-    /// other panel stays as it is. Focus does not move, so a draft being
-    /// typed is not interrupted.
+    /// Makes the preview numbered `raw` an ordinary tab. Any other panel
+    /// stays as it is. Focus does not move, so a draft being typed is not
+    /// interrupted.
     pub(super) fn keep_preview(&mut self, raw: u64, cx: &mut Context<'_, Self>) {
         let preview = self
             .panel_numbered(raw)

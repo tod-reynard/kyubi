@@ -309,12 +309,14 @@ async fn account(server: &MatrixMockServer, rules: Value) -> (Client, Room) {
 /// own message is known as its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn rule_sets_are_read_as_what_they_mean() {
-    // Dropping a wiremock mock spins for ever once the task's cooperative
-    // budget is used up, as `push_rule_reasons` met it.
-    tokio::task::unconstrained(hold_rule_sets_to_their_meaning()).await;
+    // Unconstrained, or a mock dropped by `ok_and_run` or a dropped server
+    // can wait for ever: its lock is not served in a poll that has used
+    // tokio's budget up.
+    Box::pin(tokio::task::unconstrained(read_every_rule_set())).await;
 }
 
-async fn hold_rule_sets_to_their_meaning() {
+/// The body of [`rule_sets_are_read_as_what_they_mean`].
+async fn read_every_rule_set() {
     use PushRule::{AllOff, NoRule, Notice, Notifies, RoomMentionsOnly, RoomMuted, SenderMuted};
     let id = room().as_str();
     let cases = [

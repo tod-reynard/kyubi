@@ -210,9 +210,8 @@ impl SendChecks {
     /// # Errors
     ///
     /// [`SendError::Refused`] or [`SendError::ConfirmSend`] as the core
-    /// answers, [`SendError::SettingUnread`] when `composer.confirm_send`
-    /// cannot be read for the room, and [`SendError::Busy`] while its send
-    /// queue does not answer (D794).
+    /// answers, and [`SendError::SettingUnread`] when `composer.confirm_send`
+    /// cannot be read for the room.
     pub async fn check(
         &mut self,
         client: &Client,
@@ -250,9 +249,6 @@ impl SendChecks {
         let joined = sdk_room
             .as_ref()
             .is_some_and(|r| r.state() == RoomState::Joined);
-        if let Some(sdk_room) = sdk_room.as_ref().filter(|_| joined) {
-            super::held::answers(sdk_room).await?;
-        }
         let read = match &sdk_room {
             Some(sdk_room) => self.confirm_send(client, sdk_room, target).await,
             // Nothing is read for a room the account does not know. It is

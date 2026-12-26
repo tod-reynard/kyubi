@@ -171,10 +171,6 @@ icons! {
     Keep => "lucide/anchor",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
-    /// A triangle to the right: play.
-    Play => "lucide/play",
-    /// Two bars: pause.
-    Pause => "lucide/pause",
     /// A loudspeaker with waves: the sound is on.
     SoundOn => "lucide/volume-2",
     /// A loudspeaker with a cross: the sound is off.
@@ -199,6 +195,12 @@ icons! {
     Report => "lucide/flag",
     /// A tray: the inbox (D430).
     Inbox => "lucide/inbox",
+    /// A list with check marks: the background tasks.
+    Tasks => "lucide/list-checks",
+    /// Two bars: pause.
+    Pause => "lucide/pause",
+    /// A triangle to the right: go on.
+    Play => "lucide/play",
     /// A scroll with lines on it: the log.
     Log => "lucide/scroll-text",
     /// A crosshair: reveal the focused room.
