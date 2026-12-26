@@ -3421,20 +3421,6 @@ What M6 built is under Done. What is left of the rules in
       them are gone, and no `land/*` branch is left on origin. If the
       owner would rather keep them, a D-record says so instead.
 
-- [ ] The end-to-end test
-      `outage::a_recovered_account_starts_its_delays_over` fails now and
-      then on Windows, on changes it cannot reach: three times on
-      2026-12-20 and 2026-12-21, and again on master on 2026-12-23 (job
-      158252280504; [check-ledger.md](docs/check-ledger.md) has the
-      first three). The account came back after 4.0 s, 1.7 s and 1.4 s
-      where the test allows 1.2 s. Inferred, not shown: the test waits a
-      fixed 500 ms after `Syncing` for the room list's `Running`, which
-      starts D107's delays over, and a slow runner reports it later.
-      Intended outcome: the test waits for the reset itself (an event or
-      log line saying the count started over) rather than a fixed span.
-      Done when the cause is shown and the test passes 20 Windows runs
-      in a row.
-
 - [ ] A random walk of the workspace (family W of
       [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
       2026-12-19). Nine of the first seventeen bugs (B3, B5, B8, B9,
@@ -6391,6 +6377,31 @@ to a verified rule begins with the verus-specifier.
       `--no-cheating`, and `verus-api-check.py` 0 findings (ledger entry
       "The privacy audit, verified"). `audit` goes through the rooms
       once.
+
+- [x] The end-to-end test
+      `outage::a_recovered_account_starts_its_delays_over` fails now and
+      then on Windows, on changes it cannot reach: three times on
+      2026-12-20 and 2026-12-21, and again on master on 2026-12-23 (job
+      158252280504; [check-ledger.md](docs/check-ledger.md) has the
+      first three). The account came back after 4.0 s, 1.7 s and 1.4 s
+      where the test allows 1.2 s. Inferred, not shown: the test waits a
+      fixed 500 ms after `Syncing` for the room list's `Running`, which
+      starts D107's delays over, and a slow runner reports it later.
+      Intended outcome: the test waits for the reset itself (an event or
+      log line saying the count started over) rather than a fixed span.
+      Done when the cause is shown and the test passes 20 Windows runs
+      in a row.
+
+      Done 2026-12-26. It stopped a landing on Linux too (job
+      160595633432, 1.7 s). The limit measured the SDK as well: a
+      sliding-sync request that fails is tried again after 0.5 s and
+      after 1 s more before the service reports a failure, and the log
+      of a run shows a restart that met such a try take 1.5 s with a
+      delay of 89 ms armed. The test now reads the count of failures at
+      each delay armed (`account.sync_restart_armed`), so the first of
+      the second outage must be 1, and how long anything takes doesn't
+      matter. It passed 190 runs in a container, 40 of them at a time,
+      and 25 runs in a row on Windows; with the reset taken out of the actor it fails.
 
 - [x] The name typed at login does not reach the log (2026-12-23,
       [D823](docs/architecture.md#decision-records), Q329). matrix-sdk's

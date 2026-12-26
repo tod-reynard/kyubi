@@ -7468,6 +7468,29 @@ Backfilled on 2026-12-19 (issue 2).
   every contract stay as they were.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `outage::a_recovered_account_starts_its_delays_over` on Linux, wrong check
+
+- **Check**: the end-to-end test
+  `kyubi-e2e::it outage::a_recovered_account_starts_its_delays_over`,
+  mock tier, `test (ubuntu-26.04)` of a shared landing, job
+  160595633432: 1 of 4078 failed.
+- **Change under test**: twelve features, none of which reaches it.
+- **What failed**: "back after 1.725493837s, as from a count that did
+  not start over"; the test allowed 1.2 s. The entries of 2026-12-20 and
+  2026-12-21 have the same.
+- **Cause**: the test's. It took a time for a count. matrix-sdk tries a
+  sliding-sync request three times, 0.5 s and 1 s apart, before the
+  service reports a failure, so one try that meets the cut costs more
+  than the limit though the delay before it was the shortest. Shown in
+  the log of a local run: a delay of 89 ms, and the next report 1.5 s
+  after the restart. That the CI runs failed this way is inferred from
+  their times; they kept no log. The fixed wait for `Running`, which the
+  older entries suspect, was not seen to be too short.
+- **Bug**: none.
+- **Follow-up**: the test reads the count of failures from
+  `account.sync_restart_armed` and measures no time.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, fuzz target `attachment`, bug
 
 - **Check**: the fuzzer `attachment`, the nightly `fuzz` run 51889575749
