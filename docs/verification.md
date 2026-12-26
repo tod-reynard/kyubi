@@ -35126,15 +35126,17 @@ hands `room_push` to component 101 for a room; the inbox asks
   `room_push`.
 - NL-8. The marks of a space's row in the navigator (added 2026-12-26
   with NL-9, [D454](architecture.md#decision-records)). Folded, those of
-  the messages in the space itself and of the rooms under it together,
-  as NL-5 counts them, and so also on the space's tab; unfolded, those
-  of the space itself alone, since the rooms have rows of their own.
-  Second statements: the literal clauses of `space_row` and
-  `lemma_nl8_nl9_a_space_row_in_values`.
+  the messages in the space itself, at the space's own level (NL-4), and
+  of the rooms and subspaces under it together, as NL-5 counts them, and
+  so also on the space's tab; unfolded, those of the space itself alone,
+  since what is under it has rows of its own. Second statements: the
+  literal clauses of `space_row` and
+  `lemma_nl8_a_folded_space_in_values`.
 - NL-9. The words after a space's name. Its latest message stands there
-  exactly while the space itself shows as unread, so never without a
-  mark. A space at the level `mute`, or at `quiet` without a mention,
-  shows neither. Second statement: the last clause of `space_row`.
+  exactly while the rows show messages, the space itself shows as unread
+  and the message is one that somebody wrote; so never without a mark,
+  never at `mute`, and at `quiet` only with a mention. Second
+  statements: the last three clauses of `space_row`.
 
 All nine functions are total: none has a precondition or panics.
 
@@ -35157,8 +35159,13 @@ All nine functions are total: none has a precondition or panics.
    asks it for what the user has read must not take 0 for "read".
 6. **A muted room's message** that a rule leaves out anyway is said to
    be silent for the mute, which is what the user can change here.
-7. **A space that stands under itself**, through a loop, is counted once
-   and by its own marks, also where the list of rooms has others for it.
+7. **A space that stands under itself**, through a loop, has its
+   mentions counted once and by its own marks, also where the list of
+   what is under it has others for it. The dot is there while either has
+   one.
+8. **A space at `quiet`** in which somebody writes without a mention
+   shows neither a mark nor the message: at that level the user asked
+   for no sign of ordinary messages.
 
 **Not proved.** What is assumed, above. What a level that could not be
 read counts as: the shell reports nothing new then, so the marks and the
@@ -35166,9 +35173,11 @@ title keep the levels read last, and an event whose settings cannot be
 read is not reported (NT-12). That the actor removes the right rules,
 and that every place that draws the marks of a room the account is in
 asks `level_marks`: tests of the shell check both. For NL-8 and NL-9:
-that the shell passes the space's own marks as `level_marks` gives them,
-all rooms under the space, and the fold as drawn; and that a message
-shown is the unread one, as matrix-sdk names the latest.
+that the shell passes the space's level and badge, all rooms and
+subspaces under it with keys of one table, the fold and the rows as
+drawn, and `written`. And that the message shown is the unread one:
+matrix-sdk's latest message is the latest it can read, so while a newer
+one waits for its key, the dot is that one's and the words are older.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
