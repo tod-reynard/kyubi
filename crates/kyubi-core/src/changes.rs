@@ -89,7 +89,10 @@ pub enum Place {
         changes: usize,
     },
     /// Any later change of a closed run: it is not drawn.
-    Within,
+    Within {
+        /// The place of the run's first change, which draws the run's line.
+        head: usize,
+    },
     /// The first change of an open run: it draws the run's line and its own
     /// below it.
     Opened {
@@ -99,7 +102,10 @@ pub enum Place {
         changes: usize,
     },
     /// Any later change of an open run: it draws its own line.
-    Below,
+    Below {
+        /// The place of the run's first change, which draws the run's line.
+        head: usize,
+    },
 }
 
 /// A run once it was opened or closed.
@@ -319,12 +325,12 @@ pub closed spec fn spec_place(rows: Seq<RunRow>, open: Seq<u64>, i: int) -> Plac
         if i == head {
             Place::Opened { last: last as usize, changes: changes as usize }
         } else {
-            Place::Below
+            Place::Below { head: head as usize }
         }
     } else if i == head {
         Place::Closed { last: last as usize, changes: changes as usize }
     } else {
-        Place::Within
+        Place::Within { head: head as usize }
     }
 }
 
@@ -356,6 +362,13 @@ pub open spec fn spec_runs_to(rows: Seq<RunRow>, i: int, last: usize, changes: u
     ).len()
 }
 
+/// RC-4, in the terms of the rows: whether the run that the change at `i` is in
+/// begins at an earlier one, at `head`.
+pub open spec fn spec_begins_at(rows: Seq<RunRow>, i: int, head: usize) -> bool {
+    &&& head < i && spec_together(rows, i, head as int)
+    &&& forall|j: int| #[trigger] spec_together(rows, i, j) ==> head <= j
+}
+
 /// RC-5, in the terms of the rows: whether the run that the change at `i` is in
 /// is held open by the key of any of its changes.
 pub open spec fn spec_held_open(rows: Seq<RunRow>, open: Seq<u64>, i: int) -> bool {
@@ -378,6 +391,8 @@ pub open spec fn spec_draws(rows: Seq<RunRow>, open: Seq<u64>, i: int, place: Pl
     &&& place is Below <==> earlier && spec_held_open(rows, open, i)
     &&& place matches Place::Closed { last, changes } ==> spec_runs_to(rows, i, last, changes)
     &&& place matches Place::Opened { last, changes } ==> spec_runs_to(rows, i, last, changes)
+    &&& place matches Place::Within { head } ==> spec_begins_at(rows, i, head)
+    &&& place matches Place::Below { head } ==> spec_begins_at(rows, i, head)
 }
 
 // ---------------------------------------------------------------------------
@@ -475,8 +490,8 @@ pub open spec fn spec_turned(place: Place) -> Place {
     match place {
         Place::Closed { last, changes } => Place::Opened { last, changes },
         Place::Opened { last, changes } => Place::Closed { last, changes },
-        Place::Within => Place::Below,
-        Place::Below => Place::Within,
+        Place::Within { head } => Place::Below { head },
+        Place::Below { head } => Place::Within { head },
         Place::Absent | Place::Apart => place,
     }
 }
@@ -488,7 +503,7 @@ pub open spec fn spec_turned(place: Place) -> Place {
 /// absent or folded away.
 pub closed spec fn spec_change_kind(place: Place) -> RowKind {
     match place {
-        Place::Absent | Place::Within => RowKind::Undrawn,
+        Place::Absent | Place::Within { .. } => RowKind::Undrawn,
         _ => RowKind::Change,
     }
 }
@@ -857,7 +872,8 @@ pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look)
 ///   change, and a collapsed one that is alone, stand apart.
 /// - RC-4: a run is all the collapsed changes with nothing drawn between them.
 ///   In one of two or more the first draws the run's line, and knows the place
-///   of the last and how many there are.
+///   of the last and how many there are. Every later one knows the place of the
+///   first, where a selection goes that stands on a row folded away.
 /// - RC-5: a run is open exactly if `open` holds the key of any of its changes.
 /// - RC-14: the function has no precondition and never panics.
 pub fn places(rows: &[RunRow], open: &[u64]) -> (places: Vec<Place>)
@@ -1035,26 +1051,26 @@ proof fn lemma_rc3_to_rc5_places_in_values()
             Place::Closed { last: 5, changes: 3 },
             Place::Absent,
             Place::Absent,
-            Place::Within,
-            Place::Within,
+            Place::Within { head: 1 },
+            Place::Within { head: 1 },
             Place::Apart,
             Place::Apart,
             Place::Apart,
             Place::Closed { last: 10, changes: 2 },
-            Place::Within,
+            Place::Within { head: 9 },
         ],
         spec_places(spec_example(), seq![99, 6]) == seq![
             Place::Apart,
             Place::Opened { last: 5, changes: 3 },
             Place::Absent,
             Place::Absent,
-            Place::Below,
-            Place::Below,
+            Place::Below { head: 1 },
+            Place::Below { head: 1 },
             Place::Apart,
             Place::Apart,
             Place::Apart,
             Place::Closed { last: 10, changes: 2 },
-            Place::Within,
+            Place::Within { head: 9 },
         ],
 {
 }
@@ -1121,7 +1137,8 @@ proof fn lemma_rc7_open_and_close_again(rows: Seq<RunRow>, open: Seq<u64>, key: 
 }
 
 /// RC-8. In a closed run the selection may rest on the first change alone, and
-/// in an open one on each.
+/// in an open one on each. A row that is folded away names that first change, so
+/// a selection that is moved there rests on the run's line.
 proof fn lemma_rc8_a_closed_run_is_one_row(rows: Seq<RunRow>, open: Seq<u64>, i: int)
     requires
         rows.len() <= usize::MAX,
@@ -1133,6 +1150,12 @@ proof fn lemma_rc8_a_closed_run_is_one_row(rows: Seq<RunRow>, open: Seq<u64>, i:
             open,
             i,
         ) || !exists|j: int| j < i && #[trigger] spec_together(rows, i, j),
+        spec_places(rows, open)[i] matches Place::Within { head } ==> head < rows.len()
+            && spec_places(rows, open)[head as int] is Closed && spec_selectable(
+            spec_change_kind(spec_places(rows, open)[head as int]),
+        ),
+        spec_places(rows, open)[i] matches Place::Below { head } ==> head < rows.len()
+            && spec_places(rows, open)[head as int] is Opened,
 {
 }
 

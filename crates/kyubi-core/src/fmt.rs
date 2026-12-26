@@ -10156,8 +10156,8 @@ impl fmt::Debug for crate::changes::Place {
             Self::Opened { last, changes } => run("Opened", last, changes),
             Self::Absent => f.write_str("Absent"),
             Self::Apart => f.write_str("Apart"),
-            Self::Within => f.write_str("Within"),
-            Self::Below => f.write_str("Below"),
+            Self::Within { head } => f.debug_struct("Within").field("head", head).finish(),
+            Self::Below { head } => f.debug_struct("Below").field("head", head).finish(),
         }
     }
 }

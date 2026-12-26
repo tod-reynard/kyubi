@@ -66277,7 +66277,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [119. Reading a room](verification.md#119-reading-a-room), for what a
   change is to a reader. Specified and frozen with stub bodies in the
   commit "Freeze the spec of changes of the room (component 177, RC-1 to
-  RC-14)"; not audited and not proved, but for KS-35, which verifies.
+  RC-14)", and frozen a second time after its audit in "Name a folded
+  change's run in the spec of changes of the room (component 177)"; not
+  proved, but for KS-35, which verifies.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -66287,9 +66289,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that builds the feature
   (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model.
+  of 8. No switch of model. The second freeze by the same model, role
+  and setting. The audit: see *Spec review*.
 
-- **Size**: `changes.rs` 885 lines without blank and comment lines: 56
+- **Size**: `changes.rs` 901 lines without blank and comment lines: 57
   specification functions (two of them views), 11 lemmas with empty
   bodies and six exec functions, all stubs. In `reading.rs` two
   specification functions more and ten places that name one of them; in
@@ -66308,7 +66311,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   its own, `timeline_list` with `event_panel` (119 verified) have no
   error. One run failed before that, on a chain of `matches` and `==>`
   without parentheses. Clippy with warnings denied, `cargo doc` and
-  `scripts/verus-api-check.py` pass for `kyubi-core`.
+  `scripts/verus-api-check.py` pass for `kyubi-core`. After the second
+  freeze `cargo verus focus` over `changes` gives 18 verified and 15
+  errors, in the same six stubs and nine lemmas; clippy and `cargo doc`
+  were not run again.
 
 - **Exec bugs a failed proof exposed**: none. No body is written, but
   the arm for `Change` in `selectable`, which the compiler asks for.
@@ -66316,8 +66322,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Second statements**: RC-1, RC-2: the literal clauses of `look`,
   `lemma_rc1_rc2_looks_in_values`. RC-3: the clauses of `places` over
   `spec_draws`, `lemma_rc3_to_rc5_places_in_values`. RC-4: the same,
-  with `spec_together` and `spec_runs_to`. RC-5: the same, with
-  `spec_held_open`. RC-6: the clauses of `toggled` over
+  with `spec_together`, `spec_runs_to` and `spec_begins_at`, and
+  `lemma_rc8_a_closed_run_is_one_row` for the place of the first. RC-5:
+  the same, with `spec_held_open`. RC-6: the clauses of `toggled` over
   `spec_is_row_of`, `spec_together` and `spec_turns`,
   `lemma_rc6_rc7_presses_in_values`. RC-7: the same,
   `lemma_rc7_a_press_turns_its_run_alone`,
@@ -66345,28 +66352,30 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   wins over the switch\*, the switch hides every change\*, a type
   without an entry is shown\*; RC-3, a change that is alone draws a
   run's line\*; RC-4, a hidden change ends a run\*, a shown one does
-  not\*, `changes` counts the rows and not the changes\*; RC-5, only the
-  key of the first change holds a run open\*; RC-6, the last row with a
-  key is meant\*, a change alone can be opened\*, `head` is the row that
-  was pressed\*; RC-7, closing takes out only the key that was
-  pressed\*, or every key\*, and opening adds the key of the first
-  change\*; RC-8, a `Below` is a row that nothing draws; RC-9, the deeds
-  stand by the last time each was done\*, `times` counts persons\*;
-  RC-10, "and 1 other" is said\*, `most` + 1 are named beside others\*,
-  a change of nobody counts as a person\*; RC-11, entries stand before
-  the single value\*, two equal single values are allowed\*; RC-12,
-  lists compare as sets\*, a value that changed is two lines\*; RC-13,
-  what was taken away stands before all that was added\*; RR-1, a change
-  is new; RR-7, a change below shows the Newest button; RR-9, a jump
-  starts from a message alone; KS-35, a change is not selectable.
-  *Slips* in the body: RC-1, the two reads exchanged for one setting;
-  RC-4, the walk on stops at the first row that nothing draws, and
-  `last` is the row behind the run; RC-5, `open` is looked through for
-  the keys of a closed stretch without its last change; RC-7, the
-  filter's test the wrong way round; RC-10, `others` counted from
-  `most` + 1; RC-12, one index not moved on after a pair, and what is
-  left of the longer content dropped at the end; RR-9, the loop stops at
-  the first row that is a message.
+  not\*, `changes` counts the rows and not the changes\*, a later change
+  names the change just before it and not the first\*, or the first row
+  of the stretch, where nothing may be drawn\*; RC-5, only the key of
+  the first change holds a run open\*; RC-6, the last row with a key is
+  meant\*, a change alone can be opened\*, `head` is the row that was
+  pressed\*; RC-7, closing takes out only the key that was pressed\*, or
+  every key\*, and opening adds the key of the first change\*; RC-8, a
+  `Below` is a row that nothing draws; RC-9, the deeds stand by the last
+  time each was done\*, `times` counts persons\*; RC-10, "and 1 other"
+  is said\*, `most` + 1 are named beside others\*, a change of nobody
+  counts as a person\*; RC-11, entries stand before the single value\*,
+  two equal single values are allowed\*; RC-12, lists compare as sets\*,
+  a value that changed is two lines\*; RC-13, what was taken away stands
+  before all that was added\*; RR-1, a change is new; RR-7, a change
+  below shows the Newest button; RR-9, a jump starts from a message
+  alone; KS-35, a change is not selectable. *Slips* in the body: RC-1,
+  the two reads exchanged for one setting; RC-4, the walk on stops at
+  the first row that nothing draws, and `last` is the row behind the
+  run, and `head` is not set anew when the next run begins; RC-5, `open`
+  is looked through for the keys of a closed stretch without its last
+  change; RC-7, the filter's test the wrong way round; RC-10, `others`
+  counted from `most` + 1; RC-12, one index not moved on after a pair,
+  and what is left of the longer content dropped at the end; RR-9, the
+  loop stops at the first row that is a message.
 
 - **Second check**: none yet. The property tests are to be written by
   neither Verus role (D77); `TODO.md` has the item "The tests of changes
@@ -66399,8 +66408,46 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   specifier's own. What a change is below the view (RR-7) follows D521,
   "a line about a membership or a topic after the newest message does
   not count as one". The readings are listed in the section. The
-  component is not on the high-stakes list. The verus-auditor (D89) has
-  not read it.
+  component is not on the high-stakes list.
+
+  The verus-auditor (D89; Fable 5.2 at `high`) read the first freeze on
+  2026-12-26 and found nothing wrong, five points weak and two readings
+  in doubt. The answers are those of the session that builds the
+  feature:
+
+  1. *Weak*: a state event that is routed to the generic fallback is a
+     `StateStub`, so a `RowKind::Fallback`, and new to a reader. No
+     change to `renderer`: the shell gives no state event to
+     `fallback_row` any more. One of a type that a module's active
+     renderer draws is `Module`, and every other is a change, also where
+     the module is not active or could not read it. Section 177 and RR-1
+     say so.
+  2. *Doubt*: a module's state row ignores `event_visibility`. It obeys
+     `hidden`: the shell passes `Nothing`. Section 177 says so (reading
+     13).
+  3. *Weak*: `Within` names no first change, so the core could not say
+     where a selection goes when an older change becomes the first of a
+     closed run. The spec was changed: `Within` and `Below` carry
+     `head`, the place of the run's first change (`spec_place`,
+     `spec_begins_at` in `spec_draws`, `spec_turned`, the values, and
+     two clauses more in `lemma_rc8_a_closed_run_is_one_row`). The shell
+     moves the selection there before it asks `selection_after`.
+  4. *Weak*: `difference` is not told that the content before was not
+     sent. Kept: only the shell knows whether `prev_content` was there,
+     and then it does not ask. Documented.
+  5. *Weak*: `change_kind` answers `Change` for `Apart`, also for a
+     message. Kept: a message's kind comes from elsewhere. Documented.
+  6. *Weak, low*: the event panel's `Shown`, and which key opens what,
+     are not in the core. Kept in the shell: a constant, and what a key
+     means.
+  7. *Doubt, low*: a jump's origin may be a change. Kept (reading 20 of
+     section 119): Back may forget it early, which does no harm.
+
+  The second freeze was checked once more in Python, outside the tree:
+  over every list of up to seven rows with four sets of open keys, the
+  place that the walk names is the one that `spec_begins_at` says, and
+  the row there is `Closed` for a `Within` and `Opened` for a `Below`.
+  The auditor has not read the second freeze.
 
 - **Upgrade breakage**: none yet.
 
@@ -66414,6 +66461,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_leads`; `Seq::filter_distributes_over_add` and
   `lemma_filter_prepend` of vstd are there for it. `spec_together` is
   symmetric, and its reach is what `spec_head` and `spec_last` find: one
-  lemma that says so carries RC-3 to RC-8. In `reading.rs` the two
-  bodies need `selectable(kind)` and no change; `origin` keeps
-  `selectable`.
+  lemma that says so carries RC-3 to RC-8. `head` is known when a run
+  begins, so `places` can write it into each later change at once; only
+  whether the run is open, its last and its number need its end. In
+  `reading.rs` the two bodies need `selectable(kind)` and no change;
+  `origin` keeps `selectable`.

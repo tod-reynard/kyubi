@@ -35358,10 +35358,13 @@ What the shell is to do:
   what a module or the fallback draws. A change of the room is none of
   these and is never new ([D1030](architecture.md#decision-records)), so
   no line stands over one, it adds to no number, and a view never lands
-  on one. The mark is where the receipt stood when the room opened or
-  started over. While no loaded row is the mark's, whether it was never
-  found or has gone, every loaded row counts as after it. Without a
-  receipt and without a row nothing is new.
+  on one. A state event is what a module draws or a change: the shell
+  gives none to the fallback
+  ([component 177](#177-changes-of-the-room)). The mark is where the
+  receipt stood when the room opened or started over. While no loaded
+  row is the mark's, whether it was never found or has gone, every
+  loaded row counts as after it. Without a receipt and without a row
+  nothing is new.
 - RR-2. Looking. A room that opens and is to land looks for the row of
   its receipt. Once that is loaded the search is over, and the view goes
   to the first new row, or stays where none is new. A receipt named at a
@@ -40008,20 +40011,22 @@ has, which rows fold and what they draw, what a press on a folded line
 does, what that line says and which values differ are choices over plain
 data, so under D15 the core makes them: `kyubi-core::changes`, specified
 on 2026-12-26 by the verus-specifier (ledger entry "Changes of the room,
-not verified"). Not audited and not proved yet. With it the key pool's
-`RowKind` has a case `Change` ([KS-35](#3-key-pool-policy)), and a
-change counts for nothing in [component 119](#119-reading-a-room)
-(RR-1).
+not verified"), audited that day by the verus-auditor
+([D89](architecture.md#decision-records)), and frozen a second time
+after it: `Within` and `Below` name the first change of their run. Not
+proved yet. With it the key pool's `RowKind` has a case `Change`
+([KS-35](#3-key-pool-policy)), and a change counts for nothing in
+[component 119](#119-reading-a-room) (RR-1).
 
-*Sketch (as frozen):*
+*Sketch (as frozen the second time):*
 
 ```rust
 pub enum Look { Shown, Collapsed, Hidden }
 pub struct LookRead { pub membership: Option<bool>, pub look: Option<Option<Look>> }
 pub enum Stands { Nothing, Change(Look), Drawn }
 pub struct RunRow { pub key: u64, pub stands: Stands }
-pub enum Place { Absent, Apart, Closed { last: usize, changes: usize }, Within,
-    Opened { last: usize, changes: usize }, Below }
+pub enum Place { Absent, Apart, Closed { last: usize, changes: usize },
+    Within { head: usize }, Opened { last: usize, changes: usize }, Below { head: usize } }
 pub struct Toggled { pub open: Vec<u64>, pub head: u64, pub opened: bool }
 pub struct Deed { pub deed: u64, pub who: Option<u64> }
 pub struct Told { pub deed: u64, pub named: Vec<u64>, pub others: usize, pub times: usize }
@@ -40044,33 +40049,55 @@ to read. What the shell is to do:
   it, with the broader scopes' entries merged in (`merge = "deep-merge"`
   in `kyubi-settings`, read 2026-12-26). So a room's map without an
   entry for a type is one that no scope has an entry for.
-- **A row that a module's renderer draws is `Drawn`** (D55), also where
-  its event is a state event. `Nothing` is a row that nobody draws: an
-  edit, the read marker, what the fallback hides.
+- **A state event of a type that a module's active renderer draws is a
+  row of the module** (D55): `Drawn`, and to the selection and the
+  reader a `RowKind::Module`, so new like a message. It obeys
+  `timeline.event_visibility` too: where `look` answers `Hidden` for its
+  type, the shell passes `Nothing`, and its kind is `Undrawn`. `Shown`
+  and `Collapsed` make no difference to it. A state type that
+  matrix-sdk-ui has a case of its own for is never given to a module.
+- **Every other state event is a change**, also where the module of its
+  type is not active or could not read the event. The shell gives none
+  to `fallback_row`
+  ([component 31](#31-renderer-choice-and-fallback-row)), whose
+  `StateStub` would make it a `RowKind::Fallback` and so new to a
+  reader.
+- **`Nothing` is a row that nobody draws**: an edit, the read marker,
+  what the fallback hides, a module's row that is hidden.
 - **The event panel** passes `Change(Look::Shown)` for the change it was
   opened for, whatever `look` says, so that a hidden one is drawn too
-  (D1030). The core has no part in that.
+  (D1030). That is a constant, and the core has no part in it, nor in
+  which key opens a run and which a difference.
 - **It asks `change_kind` only for a row where a change stands.** For a
-  message `places` answers `Apart` as well, and its kind is its own.
+  message `places` answers `Apart` as well, for which `change_kind` says
+  `Change`. A message's kind comes from elsewhere, as before.
 - **The rows of one timeline have distinct keys**, as matrix-sdk-ui's
   unique IDs give them. When a timeline is built again and its rows get
   new keys, the keys in `open` are carried over like the reader's
   (RR-10).
-- **A change that joins a closed run before its first one**, as a page
-  of older rows may bring, becomes the row that draws the run's line. A
-  selection on the one that drew it until then stands on a row that is
-  no longer drawn, and TL-9 would take it to the row below the run. The
-  shell is to move it to the run's new first change before it asks
-  `selection_after`.
+- **It moves a selection that is folded away.** Before it asks
+  `selection_after`, it looks at the `Place` of the row the selection is
+  on. Where that is `Within { head }`, the selection goes to the key of
+  the row at `head`, which draws the run's line. So it does when a run
+  closes, and when a page of older rows brings a change that joins a
+  closed run before its first one. TL-9 would take it to the row below
+  the run.
+- **Readers of a row that is not drawn**, one that is `Within` or
+  hidden, stand at the drawn row before it, as `readers_end`
+  ([component 78](#78-row-readers)) does for every row that nobody
+  draws. For a closed run that is its line.
 - **It lays a content out as leaves**, sorted, and gives paths and
   values numbers that are equal exactly where the things are, with one
   table for both contents. `difference` answers none where the leaves
   are not in order, which is a fault of the shell and never the
-  sender's.
+  sender's. An empty object, an empty list and null are single values
+  too, each a leaf of its own, so that a value that became one of them
+  is a line.
 - **Where the homeserver did not send the content before a change, it
   does not ask `difference`** with an empty one: every value would be
   called added. It lists what is there now and says that it does not
-  know what was before (D1031).
+  know what was before (D1031). `difference` cannot tell the two apart
+  and is not told: the shell knows whether `prev_content` was there.
 - **The words**, that the first six of more than six lines are shown,
   and what applies where a level is missing, are the shell's.
 
@@ -40101,10 +40128,12 @@ listed as the second statement says the rule again in other terms.
   long as they can be. In one of two or more, exactly the first change
   is `Closed` or `Opened`, with the place of the last and the number of
   collapsed changes from the one to the other, and every later one is
-  `Within` or `Below`. Second statements: `spec_together` and
-  `spec_runs_to` in the clauses of `places`, by quantifiers over the
-  rows and a filter of the stretch, where the first clause walks back
-  and on; and the values.
+  `Within` or `Below`, with the place of the first. Second statements:
+  `spec_together`, `spec_runs_to` and `spec_begins_at` in the clauses of
+  `places`, by quantifiers over the rows and a filter of the stretch,
+  where the first clause walks back and on; the values; and
+  `lemma_rc8_a_closed_run_is_one_row`, which says that the row named
+  draws the run's line.
 - RC-5. Open. A run is open exactly if `open` holds the key of any of
   its changes. So it stays open when a change is added to it or its
   first one goes. Second statements: `spec_held_open` in the clauses of
@@ -40127,7 +40156,8 @@ listed as the second statement says the rule again in other terms.
   `Within` is a row that nothing draws, and any other a `Change`, on
   which the selection may rest. Second statements: the literal clauses
   of `change_kind`, one of which speaks of the selection, and
-  `lemma_rc8_a_closed_run_is_one_row`.
+  `lemma_rc8_a_closed_run_is_one_row`, by which the selection may also
+  rest on the row that a folded one names.
 - RC-9. The deeds. Each deed of a run is told once, before every one
   that was first done later, with the number of changes that did it.
   Second statements: the clauses of `told` over the changes
@@ -40200,6 +40230,13 @@ contract.
     entries are added: a single value and an entry are never one line.
 12. **Of equal entries the last are listed.** They are equal, so no
     reader can tell.
+13. **`hidden` hides a module's state row too.** D1030 lets the module's
+    renderer come first and says of the setting only what it does to a
+    change. A module's row does not fold, so of the three looks only
+    `hidden` says something of it.
+14. **A jump may be made from a change** (reading 20 of
+    [component 119](#119-reading-a-room)). Where that change is hidden
+    or folded away later, Back may forget it early, which does no harm.
 
 **Not proved.**
 
@@ -40449,7 +40486,7 @@ island lands.
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
-| Changes of the room | `kyubi-ui` | Not built: `kyubi-core::changes` is specified (2026-12-26) and neither audited nor proved. The test is an open item of [TODO.md](../TODO.md) ("The tests of changes of the room"), by neither Verus role ([D77](architecture.md#decision-records)), written from D1030, D1031 and the prose of RC-1 to RC-14 without reading the module's specification functions: `look` over every input; every list of up to six rows with every `open` of up to two keys against a reference that cuts the list at what is drawn; random presses, one after the other; random runs of deeds against a reference with ordered sets; and random contents against one with bags, applied as a patch. The tests of "Reading a room" and "Timeline list" have to learn the kind `Change` in the same change |
+| Changes of the room | `kyubi-ui` | Not built: `kyubi-core::changes` is specified and audited (2026-12-26), and not proved. The test is an open item of [TODO.md](../TODO.md) ("The tests of changes of the room"), by neither Verus role ([D77](architecture.md#decision-records)), written from D1030, D1031 and the prose of RC-1 to RC-14 without reading the module's specification functions: `look` over every input; every list of up to six rows with every `open` of up to two keys against a reference that cuts the list at what is drawn; random presses, one after the other; random runs of deeds against a reference with ordered sets; and random contents against one with bags, applied as a patch. The tests of "Reading a room" and "Timeline list" have to learn the kind `Change` in the same change |
 | What a feature switch turns off | `kyubi-ui`, `kyubi-feature-api` | Not built: `kyubi-core::switch` is verified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the feature switches"), by neither Verus role ([D77](architecture.md#decision-records)), from D650 and the gate's table in features-and-mscs.md, every list built through a `match` with no wildcard: a module with and without a switch under every read; every pair of an account's and a room's resolution, none included, made by `resolve` from facts that fail each check in turn, the two arguments never the same; and every reason under every setting, carried through `fallback_row` for a message, an edit and a state event |
 | The privacy audit | `kyubi-ui` | Not built: `kyubi-core::privacy_audit` is specified, audited and proved (2026-12-23). An open item of [TODO.md](../TODO.md) ("The property test of the privacy audit"), by neither Verus role ([D77](architecture.md#decision-records)), written from D590 to D593 and the prose of PD-1 to PD-14 without reading the module's specification functions: `audit` over random facts of up to five accounts, with values that repeat within the profile and across, there by none, one or several accounts, rooms that name accounts twice or name none, the key pool on for none, one or several, devices around 90 days before answers of different times, unknown facts and entries left out, against a naive listing row by row of D590's table, sorted; 20,000 rooms in bounded time; `is_looser` for every setting with a safety order at its default, and against the resolver's own lock check (SR-3); `name_kind` over names that `generate` gives, which are never `Software`, and over the names matrix clients and browsers register, with the user's strings in any case; `undo` over all 4,374 inputs, by building real layers, a session toggle and settings of max scope `application` among them, applying the answer and resolving again with `kyubi_core::settings`; `mark` and `covers` over pairs of findings that differ in one thing, against D593's sentences; and `open_high` against a count over short, long and equal lists |
 | Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
