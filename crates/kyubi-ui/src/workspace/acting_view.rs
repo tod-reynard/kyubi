@@ -19,7 +19,7 @@ use kyubi_matrix::account::moderation::Answer;
 use super::acting::{Acting, Stage, Target, actions, answer_text, counted, role_words};
 use super::navigator_view::{id_text, id_wrap};
 use super::questions::Answer as Button;
-use super::{Workspace, id_draw};
+use super::{Workspace, id_draw, reason_field};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::MONO;
 use crate::scroll::scroll_bar;
@@ -58,6 +58,14 @@ const fn about(act: Act) -> Option<&'static str> {
         Act::Remove => Some("They can come back if the room lets them in."),
         Act::Ban => Some("They cannot come back until the ban is lifted."),
         Act::Invite | Act::Unban | Act::SetLevel(_) => None,
+    }
+}
+
+/// What stands above the field for a reason.
+const fn reason_label(act: Act) -> &'static str {
+    match act {
+        Act::Remove | Act::Ban => reason_field::REMOVAL_LABEL,
+        Act::Invite | Act::Unban | Act::SetLevel(_) => reason_field::LABEL,
     }
 }
 
@@ -245,7 +253,7 @@ impl Workspace {
                             Stage::Finished => question.retries(),
                         })
                     .then(|| {
-                        self.add_field(super::reason_field::LABEL, "ActingField", &question.reason)
+                        self.add_field(reason_label(question.act), "ActingField", &question.reason)
                     }),
                 )
                 .child(self.render_acting_buttons(p, &base, question))
