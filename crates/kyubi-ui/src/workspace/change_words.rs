@@ -423,8 +423,7 @@ fn lower(text: &str) -> String {
     let mut chars = text.chars();
     chars
         .next()
-        .map(|first| first.to_lowercase().chain(chars).collect())
-        .unwrap_or_default()
+        .map_or_default(|first| first.to_lowercase().chain(chars).collect())
 }
 
 /// What a change is in a run's line: said of one person, of several, and
@@ -675,10 +674,10 @@ fn exact(said: &mut Said, text: &str, server: bool) {
     let mut shown = String::new();
     for (at, c) in text.chars().enumerate() {
         if at == VALUE {
-            shown.push_str(&format!(
-                "\u{2026} ({} characters; the source has them all)",
-                text.chars().count()
-            ));
+            let all = text.chars().count();
+            shown.push_str("\u{2026} (");
+            shown.push_str(&all.to_string());
+            shown.push_str(" characters; the source has them all)");
             break;
         }
         match c {
@@ -689,7 +688,7 @@ fn exact(said: &mut Said, text: &str, server: bool) {
             | '\u{2066}'..='\u{2069}'
             | '\u{2028}'
             | '\u{2029}' => {
-                shown.push_str(&format!("\\u{{{:04x}}}", u32::from(c)));
+                shown.extend(c.escape_unicode());
             }
             c if c.is_control() => shown.push(' '),
             c => shown.push(c),
@@ -954,7 +953,7 @@ mod tests {
         let lines = differs(&change, &difference);
         let text = |said: &Option<Said>| {
             said.as_ref()
-                .map(|said| (said.drawn().text.to_string(), said.label.clone()))
+                .map(|said| (said.drawn().text.clone(), said.label.clone()))
         };
         let both = |text: &str| Some((text.to_owned(), text.to_owned()));
         let [role, other] = &*lines else {

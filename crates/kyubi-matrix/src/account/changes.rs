@@ -557,7 +557,7 @@ fn differ(
         levels.into_iter().map(scalar).collect()
     };
     let number = |text: Option<Arc<str>>| text.and_then(|text| text.parse().ok());
-    lines(before.map(flat), flat(after))
+    lines(before.map(flat).as_deref(), &flat(after))
         .into_iter()
         .filter_map(|line| {
             Some(LevelSwap {
@@ -608,8 +608,8 @@ impl Difference {
         Some(Self {
             said: contents.before.is_some(),
             lines: lines(
-                contents.before.as_ref().map(flattened),
-                flattened(&contents.after),
+                contents.before.as_ref().map(flattened).as_deref(),
+                &flattened(&contents.after),
             ),
         })
     }
@@ -672,7 +672,7 @@ fn canonical(value: &Value) -> String {
 
 /// What differs between two flattened contents, as the core says (RC-11 to
 /// RC-13): every value of `after` where `before` is not known.
-fn lines(before: Option<Vec<Flat>>, after: Vec<Flat>) -> Vec<Line> {
+fn lines(before: Option<&[Flat]>, after: &[Flat]) -> Vec<Line> {
     let line = |before: Option<&Flat>, after: Option<&Flat>| {
         let path = after.or(before).map(|flat| flat.path.clone());
         let value = |flat: &Flat| Arc::from(flat.value.as_str());
@@ -687,10 +687,10 @@ fn lines(before: Option<Vec<Flat>>, after: Vec<Flat>) -> Vec<Line> {
     };
     // The numbers the core compares: a path's by its place in the order of
     // paths, a value's by when it is first met.
-    let paths: BTreeSet<&[Arc<str>]> = before.iter().chain(&after).map(|f| &*f.path).collect();
+    let paths: BTreeSet<&[Arc<str>]> = before.iter().chain(after).map(|f| &*f.path).collect();
     let paths: HashMap<&[Arc<str>], u64> = paths.into_iter().zip(0..).collect();
     let mut values: HashMap<&str, u64> = HashMap::new();
-    for flat in before.iter().chain(&after) {
+    for flat in before.iter().chain(after) {
         let next = u64::try_from(values.len()).unwrap_or(u64::MAX);
         values.entry(&flat.value).or_insert(next);
     }
@@ -710,8 +710,8 @@ fn lines(before: Option<Vec<Flat>>, after: Vec<Flat>) -> Vec<Line> {
         leaves.sort_by_key(|(leaf, _)| (leaf.path, leaf.item, leaf.value));
         leaves.into_iter().unzip()
     };
-    let (old, old_at) = sorted(&before);
-    let (new, new_at) = sorted(&after);
+    let (old, old_at) = sorted(before);
+    let (new, new_at) = sorted(after);
     // In order as sorted, so the core always answers.
     difference(&old, &new)
         .unwrap_or_default()
@@ -886,8 +886,9 @@ mod tests {
         // The order of keys, and of a list, is no difference.
         let one = json!([{"a": 1, "b": 2}, 3]);
         let other: Value = serde_json::from_str(r#"[3, {"b": 2, "a": 1}]"#).expect("JSON");
-        assert!(differs(&json!({"l": one}), &json!({"l": other})).is_empty());
-        assert!(differs(&json!({}), &json!({})).is_empty());
+        let none = Vec::<String>::new();
+        assert_eq!(differs(&json!({"l": one}), &json!({"l": other})), none);
+        assert_eq!(differs(&json!({}), &json!({})), none);
         // Nobody said what was there: everything there is now.
         assert_eq!(
             differs(&Value::Null, &json!({"b": 1, "a": "x"})),

@@ -53,6 +53,11 @@ const SMALL: f32 = 12.;
 
 pub mod actions {
     //! The actions on a run of changes.
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impl gpui's Action derive generates; the arguments are plain integers"
+    )]
+
     use gpui::Action;
     use schemars::JsonSchema;
     use serde::Deserialize;
@@ -73,13 +78,16 @@ pub mod actions {
     }
 }
 
+/// A difference, and the event's JSON it was read from.
+type Read = (Arc<str>, Rc<Difference>);
+
 /// What the workspace keeps of the changes of rooms.
 #[derive(Default)]
 pub(super) struct ChangesUi {
     /// The rows whose runs are open, for each room of an account.
     open: HashMap<(usize, RoomKey), Vec<u64>>,
     /// The differences read, by the event's JSON they were read from.
-    read: RefCell<HashMap<RowKey, (Arc<str>, Rc<Difference>)>>,
+    read: RefCell<HashMap<RowKey, Read>>,
 }
 
 /// How many differences read are kept.
