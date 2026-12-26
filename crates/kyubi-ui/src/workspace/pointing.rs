@@ -14,7 +14,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement, Pixels, Point, Styled as _, canvas, deferred, div, px,
+    MouseMoveEvent, ParentElement, Pixels, Point, Styled as _, Window, canvas, deferred, div,
+    prelude::FluentBuilder as _, px,
 };
 use kyubi_settings::theme::Token;
 
@@ -166,14 +167,16 @@ impl Workspace {
 
     /// The frame around what is under the pointer, with its name, over the
     /// window while the user points.
-    pub(super) fn render_pointing(&self) -> Option<AnyElement> {
+    pub(super) fn render_pointing(&self, window: &Window) -> Option<AnyElement> {
         let (bounds, token) = self.theme_editor.pointing?.0?;
         let t = verdict::legible(&self.tokens);
-        // The name stands in the frame's corner, inside the window.
+        // The name stands in the frame's corner that is nearer the middle of
+        // the window, since it can be wider than what it names.
+        let right = bounds.center().x > window.viewport_size().width / 2.;
         let name = div()
             .absolute()
             .top_0()
-            .left_0()
+            .map(|d| if right { d.right_0() } else { d.left_0() })
             .px(scaled(6.))
             .py(spaced(2.))
             .whitespace_nowrap()
@@ -183,6 +186,7 @@ impl Workspace {
             .bg(t.surface)
             .text_color(t.text)
             .text_size(scaled(12.))
+            .child(crate::paint::overlay_mark())
             .child(verdict::name(token));
         let frame = div()
             .absolute()

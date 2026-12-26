@@ -5926,7 +5926,7 @@ impl Render for Workspace {
             .children(self.viewer.clone())
             // Over the viewer, whose elements it labels too.
             .children(self.render_hints(cx))
-            .children(self.render_pointing())
+            .children(self.render_pointing(window))
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
