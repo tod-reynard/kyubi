@@ -54,7 +54,7 @@ pub struct Bots;
 feature_flag! {
     pub static BOTS_FLAG: bots {
         title: "Commands and buttons of bots",
-        description: "List the commands that a room's bots offer when you type a slash, complete what they take, and send them; and show the buttons that bots put under their messages (MSC4391 and MSC4604, proposals that may still change). When off, only Kyubi's own commands are listed and run, the homeserver is not asked for others, and messages with buttons show their text alone.",
+        description: "List the commands that a room's bots offer when you type a slash, complete what they take, and send them; show the buttons that bots put under their messages; and mark who is a bot (MSC4391 and MSC4604, proposals that may still change). When off, only Kyubi's own commands are listed and run, the homeserver is not asked for others, messages with buttons show their text alone, and nobody is marked.",
         default: false,
         merge: Replace,
         restricted: false,
@@ -64,7 +64,7 @@ feature_flag! {
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Commands and buttons of bots",
-    description: "Use the commands that the bots of a room offer, from the composer's slash menu, and the buttons under their messages.",
+    description: "Use the commands that the bots of a room offer, from the composer's slash menu, and the buttons under their messages, and see who is a bot.",
     mscs: &[4391, 4604],
     docs: "commands-of-bots",
 };
