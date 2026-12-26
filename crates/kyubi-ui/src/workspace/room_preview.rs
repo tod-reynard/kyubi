@@ -936,8 +936,9 @@ impl Workspace {
             .child(id_draw::name_or_id(
                 model.drawn_name(),
                 model.drawn_id().is_some(),
-            ))
-            .child("and not updated by itself. Nobody in the room sees that you read it.");
+            ));
+        let quiet =
+            muted().child("Not updated by itself. Nobody in the room sees that you read it.");
         let says = if membership == Some(Membership::Joined) {
             Says::Joined
         } else {
@@ -973,6 +974,7 @@ impl Workspace {
                 .child(title)
                 .children(topic)
                 .child(reader)
+                .child(quiet)
                 .child(self.preview_buttons(p, &base, (account, room), focus, preview))
                 .children(line)
                 .into_any_element(),
