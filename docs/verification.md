@@ -151,6 +151,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [146. When an account is connected](#146-when-an-account-is-connected)
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
+  - [157. The message index](#157-the-message-index)
   - [167. What an address says](#167-what-an-address-says)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -244,7 +245,7 @@ attempt, successful or not, is recorded in
 | 98 | Adding an account | `kyubi-core::add_account` | AA-1 to AA-11 | A stop drops an add at once only while no login has been sent; an add that stopped or failed signs the new device out exactly when the server accepted the login, removes the registry entry exactly when it was written and deletes the stores exactly when they were made, and undoes nothing once an identity or a backup may be published; what is left of it is no device, possibly a device, a device or the account itself, by the stage and the server's answer; two user IDs are one user exactly when they are equal up to the case of ASCII letters; a login page goes to the system browser at once only under `direct` and after a warning only under `proxy`, never under a Tor policy or `network.require_tor`, and only where a click on a link to it could; which account is a user already is a place, none, or not known; a proxy's name and a clear hop to it are warned of, by a host the core classifies; a login through the browser is single sign-on wherever the server offers it, and OAuth only where that is the only one offered and the user agreed to it, who is asked first ([D310, D311](architecture.md#decision-records)); proved 2026-12-22 |
 | 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a room or an account under a timed mute is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
 | 102 | Wrong-account guards | `kyubi-core::wrong_account` | WA-1 to WA-8 | Where `composer.read_only` is on, or cannot be read, an account's messages, reactions, polls, pins, invitations, space edits and new rooms are refused, its read receipts go out private and its typing notices are withheld, while joining, leaving, reporting and verifying stay allowed; where it is off nothing is held back. A paste asks first exactly when the clipboard still holds text copied as another account, that account has not been allowed this copy, and `composer.paste_check` asks: always under `other-account` or when it cannot be read, between two profiles under `other-profile`, never under `never` ([D350, D351](architecture.md#decision-records)); specified and proved 2026-12-22 |
-| 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
+| 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-21 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); what an index is asked for is held by every message the query finds, so none is passed over, and senders' names are read only for a query that asks for one ([D890](architecture.md#decision-records)); words about where and when to look are taken out of the query and leave in exactly the accounts, rooms and days they name; and the lists of several accounts become one that has each message once, the newest first ([D892](architecture.md#decision-records)); specified and proved 2026-12-22, later parts 2026-12-25 and 2026-12-26 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
@@ -281,6 +282,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified 2026-12-25 (ledger) |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
@@ -30165,7 +30167,13 @@ with its meaning kept: its trigger stood nowhere in what it said, so
 Verus could not prove it even from itself. The planned mutants are all
 rejected; the independent mutation pass
 ([D84](architecture.md#decision-records)) and the property test are open
-([TODO.md](../TODO.md)).
+([TODO.md](../TODO.md)). MS-12 to MS-14 came with the index of
+[component 157](#157-the-message-index) on 2026-12-25, in the submodule
+`message_search::lookups` (ledger entry "The message index, not
+verified"). MS-15 to MS-21 came with the search over all accounts
+([D892](architecture.md#decision-records)) on 2026-12-26, in
+`message_search::narrowing` and `message_search::joined` (ledger entry
+"Search in all accounts, verified").
 
 *Sketch (as frozen):*
 
@@ -30186,10 +30194,46 @@ pub fn standing_edit(edits: &[EditSeen]) -> (standing: Option<usize>)
             standing is None ==> spec_standing(edits@) is None, /* and below */;
 pub fn loads_on(brought: bool, reached_start: bool, failed: bool, left: u32) -> (asks: bool)
     ensures asks == spec_loads_on(brought, reached_start, failed, left), /* and below */;
+// message_search::lookups, 2026-12-25
+pub fn lookups(query: &[u32], most: usize) -> (places: Vec<usize>)
+    ensures /* the clauses of MS-12 and MS-13 */;
+pub fn reads_senders(query: &[u32]) -> (reads: bool)
+    ensures reads == spec_reads_senders(query@), /* and below */;
+// message_search::narrowing, 2026-12-26
+pub struct Day { pub year: u16, pub month: u8, pub day: u8 }
+pub struct Period { pub first: Day, pub next: Day }
+pub struct Narrowing {
+    pub rest: Vec<u32>,
+    pub narrows: bool,
+    pub first: Option<Day>,
+    pub end: Option<Day>,
+    pub unread: bool,
+}
+pub enum Place { Account, Room }
+pub struct Stretch { pub from: Option<u64>, pub until: Option<u64> }
+pub fn narrowing(query: &[u32]) -> (narrowing: Narrowing)
+    ensures narrowing.rest@ == spec_rest(query@), /* and the clauses of MS-15 and MS-17 */;
+pub fn place_wanted(query: &[u32], place: Place, marks: &[Vec<u32>]) -> (wanted: bool)
+    ensures wanted == spec_place_wanted(query@, place, spec_marks(marks@)), /* and below */;
+pub fn message_wanted(rest: &[u32], narrows: bool, text: &[u32], marks: &[Vec<u32>],
+                      time: u64, stretch: Stretch) -> (wanted: bool)
+    ensures wanted <==> spec_within(time, stretch)
+        && (spec_found(rest@, text@, spec_marks(marks@)) || narrows && spec_no_word(rest@));
+// message_search::joined, 2026-12-26
+pub struct Tally { pub found: usize, pub listed: usize }
+pub struct Total { pub most: usize, pub exact: bool }
+pub struct Joined { pub hits: Vec<Hit>, pub different: usize }
+pub fn joined(lists: &[Vec<Hit>], most: usize) -> (joined: Joined)
+    ensures /* the clauses of MS-19 */;
+pub fn found_by(lists: &[Vec<Hit>], message: u64) -> (places: Vec<usize>)
+    ensures /* the clauses of MS-20 */;
+pub fn found_together(tallies: &[Tally], different: usize) -> (total: Total)
+    ensures /* the clauses of MS-21 */;
 ```
 
-**What the shell supplies** (`kyubi-matrix`'s `account/search.rs`, being
-written at the same time as this specification):
+**What the shell supplies** (`kyubi-matrix`'s `account/search.rs`, and
+since D890 `account/message_index/`, which keeps what it reads of the
+messages):
 
 - `query`: the search field's text; `text`: what D361 says is searched
   of one message; `marks`: what its filters read, each with the filter's
@@ -30205,13 +30249,11 @@ written at the same time as this specification):
   decision. `hits` is the shell's list, empty at first and changed by
   `hit_put` alone; `Hit::message` is a number the shell gives a message;
 - `edits`: the edits of one message sorted by event ID, each valid when
-  matrix-sdk's `check_validity_of_replacement_events` (matrix-sdk-common
-  0.20.1) accepts it against its original and its `m.new_content` parses
-  as a message. `RoomEventCache::find_event_with_relations` gives them
-  in the timeline's order, those without a known place in it first
-  (matrix-sdk 0.20.1, `event_cache/persistence.rs`), so the shell sorts
-  them; it gives the edits of edits too, whose validity against the
-  message is asked like any other's;
+  [`edit_may_change`](#157-the-message-index) accepts it against the
+  message. That is what matrix-sdk's
+  `check_validity_of_replacement_events` (matrix-sdk-common 0.20.1)
+  asks, and a test compares the two. An edit of an edit names no
+  message, so it changes nothing;
 - `brought`: whether a page asked for since the user's request held a
   searchable message the search did not hold before; `reached_start`:
   whether the room's start was reached (matrix-sdk 0.20.1 says so with
@@ -30219,6 +30261,33 @@ written at the same time as this specification):
   the last page could not be loaded; `left`: how many pages the request
   may still ask for. A new request starts with nothing brought and
   nothing failed.
+- since D892: `narrowing` and `place_wanted` get the whole query, and
+  every other function `rest` in its place, `text_spans`, `lookups` and
+  `reads_senders` too. A message is a result only where its account, its
+  room and the message itself are wanted; an account or a room that is
+  not wanted is not looked through, nor counted. `lookups` that names
+  nothing rules nothing out, also for a query of filters alone. The
+  marks of a place are `account:` with each word of the names the window
+  calls the account by, the whole name without its spaces, and the user
+  ID with and without its `@`; and `in:` the same of the room's name and
+  its main address with and without its `#`. They are folded as the
+  query is;
+- `stretch`: the moments at which the days `first` and `end` begin in
+  the computer's time zone, in the unit of `time`, which is when the
+  message was sent and not when it was edited; where a clock change
+  skips midnight, the first moment after it. A day before 1970 begins at
+  0. A first day that no clock reaches, as after the year 9999, begins
+  at the greatest number, so that nothing is found and not
+  everything;
+- `lists`: what each account answered, the newest first, at most as many
+  as `most`, and in the order of the rail, so that a message `joined`
+  answers stands in the list of every account that found it. A message
+  has one number in two lists exactly when room, event, sender, time and
+  the text shown are the same (D892), so never two times; the numbers an
+  account gives its results by itself will not do. `tallies` holds a
+  count for each list and `different` is `joined`'s;
+- as whom a result opens is component 111's answer (`opens_as`, PV-29)
+  over `found_by`'s.
 
 A *word* is a longest run of the query's code points that holds neither
 a space (`U+0020`) nor a tab (`U+0009`).
@@ -30296,9 +30365,72 @@ a space (`U+0020`) nor a tab (`U+0009`).
   statement: the five literal clauses, one for each of the four that
   ends the loading alone and one that nothing else does, which between
   them decide every input.
-- MS-11. Totality. None of the six functions has a precondition, none
-  panics, and each answer depends on its arguments alone. The signatures
-  say so; the lemmas and clauses above leave nothing of an answer open.
+- MS-12. Lookups. Each place that `lookups` answers begins three code
+  points of one word that is no filter. The places rise, there are at
+  most `most`, and when there are fewer, none is left out. Every message
+  the query finds holds the three code points of each place as one
+  unbroken run in its text, so a message that lacks one of them need not
+  be looked at. Second statement: the literal clause on what a found
+  message holds, which speaks of `message_found`'s own rule and not of
+  words; that none of the three stands between words; and, for a query
+  of one word, how many places there are.
+- MS-13. Nothing to look up. A query whose words are all filters or
+  shorter than three code points gives no place, and the index can then
+  rule out no message. Second statement: the literal clause for a query
+  in which no three code points in a row are free of spaces and tabs,
+  and that for a query of one word.
+- MS-14. Senders. `reads_senders` says yes exactly when a word of the
+  query begins with `from:`. When it says no, two messages of one text
+  whose marks differ only in those that begin with `from:` are found
+  alike. Second statement: the literal clause on the query's code
+  points, `from:` at the start or after a space or a tab.
+- MS-15. Where and when to look. A word that begins with `account:`,
+  `in:`, `before:` or `after:` narrows the search. `rest` is the query
+  with every code point of such a word written over with a space, so
+  every other word stands where it stood. `narrows` says that one of
+  them asks for something: `account:` or `in:` with something after it,
+  `before:` or `after:` with a date. Second statement: the literal
+  clause that a query without a colon is answered unchanged and narrows
+  nothing, and `lemma_ms17_words_in_values`.
+- MS-16. Accounts and rooms. `place_wanted` leaves an account in exactly
+  when every `account:` word of the query that goes on after its colon
+  begins one of its marks, and a room when every such `in:` word does.
+  Second statement: the literal clauses for a query without a colon, for
+  `account:` or `in:` alone, and for one of a single word that goes on.
+- MS-17. Days. A date is `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, the month
+  and the day also with one digit, that the Gregorian calendar has.
+  `before:` leaves the days before the first day it names, `after:`
+  those after the last. `first` is the latest of the days right after
+  the `after:` dates and `end` the earliest first day of the `before:`
+  dates, each none without such a date. `unread` says that a `before:`
+  or an `after:` has no date; it leaves every day. Second statement: a
+  day is wanted by every word of the query exactly when it is not before
+  `first` and is before `end`; both are days of the calendar;
+  `lemma_ms17_dates_in_values` and `lemma_ms17_words_in_values`.
+- MS-18. Results. A message is a result exactly when it was sent in the
+  stretch, and what is left of the query finds it (MS-1) or nothing is
+  left of a query that narrows. The clause is the whole statement.
+- MS-19. One list. The whole list has every message of the lists once
+  and nothing else, each with the time it has where it stands first in
+  the lists, taken in their order; the newest first, and of messages of
+  one time the one that stands first in the lists. `joined` answers its
+  first `most` hits and its length. Second statement: the hits differ in
+  their messages and none is older than the next; a message that is left
+  out is no newer than any that is not, and none is left out while there
+  is room; one list that is in order is answered as it is, up to `most`;
+  and `lemma_ms19_two_lists_in_values`.
+- MS-20. Whose. `found_by` answers, rising, exactly the places of the
+  lists that have the message.
+- MS-21. How many. `most` is the number of different messages listed and
+  every one found and not listed; `exact` says that each account listed
+  all it found, or that no two accounts found any. A sum over
+  `usize::MAX` is `usize::MAX`. Second statement: the literal clauses
+  for each account having listed all, for one account, and for two that
+  found some where one listed less than it found, which is not exact.
+- MS-11. Totality. None of the fourteen functions has a precondition,
+  none panics, and each answer depends on its arguments alone. The
+  signatures say so; the lemmas and clauses above leave nothing of an
+  answer open.
 
 *Determinacy.* The literal clauses of MS-1, MS-3 and MS-4 say what a
 query of one word and of none finds, and MS-1's lemma takes any longer
@@ -30365,6 +30497,29 @@ model's.
   search held already) does not end the loading. One new searchable
   message does, also when the query does not find it. A page that fails
   ends the request; the user may ask again.
+- `before:` and `after:` leave out all of the date they name, so
+  `after:2025` begins with 2026 (D892).
+- Several `in:` words must each begin a name of the same room, so
+  `in:rust in:verus` finds the room "Rust & Verus" and no two rooms. The
+  same holds for `account:`.
+- A date nobody can read leaves every day in, and a query of nothing but
+  such a word finds nothing, as one without a word does.
+- `joined` compares numbers alone. Were one number to come with two
+  times, the first list's would count; the shell gives such messages two
+  numbers, and both are listed.
+- `account:` and `in:` with nothing after them narrow nothing, as a date
+  half typed does, so on the way to `in:garden` the results stay as they
+  were.
+- A month or a day of one digit counts at once: on the way to
+  `before:2025-12` stands `before:2025-1`, which is January.
+- `after:2025 before:2025` leaves no day. The year alone is
+  `after:2024 before:2026`.
+- `account:x`, `in:x`, `before:x` and `after:x` cannot be looked for as
+  text, as `from:x` cannot. A full-width colon or digit is not read.
+- `in:` holds in a search of one room too: naming another finds nothing.
+  A room without a name and an address is not found by `in:`.
+- The time is the one the sender's server states, so a message with a
+  forged one is found under the forged day.
 
 **Cost.** `message_found` looks for each word in the text or the marks:
 at most the query's length times the length of both. `text_spans` the
@@ -30380,8 +30535,11 @@ before `message_found`, with the edits sorted by event ID, and searches
 that edit's text alone, and leaves out a deleted message; that the same
 limit is passed each time and the number found is counted; that
 `brought` and `failed` are told truly and `left` falls with every page
-asked of the homeserver; and that the query is in no log line and no
-request.
+asked of the homeserver; that the query is in no log line and no
+request; what the list above asks of the shell for D892; and that the
+newest `most` of several lists, each cut to its own newest `most`, are
+the newest of all that was found (each message left out of a list has
+`most` newer ones there).
 
 Three of the shell's obligations the proof takes for granted, and the
 property test below checks them:
@@ -40307,6 +40465,140 @@ timer) fail both contracts.
 
 **Effort.** The ledger entry gives it.
 
+### 157. The message index
+
+**Purpose.** The index of an account's messages
+([D890, D891](architecture.md#decision-records)) is a second copy of
+what matrix-sdk's event cache holds, made so that a search looks words
+up instead of reading every message. A second copy can go wrong in ways
+the user cannot see: a message is not found because its key came late, a
+deleted one is still found, an edit that a homeserver forged replaces
+the text, or a crash leaves a room half read for ever. What an event
+changes, which edits count and which rooms are read again are choices
+over plain data, so under D15 the core makes them:
+`kyubi-core::message_index`. What the index is asked for a query is
+[component 103](#103-message-search)'s, MS-12 to MS-14.
+
+**Status.** Specified and frozen on 2026-12-25, not proved yet (ledger
+entry "The message index, not verified"), by the session that wrote D890
+and the shell. Its mutants have not run (D84). The shell calls it since
+the same day: `kyubi-matrix`'s `account/message_index.rs` and its
+modules.
+
+*Sketch:*
+
+```rust
+pub enum Held { Nothing, Unreadable, Read, Gone }
+pub enum Seen { Unreadable, Read, Gone }
+pub enum Kind { Message, Sticker, Poll }
+pub struct Sent { pub sender: u64, pub kind: Kind, pub encrypted: bool }
+pub enum Step { Begins, Applied(u64) }                // for the lemmas of MI-5
+
+pub fn event_step(held: Held, seen: Seen) -> Option<Held>;
+pub fn edit_may_change(message: Sent, edit: Sent, readable: bool) -> bool;
+pub fn write_begins(out: u64) -> u64;
+pub fn writes_applied(out: u64, applied: u64) -> u64;
+pub fn room_marked(out: u64) -> bool;
+pub fn reads_again(whole: bool, marked: bool) -> bool;
+pub fn starts_over(here: u64, kept: Option<u64>) -> bool;
+```
+
+**When the shell asks.**
+
+1. The event cache's store is wrapped. Before a write to a room the
+   shell calls `write_begins`, and where `room_marked` says so and the
+   mark is not on disk yet, it marks the room there before the event
+   cache writes anything. A mark that cannot be written stops no write:
+   the next write tries again, and a note, an empty file beside the
+   index, stands for it.
+2. After the write, the events it brought are told to the task that
+   attends the index. For each it asks `event_step` with what the table
+   holds and carries the answer out in one transaction with the rest.
+   What is left of a deleted event is `Gone`, also when it could never
+   be read, and so is the event that a deletion names, read by the rules
+   of the room's version.
+3. Once the transaction is on disk it calls `writes_applied` with the
+   writes it covered, and removes the mark where `room_marked` says so.
+4. At the account's start it asks `reads_again` for each room, and reads
+   the stored events of those for which it says yes. A write that nobody
+   attended to, before the task runs or after it ended in any way, sets
+   the room back to not whole. After a start that found the note of
+   point 1, no room counts as whole. The note is also left when the
+   index could not be opened, so that nothing of that run is missed for
+   good.
+5. `edit_may_change` is asked for each stored edit of a message before
+   `standing_edit` (MS-9) chooses among them. `readable` is whether the
+   edit's `m.new_content` parses as a message. The shell gives two user
+   IDs one number exactly when they are the same.
+6. `starts_over` when the index is opened. `here` names the layout of
+   the tables and the version of Unicode that the folding uses. A file
+   that is no database, or has no version, has `None`. One that cannot
+   be opened just now, on a full disk for example, is left as it is, and
+   the account runs without an index. Damage that shows later is noted,
+   and the next start makes the index anew.
+
+**Properties.**
+
+- MI-1. One event. What is known of an event only grows: nothing, that
+  it is there and cannot be read, what it says, that it was deleted. A
+  deleted event stays deleted, and a read one is never taken for
+  unreadable. The answer is `None` exactly when nothing has to be
+  written. Second statement: the literal clauses, one for each pair.
+- MI-2. Any order. Two lists of sights that hold the same kinds of sight
+  end alike, in whatever order and however often each comes
+  (`lemma_mi2_any_order`). So a room may be read while new events
+  arrive, and read twice. Second statement: `lemma_after_all`, which
+  says the outcome in words, and `lemma_mi2_in_values`.
+- MI-3. Edits. An edit may change a message exactly when one person sent
+  both, both are of one kind, its new content can be read, and it was
+  sent encrypted if the message was. Second statement: a literal clause
+  for each reason to refuse, and one that there is no other.
+- MI-4. The count. A write that begins adds one and writes applied take
+  off as many; at the greatest number the count is lost and stays there,
+  so the room stays marked. Second statement: the literal clauses.
+- MI-5. The mark. Over every run of steps in which no write is applied
+  that did not begin, a room is marked as long as one began that is not
+  applied, and no longer once all are, unless 2^64 - 1 steps were
+  counted. Second statement: the two clauses of `room_marked` over
+  `spec_unapplied`, a count without a limit, and `lemma_mi5_in_values`.
+- MI-6. Reading again. A room is left alone at a start exactly when it
+  was read whole and is not marked.
+- MI-7. Versions. An index is made anew exactly when its version cannot
+  be read or is not this program's, a newer one included.
+- MI-8. Totality. No function has a precondition, and none panics.
+
+**Readings chosen**, where D890 is silent:
+
+- A message deleted before it was ever read is held as deleted, so that
+  a copy of it that arrives later is not indexed.
+- An edit in clear of an encrypted message does not count. Matrix asks
+  clients to leave it out
+  ([spec v1.19](https://spec.matrix.org/v1.19/client-server-api/#editing-encrypted-events)),
+  and matrix-sdk does.
+- An edit that arrives before its message is kept until the message
+  comes. An edit whose own text is replaced or deleted takes the text
+  with it, and the message is indexed as the edits left have it. An edit
+  that cannot be decrypted yet leaves the text before it found.
+- A sticker's edit is a sticker of its own, as in matrix-sdk-ui's
+  timeline.
+- Of two different events under one ID the first that could be read
+  stays. Only a homeserver can send such a pair, and it can as well send
+  a new event.
+
+**Not proved.** That the shell hears of every write; that a mark is on
+disk before the event cache writes and removed after the index did; that
+what it writes is what the event says; that no text of a deleted message
+or of its edits stays in a table, in the words or in a free page; and
+that a query's candidates are the messages that hold the runs asked for,
+which is SQLite's FTS5. The tests in `account/message_index_tests.rs`
+and `tests/search.rs` check each of these but the first, which rests on
+matrix-sdk-base 0.20.1's `EventCacheStore` having two methods that write
+events, `save_event` and `handle_linked_chunk_updates`: the wrapper
+implements every method of the trait by hand, and one that a later
+version adds without a default does not compile until it is looked at.
+What a kyubi from before the index stores, when it runs on the data of a
+later one, the index does not learn.
+
 ### 167. What an address says
 
 **Purpose.** The privacy dashboard says of the address that a homeserver
@@ -40705,6 +40997,7 @@ island lands.
 | Text files | `kyubi-ui` | Built 2026-12-23 in `tests/core/text_file.rs`, by neither Verus role ([D77](architecture.md#decision-records)), by the session that built D570, in the same change as the functions' first callers, from D570, D571 and the prose of TF-1 to TF-21 without reading the specification functions: `text_claim` over every entry of the lists, written out apart, bare, in capitals, behind one and several full stops and with a space or a letter more, crossed with declared types in either case with parameters and spaces, against the standard library's `rsplit_once`, `split`, `trim_matches` and `eq_ignore_ascii_case`; `text_fetch` over every flag, `refused` among them, and sizes absent, 0, at and one byte beside both limits and the largest, and `text_kept` over the same lengths, so that a refused body gives no second request; `text_code` over every beginning of up to four of the bytes `EF BB BF FE FF 00 61`; `reads_as_text` against `contains`; `char_shown` over every `char`, at the beginning of a line and after a letter, a digit, U+FE0F, a joiner and a character of Persian, Chinese and emoji, against Unicode's own tables of `Default_Ignorable_Code_Point`, `Bidi_Control` and `Variation_Selector`, from a library that has them, with Persian, family emoji, keycaps and a hidden run written out; `char_name` over every `char` against `format!("[U+{:04X}]")`; `text_rows` over every text of up to six characters of a letter, a space, a tab, both line ends, a wide and a named character, a joiner and a selector, in windows of 0 to 10 cells and of the largest, and random longer ones, against a reference that wraps one line at a time; `text_card` against the lines of a reference cut to 200 characters, with 9 to 11 lines and lines of 199 to 201; `markdown_view` and `line_highlighted` at and beside each bound and at the largest numbers; `Limits::document()` as numbers, with a text of 4 MiB for each worst case (one line without a space, line ends alone, a space before each long word) that must end within a fixed time. All 15 tests fail on the frozen spec's stub bodies (`0bf1eddc`) and pass on the proved ones. The texts of six characters go through windows of 1, 3 and 5 cells, the shorter ones through all of them; the tables are those of the `regex` crate, by way of syntect |
 | Row readers | `kyubi-ui` | `tests/core/row_readers.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D185: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers and for 120 |
 | Message search | `kyubi-matrix` | Built 2026-12-22 (`tests/message_search_rules.rs`, and `account/search_tests.rs` for the shell's obligations), by the implementer of the search, neither Verus role ([D77](architecture.md#decision-records)), from D360 and D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
+| Message index | `kyubi-matrix` | Built 2026-12-25 (`account/message_index_tests.rs`) by the implementer, neither Verus role ([D77](architecture.md#decision-records)) but the author of the specification too, so only partly independent: 400 cases of up to 23 sights of six events in two rooms (messages, polls, edits and edits of edits, encrypted or in clear, seen decrypted, unreadable or deleted, in any order and repeated), taken in by pieces of random size, against a plain list of all the sights; queries over a small alphabet that has characters whose folding is longer than they are, cuts of a text, `from:` and `has:`. Beside it: `edit_may_change` against matrix-sdk's own check for every pair of senders, kinds, encryption and readable content; the marks, seen through a second connection, around writes that end, fail or are given up; writes that nobody takes in; a mark that cannot be written; an index of another version, of none, a damaged one and one out of reach for a run; what counts as a deletion; and that the database file, once its log is written back, keeps no three letters in a row of a deleted message or of its edits |
 | Person panel | `kyubi-matrix` | Not built: `kyubi-core::person` is specified and proved (2026-12-22; PV-18 to PV-29 specified 2026-12-23, not proved). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The person panel's property test"), for neither Verus role ([D77](architecture.md#decision-records)), written from D440, D441 and matrix-sdk-crypto's source without reading the specification functions: `person_asks` over every cause and the three facts, the list built through a `match` with no wildcard, against D441's sentences; `mutual_rooms` over random lists against the standard library's `filter`; `text_cut` over random texts with line breaks, wide characters and both limits from 0, against `split`, and `field_cut` over texts about D440's limits, the numbers written out; and `device_reads` against the library itself: with an `OlmMachine` or a mock homeserver, each value of `send_to`, own identity missing, unverified and verified, the person's identity missing, unverified, verified and changed, and devices signed, unsigned, blocked, ignored, marked as verified and dehydrated, another person's and the account's own user's, comparing the answer from the shell's own conversion with the devices the room key was sent to, or with the error, and `OnRequest` with whether the library answers an `m.room_key_request` of a device it sent nothing to. For PV-18 to PV-29, from D442's sentences: `looked_through` over every profile of up to three accounts and all their facts, and random longer ones, against a sort by D442's order of preference; `look_asks` over every cause and the six facts; `shared_rooms` over random profiles, some of whose accounts are gone or are the person, and random lists with repeats, against a map from rooms to sets of accounts, a room kept where some account knows the person to be in it; `opens_as` over random lists and choices, in the list and not; `next_account` by going round random lists; and, with two mock homeservers, that opening the panel asks the second account's homeserver once, that a restored one asks nobody, that an account that joins or comes online later is not asked until the next action, that a shared space is listed with the spaces, and that an account of another profile is never asked |
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | The command language | `kyubi-ui` | Built 2026-12-23 by neither Verus role ([D77](architecture.md#decision-records)), in `src/command_rules_tests.rs`, from D460 to D462, the prose of CL-1 to CL-22, the comments of the public types and the signatures, by an author who had not read the specification functions, contracts or bodies of `read` and its siblings. `read` against a second reader that goes over the draft's characters, each of which knows its mention: D460's examples and the readings chosen, every line of up to three of 21 words for nine commands, and 12,000 random drafts of flags, values, quotations, mentions, dashes and white space of every kind, for tables of every kind with needed arguments, messages and reasons, each kind of mistake seen; `place_at` at every caret of 3,000 such drafts against the second reader on the draft cut there, and against `read` (CL-14); 31 command lines against what util-linux's `getopt`, which calls glibc's `getopt_long`, answered on 2026-12-23, written down in the test; `unquote` over every stretch of short texts and any text quoted and read back; a `--dry-run` that is never lost (CL-8); `near` over all pairs of names of up to four of three letters and every slip of three names; `matches_pattern` against regular expressions, and long patterns of `*`; `names_everybody` over all patterns of up to six of five characters; `target` against ruma's parsers; `behind_space` with every character up to U+FFFF before the slash and behind the name; and arbitrary bytes, offsets and mention lists for the absence of a panic and for `Malformed`. All 17 fail on the frozen spec's stubs and pass on the proved bodies, and 20 deliberate slips in its models, tried one at a time, each made it fail. It looks past two answers of `place_at` that the prose does not give: a flag offered though flags before it have its name and its letter, which the shell's `well_formed` refuses in a table, and the `-rb` of `-ra -rb` called a flag being typed, where `-ra -r=b` completes nothing. Left out: a live `getopt_long`, which needs unsafe code, and the time the functions take, but that long patterns end. Apart from it, a unit test beside the shell's tables (`workspace/slash.rs`) holds every long name in them to letters, digits and `-` of ASCII, which CL-8 rests on |

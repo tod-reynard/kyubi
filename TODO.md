@@ -464,15 +464,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] What the message search and the room info view leave out
       ([D360 to D362](docs/architecture.md#decision-records), built
       2026-12-22). Proposed, each on its own:
-  - a search of every account of the profile at once, whose requests and
-    results keep the accounts apart (D11);
   - messages only the key pool can decrypt (D46), which a search counts
     as not decrypted, and stable polls (`m.poll.start`), which it does
     not read;
-  - `before:`, `after:` and `in:` filters;
-  - an index of kyubi's own if a search of a large account is slow. The
-    time was not measured on one: measure first, on an account with at
-    least 100,000 stored messages;
   - the paging keys in the list of messages found, and in the source
     panel;
   - a session on real accounts, which the automation endpoint refuses to
@@ -5674,6 +5668,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `main.rs`, which waits for writes that have begun, never runs
       there. An on-quit hook has 200 ms. Done when the accounts end
       there as elsewhere, seen on macOS.
+
+- [ ] Search over all past messages
+      ([plan](docs/plans/message-search-index.md),
+      [design mockup](docs/design/mockups/workspace.html),
+      [D890](docs/architecture.md#decision-records)). *Problem:* a
+      search finds only what this computer happened to load, one account
+      at a time, and reads every stored event again for it.
+      *Intended outcome:* the plan's five steps: an encrypted index per
+      account, a search across the profile's accounts, old messages
+      fetched in the background to a depth the user chooses, limits on
+      age and disk space, and finding by meaning on this computer.
+      *Done when* the steps are built and tested, and the fourth, a
+      measurement on the owner's accounts, has said whether the fifth is
+      needed.
 
 - [ ] Privacy-first in-app AI agent ([plan](docs/plans/ai-agent.md),
       [design mockup](docs/design/mockups/workspace.html),
