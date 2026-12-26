@@ -452,6 +452,7 @@ impl Workspace {
                         .children(self.render_report(p, &room_name))
                         .children(self.render_invite(p, &room_name))
                         .children(self.render_poll_dialog(p))
+                        .children(self.render_button_form(p, cx))
                         .children(self.render_message_text(p))
                         .children(self.render_who_reacted(panel))
                         .children(self.render_emoji_card(panel))
@@ -1504,6 +1505,10 @@ impl Workspace {
         };
         let mut below = vec![body];
         below.extend(self.render_row_thread(p, r));
+        let buttons = self
+            .messages_at(panel)
+            .and_then(|at| self.render_buttons(at, r));
+        below.extend(buttons);
         below.extend(self.render_reactions("timeline", p, r));
         let row = self.row_frame(frame, below);
         let at = (p, account);
@@ -2346,7 +2351,7 @@ impl Workspace {
 }
 
 /// The action that selects message `row` of the focused panel, a `view`.
-fn selects(view: &str, row: u64) -> Box<dyn Action> {
+pub(super) fn selects(view: &str, row: u64) -> Box<dyn Action> {
     if view == super::threads::THREAD_VIEW {
         Box::new(super::threads::actions::SelectRow { row })
     } else {

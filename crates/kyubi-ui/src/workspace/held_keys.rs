@@ -28,13 +28,14 @@ use super::{
     account_connection_actions as connection, account_deed_actions as deed,
     account_removal_actions as removal, acting_actions as moderate,
     attachment_review_actions as review, broadcast_actions as broadcast,
-    context_menu_actions as menu, device_rename_actions as rename, emoji_picker_actions as emoji,
-    file_facts_actions as facts, forward_actions as forward, invite_actions as invite,
-    link_actions as link, manage_actions as manage, media_actions as media,
-    media_viewer_actions as viewer, members_actions as members,
-    membership_actions::leave_question as leave, message_edit_actions as edits,
-    poll_dialog_actions as poll, quiet_actions as quiet, report_dialog_actions as report,
-    room_commands_actions as rooms, unsent_actions as unsent, verification_actions as verification,
+    button_form_actions as form, buttons_actions as buttons, context_menu_actions as menu,
+    device_rename_actions as rename, emoji_picker_actions as emoji, file_facts_actions as facts,
+    forward_actions as forward, invite_actions as invite, link_actions as link,
+    manage_actions as manage, media_actions as media, media_viewer_actions as viewer,
+    members_actions as members, membership_actions::leave_question as leave,
+    message_edit_actions as edits, poll_dialog_actions as poll, quiet_actions as quiet,
+    report_dialog_actions as report, room_commands_actions as rooms, unsent_actions as unsent,
+    verification_actions as verification,
 };
 use crate::accounts::{self, composer, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
@@ -165,6 +166,8 @@ fn once_a_press(action: &dyn Action) -> bool {
         || [
             accounts::React::name_for_type(),
             accounts::ToggleNthReaction::name_for_type(),
+            buttons::PressButton::name_for_type(),
+            form::Send::name_for_type(),
             accounts::PickReaction::name_for_type(),
             accounts::Reply::name_for_type(),
             accounts::Quote::name_for_type(),

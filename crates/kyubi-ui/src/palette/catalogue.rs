@@ -559,6 +559,7 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ToggleNthReaction",
         toggle_reactions,
     ),
+    each(MESSAGE, REACTABLE, "timeline::PressButton", press_buttons),
     on_message("timeline::Quote", "Quote the selected message"),
     one(
         MESSAGE,
@@ -2165,6 +2166,15 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
             };
             filled(accounts::ToggleNthReaction { nth }, title)
         })
+        .collect()
+}
+
+/// The buttons under the selected message.
+fn press_buttons(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::buttons_actions::PressButton;
+    let buttons = (1..).zip(&offer.buttons);
+    buttons
+        .map(|(nth, name)| naming(PressButton { nth }, "Press the button", name))
         .collect()
 }
 

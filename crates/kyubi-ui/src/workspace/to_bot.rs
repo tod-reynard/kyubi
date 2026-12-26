@@ -8,14 +8,17 @@
 //! core's `send_check` and refuses it in a room that is read-only, and
 //! `composer.confirm_send` asks before it. It goes to the thread its panel
 //! shows. It answers no message, so a draft that does is refused. The draft
-//! goes once the command is queued, and stays whatever else happens.
+//! goes once the command is queued, and stays whatever else happens. The
+//! command of a button that was pressed (`buttons.rs`) goes the same way and
+//! leaves the draft alone.
 
 use std::sync::Arc;
 
 use gpui::{Context, Window};
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::{Command, SendError};
-use kyubi_matrix::account::bots::BotCommandSend;
+use kyubi_matrix::account::bots::{BotCommandSend, ButtonPress};
+use kyubi_matrix::account::buttons::Pressed;
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
 use super::Workspace;
@@ -40,6 +43,8 @@ pub(super) struct ToBot {
     /// The panel's messages.
     at: MessagesAt,
     order: Box<Order>,
+    /// The button that was pressed, if it is no draft's (`buttons.rs`).
+    pressed: Option<Pressed>,
     /// Whether the user confirmed writing in its thread, whose root another
     /// account's keys decrypted.
     root_confirmed: bool,
@@ -73,12 +78,36 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        self.order_sent(at, order, None, window, cx);
+    }
+
+    /// Sends `order`, that of the button `pressed`. No draft goes with it.
+    pub(super) fn send_pressed(
+        &mut self,
+        at: MessagesAt,
+        order: Order,
+        pressed: Pressed,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.order_sent(at, order, Some(pressed), window, cx);
+    }
+
+    fn order_sent(
+        &mut self,
+        at: MessagesAt,
+        order: Order,
+        pressed: Option<Pressed>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.refuse_read_only(at.panel, cx) {
             return;
         }
         let send = ToBot {
             at,
             order: Box::new(order),
+            pressed,
             root_confirmed: at
                 .thread
                 .is_some_and(|thread| self.threads.root_confirmed(at.account, at.room, thread)),
@@ -102,6 +131,14 @@ impl Workspace {
         let acct = model.acct;
         let order = &send.order;
         let (done, answer) = kyubi_matrix::account::actor::send_reply();
+        let (button, over) = match &send.pressed {
+            None => (None, None),
+            Some(pressed) => {
+                let (over, is_over) = tokio::sync::oneshot::channel();
+                let pressed = pressed.clone();
+                (Some(ButtonPress { pressed, over }), Some(is_over))
+            }
+        };
         let command = Command::SendToBot(BotCommandSend {
             send_as: SendAs {
                 acct,
@@ -120,6 +157,7 @@ impl Workspace {
             body: order.draft.text.clone(),
             hidden: order.command.hidden,
             confirmed: send.root_confirmed,
+            button,
             done,
         });
         if model.handle.command(command).is_err() {
@@ -128,7 +166,10 @@ impl Workspace {
         // Sending from a preview keeps it (D99).
         self.keep_preview(at.panel.raw(), cx);
         self.status = None;
-        self.drafts.begin_send(at.account, at.place(), None);
+        match send.pressed.as_ref().zip(over) {
+            Some((pressed, over)) => self.follow_press(at, pressed, over, cx),
+            None => self.drafts.begin_send(at.account, at.place(), None),
+        }
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(SendError::Gone));
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -149,13 +190,17 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let at = send.at;
-        let _none = self.drafts.end_send(at.account, at.place());
+        if send.pressed.is_none() {
+            let _none = self.drafts.end_send(at.account, at.place());
+        }
         // Another layout may have been opened since, whose panel of the same
         // number shows something else.
         let here = self.messages_at(at.panel) == Some(at);
         let waits = match outcome {
             Ok(()) => {
-                self.command_sent(at.account, at.place(), &send.order.draft, cx);
+                if send.pressed.is_none() {
+                    self.command_sent(at.account, at.place(), &send.order.draft, cx);
+                }
                 if send.order.command.hidden {
                     self.notice = Some(sent_hidden(send.bot()).into());
                 }
@@ -174,6 +219,10 @@ impl Workspace {
                 self.load_bots(at.account, at.room);
                 let why = format!("Refused: {e}. Your draft is kept");
                 self.status = Some(StatusLine::refused(why));
+                None
+            }
+            Err(e @ SendError::ButtonOff(_)) => {
+                self.status = Some(StatusLine::refused(format!("Refused: {e}")));
                 None
             }
             Err(e) => {

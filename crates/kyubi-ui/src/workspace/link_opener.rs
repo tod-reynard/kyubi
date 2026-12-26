@@ -55,14 +55,16 @@
 use gpui::{
     AnyElement, App, Context, IntoElement as _, ParentElement as _, Role, Styled as _, Window, div,
 };
-use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
+use kyubi_core::egress::{LinkAction, PanelPolicy, link_action_for};
 use kyubi_core::ids::MatrixUri;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
+use kyubi_matrix::account::buttons::shown_whole;
+use kyubi_matrix::account::links::{LinkCommand, link_facts, permalink_reply};
 
 use super::questions::Answer;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
+use crate::assets::MONO;
 use crate::clipboard::{self, ClipboardError};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::LinkAskSnap;
@@ -149,12 +151,18 @@ pub(super) enum LinkAsk {
         /// The link.
         href: String,
     },
+    /// Copy the text that a bot's button copies (D921).
+    Text {
+        /// The text.
+        text: String,
+    },
 }
 
 impl LinkAsk {
-    /// The link the question shows.
+    /// The link the question shows, or the text.
     pub(super) fn href(&self) -> &str {
         match self {
+            Self::Text { text } => text,
             Self::Open { href, .. }
             | Self::Copy { href }
             | Self::Join { href }
@@ -169,6 +177,7 @@ impl LinkAsk {
             Self::Copy { .. } => "copy",
             Self::Join { .. } => "join",
             Self::Chat { .. } => "chat",
+            Self::Text { .. } => "text",
         }
     }
 
@@ -204,6 +213,9 @@ impl LinkAsk {
             Self::Chat { .. } => "This account has no direct chat with the user this link \
                                   names. Start one? It creates a room and invites them."
                 .to_owned(),
+            Self::Text { .. } => "Copy this text? A bot wrote it: read it before you paste it, \
+                                  above all in a terminal."
+                .to_owned(),
         }
     }
 
@@ -214,6 +226,7 @@ impl LinkAsk {
             Self::Copy { .. } => ("Copy link", false),
             Self::Join { .. } => ("Join", true),
             Self::Chat { .. } => ("Start the chat", true),
+            Self::Text { .. } => ("Copy the text", false),
         };
         let mut answers = vec![Answer::strong("yes", yes.to_owned(), actions::Confirm)];
         if copies {
@@ -221,21 +234,6 @@ impl LinkAsk {
         }
         answers.push(Answer::cancel(actions::Cancel));
         answers
-    }
-}
-
-/// What the core's link decision reads of a link (`LinkFacts`). EX-5: the
-/// scheme is what stands before the first `:`, and a UNC path starts with
-/// two backslashes. Whether the link is a Matrix link is the answer of the
-/// core's parser (HS-3), never the shell's.
-pub(super) fn facts(href: &str) -> LinkFacts {
-    LinkFacts {
-        scheme: href
-            .split_once(':')
-            .map_or("", |(scheme, _)| scheme)
-            .to_owned(),
-        matrix: MatrixUri::parse_link(href).is_some(),
-        unc_path: href.starts_with("\\\\"),
     }
 }
 
@@ -254,7 +252,7 @@ pub(super) fn open_in_browser(
     policy: PanelPolicy,
     cx: &App,
 ) -> Result<(), &'static str> {
-    match link_action_for(&facts(href), policy) {
+    match link_action_for(&link_facts(href), policy) {
         LinkAction::Confirm { .. } => {
             cx.open_url(href);
             Ok(())
@@ -353,6 +351,7 @@ impl Workspace {
                 });
             }
             LinkAsk::Copy { href } => self.copy_link(&href, cx),
+            LinkAsk::Text { text } => self.copy_as("Text", &text, cx),
             LinkAsk::Join { href } | LinkAsk::Chat { href } => {
                 self.send_link(panel, account, href, true, window, cx);
             }
@@ -367,7 +366,10 @@ impl Workspace {
             return;
         };
         self.chat_declined(panel, window, cx);
-        self.copy_link(ask.href(), cx);
+        match &ask {
+            LinkAsk::Text { text } => self.copy_as("Text", text, cx),
+            ask => self.copy_link(ask.href(), cx),
+        }
         self.data_revision += 1;
         cx.notify();
     }
@@ -466,9 +468,14 @@ impl Workspace {
     /// Puts `href` on the clipboard, as `timeline::CopySource` puts a
     /// row's source, and says whether it got there.
     fn copy_link(&mut self, href: &str, cx: &mut Context<'_, Self>) {
+        self.copy_as("Link", href, cx);
+    }
+
+    /// The same of a `what`.
+    fn copy_as(&mut self, what: &str, text: &str, cx: &mut Context<'_, Self>) {
         let from = self.focused_origin();
-        let copied = clipboard::copy(href, from.as_ref(), cx);
-        self.status = Some(StatusLine::copied("Link", copied));
+        let copied = clipboard::copy(text, from.as_ref(), cx);
+        self.status = Some(StatusLine::copied(what, copied));
     }
 
     /// Whether panel `panel` waits for an answer to a link's question.
@@ -503,12 +510,23 @@ impl Workspace {
         Some(
             self.question(Role::AlertDialog, &id, text.clone())
                 .child(crate::emoji::text(text))
-                .child(
-                    div()
+                .child(match ask {
+                    // Each line of it, whose characters are all seen.
+                    LinkAsk::Text { text } => div()
+                        .flex()
+                        .flex_col()
+                        .font_family(MONO)
+                        .text_size(scaled(12.))
+                        .text_color(t.text)
+                        .children(shown_whole(text).lines().map(|line| {
+                            let line = if line.is_empty() { " " } else { line };
+                            div().child(line.to_owned())
+                        })),
+                    ask => div()
                         .text_size(scaled(12.))
                         .text_color(t.link)
                         .child(ask.href().to_owned()),
-                )
+                })
                 .child(self.answers(p, &id, ask.answers(), &[]))
                 .into_any_element(),
         )

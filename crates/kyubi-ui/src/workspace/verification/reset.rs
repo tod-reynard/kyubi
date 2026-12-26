@@ -470,7 +470,10 @@ impl Workspace {
     /// What the core lets account `account` do with its server's approval
     /// page.
     fn approval_action(&self, page: &str, account: usize, cx: &App) -> LinkAction {
-        link_action_for(&link_opener::facts(page), self.panel_policy(account, cx))
+        link_action_for(
+            &kyubi_matrix::account::links::link_facts(page),
+            self.panel_policy(account, cx),
+        )
     }
 
     /// `verification::CopyApproval`: copies the approval page's address.

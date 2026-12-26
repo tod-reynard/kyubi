@@ -2962,6 +2962,10 @@ impl Workspace {
             div().child(crate::emoji::text(text)).into_any_element()
         };
         let mut below = vec![body];
+        below.extend(
+            self.messages_at(panel)
+                .and_then(|at| self.render_buttons(at, r)),
+        );
         below.extend(self.render_reactions(THREAD_VIEW, p, r));
         let row = self.row_frame(frame, below);
         let at = (p, account);

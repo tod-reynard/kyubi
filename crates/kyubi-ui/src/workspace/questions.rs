@@ -48,6 +48,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::account_page::actions as account;
     use super::acting::actions as acting;
     use super::attachment_review::actions as review;
+    use super::button_form::actions as form;
     use super::connection_form::actions as connection;
     use super::deed_dialog::actions as deed;
     use super::devices_sheet::actions as devices;
@@ -85,6 +86,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(report::Cancel),
         Box::new(invite::Send),
         Box::new(invite::Cancel),
+        Box::new(form::Send),
+        Box::new(form::Cancel),
         Box::new(poll::Next),
         Box::new(poll::AddAnswer),
         Box::new(poll::RemoveAnswer),

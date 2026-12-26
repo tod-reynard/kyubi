@@ -22,6 +22,7 @@ pub mod attachments;
 pub mod avatars;
 pub mod bots;
 pub mod broadcast;
+pub mod buttons;
 pub mod crypto;
 mod databases;
 pub mod deed;

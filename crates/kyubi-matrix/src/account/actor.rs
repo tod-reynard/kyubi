@@ -27,12 +27,13 @@ use std::time::Duration;
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::attachment::Unstrippable;
+use kyubi_core::bot_button::Why;
 use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::levels::RoomLevel;
 use kyubi_core::notify::SharedEvent;
-use kyubi_core::send::SendPermit;
+use kyubi_core::send::{PrivacyRead, SendPermit};
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
@@ -65,11 +66,12 @@ use tracing::Instrument as _;
 
 use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
-use super::bots::{BotCommandSend, Bots, Invocation, Listing, RoomCommands};
+use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
     file_wait,
 };
+use super::buttons::{Allowed, Buttons, Does, UnderWay, off_text};
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
     IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryKey, RecoveryOutcome,
@@ -1332,6 +1334,9 @@ pub enum SendError {
     /// it does not offer the command as it was when it was read.
     #[error("the bot has left or changed this command")]
     BotChanged,
+    /// A press on this button does nothing now, for the core's reason (D921).
+    #[error("{}", off_text(*.0))]
+    ButtonOff(Why),
     /// What was to be sent again or given up holds nothing back any more.
     #[error("it no longer waits to be sent")]
     NothingFailed,
@@ -2397,6 +2402,7 @@ pub async fn start_prepared(
             texts,
             packs,
             bots,
+            pressed: UnderWay::default(),
             downloads,
             file_looks,
             items: Items::default(),
@@ -2547,6 +2553,8 @@ struct Actor {
     /// The image packs of its rooms.
     packs: Packs,
     bots: Bots,
+    /// The buttons whose press is on its way.
+    pressed: UnderWay,
     /// The files the user saves or views.
     downloads: Downloads,
     /// What the files the UI draws give away.
@@ -2885,9 +2893,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.bots.load(room, online);
             }
-            Command::SendToBot(send) => {
+            Command::SendToBot(mut send) => {
                 let _busy = actor.busy.raise();
-                let result = actor.bot_command(&send).await;
+                let result = match send.button.take() {
+                    None => actor.bot_command(&send).await,
+                    Some(button) => actor.press_button(&send, button).await,
+                };
                 let _answered = send.done.send(sent_logged(result));
             }
             Command::SendSticker(send) => {
@@ -3706,6 +3717,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotDeletable => "not_deletable",
             SendError::NotNamed => "not_named",
             SendError::BotChanged => "bot_changed",
+            SendError::ButtonOff(_) => "button_off",
             SendError::NothingFailed => "nothing_failed",
             SendError::SentMeanwhile => "sent_meanwhile",
             SendError::MarkdownChanged => "markdown_changed",
@@ -5350,6 +5362,33 @@ impl Actor {
     /// Checks and sends a bot's command (D920), in a thread as
     /// [`Self::sticker_in_thread`] sends a sticker.
     async fn bot_command(&mut self, send: &BotCommandSend) -> Result<(), SendError> {
+        let (permit, main) = self.may_send_to_bot(send).await?;
+        if !self.bots.offers(send).await {
+            return Err(SendError::BotChanged);
+        }
+        let invocation = Invocation::of(&self.client, &self.keys, send, send.hidden)
+            .await
+            .ok_or(SendError::NotNamed)?;
+        let Some(thread) = send.thread else {
+            return self.invoke(permit, invocation).await;
+        };
+        self.permitted_room(&permit)?;
+        let message = ThreadMessage::Command(invocation);
+        self.threads
+            .queue_reply(permit, thread, message, send.confirmed, main)
+            .await
+            .map(|_handle| ())
+            .map_err(unqueued)
+    }
+
+    /// Asks what a command to a bot asks before it is sent: the pool's
+    /// question about the root of the thread it goes to, and the send-as
+    /// check. Gives its permit, and the room's live timeline if the command
+    /// goes to a thread.
+    async fn may_send_to_bot(
+        &mut self,
+        send: &BotCommandSend,
+    ) -> Result<(SendPermit, Option<(Arc<Timeline>, u64)>), SendError> {
         let room = send.room;
         let mut main = None;
         if let Some(thread) = send.thread {
@@ -5371,22 +5410,67 @@ impl Actor {
                 Some(send.target),
             )
             .await?;
-        if !self.bots.offers(send).await {
-            return Err(SendError::BotChanged);
+        Ok((permit, main))
+    }
+
+    /// Sends the command of a button that was pressed (D921), as the core
+    /// allows it for what the message and its room are now.
+    async fn press_button(
+        &mut self,
+        send: &BotCommandSend,
+        button: ButtonPress,
+    ) -> Result<(), SendError> {
+        let ButtonPress { pressed, over } = button;
+        let (permit, _) = self.may_send_to_bot(send).await?;
+        let room = self.permitted_room(&permit)?;
+        let place = edits::Place {
+            room,
+            thread: send.thread,
+            row: pressed.row,
+        };
+        let changed = || SendError::ButtonOff(Why::Changed);
+        let gone = |_| changed();
+        let (timeline, item) = self.message_at(room, place).await.map_err(gone)?;
+        let event = item.event_id().ok_or_else(changed)?.to_owned();
+        let sdk_room = timeline.room();
+        let own = sdk_room.own_user_id();
+        let original = item.original_json().map(|raw| raw.json().get());
+        let edit = item.latest_edit_json().map(|raw| raw.json().get());
+        let now = Buttons::read(original, edit, own.as_str());
+        let Does::Command(command) = &pressed.button.does else {
+            return Err(changed());
+        };
+        // The command is the button's, for who wrote the message.
+        if self.keys.user(item.sender()) != send.bot || command.name != send.name {
+            return Err(changed());
         }
-        let invocation = Invocation::of(&self.client, &self.keys, send)
+        let mark = pressed.mark(sdk_room.room_id().to_owned(), event.clone());
+        // `ReadOnly::admit` refused the command where the setting is on or
+        // cannot be read.
+        let read_only = PrivacyRead::Value(false);
+        let allowed = Allowed::in_room(sdk_room, command.hidden, read_only).await;
+        let under_way = self.pressed.holds(&mark);
+        let hidden = pressed
+            .now(now.as_ref(), &send.arguments, allowed, under_way)
+            .map_err(SendError::ButtonOff)?;
+        let invocation = Invocation::of(&self.client, &self.keys, send, hidden)
             .await
             .ok_or(SendError::NotNamed)?;
-        let Some(thread) = send.thread else {
-            return self.invoke(permit, invocation).await;
-        };
-        self.permitted_room(&permit)?;
-        let message = ThreadMessage::Command(invocation);
-        self.threads
-            .queue_reply(permit, thread, message, send.confirmed, main)
-            .await
-            .map(|_handle| ())
-            .map_err(unqueued)
+        let content = original.and_then(|json| serde_json::from_str(json).ok());
+        let relation = content
+            .as_ref()
+            .and_then(|event: &serde_json::Value| event.get("content")?.get("m.relates_to"));
+        let invocation = invocation.of_button(pressed.said(&event), &event, relation);
+        let (content, kind) = invocation
+            .into_raw()
+            .map_err(|e| SendError::Queue(Box::new(e)))?;
+        let queue = sdk_room.send_queue();
+        let failed = |e| SendError::Queue(Box::new(matrix_sdk_ui::timeline::Error::from(e)));
+        let (_, updates) = queue.subscribe().await.map_err(failed)?;
+        let handle = queue.send_raw(content, kind).await.map_err(failed)?;
+        self.pressed
+            .follow(mark, sdk_room.clone(), handle, updates, over);
+        Ok(())
     }
 
     /// Queues a bot's command in the room `permit` names, under the send-as

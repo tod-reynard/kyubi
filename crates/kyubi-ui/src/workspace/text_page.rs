@@ -34,9 +34,10 @@ use gpui_base::TextSelection;
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::rich_text::Theme;
 use kyubi_core::text_file::{MarkdownView, text_rows};
+use kyubi_matrix::account::links::link_facts;
 
 use super::Workspace;
-use super::link_opener::{LinkAsk, facts};
+use super::link_opener::LinkAsk;
 use super::media_viewer::{MediaViewer, SIDE, actions};
 use super::rich_rows::document::{self, Document};
 use super::status::StatusLine;
@@ -714,7 +715,7 @@ impl Workspace {
         }
         let policy = self.panel_policy(account, cx);
         let panel = panel.raw();
-        match link_action_for(&facts(&href), policy) {
+        match link_action_for(&link_facts(&href), policy) {
             LinkAction::OpenInApp => {
                 self.close_viewer(window, cx);
                 self.send_link(panel, account, href, false, window, cx);

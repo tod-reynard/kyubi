@@ -257,6 +257,7 @@ fn bot_command(
         body: String::new(),
         hidden: true,
         confirmed: true,
+        button: None,
         done,
     })
 }

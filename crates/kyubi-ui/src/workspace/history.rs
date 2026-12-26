@@ -114,6 +114,7 @@ impl Workspace {
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.poll_dialogs.dialogs.contains_key(&panel)
+            || self.buttons.forms.contains_key(&panel)
             || self.review_dialogs.dialogs.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
             || self.membership.question(panel).is_some()

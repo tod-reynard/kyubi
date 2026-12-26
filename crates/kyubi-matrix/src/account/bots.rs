@@ -50,9 +50,10 @@ use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, SendError};
+use super::buttons::Pressed;
 use super::image_packs::label;
 use super::previews::locked;
-use super::rows::{Keys, RoomKey, UserKey};
+use super::rows::{Keys, RoomKey, SendFailure, UserKey};
 use super::send_as::{SendAs, Target};
 use super::threads::ThreadKey;
 use crate::log_events;
@@ -64,7 +65,7 @@ const UNSTABLE_DESCRIPTION: &str = "org.matrix.msc4391.command_description";
 /// What a message that gives a command says of it.
 const INVOCATION: &str = "org.matrix.msc4391.command";
 /// The event that gives a command without a message.
-const HIDDEN_INVOCATION: &str = "org.matrix.msc4391.command_invocation";
+pub(super) const HIDDEN_INVOCATION: &str = "org.matrix.msc4391.command_invocation";
 
 /// The request's connection, apart from the sync loop's: at most 16
 /// characters, and a word that names no client.
@@ -380,8 +381,21 @@ pub struct BotCommandSend {
     pub hidden: bool,
     /// Whether the user confirmed writing in a thread of a pooled message.
     pub confirmed: bool,
+    /// The button that was pressed, for a command that comes from one: then
+    /// `bot` is who wrote its message, which need not describe the command.
+    pub button: Option<ButtonPress>,
     /// Answered when queued.
     pub done: oneshot::Sender<Result<(), SendError>>,
+}
+
+/// A command that a button sends (D921).
+#[derive(Debug)]
+pub struct ButtonPress {
+    /// The button and its message.
+    pub pressed: Pressed,
+    /// Answered once the press is on its way no more: with the reason if the
+    /// homeserver refused it.
+    pub over: oneshot::Sender<Option<SendFailure>>,
 }
 
 impl std::fmt::Debug for BotCommandSend {
@@ -398,7 +412,7 @@ impl std::fmt::Debug for BotCommandSend {
 }
 
 /// What a bot's command is sent as.
-pub(crate) struct Invocation {
+pub struct Invocation {
     kind: &'static str,
     content: Map<String, Value>,
 }
@@ -443,7 +457,13 @@ impl Invocation {
 
     /// The event that `send` asks for, or `None` where the account does not
     /// know the bot or what an argument names any more.
-    pub(crate) async fn of(client: &Client, keys: &Keys, send: &BotCommandSend) -> Option<Self> {
+    /// `hidden` is whether it goes out without a message.
+    pub(crate) async fn of(
+        client: &Client,
+        keys: &Keys,
+        send: &BotCommandSend,
+        hidden: bool,
+    ) -> Option<Self> {
         let bot = keys.user_id(send.bot)?;
         let mut arguments = Map::new();
         for (key, argument) in &send.arguments {
@@ -459,7 +479,7 @@ impl Invocation {
             };
             arguments.insert(key.as_ref().to_owned(), value);
         }
-        let body = (!send.hidden).then_some(send.body.as_str());
+        let body = (!hidden).then_some(send.body.as_str());
         Some(Self::new(&bot, &send.name, arguments, body))
     }
 
@@ -474,6 +494,25 @@ impl Invocation {
         });
         self.content.insert("m.relates_to".to_owned(), relation);
         self
+    }
+
+    /// Says which button of which message it comes from, and puts it in the
+    /// thread of that message, whose `relation` that is, if it is in one.
+    pub(crate) fn of_button(
+        mut self,
+        (key, press): (&str, Value),
+        event: &EventId,
+        relation: Option<&Value>,
+    ) -> Self {
+        self.content.insert(key.to_owned(), press);
+        let threaded = relation.filter(|relation| {
+            relation.get("rel_type").and_then(Value::as_str) == Some("m.thread")
+        });
+        let root = threaded.and_then(|relation| relation.get("event_id")?.as_str());
+        match root.and_then(|root| EventId::parse(root).ok()) {
+            Some(root) => self.in_thread(&root, event),
+            None => self,
+        }
     }
 
     /// The content and the type, as the room's send queue takes them.
@@ -558,14 +597,14 @@ fn typed(name: &str) -> Option<Arc<str>> {
 }
 
 /// Whether `text` has at most `most` characters.
-fn short(text: &str, most: usize) -> bool {
+pub(super) fn short(text: &str, most: usize) -> bool {
     text.chars().nth(most).is_none()
 }
 
 /// `text`, which a stranger wrote, as it is shown: one line of at most `most`
 /// characters, without those that are not drawn as themselves (TF-12).
 /// `None` where nothing is left.
-fn clean(text: &str, most: usize) -> Option<Arc<str>> {
+pub(super) fn clean(text: &str, most: usize) -> Option<Arc<str>> {
     let mut seen = String::with_capacity(text.len());
     for c in text.chars() {
         let c = if c.is_whitespace() || c.is_control() {
@@ -639,13 +678,7 @@ impl Description {
         if !short(name, NAME) {
             return None;
         }
-        let parameters = match content.get("parameters") {
-            None | Some(Value::Null) => Vec::new(),
-            Some(list) => {
-                let list = list.as_array().filter(|list| list.len() <= PARAMETERS)?;
-                list.iter().map(Read::of).collect::<Option<_>>()?
-            }
-        };
+        let parameters = read_all(content.get("parameters"))?;
         let read = Self {
             name: Arc::from(name),
             typed: typed(name).filter(|typed| typable(typed) && typable(bot.localpart())),
@@ -659,31 +692,76 @@ impl Description {
 
     /// The parameters to show, or `None` for a command that is not (BO-8).
     fn kept(&self) -> Option<Arc<[Parameter]>> {
+        kept_of(&self.parameters, &self.facts())
+    }
+
+    /// What the core is told of the parameters, whose keys are numbered as they
+    /// are typed.
+    fn facts(&self) -> Vec<ParameterFacts> {
         let mut keys = Numbers::default();
-        let facts = self.parameters.iter().map(|read| ParameterFacts {
-            key: keys.of(&read.typed),
-            optional: read.optional,
-            readable: read.schema.is_some(),
-            default_fits: read.default.is_ok(),
-            typable: key_typable(read.typed.as_bytes()),
-        });
-        let facts: Vec<ParameterFacts> = facts.collect();
-        let shown = |at: usize| {
-            let read = self.parameters.get(at)?;
-            Some(Parameter {
-                key: Arc::clone(&read.key),
-                typed: Arc::clone(&read.typed),
-                description: read.description.clone(),
-                optional: read.optional,
-                schema: read.schema.clone()?,
-                default: read.default.clone().ok()?,
-            })
-        };
-        kept(&facts)?.into_iter().map(shown).collect()
+        let facts = self
+            .parameters
+            .iter()
+            .map(|read| read.facts(keys.of(&read.typed), key_typable(read.typed.as_bytes())));
+        facts.collect()
     }
 }
 
+/// Those of `parameters` that the core keeps, by their `facts` (BO-8).
+fn kept_of(parameters: &[Read], facts: &[ParameterFacts]) -> Option<Arc<[Parameter]>> {
+    let shown = |at: usize| {
+        let read = parameters.get(at)?;
+        Some(Parameter {
+            key: Arc::clone(&read.key),
+            typed: Arc::clone(&read.typed),
+            description: read.description.clone(),
+            optional: read.optional,
+            schema: read.schema.clone()?,
+            default: read.default.clone().ok()?,
+        })
+    };
+    kept(facts)?.into_iter().map(shown).collect()
+}
+
+/// The parameters that `list` describes; `None` where one of them cannot be
+/// read at all.
+fn read_all(list: Option<&Value>) -> Option<Vec<Read>> {
+    match list {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(list) => {
+            let list = list.as_array().filter(|list| list.len() <= PARAMETERS)?;
+            list.iter().map(Read::of).collect()
+        }
+    }
+}
+
+/// What the core is told of the parameters in a button's own command, and those
+/// that it keeps, if any.
+pub(super) type OwnParameters = (Vec<ParameterFacts>, Option<Arc<[Parameter]>>);
+
+/// The parameters in a button's own command; `None` where one cannot be read
+/// at all. A form types no key, so they are numbered by their bytes.
+pub(super) fn own_parameters(list: Option<&Value>) -> Option<OwnParameters> {
+    let read = read_all(list)?;
+    let mut keys = Numbers::default();
+    let facts = read.iter().map(|read| read.facts(keys.of(&read.key), true));
+    let facts: Vec<ParameterFacts> = facts.collect();
+    let kept = kept_of(&read, &facts);
+    Some((facts, kept))
+}
+
 impl Read {
+    /// What the core is told of it, whose key has the number `key`.
+    fn facts(&self, key: u64, typable: bool) -> ParameterFacts {
+        ParameterFacts {
+            key,
+            optional: self.optional,
+            readable: self.schema.is_some(),
+            default_fits: self.default.is_ok(),
+            typable,
+        }
+    }
+
     /// The parameter `value` describes; `None` for one without a key.
     fn of(value: &Value) -> Option<Self> {
         let key = value.get("key")?.as_str().filter(|key| short(key, NAME))?;

@@ -252,8 +252,8 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !ThreadsSidebar && !
                    && !paste_asking";
 
 /// [`ROW`] in a thread panel.
-const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking && !deleting \
-                          && !paste_asking";
+const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking \
+                          && !dialog_open && !deleting && !paste_asking";
 
 /// The media viewer, but for the emoji picker's field in it, and while a link
 /// of a file asks nothing.
@@ -917,6 +917,28 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 .zip(1..)
                 .map(|(digit, nth)| bare(digit, accounts::ToggleNthReaction { nth }, row)),
         );
+    }
+    // The buttons that a bot put under it (D921), and their form's fields,
+    // which push `Input` inside `ButtonForm`.
+    {
+        use crate::workspace::{button_form_actions as form, buttons_actions as buttons};
+        const FORM: &str = "ButtonForm > Input";
+        let nth = [
+            "b 1", "b 2", "b 3", "b 4", "b 5", "b 6", "b 7", "b 8", "b 9",
+        ];
+        for row in [ROW, THREAD_ROW] {
+            let press = |(keys, nth)| bare(keys, buttons::PressButton { nth }, row);
+            rows.extend(nth.into_iter().zip(1..).map(press));
+        }
+        rows.extend([
+            all("enter", form::Next, FORM),
+            all("tab", form::Next, FORM),
+            all("shift-tab", form::Previous, FORM),
+            all("alt-down", form::NextChoice, FORM),
+            all("alt-up", form::PreviousChoice, FORM),
+            all("ctrl-enter", form::Send, FORM),
+            all("escape", form::Cancel, FORM),
+        ]);
     }
     // The selected row's permalink (ui-and-keyboard.md, Default keymap:
     // TimelineEvent). `standard` reaches it from the palette (D50).

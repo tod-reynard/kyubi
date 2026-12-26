@@ -427,6 +427,7 @@ async fn send_command(
         body: "/rooms-add".to_owned(),
         hidden: command.hidden,
         confirmed: false,
+        button: None,
         done,
     }));
     account.answer(answer).await

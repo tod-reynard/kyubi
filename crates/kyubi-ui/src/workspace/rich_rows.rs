@@ -67,7 +67,7 @@ use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, T
 use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
-use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_facts, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
@@ -80,7 +80,7 @@ use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
-use super::link_opener::{LINK_DONE, LinkAsk, facts};
+use super::link_opener::{LINK_DONE, LinkAsk};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
@@ -2949,8 +2949,21 @@ impl Workspace {
                 return;
             }
         };
+        self.go_to_link(panel, account, href, window, cx);
+    }
+
+    /// Does with the link `href` of a message, or of a button under one, in
+    /// panel `panel` of `account` what the core answers.
+    pub(super) fn go_to_link(
+        &mut self,
+        panel: u64,
+        account: usize,
+        href: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let policy = self.panel_policy(account, cx);
-        match link_action_for(&facts(&href), policy) {
+        match link_action_for(&link_facts(&href), policy) {
             LinkAction::OpenInApp => self.send_link(panel, account, href, false, window, cx),
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,

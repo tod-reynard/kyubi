@@ -121,6 +121,17 @@ impl BotName {
         }
     }
 
+    /// What the writer of a message is called, always with `id` on the screen:
+    /// nobody has looked for others of the same name.
+    pub(super) fn of_writer(name: &str, id: Option<&str>) -> Self {
+        let id = id.map_or_else(|| (None, name), |id| (Some(name), id));
+        let name = id.0.map(plain_name).filter(|name| !name.is_empty());
+        Self {
+            name,
+            id: Some(Arc::from(id.1)),
+        }
+    }
+
     /// Its display name.
     pub(super) fn name(&self) -> Option<&str> {
         self.name.as_deref()
@@ -205,7 +216,7 @@ impl std::fmt::Debug for Order {
 
 impl Workspace {
     /// Whether the commands of bots are offered in `room`.
-    fn bots_on(&self, account: usize, room: RoomKey) -> bool {
+    pub(super) fn bots_on(&self, account: usize, room: RoomKey) -> bool {
         self.features.offered(account, room, MODULE)
     }
 
@@ -365,7 +376,7 @@ fn fills(parameters: &[&Parameter]) -> Vec<Fill> {
 }
 
 /// A parameter's key as it is shown.
-fn key(parameter: &Parameter) -> &str {
+pub(super) fn key(parameter: &Parameter) -> &str {
     if parameter.typed.is_empty() {
         NAMELESS
     } else {
@@ -803,6 +814,106 @@ pub(super) fn arguments(
     Ok(given)
 }
 
+/// What a field of a form holds for `parameter`: `None` for nothing, and an
+/// error in words where it does not fit.
+pub(super) fn field_value(parameter: &Parameter, text: &str) -> Option<Result<Argument, String>> {
+    let kinds = parameter.schema.kinds();
+    if text.trim().is_empty() {
+        return None;
+    }
+    if !matches!(parameter.schema, Schema::Many(_)) {
+        let value = fitting(kinds, text.trim(), text);
+        return Some(value.ok_or_else(|| taken(kinds, false)));
+    }
+    let draft = DraftText {
+        text: text.to_owned(),
+        ..DraftText::default()
+    };
+    let reader = Reader {
+        draft: &draft,
+        mentions: Vec::new(),
+        addressed: &|_| false,
+    };
+    let words = match value_words(text.as_bytes(), &[], 0) {
+        Ok(words) => words,
+        Err(broken) => return Some(Err(broken_words(broken, &draft).text)),
+    };
+    let values = words
+        .iter()
+        .map(|word| reader.value(kinds, NAMELESS, *word))
+        .collect::<Result<_, _>>();
+    let list = |_| {
+        let one = taken(kinds, false);
+        format!("values with spaces between them, each {one}")
+    };
+    Some(values.map(Argument::Many).map_err(list))
+}
+
+/// The value among `kinds` that the word `word` is, or as a text all of
+/// `whole`.
+fn fitting(kinds: &[Kind], word: &str, whole: &str) -> Option<Argument> {
+    let named = bots::names(word);
+    let facts = WordFacts {
+        quoted: false,
+        mentioned: false,
+        mixed: false,
+        integer: whole_number(word.as_bytes()).is_some(),
+        boolean: truth(word.as_bytes()).is_some(),
+        user: named.user,
+        room_alias: named.room_alias,
+        room: named.room,
+        event: named.event,
+        server_name: named.server_name,
+    };
+    let asked: Vec<CoreKind> = kinds.iter().map(|kind| core_kind(kind, word)).collect();
+    let kind = kinds.get(core_bots::fit(&asked, facts)?)?;
+    let word: Arc<str> = Arc::from(word);
+    Some(match kind {
+        Kind::Text => Argument::Text(Arc::from(whole)),
+        Kind::ServerName => Argument::Text(word),
+        Kind::Integer => Argument::Integer(whole_number(word.as_bytes())?),
+        Kind::Boolean => Argument::Boolean(truth(word.as_bytes())?),
+        Kind::User => Argument::User(Named::Typed(word)),
+        Kind::RoomAlias => Argument::RoomAlias(Named::Typed(word)),
+        Kind::Room => Argument::Room(Named::Typed(word)),
+        Kind::Event => Argument::Event(word),
+        Kind::Literal { value, .. } => value.clone(),
+    })
+}
+
+/// What a field shows for `value`, so that it reads as that value again;
+/// `None` for one that names something by an account's key.
+pub(super) fn field_text(value: &Argument) -> Option<String> {
+    Some(match value {
+        Argument::User(Named::Typed(text))
+        | Argument::RoomAlias(Named::Typed(text))
+        | Argument::Room(Named::Typed(text))
+        | Argument::Event(text) => text.to_string(),
+        Argument::User(Named::Key(_))
+        | Argument::RoomAlias(Named::Key(_))
+        | Argument::Room(Named::Key(_)) => return None,
+        Argument::Many(values) => {
+            let words = values
+                .iter()
+                .map(|value| Some(typed_word(&field_text(value)?)));
+            words.collect::<Option<Vec<_>>>()?.join(" ")
+        }
+        one => literal_word(one)?,
+    })
+}
+
+/// The values that a field offers to pick from, each as it is typed and what
+/// the bot calls it where that says more.
+pub(super) fn field_choices(parameter: &Parameter) -> Vec<(String, String)> {
+    let words = words(parameter.schema.kinds()).into_iter();
+    words.map(|(word, help)| (word, help.to_owned())).collect()
+}
+
+/// Whether a field takes several values.
+pub(super) fn takes_several(parameter: &Parameter) -> bool {
+    matches!(parameter.schema, Schema::Many(_))
+}
+
 /// Reads the values in a draft.
 struct Reader<'a> {
     draft: &'a DraftText,
@@ -884,7 +995,7 @@ impl Reader<'_> {
                 Kind::Literal { value, .. } => value.clone(),
             })
         });
-        value.ok_or_else(|| refused(span, format!("{what} is {}", taken(kinds))))
+        value.ok_or_else(|| refused(span, format!("{what} is {}", taken(kinds, true))))
     }
 }
 
@@ -912,8 +1023,9 @@ fn core_kind(kind: &Kind, word: &str) -> CoreKind {
 }
 
 /// What a value of `kinds` is, in words. Of many fixed values the first few
-/// are named, and none that is an identifier (D92).
-fn taken(kinds: &[Kind]) -> String {
+/// are named, and none that is an identifier (D92). `menu` says whether a menu
+/// offers them where the value is typed.
+fn taken(kinds: &[Kind], menu: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut fixed: Vec<String> = Vec::new();
     let mut more = 0_usize;
@@ -929,22 +1041,29 @@ fn taken(kinds: &[Kind]) -> String {
             Kind::Text => "text",
             Kind::Integer => "a whole number",
             Kind::Boolean => "true or false",
-            Kind::User => "a person: a mention from the menu, or a whole user ID",
+            Kind::User if menu => "a person: a mention from the menu, or a whole user ID",
+            Kind::User => "a person's whole user ID, or a link to them",
             Kind::ServerName => "a server's name",
-            Kind::RoomAlias => "a room with an address: one from the menu, or its whole address",
-            Kind::Room => "a room: one from the menu, or a link to it",
+            Kind::RoomAlias if menu => {
+                "a room with an address: one from the menu, or its whole address"
+            }
+            Kind::RoomAlias => "a room's whole address",
+            Kind::Room if menu => "a room: one from the menu, or a link to it",
+            Kind::Room => "a link to a room",
             Kind::Event => "a link to a message",
         };
         parts.push(part.to_owned());
     }
     match (fixed.as_slice(), more) {
         ([], 0) => {}
-        ([], _) => parts.insert(0, "a choice from the menu".to_owned()),
+        ([], _) if menu => parts.insert(0, "a choice from the menu".to_owned()),
+        ([], _) => parts.insert(0, "one of the choices".to_owned()),
         ([one], 0) => parts.insert(0, one.clone()),
         (several, 0) => parts.insert(0, format!("one of {}", several.join(", "))),
         (several, more) => {
             let several = several.join(", ");
-            parts.insert(0, format!("one of {several} and {more} more in the menu"));
+            let there = if menu { " in the menu" } else { "" };
+            parts.insert(0, format!("one of {several} and {more} more{there}"));
         }
     }
     parts.join(", or ")
@@ -956,7 +1075,7 @@ fn missing(required: &[&Parameter], at: usize, draft: &DraftText) -> Problem {
         || "a value is missing".to_owned(),
         |parameter| {
             let kinds = parameter.schema.kinds();
-            format!("<{}> is missing: {}", key(parameter), taken(kinds))
+            format!("<{}> is missing: {}", key(parameter), taken(kinds, true))
         },
     );
     Problem {

@@ -54,7 +54,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
+use kyubi_core::egress::{HeldRoom, LinkFacts, LinkOpens, link_opens};
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::wrong_account::Act;
@@ -75,6 +75,22 @@ use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
 use crate::log_events;
 use crate::reason::Reason;
+
+/// The core's facts about the link `href`, for every link a message has: the
+/// scheme is what stands before the first `:`, and a UNC path starts with two
+/// backslashes. Whether the link is a Matrix link is the answer of the core's
+/// parser (HS-3), never the shell's.
+#[must_use]
+pub fn link_facts(href: &str) -> LinkFacts {
+    LinkFacts {
+        scheme: href
+            .split_once(':')
+            .map_or("", |(scheme, _)| scheme)
+            .to_owned(),
+        matrix: MatrixUri::parse_link(href).is_some(),
+        unc_path: href.starts_with("\\\\"),
+    }
+}
 
 /// A link command from the UI.
 #[derive(Debug)]
