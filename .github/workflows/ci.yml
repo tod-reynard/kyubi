@@ -165,6 +165,13 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-insta@1.49.0
       - run: just test
+      # The programs just built for the tests ask for no DLL that a clean
+      # Windows may lack (D801, B816), or no installer is made after the
+      # landing.
+      - name: The DLLs the programs need
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python scripts/windows_needs.py --debug target/debug/kyubi.exe tor/target/debug/kyubi-tor.exe
       # The secret copy read back from outside the process (TODO.md, "Secret
       # copies on macOS and Linux"): kyubi-ui's ignored read-back test, run
       # by name on X11 under Xvfb (read with xclip), then on Wayland under

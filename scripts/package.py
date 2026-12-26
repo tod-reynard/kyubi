@@ -39,6 +39,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_paths  # noqa: E402
+import windows_needs  # noqa: E402
 
 release_check = importlib.import_module("release-check")
 
@@ -50,17 +51,6 @@ WINDOWS = ROOT / "packaging" / "windows"
 # this glibc is Debian 12's (2023); the rest comes along in `lib/`.
 OF_LINUX = {"ld-linux-x86-64.so.2", "libc.so.6", "libgcc_s.so.1", "libm.so.6", "libxcb.so.1"}
 NEWEST_GLIBC = (2, 36)
-# Parts of every Windows 10 since version 1903, seen in the programs built on
-# 2026-12-23. vcruntime140.dll is none, and a program that needs it does not
-# start on a clean machine.
-OF_WINDOWS = {
-    f"{name}.dll"
-    for name in (
-        "advapi32 api-ms-win-shcore-scaling-l1-1-1 bcrypt bcryptprimitives combase comctl32 crypt32 "
-        "d3d11 dcomp dwmapi dwrite dxgi gdi32 icuuc imm32 iphlpapi kernel32 ntdll ole32 oleaut32 pdh "
-        "powrprof psapi shell32 uiautomationcore user32 userenv winmm ws2_32"
-    ).split()
-}
 
 
 def die(reason: str) -> None:
@@ -90,9 +80,7 @@ def check_needs(system: str, app: Path, programs: list[Path]) -> None:
     """Refuse a program that needs what a clean machine may lack."""
     for program in programs:
         if system == "windows":
-            lines = run("objdump", "-p", program).splitlines()
-            needs = {line.split()[-1].lower() for line in lines if "DLL Name:" in line}
-            strange = {n for n in needs if n not in OF_WINDOWS and not n.startswith("api-ms-win-core-")}
+            strange = windows_needs.strange(program)
         else:
             lines = run("readelf", "-dW", program).splitlines()
             needs = {line.split("[")[1].rstrip("]") for line in lines if "(NEEDED)" in line}
@@ -103,8 +91,8 @@ def check_needs(system: str, app: Path, programs: list[Path]) -> None:
             )
             if newest > NEWEST_GLIBC:
                 strange.add("glibc " + ".".join(map(str, newest)))
-        if not needs:
-            die(f"found nothing that {program.name} needs, which cannot be")
+            if not needs:
+                die(f"found nothing that {program.name} needs, which cannot be")
         if strange:
             die(f"{program.name} needs what a clean machine may lack: {', '.join(sorted(strange))}")
 
