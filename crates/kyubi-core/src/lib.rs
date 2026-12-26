@@ -154,9 +154,17 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For a long message: whether it goes as a message or as a file or is asked
+//! about first, what of the answer is remembered and where, and the file's
+//! kind and caption ([`long_message`]).
+//!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
+//!
+//! For the address that a homeserver saw: whether a line on the internet can
+//! have it, what a table says of it, which word its network gets, and which
+//! networks the user marked as their home network ([`address_facts`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -193,6 +201,8 @@ pub mod account_state;
 pub mod action_answer;
 
 pub mod add_account;
+
+pub mod address_facts;
 
 pub mod announce;
 
@@ -271,6 +281,8 @@ pub mod log_order;
 pub mod log_select;
 
 pub mod logs;
+
+pub mod long_message;
 
 pub mod members;
 

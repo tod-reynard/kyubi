@@ -47,7 +47,7 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_settings::SettingGroup;
 
@@ -173,7 +173,8 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
 }
 
 /// The default bindings (ui-and-keyboard.md, `TimelineEvent`, `Navigator`,
-/// `Members` and `Person`): `space r` then `r` (room), `e` (event) or `u` (user) in
+/// `Members` and `Person`), with Vim's keys alone, for the menus and the
+/// palette report too (D564): `space r` then `r` (room), `e` (event) or `u` (user) in
 /// a timeline, `space r r` for the selected room in the navigator, and
 /// `space r u` for the selected member in a members view and for the person
 /// a person view shows.
@@ -190,12 +191,19 @@ static BINDINGS: [KeyBindingSpec; 6] = [
     ),
 ];
 
+/// Their lead, for the which-key overlay.
+static KEY_GROUPS: [KeyGroupSpec; 1] = [KeyGroupSpec {
+    keystrokes: "space r",
+    name: "Report",
+}];
+
 const fn bind(
     context: &'static str,
     keystrokes: &'static str,
     action: &'static str,
 ) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Vim,
         context,
         keystrokes,
         action,
@@ -224,6 +232,10 @@ impl FeatureModule for Reporting {
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {
         &BINDINGS
+    }
+
+    fn key_groups(&self) -> &'static [KeyGroupSpec] {
+        &KEY_GROUPS
     }
 
     fn settings(&self) -> &'static [&'static SettingGroup] {
