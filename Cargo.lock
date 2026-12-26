@@ -5205,6 +5205,7 @@ dependencies = [
  "notify",
  "notify-debouncer-full",
  "proptest",
+ "roxmltree 0.21.2",
  "schemars",
  "serde",
  "serde-saphyr 2.2.0",

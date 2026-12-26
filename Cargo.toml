@@ -129,6 +129,7 @@ notify = "9.0.0"
 notify-debouncer-full = "0.8.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
+roxmltree = { version = "0.21.2", default-features = false, features = ["std"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "2.2.0"
