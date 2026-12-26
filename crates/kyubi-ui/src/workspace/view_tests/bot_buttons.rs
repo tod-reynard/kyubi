@@ -32,9 +32,9 @@ use super::rich::{draw, html_row};
 use super::{click, feed, waiting, workspace};
 use crate::accounts::SelectRow;
 
-const ROOM: RoomKey = RoomKey(1);
+pub(super) const ROOM: RoomKey = RoomKey(1);
 const THREAD: ThreadKey = ThreadKey(7);
-const BOT: UserKey = UserKey(11);
+pub(super) const BOT: UserKey = UserKey(11);
 const BUTTONS: &str = "com.beeper.msc4604.buttons";
 
 /// A press as the account got it.
@@ -116,7 +116,7 @@ impl AccountHandle for Account {
 }
 
 /// A message of the bot with `buttons`.
-fn message(key: u64, buttons: &Value) -> TimelineRow {
+pub(super) fn message(key: u64, buttons: &Value) -> TimelineRow {
     revision(key, &format!("$e{key}:example.org"), buttons)
 }
 
@@ -140,11 +140,11 @@ fn revision(key: u64, event: &str, buttons: &Value) -> TimelineRow {
     row
 }
 
-fn button(label: &str, action: &Value) -> Value {
+pub(super) fn button(label: &str, action: &Value) -> Value {
     json!({ "id": label, "label": label, "action": action })
 }
 
-fn command(name: &str) -> Value {
+pub(super) fn command(name: &str) -> Value {
     json!({ "type": "command", "command": name })
 }
 
@@ -174,9 +174,9 @@ fn asks() -> Value {
     })
 }
 
-struct Window<'a> {
-    ws: Entity<Workspace>,
-    cx: &'a mut VisualTestContext,
+pub(super) struct Window<'a> {
+    pub(super) ws: Entity<Workspace>,
+    pub(super) cx: &'a mut VisualTestContext,
     asked: Arc<Mutex<Asked>>,
     edits: usize,
 }
@@ -184,7 +184,7 @@ struct Window<'a> {
 impl<'a> Window<'a> {
     /// A window on the room, whose bot wrote message 5 with `buttons`, which
     /// is selected.
-    fn new(cx: &'a mut TestAppContext, buttons: &Value) -> Self {
+    pub(super) fn new(cx: &'a mut TestAppContext, buttons: &Value) -> Self {
         let asked = Arc::<Mutex<Asked>>::default();
         let handle = Account {
             acct: AcctId::new_random(),
@@ -213,7 +213,7 @@ impl<'a> Window<'a> {
         self.asked.lock().expect("one test")
     }
 
-    fn switch(&mut self, active: bool) {
+    pub(super) fn switch(&mut self, active: bool) {
         let reason = if active {
             GateReason::Active(ServerTier::Unstable)
         } else {
@@ -241,7 +241,7 @@ impl<'a> Window<'a> {
         self.settle();
     }
 
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         self.cx.run_until_parked();
         draw(self.cx);
         self.cx.run_until_parked();
@@ -293,7 +293,7 @@ impl<'a> Window<'a> {
     }
 
     /// Every label in the accessibility tree.
-    fn tree(&mut self) -> String {
+    pub(super) fn tree(&mut self) -> String {
         draw(self.cx);
         self.cx
             .update(|window, _| window.debug_a11y_tree_json())

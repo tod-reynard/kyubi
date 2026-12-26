@@ -14113,3 +14113,33 @@ Reason: people answer a bot by pressing what it offers, and a button is
 a stranger's text with an action behind it. So the user learns what a
 press does and to whom, it does no more than a typed command could, and
 nothing that changed since is sent.
+
+### D922. The tag of a bot, and a bot that prepares a reply (accepted; the choices listed as proposed are proposed)
+
+The third step of the [plan](plans/bots.md), 2026-12-26. What is built
+is in [features-and-mscs.md](features-and-mscs.md#marks-of-bots).
+
+- **Who is taken for a bot.** No released version of the specification
+  says which accounts are bots. Kyubi goes by what it has: somebody who
+  describes commands in the room (D920), and somebody who wrote a
+  message with buttons there that Kyubi loaded (D921). It asks the
+  homeserver nothing for it, so a bot that has done neither has no tag.
+  The other way round, no tag never says that somebody is a person.
+- **Buttons are evidence too** (**proposed**), though MSC4604 lets
+  anybody send them: hardly any client for people does. The tag's
+  tooltip says "Taken for a bot" and on what ground.
+- **For the room alone, until Kyubi quits.** What was seen in one room
+  is not said in another, and nothing of it is written to disk. A bot
+  that takes its buttons away keeps the tag until then.
+- **Where.** Behind the name at the head of a message, in a room and in
+  a thread, and in the list of members. The label of every message says
+  "from a bot", since a message that continues another has no head.
+- **The typing line** says "Helper is preparing a reply…" of a bot and
+  "is typing…" of everybody else, people first. The typing notice is the
+  same for both; nothing new is sent or asked.
+- **One switch**, `features.bots`, off by default as D920 says. Off,
+  nobody has a tag and everybody types.
+
+Reason: whom one talks to matters before one answers, and "is typing" is
+wrong of a program. A mark that a bot states itself needs a profile
+field, which is step 4.

@@ -5741,7 +5741,10 @@ and the snapshot have them joined.
 Between a timeline panel's rows and its composer, a line names the other
 people typing in the room ([D186](architecture.md#decision-records)):
 "Mara is typing…", "Mara and Tove are typing…", and of more than three
-people the first two and a count.
+people the first two and a count. Of a bot it says "Helper is preparing
+a reply…", after the people
+([D922](architecture.md#decision-records),
+[Marks of bots](features-and-mscs.md#marks-of-bots)).
 
 - The line keeps its height with nobody in it, so nothing moves.
 - It empties when the account stops syncing.

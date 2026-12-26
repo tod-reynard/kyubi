@@ -74,12 +74,15 @@ struct Known {
 pub(super) struct BotsUi {
     /// By the account's index and the room.
     known: HashMap<(usize, RoomKey), Known>,
+    /// Who else is known to be a bot.
+    pub(super) writers: super::bot_marks::Writers,
 }
 
 impl BotsUi {
     /// Forgets what a removed account was told.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.known.retain(|(of, _), _| *of != account);
+        self.writers.forget_account(account);
     }
 }
 
@@ -294,6 +297,12 @@ impl Workspace {
     fn bots_at(&self, account: usize, room: RoomKey) -> Option<&Known> {
         let on = self.bots_on(account, room);
         self.bots.known.get(&(account, room)).filter(|_| on)
+    }
+
+    /// Whether `user` offers a command in `room`, as far as is known.
+    pub(super) fn offers_commands(&self, account: usize, room: RoomKey, user: UserKey) -> bool {
+        let known = self.bots_at(account, room);
+        known.is_some_and(|known| known.commands.bots().any(|bot| bot == user))
     }
 
     /// How far the homeserver was heard about the commands of the bots in

@@ -1529,16 +1529,6 @@ impl Workspace {
         };
         let name = bot.map_or(Some("Kyubi"), BotName::name);
         let id = bot.and_then(BotName::drawn_id);
-        let tag = || {
-            div()
-                .flex_none()
-                .px(scaled(5.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.border)
-                .text_size(scaled(10.))
-                .child("Bot")
-        };
         div()
             .flex_none()
             .flex()
@@ -1558,7 +1548,7 @@ impl Workspace {
                 let id = id_text(id.to_owned(), &[id]);
                 div().min_w_0().truncate().font_family(MONO).child(id)
             }))
-            .when(bot.is_some(), |d| d.child(tag()))
+            .when(bot.is_some(), |d| d.child(super::bot_marks::tag(t)))
             .into_any_element()
     }
 

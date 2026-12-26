@@ -2090,6 +2090,9 @@ mod drafts;
 mod bot_buttons;
 /// The commands of a room's bots (`bot_commands.rs`, `to_bot.rs`).
 mod bot_commands;
+/// The tag of a bot and what is said while it prepares a reply
+/// (`bot_marks.rs`, `typing.rs`).
+mod bot_marks;
 
 /// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
 pub(super) mod commands;
