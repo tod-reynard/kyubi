@@ -68,6 +68,12 @@ enum Class {
     RoomKnock,
     /// A scripted peer's call of it, on the test homeserver.
     DevKnock,
+    /// Decodes or parses a file (D841, D850): the decoding process's own
+    /// code, a file the user sends, one kyubi wrote itself, or a test's.
+    Decoding,
+    /// The sockets a confined process tries to open, none of which it can
+    /// (D850).
+    TriedConfined,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -201,6 +207,94 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::RoomKnock,
     ),
     ("crates/kyubi-e2e-peer/src/lib.rs", "knock", Class::DevKnock),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "prepare_within",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "dimensions",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "png_header",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/avatar.rs",
+        "the_shorter_side_is_the_one_asked_for",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-media/src/item.rs", "new", Class::Decoding),
+    (
+        "crates/kyubi-media/src/process.rs",
+        "animated",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/process.rs",
+        "re_encode",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-media/src/sized.rs", "png", Class::Decoding),
+    (
+        "crates/kyubi-media/tests/it/main.rs",
+        "unknown",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-decoder/src/lib.rs", "decode", Class::Decoding),
+    (
+        "crates/kyubi-matrix/src/account/attachments.rs",
+        "picture",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/file_facts.rs",
+        "read",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/attachments.rs",
+        "a_picture_goes_out_re_encoded_with_its_own_size",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/attachments.rs",
+        "photo",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/media_on_disk.rs",
+        "rgba",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/avatars.rs",
+        "loaded",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/pasted.rs",
+        "a_screenshot_is_opaque_and_a_broken_one_refused",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-platform/src/confined.rs",
+        "reach",
+        Class::TriedConfined,
+    ),
+    (
+        "crates/kyubi-decoder/src/bin/hostile.rs",
+        "crate",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-decoder/tests/it/confinement.rs",
+        "ends",
+        Class::BlockingSleep,
+    ),
 ];
 
 /// Text that builds a client or opens an outgoing socket, and the only
@@ -229,9 +323,11 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
             "crates/kyubi-matrix/tests/adding.rs",
             "crates/kyubi-matrix/tests/require_tor.rs",
             "crates/kyubi-net/tests/loopback.rs",
+            // What a confined process tries and must fail at (D850).
+            "crates/kyubi-platform/src/confined.rs",
         ],
     ),
-    ("UdpSocket", &[]),
+    ("UdpSocket", &["crates/kyubi-platform/src/confined.rs"]),
     ("TcpSocket", &[]),
     ("lookup_host", &[]),
     ("to_socket_addrs", &[]),
@@ -298,6 +394,10 @@ const WRITERS: &[(&str, &str)] = &[
     (
         "crates/kyubi-matrix/src/storage/sealed.rs",
         "sealed files: the registry, sessions, keys and window layouts",
+    ),
+    (
+        "crates/kyubi-platform/src/confined.rs",
+        "an empty file the decoding process tries to make, which must fail",
     ),
     (
         "crates/kyubi-platform/src/instance.rs",

@@ -86,6 +86,7 @@ impl Prepared {
     ///
     /// What [`crate::process()`] returns: the step could not do what the core's
     /// action answered, so there is nothing to upload.
+    #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
     pub fn new(bytes: Vec<u8>, settings: &Settings) -> Result<Self, MediaError> {
         let (sniffed, outcome) = process(&bytes, settings)?;
         let (done, bytes, inventory) = match outcome {
