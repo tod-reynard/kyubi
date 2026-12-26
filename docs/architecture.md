@@ -13468,7 +13468,7 @@ links in full, and a message that may hold a spoiler said that alone.
 
 - **The line is made from what the message itself is drawn from**: the
   sanitizer's answer
-  ([verification.md §16](verification.md#16-the-rich-text-sanitizer)),
+  ([verification.md §16](verification.md#16-rich-text-sanitizer)),
   never from the HTML anew. Nothing that a message may not show gets
   onto it.
 - **Kept**: custom emoji as pictures as high as the line, bold, italic
