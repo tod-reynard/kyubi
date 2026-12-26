@@ -80,6 +80,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [The local key pool](#the-local-key-pool)
   - [Route 3: m.forwarded_room_key across users (not viable)](#route-3-mforwarded_room_key-across-users-not-viable)
   - [The same user ID logged in twice](#the-same-user-id-logged-in-twice)
+  - [Sharing history with somebody already in the room](#sharing-history-with-somebody-already-in-the-room)
   - [History visibility and shared_history](#history-visibility-and-shared_history)
   - [Revocation](#revocation)
 - [Cross-verifying own accounts (optional, off)](#cross-verifying-own-accounts-optional-off)
@@ -1996,7 +1997,8 @@ Matrix as the protocol defines it ([D46][dr]).
 The limits follow from that code: sharing happens only at invite time,
 covers only `shared_history` sessions, needs a cross-signed inviter, and
 must be accepted within a day. Rooms both accounts already share are the
-key pool's.
+key pool's. Somebody else who is already in the room gets a
+[share of its own](#sharing-history-with-somebody-already-in-the-room).
 
 **Order of the share and the invite.** `invite_user_by_id` runs
 `share_room_history(..).await?` first and sends the invite request only
@@ -2584,6 +2586,91 @@ devices, `automatic-room-key-forwarding` (a default matrix-sdk feature)
 and the shared key backup. The pool works for them as for any two
 accounts of a profile, and is rarely needed. Own-device key forwarding
 stays on ([Q121](open-questions.md#for-the-user), answered 2026-12-02).
+
+### Sharing history with somebody already in the room
+
+**Status: decided ([D1100][dr] to [D1102][dr], the owner's ask of
+2026-12-26); how it reaches the SDK is proposed ([D1103][dr]).**
+
+The case that leads the design: a room is open to the members of a space
+(`restricted` join rule), encrypted, with `shared` history. Somebody
+joins it by themselves. Their homeserver gives them every earlier
+message, and they can read none, because MSC4268 shares keys only on an
+invitation. Any member who has the keys can now share them.
+
+#### Sharing
+
+`/sharehistory <person>`, *Share history* in a person's menu and on the
+line that says they joined, and the palette's entry all start the same
+thing, through the panel's account:
+
+1. **The core judges the facts it is given**
+   (`kyubi_core::history_share`, component 186), and answers with a
+   refusal that says why, or with what the question has to mention. It
+   is judged again when the user says yes.
+2. **The question** is one line, with the person, the room, and how far
+   back they will be able to read: the oldest message on this computer
+   whose key goes along. There can be older ones, and the question says
+   so. It names the user ID beside the display name. It adds a sentence
+   when some of the person's devices get nothing, because their owner
+   has not cross-signed them, and when another member has the same name.
+3. **The share** downloads the account's backed-up keys of the room if
+   that has not been done, collects the sessions marked
+   `shared_history`, uploads them as an encrypted file, asks for the
+   person's devices, and sends the file's key to each device they have
+   cross-signed.
+4. **The answer** says how many keys went to how many devices.
+
+It is refused when the room is not encrypted, its history is closed to
+new members (`joined` or `invited`), the person is not in the room or is
+an account Kyubi holds, the account or the person has no cross-signing
+identity, none of the person's devices is cross-signed, the person's
+identity changed after they were verified, or there is no key to share.
+Somebody who is only invited is invited again with the history instead,
+which is the SDK's own way.
+
+What the other side does with it is up to their client. Read on
+2026-12-26: matrix-sdk 0.20.1 and Sable's fork of it
+(SableClient/sable-next at 3b02ccd) take a bundle only from the person
+who invited them and within a day of accepting, and drop it silently
+otherwise. The question says that the person needs a client that asks
+them, as Kyubi does. In the other direction sable-next sends to somebody
+who joined for the first time without an invitation, so Kyubi gets its
+offer.
+
+#### Being offered history
+
+The SDK keeps the details of a bundle it does not take, by room and
+sender, and tells who listens to `historic_room_key_stream`. Kyubi asks
+the core about each: one the SDK takes by itself is left to it, and any
+other becomes an offer. The offers are kept with the account's encrypted
+data, without the file's address or key, which stay in the SDK's store.
+
+- **The notice** stands over the room's timeline: who offers older
+  messages, that the user takes this person's word for who wrote them,
+  and whether the two have compared keys. It has *Get the messages* and
+  *Not now*, each with a key. *Not now* forgets the offer; a new one
+  from the same person shows again, and ignoring the person ends them.
+- **On approval** the sender's devices and identity are asked for again
+  and judged again. Then the file is downloaded, up to the limit, and
+  its keys are looked through: only the room's, no session said to be
+  from one of the account's own devices, and no more than the limit.
+  What is left is imported.
+- **A failure** is said in the notice with its reason. One that can pass
+  (the network) can be tried again; a file that is gone, too large or
+  not a bundle ends the offer.
+- **Without an offer**, a run of messages from before the account joined
+  says once that a member of the room can share them with
+  `/sharehistory`.
+
+#### What a message read with a shared key says
+
+`EncryptionInfo::forwarder` names who shared the key. The row's grey
+shield says "*name* shared the key to this message; Kyubi cannot tell
+whether *sender* wrote it", on the timeline, in threads and wherever a
+row's shield is shown. An own message says "*name* shared the key to
+this message, which says it is from you". This holds for a share on an
+invitation as well.
 
 ### History visibility and shared_history
 

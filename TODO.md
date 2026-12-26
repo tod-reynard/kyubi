@@ -6066,6 +6066,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a file card within the time limit, with the app still responsive;
       and a fuzz target covers the drawing.
 
+- [ ] Share a room's older messages with somebody already in it
+      ([D1100 to D1103](docs/architecture.md#decision-records), the
+      owner's ask of 2026-12-26). Problem: somebody who joins an
+      encrypted room of a space by themselves can read nothing said
+      before, and nobody can help them without removing and inviting
+      them. Outcome: `/sharehistory` and the person's menu share the
+      keys; an offered bundle waits for the user's approval; a message
+      read with a shared key says who shared it. Design:
+      [Sharing history with somebody already in the room](docs/accounts-and-crypto.md#sharing-history-with-somebody-already-in-the-room).
+      Done when component 186 is verified, and a test against the local
+      server shares into a room joined through a space, both between two
+      Kyubi accounts and from a client that uses another SDK. The SDK's
+      own calls would replace the detour of D1103 (upstream wait
+      `matrix-sdk-history-share`).
+
 ## Work from questions decided by recommendation
 
 What the answers of 2026-12-23 call for and no other item holds

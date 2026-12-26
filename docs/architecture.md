@@ -14923,3 +14923,103 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1100. A member shares a room's older messages with somebody already in it (accepted; the choices listed as proposed are proposed)
+
+Somebody who joins an encrypted room without an invitation, such as a
+room open to the members of a space, gets no keys for what was said
+before, although the room's history is open to them. MSC4268 shares keys
+only on an invitation, and inviting somebody who has joined would mean
+that they leave first. The owner asked on 2026-12-26 for a quick way to
+share the history with them. The design is
+[Sharing history with somebody already in the room](accounts-and-crypto.md#sharing-history-with-somebody-already-in-the-room).
+
+- **A person decides, always.** Kyubi never shares by itself when
+  somebody joins: a homeserver can make up a join, and the keys would go
+  to whoever it names.
+- **What goes is MSC4268's bundle**, in the format and under the event
+  type of the SDK's own share on invitation, so a client that takes
+  those can take this one. Only sessions their creators marked as
+  shareable go, and none while the room's history is closed to new
+  members.
+- **Only to devices their owner has cross-signed**, and never to
+  somebody whose identity changed after they were verified, until that
+  is settled.
+- **Never to another account Kyubi holds** (D46, D821): within a profile
+  the key pool reads for it, and across profiles nothing is shared.
+- **One question of one line** (**proposed**) names the person, the room
+  and how far back they will be able to read, as far as this computer
+  knows. It says more only when something is unusual. `--yes` skips it.
+- **The actions** are `/sharehistory`, an entry in a person's menu and
+  on the line that says they joined, and a palette entry (**proposed**).
+
+### D1101. Offered keys wait for the user's approval outside an invitation (accepted; the choices listed as proposed are proposed)
+
+matrix-sdk takes a bundle by itself only from the person who invited the
+account, within a day of accepting. It keeps the details of any other
+bundle and downloads nothing. Kyubi shows those as offers.
+
+- **Nothing is downloaded or imported before the user approves.** The
+  notice names the room, the person, and whether the user has verified
+  them.
+- **Who may be approved.** A device its owner has not cross-signed is
+  refused, as is somebody whose identity changed after they were
+  verified. Somebody the user has not verified in person can be
+  approved, with a sentence saying so. "Verified" on screen means only
+  that the two compared keys. The state is read again at the approval,
+  not remembered from the offer.
+- **Only for rooms the account is in, from people who are in them**, and
+  nothing from somebody the account ignores.
+- **Limits** (**proposed**): 4 offers wait per room and 32 per account,
+  one per person and room, the newest. A bundle over 32 MiB or with more
+  than 50,000 keys is refused. The download stops at the limit.
+- **An approval is for the bundle that was shown.** If the person sends
+  another one meanwhile, that is a new offer.
+
+### D1102. Shared keys never pass for keys received from the sender (accepted; the choices listed as proposed are proposed)
+
+The bundle is not signed. The message that carries its file key proves
+which device sent it, but only the word of that person says whose
+session each key is. Together with a homeserver they could make a
+message seem to come from somebody else.
+
+- **Every message read with a shared key says who shared it**, also
+  after a share on an invitation, which MSC4268 requires and Kyubi did
+  not do. The words replace the general ones of the grey shield and
+  never make a row look surer.
+- **A session said to come from one of the account's own devices is
+  refused.** This device holds the keys of what it sent, and the
+  account's other devices give theirs themselves. An own message read
+  with a shared key, from a device long gone, says that somebody else
+  shared its key.
+- **Only keys of the offer's room are taken.** Merging with a key
+  already held stays the SDK's: a shared copy adds earlier messages only
+  where it proves to be the same session, and keeps what was known of
+  its sender.
+- **A backup forgets who shared a key**, since its format has no place
+  for it. Restored elsewhere, such messages keep the grey shield without
+  the name.
+
+### D1103. Kyubi imports an approved bundle through a second `OlmMachine` on the account's own key store (proposed)
+
+matrix-sdk 0.20.1 has no public way to import a bundle that no
+invitation announced, nor to send one without inviting. Changing the
+SDK's record of accepted invitations would work, but would let every
+later bundle of that person in for a day without a question, with no
+limit on its size.
+
+- **Receiving.** Kyubi opens the key store itself (D630) and keeps a
+  handle. On approval it makes an `OlmMachine` over that store for the
+  length of the import and calls the public
+  `Store::receive_room_key_bundle`, with the SDK's own checks of the
+  sender's device, of the room and of keys already held. This machine
+  never encrypts, decrypts or changes the Olm account: two machines
+  using one Olm session would repeat its keys.
+- **Afterwards** the timelines, the key pool and the late keys are told
+  which sessions came, since the account's own machine does not know.
+- **Sending** builds the bundle the same way, read-only, and sends its
+  details through the account's own client with
+  `encrypt_and_send_raw_to_device`, behind the SDK's feature
+  `experimental-send-custom-to-device`.
+- **Upstream** a public call for each would replace this
+  (`docs/upstream.toml`).

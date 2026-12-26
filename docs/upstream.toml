@@ -190,6 +190,13 @@ check = [
   { issue = "https://github.com/matrix-org/vodozemac/pull/120" },
 ]
 
+[matrix-sdk-history-share]
+for = "public calls in matrix-rust-sdk to share a room's history without inviting, and to import a received key bundle that no invitation announced"
+holds_up = "nothing works without it, but Kyubi imports through a second OlmMachine on the account's key store, and sends behind an experimental feature (D1103)"
+then = "use the SDK's own calls, and drop the second machine and the feature"
+report = "not sent"
+check = [{ crate = "matrix-sdk", after = "0.20.1", file = "src/room/mod.rs", has = 'pub async fn share_\w*history' }]
+
 [matrix-spec-next]
 for = "the Matrix specification after 1.20"
 holds_up = "polls and sliding sync use unstable names while no released specification has them (D49, Q63)"
