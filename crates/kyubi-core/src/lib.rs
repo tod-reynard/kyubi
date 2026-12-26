@@ -249,6 +249,7 @@ pub mod dirs;
 pub mod egress;
 
 pub mod emoji;
+
 pub mod emoji_search;
 
 pub mod exposure;
