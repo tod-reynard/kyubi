@@ -4871,6 +4871,13 @@ selected in the navigator.
   for what decided where kyubi can change it: change the level, take the
   mute off, end "do not disturb", or open the setting, which the
   settings editor then has selected.
+- **What is on screen does not notify** (D508, built 2026-12-26): a
+  message whose room or thread is open at its newest message in the
+  window the user is in, focused or beside it in a split, with nothing
+  over the messages. After five minutes without a key, a click or a
+  movement of the pointer in the window it notifies again. "Did this
+  notify?" says so, and its button opens `notifications.when_on_screen`,
+  which notifies all the same.
 - **One thing at a time.** The dialog, a context menu and the palette
   close one another, and the focus goes back to the panel that had it.
 

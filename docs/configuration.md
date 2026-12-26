@@ -1234,6 +1234,7 @@ security-ordered, with the safe end first.
 | `notifications.images` | **`false`**, `true` | room | replace | ordered |
 | `notifications.show_account` | **`true`**, `false` | account | replace | |
 | `notifications.from_own_accounts` | **`false`**, `true` | room | replace | |
+| `notifications.when_on_screen` | **`false`**, `true` | account | replace | [D508](architecture.md#decision-records): whether a message that is on screen already notifies all the same |
 | `notifications.quiet_hours` | **`false`**, `true` | room | replace | [D341](architecture.md#decision-records): no desktop notification during the quiet hours that the four settings below give |
 | `notifications.quiet_from` | time of day, default `22:00` | room | replace | when a quiet span begins, by this machine's local time |
 | `notifications.quiet_to` | time of day, default `08:00` | room | replace | when it ends; not after `quiet_from`, it ends the next day; equal to it, there is no span |

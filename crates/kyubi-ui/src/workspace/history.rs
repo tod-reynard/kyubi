@@ -107,7 +107,11 @@ impl Workspace {
     /// dialogs are not counted: what is typed in them does not keep that
     /// view in place (D205).
     pub(super) fn holds_the_keys(&self) -> bool {
-        let panel = self.layout.focused_panel().raw();
+        self.has_over(self.layout.focused_panel().raw())
+    }
+
+    /// Whether something lies over all the panels, or over panel `panel`.
+    pub(super) fn has_over(&self, panel: u64) -> bool {
         self.palette.is_some()
             || self.menu.is_some()
             || self.viewer.is_some()

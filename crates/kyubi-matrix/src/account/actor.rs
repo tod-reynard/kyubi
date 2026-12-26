@@ -1475,6 +1475,13 @@ pub trait AccountHandle: Send + Sync {
     fn shared_room(&self, _room: RoomKey) -> Option<u64> {
         None
     }
+
+    /// The number the root of thread `thread` of this account has as an event
+    /// for every account of its profile (D508). None before its actor runs
+    /// and for a thread it does not know.
+    fn shared_root(&self, _thread: ThreadKey) -> Option<u64> {
+        None
+    }
 }
 
 /// What an actor's keys name: its rooms, people, threads, files and devices.
@@ -1593,6 +1600,12 @@ impl AccountHandle for ActorHandle {
     fn shared_room(&self, room: RoomKey) -> Option<u64> {
         let ids = self.numbers.0.get()?;
         self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
+
+    fn shared_root(&self, thread: ThreadKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        let (room, root) = self.table.threads.root(thread)?;
+        Some(ids.event(&room, &root).id)
     }
 }
 

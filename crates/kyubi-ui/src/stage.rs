@@ -379,12 +379,14 @@ impl Stage {
             .map_or_default(|g| g.0.profiles());
         let windows = Rc::new(RefCell::new(windows_of(read.as_ref())));
         let stage = cx.entity().downgrade();
+        let idle = IdleWatch::default();
         let seat = Seat {
             stage: Some(stage.clone()),
             profile: None,
             number: 0,
             resting: true,
             windows: Rc::default(),
+            touched: idle.last_touch(),
         };
         let resting = cx.new(|cx| Workspace::seated(seat, window, cx));
         window.on_window_should_close(cx, move |window, cx| {
@@ -420,7 +422,12 @@ impl Stage {
         .detach();
         let watching = [
             cx.observe_global_in::<SettingsGlobal>(window, Self::count_unread),
-            cx.observe_window_activation(window, |_, window, cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    // Whoever comes to the window is there, by a key of the
+                    // desktop's too.
+                    this.idle.touch()();
+                }
                 taskbar::active(window.is_window_active(), cx);
             }),
         ];
@@ -440,7 +447,7 @@ impl Stage {
             switches: 0,
             switcher: None,
             back: None,
-            idle: IdleWatch::default(),
+            idle,
             asked: None,
             hidden_since: None,
             exits: BTreeMap::new(),
@@ -866,6 +873,7 @@ impl Stage {
             number: p.raw(),
             resting: false,
             windows: Rc::clone(&self.windows),
+            touched: self.idle.last_touch(),
         };
         let workspace = cx.new(|cx| Workspace::seated(seat, window, cx));
         self.seat(p, &workspace, window, cx);

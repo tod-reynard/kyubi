@@ -55027,6 +55027,45 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Unsupported features met**: none.
 
+### 2026-12-26, Messages that are on screen already, verified
+
+- **Component and properties**:
+  [101. Quiet and its reasons](verification.md#101-quiet-and-its-reasons),
+  QT-13 and QT-14, `on_screen` and `unless_seen` of
+  `kyubi-core::quiet::on_screen`
+  ([D508](architecture.md#decision-records)), against the spec of the
+  entry above, which the proof did not change.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, by the session that builds
+  the change (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. The audit of the spec is told in the
+  entry above.
+
+- **Size**: two exec functions and two helpers of theirs, one loop.
+
+- **Effort**: failed runs before the last: the loop's invariant did not
+  carry that somebody is at the window, and the found panel had to be
+  named as an element of the window's panels, as in the lemmas. Then
+  `quiet::on_screen` 10 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: all nine of the entry above rejected.
+
+- **Second check**: the tests of `view_tests/sight.rs` name what is told
+  and what is not from the rule's words, through the notifier, with a
+  room in front, tabs, a thread, a dialog, another program in front and
+  time without a key.
+
+- **Human help**: none with the proof.
+
+- **Unsupported features met**: none.
+
 ### 2026-12-23, The inbox's look under notification levels, verified
 
 - **Component and properties**:

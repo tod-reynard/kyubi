@@ -282,6 +282,7 @@ mod settings_tabs_tests;
 mod shared_rooms;
 #[cfg(test)]
 mod sidebar_tests;
+mod sight;
 mod slash;
 mod source;
 mod space_browser;
@@ -787,6 +788,8 @@ pub struct Workspace {
     shown: bool,
     /// Whether the profile switcher is open over it.
     covered: bool,
+    /// When the window was last touched.
+    touched: crate::at_rest::LastTouch,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -1005,6 +1008,7 @@ impl Workspace {
             resting: seat.resting,
             shown: false,
             covered: false,
+            touched: seat.touched,
             _subscriptions: vec![
                 appearance, activation, contrast, dnd_end, tor, keystrokes, counted, quit, moved,
                 settings,

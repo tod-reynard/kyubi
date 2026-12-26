@@ -7756,6 +7756,31 @@ Backfilled on 2026-12-19 (issue 2).
   `search::ToggleScope`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the marks at the end of the rows, the change
+
+- **Check**:
+  `view_tests::identity::the_marks_at_the_end_of_the_rows_line_up`, on
+  the icons for a room's own notification level (D507), before landing.
+- **What failed**: the muted room's bell was not found among the marks.
+- **Cause**: the icon is a button now and has another name for tests,
+  `level` instead of `muted`. Only the tests of quiet, of marks and of
+  the navigator had run since.
+- **Bug**: none. The icon stands in the bell's column.
+- **Follow-up**: the test asks for the new name.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `readers::nobody_types_in_a_room_the_account_left`, flake
+
+- **Check**: all tests of `kyubi-matrix` for a message that is on screen
+  already (D508), in a cloud container of four cores.
+- **What failed**: a step did not come within 30 seconds.
+- **Cause**: taken to be the load, not shown: Verus ran beside the
+  tests. Alone the test passed five times in five, in a second each.
+- **Bug**: none found; the change touches neither readers nor typing.
+- **Follow-up**: none. If it fails again without a load, it has a cause
+  of its own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, two inventory tests over the message index, the change
 
 - **Check**: `inventory::every_place_that_writes_a_file_is_listed` and

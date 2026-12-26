@@ -41,6 +41,7 @@ use kyubi_matrix::storage::AcctId;
 use super::account_manager::RenameSnap;
 use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SEND_WAITS};
+use super::sight::UNSEEN;
 use super::space_browser::BrowserUi;
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker, send_as};
@@ -1263,6 +1264,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         event: SharedEvent { room: 1, id: event },
         at: 0,
         root: None,
+        in_thread: None,
         read: false,
         sender: 500,
         encrypted: false,
@@ -1297,7 +1299,9 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         workspace.update(cx, |ws, cx| {
             let facts = facts(event);
             let quiet = ws.quiet_facts(0, facts.room, facts.hours, cx);
-            let posted = ws.notifier.post((1, 0), 0, &facts, &quiet, &label, cx);
+            let posted = ws
+                .notifier
+                .post((1, 0), 0, &facts, (&quiet, UNSEEN), &label, cx);
             posted.is_some_and(|posted| posted.is_ok())
         })
     };
@@ -2062,6 +2066,9 @@ mod new_tab;
 mod settings;
 /// The status bar (`view_tests/status_bar.rs`, D420).
 mod status_bar;
+
+/// What notifies of messages on screen (`view_tests/sight.rs`, D508).
+mod sight;
 
 /// A space's own room order (`view_tests/space_order.rs`, D450).
 mod space_order;

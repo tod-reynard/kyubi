@@ -867,6 +867,16 @@ expression: s
         "safe": false
       }
     },
+    "notifications.when_on_screen": {
+      "type": "boolean",
+      "title": "Notify for messages on screen",
+      "description": "Notify also for a message that you can see already: its room or thread\nis open at the newest message in the window you are in, and you used\nKyubi in the last five minutes.",
+      "markdownDescription": "Notify also for a message that you can see already: its room or thread\nis open at the newest message in the window you are in, and you used\nKyubi in the last five minutes.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "privacy.attachments.jpeg_quality": {
       "type": "integer",
       "minimum": 1,
@@ -2342,6 +2352,16 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "when_on_screen": {
+          "type": "boolean",
+          "title": "Notify for messages on screen",
+          "description": "Notify also for a message that you can see already: its room or thread\nis open at the newest message in the window you are in, and you used\nKyubi in the last five minutes.",
+          "markdownDescription": "Notify also for a message that you can see already: its room or thread\nis open at the newest message in the window you are in, and you used\nKyubi in the last five minutes.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false

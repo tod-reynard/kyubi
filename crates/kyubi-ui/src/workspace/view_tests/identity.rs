@@ -1150,7 +1150,7 @@ fn the_marks_at_the_end_of_the_rows_line_up(cx: &mut TestAppContext) {
             cx.debug_bounds(selector).map(|b| b.center())
         };
         let avatar = middle(cx, "avatar").expect("the row is drawn");
-        ["muted", "unencrypted", "unread", "count"].map(|what| {
+        ["level", "unencrypted", "unread", "count"].map(|what| {
             middle(cx, what).map(|at| {
                 let off = f32::from(at.y - avatar.y).abs();
                 assert!(

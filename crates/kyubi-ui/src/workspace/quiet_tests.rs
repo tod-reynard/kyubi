@@ -310,6 +310,7 @@ fn facts(event: u64, hours: QuietHours) -> NotifyFacts {
         event: named(event),
         at: 0,
         root: None,
+        in_thread: None,
         read: false,
         sender: 500,
         encrypted: false,

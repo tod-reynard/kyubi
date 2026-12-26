@@ -2322,8 +2322,9 @@ pub(crate) mod facts {
         let root = ids.event(room(), event_id!("$root:hs.test"));
         let first = next(&mut rx).await.expect("the root is reported");
         assert_eq!((first.event, first.at, first.root), (root, 1_000, None));
+        assert_eq!(first.in_thread, None);
         let reply = next(&mut rx).await.expect("the reply is reported");
-        assert_eq!(reply.root, Some(root));
+        assert_eq!((reply.root, reply.in_thread), (Some(root), Some(root)));
 
         let receipts = EventFactory::new()
             .read_receipts()

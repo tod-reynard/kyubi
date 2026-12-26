@@ -2221,6 +2221,12 @@ pub struct Notifications {
     /// Notify for messages that another of your accounts here sent.
     #[setting(keywords = ["own", "accounts", "self"])]
     pub from_own_accounts: bool,
+    /// # Notify for messages on screen
+    /// Notify also for a message that you can see already: its room or thread
+    /// is open at the newest message in the window you are in, and you used
+    /// Kyubi in the last five minutes.
+    #[setting(max_scope = "account", keywords = ["visible", "open", "focused", "reading", "active", "screen"])]
+    pub when_on_screen: bool,
     /// # Quiet hours
     /// Show no desktop notification during the hours and days set below, by
     /// this computer's clock. Unread marks stay as they are.
@@ -2279,6 +2285,7 @@ impl Default for Notifications {
             images: false,
             show_account: true,
             from_own_accounts: false,
+            when_on_screen: false,
             quiet_hours: false,
             quiet_from: QuietTime("22:00".to_owned()),
             quiet_to: QuietTime("08:00".to_owned()),

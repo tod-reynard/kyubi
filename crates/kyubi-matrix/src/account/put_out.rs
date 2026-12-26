@@ -787,6 +787,7 @@ impl PutOut {
             event: parts.ids.event(id, &who.event),
             at: entry.at,
             root: None,
+            in_thread: None,
             read: false,
             sender: who.by.as_ref().map_or(u64::MAX, |by| parts.ids.user(by)),
             // Membership events are never encrypted.

@@ -38,7 +38,7 @@ use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
-use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent};
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
     url_parts,
@@ -1391,9 +1391,10 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
 }
 
 /// Two accounts of one profile name the room they are both in alike, and as
-/// the profile names its events, whatever each calls it by itself (D830). A
-/// room an account does not know has no number, nor has any before its actor
-/// runs or without a profile.
+/// the profile names its events, whatever each calls it by itself (D830), and
+/// so they do the root of a thread there (D508). A room or a thread an account
+/// does not know has no number, nor has any before its actor runs or without
+/// a profile.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_accounts_of_a_profile_number_a_room_alike() {
     let ids = ProfileIds::default();
@@ -1416,6 +1417,20 @@ async fn two_accounts_of_a_profile_number_a_room_alike() {
     assert_eq!(alone.handle.shared_room(alone.room), None);
     let (waiting, _pending, _events) = actor::prepare(AcctId::new_random());
     assert_eq!(waiting.shared_room(one.room), None);
+
+    let root = ids.event(&id, event_id!("$root:hs.test"));
+    for account in [&one, &two] {
+        let (done, thread) = oneshot::channel();
+        account.command(Command::Threads(ThreadCommand::Find {
+            room: account.room,
+            root,
+            done,
+        }));
+        let thread = thread.await.unwrap().unwrap();
+        assert_eq!(account.handle.shared_root(thread), Some(root.id));
+        assert_eq!(account.handle.shared_root(ThreadKey(u64::MAX)), None);
+        assert_eq!(waiting.shared_root(thread), None);
+    }
     for account in [one, two, alone] {
         account.stop().await;
     }

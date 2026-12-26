@@ -532,6 +532,13 @@ impl Workspace {
         self.quiet.outcomes.insert(at, keep_outcome(kept, outcome));
     }
 
+    /// What was decided about event `event` for account `account`.
+    #[cfg(test)]
+    pub(super) fn outcome(&self, account: usize, event: SharedEvent) -> Option<Outcome> {
+        let at = (account, event.room, event.id);
+        self.quiet.outcomes.get(&at).copied()
+    }
+
     /// What a mute is about: account `account`, from 1, or else the room of
     /// the focused panel, or the one selected in the navigator or the inbox.
     /// None, with the reason in the status line, where there is none.

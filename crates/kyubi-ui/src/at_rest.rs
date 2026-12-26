@@ -136,22 +136,49 @@ impl Touched {
     }
 }
 
+/// When the window was last touched, for all who ask: the stage, which hears
+/// of it, and the workspaces it holds.
+#[derive(Clone, Default)]
+pub(crate) struct LastTouch(Rc<Cell<Option<Touched>>>);
+
+impl LastTouch {
+    /// The milliseconds since; none where nothing touched it yet.
+    pub(crate) fn ago_ms(&self) -> Option<u64> {
+        self.0.get().map(Touched::ago)
+    }
+
+    /// The window was last touched `ago`, for a test.
+    #[cfg(test)]
+    pub(crate) fn was(&self, ago: Duration) {
+        let now = Touched::now();
+        self.0.set(Some(Touched {
+            at: now.at,
+            clock: now.clock - ago,
+        }));
+    }
+}
+
 /// The stage's watch over its own windows.
 #[derive(Default)]
 pub(crate) struct IdleWatch {
-    touched: Rc<Cell<Option<Touched>>>,
+    touched: LastTouch,
     waiting: Option<Task<()>>,
 }
 
 impl IdleWatch {
     /// What to call when a key, a click or the pointer reaches the window.
     pub(crate) fn touch(&self) -> impl Fn() + 'static {
-        let touched = Rc::clone(&self.touched);
+        let touched = Rc::clone(&self.touched.0);
         move || touched.set(Some(Touched::now()))
     }
 
+    /// The same, for a workspace to read.
+    pub(crate) fn last_touch(&self) -> LastTouch {
+        self.touched.clone()
+    }
+
     fn for_ms(&self) -> u64 {
-        self.touched.get().map_or(0, Touched::ago)
+        self.touched.ago_ms().unwrap_or(0)
     }
 }
 
@@ -159,7 +186,7 @@ impl Stage {
     /// Waits for the moment nobody has touched the window for long enough.
     /// Called again whenever the settings change.
     pub(crate) fn watch_idle(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
-        if self.idle.touched.get().is_none() {
+        if self.idle.touched.ago_ms().is_none() {
             self.idle.touch()();
         }
         let Some(store) = store(cx) else {

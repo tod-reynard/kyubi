@@ -1211,6 +1211,13 @@ actions and keys are in
 - **The total.** The highlights of a muted room are left out of the
   badge total, and so are those of an account whose timed mute holds.
   Quiet hours take nothing out.
+- **On screen already** ([D508][dr], built 2026-12-26). What would be
+  shown of a message that the user can see is held back last, after the
+  mutes and quiet hours: `kyubi_core::quiet::on_screen` reads which
+  panels the window shows, whether each stands at its newest message,
+  and when the window was last touched. A message is on screen for every
+  account of the profile where one shows it. Dots, numbers and the inbox
+  do not change by it.
 - **"Does this notify?"** answers for a message with what was decided
   when it came, and with the room's level or the push rule that leaves
   it out where nothing was decided; for a room, with what would happen

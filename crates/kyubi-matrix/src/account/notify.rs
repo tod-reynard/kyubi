@@ -254,6 +254,9 @@ pub struct NotifyFacts {
     /// client counts threads apart from their room (`Threading::On`):
     /// where it does not, the room's counts hold the reply.
     pub root: Option<SharedEvent>,
+    /// The root of the thread the event replies in, whatever the account's
+    /// client does with threads: where the window shows it (D508).
+    pub in_thread: Option<SharedEvent>,
     /// Whether the account had read the event before this was sent, on
     /// another device most likely (D433).
     pub read: bool,
@@ -1202,6 +1205,7 @@ pub(super) async fn facts(
             (Threading::On { .. }, Some(root)) => Some(watch.ids.event(room.room_id(), root)),
             _ => None,
         },
+        in_thread: root.map(|root| watch.ids.event(room.room_id(), &root)),
         read: false,
         sender: watch.ids.user(&read.sender),
         encrypted,

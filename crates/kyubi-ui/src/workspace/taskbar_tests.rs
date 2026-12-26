@@ -124,6 +124,7 @@ impl<'a> Two<'a> {
             },
             at: 0,
             root: None,
+            in_thread: None,
             sender: 500,
             encrypted: false,
             push_notify: true,

@@ -8,7 +8,9 @@
 //! what the window knows of its panels and of the user, and [`unless_seen`]
 //! takes back what [`decide_with_quiet`](super::decide_with_quiet) would show
 //! of a message that is on screen.
-use super::{QuietAnswer, QuietAnswerModel, Reason};
+#[cfg(verus_only)]
+use super::QuietAnswerModel;
+use super::{QuietAnswer, Reason};
 use vstd::prelude::*;
 
 verus! {
@@ -124,6 +126,27 @@ impl View for ScreenFacts {
     }
 }
 
+/// Whether two roots are of one thread, or both of none.
+fn same_root(one: Option<u64>, other: Option<u64>) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    match (one, other) {
+        (Some(one), Some(other)) => one == other,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// Whether a panel draws a message of `place` that just came (QT-13).
+fn draws(panel: &PanelFacts, place: Place) -> (drawn: bool)
+    ensures
+        drawn == spec_draws(*panel, place),
+{
+    panel.in_front && !panel.covered && panel.at_newest && panel.place.room == place.room && (
+    same_root(panel.place.root, place.root) || panel.place.root.is_none() && !panel.apart)
+}
+
 /// Whether the user can see a message of `place` that just came.
 ///
 /// QT-13: exactly when the window is the active one and shows the profile, a
@@ -164,6 +187,27 @@ pub fn on_screen(place: Place, screen: &ScreenFacts) -> (seen: bool)
                     == place.room && panel.place.root is None && !panel.apart
             }) ==> seen,
 {
+    let used = match screen.idle_ms {
+        Some(ms) => ms < PRESENT_MS,
+        None => false,
+    };
+    if !screen.active || !screen.profile_shown || !used {
+        return false;
+    }
+    let mut at: usize = 0;
+    while at < screen.panels.len()
+        invariant
+            spec_there(screen@),
+            at <= screen.panels@.len(),
+            forall|i: int| 0 <= i < at ==> !spec_draws(#[trigger] screen.panels@[i], place),
+        decreases screen.panels@.len() - at,
+    {
+        if draws(&screen.panels[at], place) {
+            assert(spec_draws(screen@.panels[at as int], place));
+            return true;
+        }
+        at += 1;
+    }
     false
 }
 
@@ -189,7 +233,14 @@ pub fn unless_seen<'a>(answer: QuietAnswer<'a>, seen: bool, anyway: bool) -> (ke
             Reason::OnScreen,
         ),
 {
-    answer
+    match answer {
+        QuietAnswer::Silent(reason) => QuietAnswer::Silent(reason),
+        shown => if seen && !anyway {
+            QuietAnswer::Silent(Reason::OnScreen)
+        } else {
+            shown
+        },
+    }
 }
 
 /// QT-13, in values: room 7 in one panel, looked at by a user who touched the

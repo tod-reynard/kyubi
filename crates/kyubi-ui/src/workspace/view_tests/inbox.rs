@@ -259,6 +259,7 @@ fn message(room: u64, id: u64, body: &str) -> NotifyFacts {
         event: SharedEvent { room, id },
         at: NOON + id,
         root: None,
+        in_thread: None,
         read: false,
         sender: 500,
         encrypted: false,

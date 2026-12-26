@@ -21,6 +21,7 @@ use kyubi_matrix::account::actor::AccountHandle;
 use super::session_file::Windows;
 use super::status::StatusLine;
 use super::{Workspace, threads};
+use crate::at_rest::LastTouch;
 use crate::emoji::faces::EmojiFaces as _;
 use crate::stage::Stage;
 
@@ -37,6 +38,8 @@ pub(crate) struct Seat {
     pub(crate) resting: bool,
     /// The windows' file, which it saves its own entry in.
     pub(crate) windows: Rc<RefCell<Windows>>,
+    /// When the window was last touched, which the stage hears of.
+    pub(crate) touched: LastTouch,
 }
 
 impl Seat {
@@ -48,6 +51,7 @@ impl Seat {
             number: 0,
             resting: false,
             windows: Rc::default(),
+            touched: LastTouch::default(),
         }
     }
 }

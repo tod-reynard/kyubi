@@ -338,6 +338,10 @@ fn silence(reason: Reason, tense: Tense, until: &dyn Fn(Mute) -> String) -> (Str
             ),
             Run::OpenSetting("notifications.quiet_hours"),
         ),
+        Reason::OnScreen => (
+            "It was on your screen already when it came.",
+            Run::OpenSetting("notifications.when_on_screen"),
+        ),
         Reason::Rule(Silence::DoNotDisturb) => (
             pick("Do not disturb was on.", "Do not disturb is on."),
             Run::EndDoNotDisturb,
@@ -431,6 +435,7 @@ mod tests {
             Reason::Rule(Silence::Disabled),
             Reason::Rule(Silence::Thread),
             Reason::Rule(Silence::OwnAccount),
+            Reason::OnScreen,
         ] {
             let (_, fix) = silence(reason, Tense::Now, &|_| String::new());
             let Some(Run::OpenSetting(key)) = fix else {
@@ -441,6 +446,6 @@ mod tests {
             keys.push(key);
         }
         keys.dedup();
-        assert_eq!(keys.len(), 4, "each its own");
+        assert_eq!(keys.len(), 5, "each its own");
     }
 }
