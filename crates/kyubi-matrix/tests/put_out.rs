@@ -25,7 +25,7 @@ use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::ruma::api::client::sync::sync_events::msc4186 as sliding;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{RoomId, room_id};
+use matrix_sdk::ruma::{OwnedRoomId, RoomId, room_id};
 use matrix_sdk::test_utils::wiremock::matchers::{method, path, path_regex, query_param};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, RoomState};
@@ -565,14 +565,21 @@ async fn no_answer_is_no_removal() {
 /// A sliding sync that brings `state` of a room, as Synapse sends one that
 /// the account was banned from (tried with 1.167.1 on 2026-12-26).
 async fn slides(client: &Client, room: &RoomId, state: Vec<Value>) {
-    let mut brought = sliding::response::Room::new();
-    brought.initial = Some(true);
-    brought.required_state = state
-        .into_iter()
-        .map(|event| serde_json::from_value(event).expect("raw"))
-        .collect();
+    slide_all(client, vec![(room.to_owned(), state)]).await;
+}
+
+/// The same of several rooms at once.
+async fn slide_all(client: &Client, rooms: Vec<(OwnedRoomId, Vec<Value>)>) {
     let mut answer = sliding::Response::new("1".to_owned());
-    answer.rooms.insert(room.to_owned(), brought);
+    for (room, state) in rooms {
+        let mut brought = sliding::response::Room::new();
+        brought.initial = Some(true);
+        brought.required_state = state
+            .into_iter()
+            .map(|event| serde_json::from_value(event).expect("raw"))
+            .collect();
+        answer.rooms.insert(room, brought);
+    }
     let asked = RequestedRequiredStates::default();
     let taken = client.process_sliding_sync_test_helper(&answer, &asked);
     taken.await.expect("the sync is taken in");
@@ -700,5 +707,54 @@ async fn older_bans_are_taken_in_once() {
     let kept = next.list().await;
     assert_eq!(kept.len(), 2);
     assert!(kept[0].removal.seen && !kept[1].removal.seen);
+    next.silent().await;
+}
+
+/// A bot bans the account from more rooms than the quiet list keeps, lifts
+/// it all and does it again: every ban is still quiet, also of the rooms
+/// whose first entry the list has lost, in this session and in the next.
+#[tokio::test(flavor = "multi_thread")]
+async fn bans_from_many_rooms_stay_quiet_a_second_time() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let key = key();
+    let mut session = Session::start(&client, &key).await;
+    session.running();
+    session.silent().await;
+    let started = now();
+    let room = |n: u64| RoomId::parse(format!("!r{n}:hs.test")).expect("a room ID");
+    let round = async |turn: u64, membership: &str| {
+        let events = (0..103).map(|n| {
+            let name = format!("e{turn}-{n}");
+            let at = started + turn * 1_000 + n;
+            let mut event = member(&name, WARDEN, membership, None, at);
+            if membership == "leave" {
+                event["unsigned"] = json!({ "prev_content": { "membership": "ban" } });
+            }
+            (room(n), vec![event])
+        });
+        slide_all(&client, events.collect()).await;
+    };
+    round(0, "ban").await;
+    let first = session.list().await;
+    assert_eq!(first.len(), 100);
+    assert!(first.iter().all(|out| out.quiet));
+    let oldest = first.last().map(|out| out.room.address.clone());
+    assert_eq!(oldest.as_deref(), Some("!r3:hs.test"), "the latest stay");
+    round(1, "leave").await;
+    assert!(session.list().await.iter().all(|out| out.removal.lifted));
+    round(2, "ban").await;
+    let again = session.list().await;
+    assert!(again.len() == 100 && again.iter().all(|out| out.quiet && !out.removal.lifted));
+    session.silent().await;
+
+    round(3, "leave").await;
+    session.list().await;
+    let mut next = Session::start(&client, &key).await;
+    next.list().await;
+    next.running();
+    round(4, "ban").await;
+    let list = next.list().await;
+    assert!(list.len() == 100 && list.iter().all(|out| out.quiet));
     next.silent().await;
 }

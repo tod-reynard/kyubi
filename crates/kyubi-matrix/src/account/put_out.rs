@@ -187,6 +187,12 @@ impl Said {
         let before = self.unsigned.as_ref()?.prev_content.as_ref()?;
         Some(&before.membership)
     }
+
+    /// Whether the event lifts a ban and does nothing else.
+    fn lifts(&self) -> bool {
+        self.content.membership == MembershipState::Leave
+            && self.before() == Some(&MembershipState::Ban)
+    }
 }
 
 /// The value as a `T`, or `None` where it is none.
@@ -245,6 +251,9 @@ pub struct PutOut {
     /// Whether the client's store had no quiet list yet, so that the bans it
     /// knows of are taken into one.
     first: bool,
+    /// The rooms the account was out of at the start only since a ban was
+    /// lifted (`Session::freed`).
+    freed: Arc<HashSet<OwnedRoomId>>,
 }
 
 /// What a [`PutOut`] is made with.
@@ -277,6 +286,10 @@ struct Session {
     known: HashMap<OwnedRoomId, Membership>,
     /// The event that last put the account out of a room, by the room.
     last: HashMap<OwnedRoomId, OwnedEventId>,
+    /// The rooms the account is out of only since a ban was lifted. A new
+    /// ban does not say so of the one before, which the core asks for
+    /// (IB-30).
+    freed: HashSet<OwnedRoomId>,
     /// When the session started.
     started: Option<u64>,
     /// What the list of rooms said last.
@@ -315,17 +328,19 @@ impl Session {
 
     /// The membership `room` had before the event `said` ended it.
     ///
-    /// A join and what ended it can come with one sync, and then the client's
-    /// store never had the room as joined. The event itself says so.
+    /// A join or an invitation and what ended it can come with one sync, and
+    /// then the client's store never had it. The event itself says so.
     fn before(&self, room: &RoomId, said: Option<&Said>) -> Option<Membership> {
-        let was_in = said.is_some_and(|said| {
-            said.before() == Some(&MembershipState::Join)
-                && said.event_id.is_some()
+        let news = said.filter(|said| {
+            said.event_id.is_some()
                 && said.event_id.as_ref() != self.last.get(room)
                 && said.origin_server_ts >= self.started
         });
-        if was_in {
-            return Some(Membership::Joined);
+        match news.and_then(Said::before) {
+            Some(MembershipState::Join) => return Some(Membership::Joined),
+            Some(MembershipState::Invite) => return Some(Membership::Invited),
+            Some(MembershipState::Knock) => return Some(Membership::Knocked),
+            _ => {}
         }
         self.known.get(room).copied()
     }
@@ -341,11 +356,20 @@ impl PutOut {
             told: told.unwrap_or_default(),
             quiet: quiet.unwrap_or_default(),
         };
+        let mut freed = HashSet::new();
+        for room in parts.client.rooms() {
+            if room.state() == RoomState::Left
+                && own_event(&room).await.is_some_and(|said| said.lifts())
+            {
+                freed.insert(room.room_id().to_owned());
+            }
+        }
         let any = stored != Lists::default();
         let this = Self {
             parts: Arc::new(parts),
             stored: Arc::new(Mutex::new(stored)),
             first,
+            freed: Arc::new(freed),
         };
         if any {
             this.tell(&*this.stored.lock().await).await;
@@ -370,6 +394,7 @@ impl PutOut {
                 .map(|room| (room.room_id().to_owned(), actor::membership(room.state())))
                 .collect(),
             last: HashMap::new(),
+            freed: (*self.freed).clone(),
             started: now_ms(),
             list: ListState::Init,
             settled: false,
@@ -457,18 +482,25 @@ impl PutOut {
     async fn changed(&self, session: &mut Session, rooms: Vec<OwnedRoomId>) {
         let mut stored = self.stored.lock().await;
         let before = stored.clone();
-        let mut notifies = Vec::new();
+        let mut brought = Vec::new();
         for id in rooms {
             let Some(room) = self.parts.client.get_room(&id) else {
                 continue;
             };
-            let now = actor::membership(room.state());
-            let said = match now {
-                Membership::Left | Membership::Banned => own_event(&room).await,
-                Membership::Joined | Membership::Invited | Membership::Knocked => None,
+            let said = match room.state() {
+                RoomState::Left | RoomState::Banned => own_event(&room).await,
+                RoomState::Joined | RoomState::Invited | RoomState::Knocked => None,
             };
-            session.touched.insert(id.clone());
-            let was = session.before(&id, said.as_ref());
+            brought.push((room, said));
+        }
+        // The latest is heard last, to stand first.
+        brought.sort_by_key(|(_, said)| said.as_ref().and_then(|said| said.origin_server_ts));
+        let mut notifies = Vec::new();
+        for (room, said) in brought {
+            let id = room.room_id();
+            let now = actor::membership(room.state());
+            session.touched.insert(id.to_owned());
+            let was = session.before(id, said.as_ref());
             if was == Some(now) {
                 continue;
             }
@@ -646,10 +678,14 @@ impl PutOut {
             session.last.insert(id.to_owned(), event);
         }
         let by = said.as_ref().and_then(|said| said.sender.clone());
-        let lifted = said.as_ref().and_then(Said::before) == Some(&MembershipState::Ban);
+        let lifted = said.as_ref().is_some_and(Said::lifts);
+        let freed = session.freed.remove(id);
+        if now == Membership::Left && (lifted || before == Some(Membership::Banned)) {
+            session.freed.insert(id.to_owned());
+        }
         let hand = match &by {
             // Who lifts a ban did not remove the account.
-            _ if lifted && now == Membership::Left => Hand::Unknown,
+            _ if lifted => Hand::Unknown,
             None => Hand::Unknown,
             Some(by) if parts.client.user_id() == Some(by) => Hand::Own,
             Some(by) if self.is_own(by) => Hand::Profile,
@@ -674,6 +710,7 @@ impl PutOut {
                 by: hand,
                 recent: live && session.started.is_none_or(|started| at >= started),
             },
+            freed,
         );
         let named = hand == Hand::Other;
         let new = Stored {
@@ -999,6 +1036,7 @@ mod tests {
         Session {
             known: HashMap::new(),
             last: HashMap::new(),
+            freed: HashSet::new(),
             started: Some(1_000),
             list: ListState::Init,
             settled: false,
