@@ -1463,6 +1463,27 @@ pub(crate) const ROWS: &[Row] = &[
         "settings_editor::PrevTarget",
         "Edit the previous, broader scope",
     ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "settings_editor::OpenFile",
+        "Edit the settings file",
+        "open config configuration toml jsonc yaml text editor",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "keymap::OpenFile",
+        "Edit keyboard shortcuts",
+        "open keymap keybindings keys hotkeys file text editor",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "keymap::Reload",
+        "Read the keyboard shortcuts file again",
+        "reload keymap keybindings keys hotkeys",
+    ),
     one(
         SETTINGS,
         ANYWHERE,

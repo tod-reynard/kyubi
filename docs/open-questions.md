@@ -6623,7 +6623,14 @@ document in brackets at the end of an entry is the one that raised it.
   is untried. [gpui skill] *Not settled by M1 (2026-11-30):* M1 binds
   its keymap once, after `gpui_component::init`, and never rebuilds it,
   so the restore was not exercised. It is settled with the keymap
-  loader.
+  loader. *Answered by a test, 2026-12-23
+  ([D531](architecture.md#decision-records)):* the proposal works.
+  `kyubi-ui` copies every binding of the keymap once the component
+  library, the preset and the modules have bound theirs, and each read
+  of the user's file clears the keymap, binds the copy and then the
+  file's entries. The test
+  `keymap::user::tests::a_read_starts_from_the_built_in_bindings` counts
+  the same bindings before and after.
 
 - **Q71. Restoring an account offline.** `ClientBuilder::build()` with
   sliding-sync discovery needs the network. How does an account restore

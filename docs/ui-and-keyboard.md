@@ -5048,10 +5048,11 @@ when = "Timeline"
   act while text is typed, an old name of an action, and a key name GPUI
   does not know. The status bar says how many problems a read found and
   names the first; `kyubi config check` lists all.
-- **When it is read.** At the start, and by `keymap::Reload` ("Read the
-  keyboard shortcuts file again"). A file that no longer parses leaves
-  the keys of its last good read, and the status bar says what is wrong.
-  Of two keymap files neither is used.
+- **When it is read.** At the start, whenever it is saved
+  ([configuration.md](configuration.md#watching-files)), and by
+  `keymap::Reload` ("Read the keyboard shortcuts file again"). A file
+  that no longer parses leaves the keys of its last good read, and the
+  status bar says what is wrong. Of two keymap files neither is used.
 - **Loading.** After `gpui_component::init`, the preset and the modules'
   fragments are bound, kyubi keeps a copy of every binding in the
   keymap. Each read of the user file clears the keymap and binds that

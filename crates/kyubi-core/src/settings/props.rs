@@ -12,7 +12,7 @@
 #[cfg(verus_only)]
 use super::chain::ChainModel;
 #[cfg(verus_only)]
-use super::edit::{EditModel, spec_edit, spec_edit_block};
+use super::edit::{EditModel, lemma_sr5_set_gives_the_value, spec_edit, spec_edit_block};
 #[cfg(verus_only)]
 use super::fold::{
     Placed, Role, Step, StepKind, Trace, VState, active_role, contribution, defines,
@@ -2661,6 +2661,22 @@ pub proof fn lemma_sr14_a_value_for_one_system(
             &&& spec_role(s, key, meta, facts, 2) == Role::Ignored(Ignored::BlockContent)
         }),
 {
+    let windows = CondSet { windows: true, ..none };
+    let in_dm = CondSet { dm: true, ..windows };
+    let layer = |condition: Option<CondSet>, zoom: i64, trusted: bool|
+        Placed {
+            layer: example_layer(Scope::Application, condition, key, ValueModel::Int(zoom)),
+            trusted,
+        };
+    let s = seq![
+        layer(None, 100, true),
+        layer(Some(windows), 125, true),
+        layer(Some(in_dm), 150, false),
+    ];
+    reveal(key_rank);
+    lemma_trace_prefixes(s, key, meta, facts);
+    lemma_trace_is_the_fold(s, key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 2);
 }
 
 /// SR-27, D530, in values: an edit of the zoom that has one value for every
@@ -2719,6 +2735,23 @@ pub proof fn lemma_sr27_a_zoom_edited_on_windows(
             &&& !(facts.os is Windows) ==> zoom_after(1, set) == ValueModel::Int(100)
         }),
 {
+    let windows = CondSet { windows: true, ..none };
+    assert(seq![windows][0] == windows);
+    let layer = |condition: Option<CondSet>, zoom: i64|
+        Placed {
+            layer: example_layer(Scope::Application, condition, key, ValueModel::Int(zoom)),
+            trusted: true,
+        };
+    let s = seq![layer(None, 100), layer(Some(windows), 125)];
+    let v = ValueModel::Int(150);
+    let set = EditModel::Set(v);
+    if facts.os is Windows {
+        let reset = spec_edit(s, 1, key, EditModel::Remove);
+        lemma_sr1_replace_takes_the_highest_layer(reset, key, meta, facts, 0);
+    } else {
+        lemma_sr5_set_gives_the_value(s, 0, key, v, meta, facts);
+        lemma_sr1_replace_takes_the_highest_layer(spec_edit(s, 1, key, set), key, meta, facts, 0);
+    }
 }
 
 /// SR-9. Storage-order independence. Two lists that hold the same layers, in

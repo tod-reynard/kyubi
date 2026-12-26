@@ -4526,9 +4526,7 @@ What is left:
       to all accounts in a room; the confirmation before moving a
       security-ordered setting toward its unsafe end; hiding deprecated
       settings; the settings text view and the Problems panel; and
-      writes off the UI thread. A file edited outside kyubi is seen only
-      at the next start until the watcher exists (the settings store
-      item below). Done when each is built or dropped from
+      writes off the UI thread. Done when each is built or dropped from
       configuration.md.
 
 - [ ] Settings per profile, account and room
@@ -4602,11 +4600,21 @@ What is left:
       ([configuration.md](docs/configuration.md#as-built-in-kyubi-settings);
       evidence in `crates/kyubi-settings/tests/`: `resolve.rs` with
       configuration.md's worked examples 1 to 6, `write.rs`,
-      `convert.rs`). Left: the watcher (the store records its own
-      writes' hashes for it); built-in profiles and conditional
-      defaults; and the actors' use of the store (the GUI's began
-      2026-12-01: the settings editor and account markers). Done when a
-      file edited outside kyubi re-resolves its contexts.
+      `convert.rs`). Built 2026-12-23: files edited outside kyubi are
+      read again as they are saved
+      ([D533](docs/architecture.md#decision-records), `tests/look.rs`).
+      Left: built-in profiles and conditional defaults; and the actors'
+      use of the store (the GUI's began 2026-12-01: the settings editor
+      and account markers). Done when each is built or dropped from
+      configuration.md.
+
+- [ ] Drop `notify-debouncer-full`: nothing uses it since 2026-12-26
+      ([D533](docs/architecture.md#decision-records)). It was left in
+      the manifests because other waiting branches change the same lines
+      of the lockfiles, and `watch.rs` names it with a bare `use` for
+      cargo's unused_dependencies lint. Done when that line is gone and
+      `Cargo.toml`, `kyubi-settings`' manifest, both lockfiles and
+      [docs/dependencies.md](docs/dependencies.md) no longer name it.
 
 - [ ] `kyubi config`: the parts left after the first subcommands. Built
       (M3, 2026-12-01): `check`, `path`, `defaults`, `schema` and
@@ -5659,10 +5667,11 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#user-keymap-files),
       [D531](docs/architecture.md#decision-records)). Built 2026-12-23:
       the file with `when`, `os=` and `secondary-`, its schema, its
-      problems in the status bar and in `kyubi config check`, and the
-      commands that open it and read it again. Left: the conflict
-      checker on the user's entries, names for key groups, and an editor
-      for keys in the settings view. Done when each is built or dropped.
+      problems in the status bar and in `kyubi config check`, the
+      commands that open it and read it again, and a new read whenever
+      it is saved. Left: the conflict checker on the user's entries,
+      names for key groups, and an editor for keys in the settings view.
+      Done when each is built or dropped.
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
