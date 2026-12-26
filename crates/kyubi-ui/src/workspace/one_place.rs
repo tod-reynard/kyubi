@@ -66,9 +66,13 @@ impl Workspace {
 
     /// The user did something in the panel numbered `raw`, such as writing
     /// in it: a preview becomes an ordinary tab by that (D99), unless
-    /// `tabs.keep_previews` says that only asking makes one.
+    /// `tabs.keep_previews` says that only asking makes one. A thread that is
+    /// used still makes way for the room's next one, whose tab is the same
+    /// (`threads.tab_replaces`).
     pub(super) fn keep_used(&mut self, raw: u64, cx: &mut Context<'_, Self>) {
-        if !self.tabs_only_when_asked(cx) {
+        let preview = self.panel_numbered(raw);
+        let preview = preview.is_some_and(|p| self.layout.is_preview(p));
+        if preview && !self.tabs_only_when_asked(cx) {
             self.keep_preview(raw, cx);
         }
     }

@@ -337,6 +337,30 @@ fn a_threads_tab_is_the_rooms_one_view(cx: &mut TestAppContext) {
     assert!(shown.contains("thread 9") && shown.contains("thread 10"));
 }
 
+/// Without the setting too a thread takes the place of the room's thread
+/// before it, also of one that was written in.
+#[gpui::test]
+fn a_used_thread_makes_way_for_the_next(cx: &mut TestAppContext) {
+    let (workspace, cx) = rooms(cx);
+    click_room(cx, 0);
+    for of in [7, 8] {
+        go_to(&workspace, cx, "room 1");
+        workspace.update_in(cx, |ws, window, cx| {
+            let from = ws.layout.focused_panel();
+            let facts = ws.thread_facts(0, RoomKey(1), ThreadKey(of));
+            let facts = facts.expect("account 1");
+            ws.edit(window, cx, |l| l.open_thread_tab(from, facts, true));
+            ws.keep_used(ws.layout.focused_panel().raw(), cx);
+        });
+        cx.run_until_parked();
+    }
+    let shown = centre(&workspace, cx).join(" | ");
+    assert!(
+        shown.contains("thread 8") && !shown.contains("thread 7"),
+        "{shown}"
+    );
+}
+
 /// The members opened from the navigator stand in the preview's place, as a
 /// room does.
 #[gpui::test]

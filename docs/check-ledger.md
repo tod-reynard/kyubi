@@ -6965,3 +6965,20 @@ Backfilled on 2026-12-19 (issue 2).
   px, and no tab is wider than what shows it, in this entry's commit;
   `a_narrow_group_has_a_short_button` tests the first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, end-to-end test of threads as tabs, code bug
+
+- **Check**: the `gui` tier on GitHub's Linux machine, asked for on the
+  branch before landing.
+- **Change under test**: one view beside a room (D961).
+- **What failed**: 1 of 11.
+  `with_the_threads_module_threads_open_as_tabs_and_next_unread_moves`
+  found two thread tabs where the second thread takes the first's.
+- **Cause**: asking to keep a view beside a room came to end a thread's
+  mark too, and what the user does in a panel asked the same way. So a
+  reply in a thread made its tab one of its own, also without the
+  setting. `kyubi-ui`'s tests opened threads and wrote in none.
+- **Bug**: none that landed.
+- **Follow-up**: using a panel keeps previews alone, in this entry's
+  commit; `a_used_thread_makes_way_for_the_next` failed before.
+- **Model**: `claude-opus-5-6`, in Claude Code.
