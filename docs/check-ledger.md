@@ -7275,3 +7275,35 @@ Backfilled on 2026-12-19 (issue 2).
   Its first repair counted all groups not looked at, and failed the next
   run: a preview that stands in one is not replaced (LT-35).
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the frozen spec of previews of rooms not joined, slip
+
+- **Check**: `check-verus` (type check, CI run 51372303792) and `check`
+  (`verusfmt --check`, CI run 51372303715).
+- **Change under test**: the first freeze of `room_preview.rs`
+  (component 143).
+- **What failed**: "cannot find value `issued` in this scope" in three
+  clauses of the form `a matches Some(x) && p(x) ==> q(x)`; one clause
+  laid out otherwise than verusfmt does; and, as warnings, the arguments
+  the stubs do not read.
+- **Cause**: a name bound by `matches` before `&&` ends with that
+  conjunction and does not reach the right side of `==>`. The specifier
+  has no Verus and no verusfmt at hand.
+- **Bug**: none.
+- **Follow-up**: `a matches Some(x) ==> p(x) ==> q(x)`, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-23, the second frozen spec of previews of rooms not joined, slip
+
+- **Check**: the type check of Verus, by `on-ci.yml` on a text not yet
+  committed (CI run 51382317305).
+- **Change under test**: the second freeze of `room_preview.rs`
+  (component 143), after its audit.
+- **What failed**: "this field is present in multiple variants, cannot
+  use -> syntax", for `step->joined` in one lemma.
+- **Cause**: both variants of `Step` have a field `joined`. A `match`
+  reads it; `->Acts_joined` would read that of one variant.
+- **Bug**: none.
+- **Follow-up**: a `match`, in this entry's commit.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.

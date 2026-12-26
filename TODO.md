@@ -3291,6 +3291,17 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The tests of previews of rooms not joined (RV-1 to RV-13,
+      component 143;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::room_preview`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D730 and D731](docs/architecture.md#decision-records). What they
+      cover is in the row "Previews of rooms not joined". Done when
+      those of the functions fail on the frozen spec's stub bodies, and
+      all pass on the proved ones.
+
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
       136 and 137;
