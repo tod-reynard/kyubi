@@ -674,6 +674,32 @@ pub proof fn lemma_as15_only_the_user_starts_an_account(state: AccountState, edg
 {
 }
 
+/// What an edge does that is neither a pause, a resume nor a login: it starts
+/// no account but a locked one that is unlocked, and it brings none to be
+/// paused, locked or stopped that was not, but that a stop or the end of its
+/// sync stops one that ran. For `connect_when`, whose runs hold these edges.
+pub proof fn lemma_an_edge_neither_rests_nor_starts(state: AccountState, edge: EdgeModel)
+    requires
+        !(edge is Pause),
+        !(edge is Resume),
+        !(edge is SignedIn),
+    ensures
+        ({
+            let next = spec_edge(state, edge);
+            &&& spec_syncs_or_sends(next) && !spec_syncs_or_sends(state) ==> edge is Unlocked
+                && state is Locked
+            &&& next is Paused ==> state is Paused
+            &&& next is Locked ==> state is Locked
+            &&& next is Stopped ==> state is Stopped || spec_syncs_or_sends(state)
+            &&& edge is Unlocked ==> next == (if state is Locked {
+                AccountState::Starting
+            } else {
+                state
+            })
+        }),
+{
+}
+
 /// AS-15. Over a run: once an account does not sync or send, it does not at
 /// any later point of a run that holds none of the user's three starts.
 pub proof fn lemma_as15_a_run_without_the_user_never_starts(

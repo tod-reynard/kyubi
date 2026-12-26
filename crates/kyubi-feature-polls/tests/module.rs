@@ -94,7 +94,7 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].flag_key, "features.polls");
+    assert_eq!(found[0].flag_key.as_deref(), Some("features.polls"));
     assert_eq!(Polls.info().mscs, &[3381]);
 }
 
@@ -128,21 +128,12 @@ fn the_module_claims_the_start_and_aggregates_the_rest() {
     let commands: Vec<_> = claims.commands.iter().map(|(_, n)| *n).collect();
     assert_eq!(commands, ["poll"], "the module registers /poll");
     let bindings: Vec<_> = claims.bindings.iter().map(|(_, (_, keys))| *keys).collect();
-    assert_eq!(
-        bindings,
-        [
-            "space v 1",
-            "space v 2",
-            "space v 3",
-            "space v 4",
-            "space v 5",
-            "space v 6",
-            "space v 7",
-            "space v 8",
-            "space v 9",
-            "space v e",
-        ]
-    );
+    let mut expected = Vec::new();
+    for lead in ["v", "secondary-shift-v", "space v"] {
+        expected.extend((1..=9).map(|nth| format!("{lead} {nth}")));
+        expected.push(format!("{lead} e"));
+    }
+    assert_eq!(bindings, expected);
     for spec in Polls.keybindings() {
         assert_eq!(spec.context, "(Timeline || ThreadPanel) && !Input");
     }

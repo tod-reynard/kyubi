@@ -12,7 +12,9 @@
 //!
 //! The same list, field and keys are the quick switcher's (D370), over the
 //! places `workspace/switcher.rs` gathers and in the order
-//! `kyubi_core::switcher` gives.
+//! `kyubi_core::switcher` gives. Opened to forward a message, it also ticks
+//! rooms (D235); which are ticked, and what is sent, is
+//! `workspace/forward.rs`'s.
 
 pub(crate) mod catalogue;
 
@@ -35,6 +37,7 @@ use crate::features::{self, PaletteOffer};
 use crate::live_region;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::workspace::Workspace;
+use crate::workspace::forward::{Tick, actions as forward};
 use crate::workspace::key_tip::key_cap;
 use crate::workspace::switcher::{Destination, How, Places};
 use catalogue::Row;
@@ -58,6 +61,10 @@ const WAYS: [(How, &str); 3] = [
     (How::Tab, "keep in a tab"),
     (How::Right, "open beside"),
 ];
+
+/// What the keys do in the list a message is forwarded from once rooms are
+/// ticked.
+const TICKED_WAYS: [&str; 2] = ["tick or untick", "send"];
 
 /// One action the palette offers.
 struct Entry {
@@ -184,11 +191,15 @@ impl Listing {
         }
     }
 
-    /// The key context, by which the switcher has keys of its own.
-    fn key_context(self) -> &'static str {
-        match self {
-            Self::Actions => "Palette mode=commands",
-            Self::Places | Self::Forward => "Palette mode=switcher",
+    /// The key context, by which the switcher has keys of its own, and the
+    /// list a message is forwarded from while it ticks rooms: `ticks` is how
+    /// many are.
+    fn key_context(self, ticks: Option<usize>) -> &'static str {
+        match (self, ticks) {
+            (Self::Actions, _) => "Palette mode=commands",
+            (Self::Places | Self::Forward, None) => "Palette mode=switcher",
+            (Self::Places | Self::Forward, Some(0)) => "Palette mode=switcher ticks",
+            (Self::Places | Self::Forward, Some(_)) => "Palette mode=switcher ticks ticked",
         }
     }
 }
@@ -214,6 +225,12 @@ pub struct Offer {
     pub(crate) places: Places,
     /// The accounts of the navigator's rail.
     pub accounts: Vec<(usize, Text)>,
+    /// Those of them that can have a new Tor circuit.
+    pub over_tor: Vec<usize>,
+    /// Those of them that can be paused.
+    pub pausable: Vec<usize>,
+    /// Those of them that rest, and can be connected.
+    pub resting: Vec<usize>,
     /// The one of them the navigator browses.
     pub browsed: usize,
     /// Whether the focused panel, or the selection in it, names an account.
@@ -253,12 +270,16 @@ pub struct Offer {
     /// Whether the focused panel or the navigator's selection is of a room,
     /// which can be muted (D340).
     pub mutable: bool,
+    /// Whether the navigator shows a space's tab.
+    pub on_space: bool,
     /// Whether that room is muted for a while.
     pub muted: bool,
     /// The accounts that are muted for a while, by their position from 1.
     pub muted_accounts: Vec<usize>,
     /// The reactions the focused timeline's selected message has.
     pub reactions: Vec<String>,
+    /// The user's own quick reactions there: each one's place and name.
+    pub quick_reactions: Vec<(usize, String)>,
     /// Whether an invite of the focused timeline's room failed and waits
     /// for a choice.
     pub failed_invite: bool,
@@ -283,6 +304,9 @@ impl Offer {
             replaced: true,
             places: Places::default(),
             accounts: Vec::new(),
+            over_tor: Vec::new(),
+            pausable: Vec::new(),
+            resting: Vec::new(),
             browsed: 0,
             account_known: true,
             spaces: Vec::new(),
@@ -300,9 +324,11 @@ impl Offer {
             room: true,
             message: true,
             mutable: true,
+            on_space: true,
             muted: true,
             muted_accounts: Vec::new(),
             reactions: Vec::new(),
+            quick_reactions: Vec::new(),
             failed_invite: true,
             status_bar: kyubi_settings::groups::StatusBar::default(),
             own_settings: [true; 2],
@@ -554,6 +580,15 @@ impl Palette {
             .collect()
     }
 
+    /// The places listed, with their names.
+    #[cfg(test)]
+    pub(crate) fn shown_places(&self) -> Vec<(Destination, String)> {
+        self.order
+            .iter()
+            .filter_map(|i| Some((self.places.get(*i)?, self.places.title(*i)?.label.clone())))
+            .collect()
+    }
+
     /// What a screen reader says of each place listed.
     #[cfg(test)]
     pub(crate) fn place_labels(&self, workspace: &Workspace) -> Vec<String> {
@@ -608,9 +643,43 @@ impl Palette {
             } else {
                 words_of(typed)
             };
-            command_order(&terms, &fold(typed), &self.searched)
+            let folded = fold(typed);
+            match self.vim_named(typed, cx) {
+                // Vim's name for an entry is as good as its title, and an
+                // equal title stands behind it: the core orders the entry as
+                // the first, with the name before its own words.
+                Some(entry) => {
+                    let mut searched: Vec<Command> =
+                        self.entries.iter().map(Entry::searched).collect();
+                    let mut first = searched.remove(entry);
+                    first.title.splice(0..0, words_of(typed));
+                    searched.insert(0, first);
+                    let order = command_order(&terms, &folded, &searched);
+                    let place = |at: usize| match at {
+                        0 => entry,
+                        _ if at <= entry => at - 1,
+                        _ => at,
+                    };
+                    order.into_iter().map(place).collect()
+                }
+                None => command_order(&terms, &folded, &self.searched),
+            }
         };
         self.select(0, cx);
+    }
+
+    /// With Vim's keys everywhere, the listed entry that Vim calls `typed`.
+    fn vim_named(&self, typed: &str, cx: &App) -> Option<usize> {
+        if !cx
+            .try_global::<crate::workspace::VimEverywhere>()
+            .is_some_and(|e| e.0)
+        {
+            return None;
+        }
+        let (action, _) = catalogue::VIM_NAMES
+            .iter()
+            .find(|(_, names)| names.contains(&typed))?;
+        self.entries.iter().position(|e| e.action.name() == *action)
     }
 
     /// Selects the entry at place `at` of the listed ones and brings it into
@@ -627,10 +696,32 @@ impl Palette {
         }
     }
 
+    /// How many rooms are ticked, where the list ticks rooms.
+    fn ticks(&self, cx: &App) -> Option<usize> {
+        let workspace = self.workspace.upgrade()?;
+        (self.listing == Listing::Forward)
+            .then(|| workspace.read(cx).forward_ticks())
+            .flatten()
+    }
+
+    /// Ticks or unticks the room at place `row` of the listed ones.
+    fn tick(&mut self, row: usize, cx: &mut Context<'_, Self>) {
+        let chosen = self.order.get(row).and_then(|i| self.places.get(*i));
+        if let (Some(to), Some(workspace)) = (chosen, self.workspace.upgrade()) {
+            workspace.update(cx, |w, cx| w.tick_forward(to, cx));
+            self.select(row, cx);
+        }
+    }
+
     /// Goes to the selected place as `how` says, once the switcher is
     /// closed. With nothing listed it stays open, so that a query that
-    /// finds nothing can be mended.
+    /// finds nothing can be mended. Once rooms are ticked it ticks this one
+    /// too, or unticks it: a press meant for one more room must not send the
+    /// message, nor drop the ticks.
     fn go(&mut self, how: How, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.ticks(cx).is_some_and(|ticks| ticks > 0) {
+            return self.tick(self.selected, cx);
+        }
         let chosen = self
             .order
             .get(self.selected)
@@ -685,7 +776,7 @@ impl Palette {
         row: usize,
         id: String,
         label: String,
-        description: Option<&'static str>,
+        description: Option<SharedString>,
         cx: &Context<'_, Self>,
     ) -> Stateful<Div> {
         let t = &self.tokens;
@@ -744,9 +835,36 @@ impl Palette {
         let workspace = self.workspace.upgrade()?;
         let ws = workspace.read(cx);
         let id = place_id(to);
+        let label = ws.place_label(to, title);
+        let tick = ws
+            .forward_tick(to)
+            .filter(|_| self.listing == Listing::Forward);
+        let said = tick.as_ref().and_then(Tick::text);
+        let barred = tick.as_ref().and_then(|tick| tick.barred);
+        let tick = tick.map(|tick| {
+            let palette = cx.entity().downgrade();
+            let press = move |window: &mut Window, cx: &mut App| {
+                let _gone = palette.update(cx, |this, cx| {
+                    this.tick(row, cx);
+                    this.focus(window, cx);
+                });
+            };
+            ws.forward_box(format!("{id}.tick"), &label, &tick, press)
+        });
         let drawn = self
-            .row(row, id, ws.place_label(to, title), None, cx)
-            .child(ws.render_place(&self.places, to, title));
+            .row(row, id, label.clone(), said, cx)
+            // The box brings its own space.
+            .when(tick.is_some(), |d| d.pl_0().gap_0())
+            .children(tick)
+            .child(ws.render_place(&self.places, to, title))
+            .children(barred.map(|why| {
+                div()
+                    .flex_none()
+                    .pl(scaled(9.))
+                    .text_size(scaled(11.))
+                    .text_color(self.tokens.text_muted)
+                    .child(why)
+            }));
         Some(drawn.into_any_element())
     }
 
@@ -761,16 +879,38 @@ impl Palette {
         Some(workspace.read(cx).place_label(to, title))
     }
 
+    /// Whether the room the keys chose is ticked, in words, where the list
+    /// ticks rooms.
+    fn chosen_tick(&self, cx: &App) -> Option<SharedString> {
+        let to = self.places.get(*self.order.get(self.selected)?)?;
+        let workspace = self.workspace.upgrade()?;
+        let tick = (self.listing == Listing::Forward)
+            .then(|| workspace.read(cx).forward_tick(to))
+            .flatten()?;
+        Some(tick.text().unwrap_or("not ticked".into()))
+    }
+
     /// The keys of the ways to open a place, as the keymap in force has them
     /// where the field was drawn last.
     fn ways(&self, window: &Window, cx: &App) -> Vec<(SharedString, &'static str)> {
         let field = self.input.read(cx).focus_handle(cx);
+        let ticks = self.ticks(cx);
+        let key = |action: &dyn Action, what: &'static str| {
+            crate::a11y::shortcut(action, &field, window, cx).map(|keys| (keys, what))
+        };
+        if ticks.is_some_and(|ticks| ticks > 0) {
+            let [tick, send] = TICKED_WAYS;
+            let ways = [key(&forward::Tick, tick), key(&forward::Send, send)];
+            return ways.into_iter().flatten().collect();
+        }
+        let several = ticks.and_then(|_| key(&forward::Tick, "tick for several"));
         WAYS.iter()
             .filter_map(|(how, what)| {
                 let keys = crate::a11y::shortcut(how.action().as_ref(), &field, window, cx)?;
                 let here = self.listing == Listing::Forward && *how == How::Here;
                 Some((keys, if here { FORWARD_HERE } else { *what }))
             })
+            .chain(several)
             .collect()
     }
 
@@ -864,7 +1004,7 @@ impl Palette {
         let label = entry.title.label.clone();
         let name = entry.action.name();
         let drawn = self
-            .row(row, entry.accessibility_id(), label, Some(name), cx)
+            .row(row, entry.accessibility_id(), label, Some(name.into()), cx)
             .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
             .child(
                 div()
@@ -929,6 +1069,17 @@ impl Render for Palette {
             self.selected,
             listed,
         );
+        let chosen = match (chosen, self.chosen_tick(cx)) {
+            (Some(chosen), Some(state)) => Some(chosen.stating(&state)),
+            (chosen, _) => chosen,
+        };
+        let ticked = (self.listing == Listing::Forward)
+            .then(|| self.workspace.upgrade())
+            .flatten()
+            .and_then(|workspace| {
+                let field = self.input.read(cx).focus_handle(cx);
+                workspace.read(cx).render_ticked(&field)
+            });
         // The space around it grows with the zoom (D170), and yet leaves the
         // palette most of a window that is small beside the zoom.
         let (rem, view) = (window.rem_size(), window.viewport_size());
@@ -939,7 +1090,7 @@ impl Render for Palette {
             .role(Role::Dialog)
             .aria_label(self.listing.title())
             .accessibility_id("kyubi.palette")
-            .key_context(self.listing.key_context())
+            .key_context(self.listing.key_context(self.ticks(cx)))
             .absolute()
             .child(crate::paint::overlay_mark())
             .debug_selector(|| "palette".to_owned())
@@ -989,6 +1140,26 @@ impl Render for Palette {
                     },
                 ))
             })
+            .when(self.listing == Listing::Forward, |d| {
+                d.on_action(cx.listener(|this, _: &forward::Tick, _, cx| {
+                    this.tick(this.selected, cx);
+                    this.step(true, cx);
+                }))
+                .on_action(cx.listener(|this, _: &forward::TickBack, _, cx| {
+                    this.tick(this.selected, cx);
+                    this.step(false, cx);
+                }))
+                .on_action(cx.listener(|this, _: &forward::Clear, _, cx| {
+                    if let Some(workspace) = this.workspace.upgrade() {
+                        workspace.update(cx, Workspace::clear_list);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &forward::Send, w, cx| {
+                    if let Some(workspace) = this.workspace.upgrade() {
+                        workspace.update(cx, |ws, cx| ws.forward_to_ticked(w, cx));
+                    }
+                }))
+            })
             .child(
                 div()
                     .h(scaled(34.))
@@ -1015,6 +1186,7 @@ impl Render for Palette {
             )
             .children(nothing)
             .children(chosen)
+            .children(ticked)
             .when(self.listing.lists_places(), |d| {
                 d.child(self.render_ways(window, cx))
             })

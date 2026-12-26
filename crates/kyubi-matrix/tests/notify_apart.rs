@@ -49,7 +49,7 @@ type Delivery = (usize, usize, usize);
 struct Account {
     keys: Keys,
     ids: ProfileIds,
-    muted: bool,
+    off: bool,
 }
 
 /// What a room's event says: another text for each room and ID, so that a
@@ -59,16 +59,15 @@ fn body(room: &str, event: &str) -> String {
 }
 
 /// Everything shown, so that only the mute and the deduplication decide.
-fn settings(muted: bool) -> NotifySettings {
+fn settings(off: bool) -> NotifySettings {
     NotifySettings {
-        enabled: true,
+        enabled: !off,
         content: ContentLevel::Full,
         images: false,
         show_account: true,
         from_own_accounts: false,
         encrypted_text: true,
         show_room: false,
-        muted,
         do_not_disturb: false,
     }
 }
@@ -108,14 +107,14 @@ fn check(
 /// Delivers the events in order and judges each answer by the sentence.
 /// Returns how many notifications came to stand for more than one account
 /// while another room had the same event ID.
-fn run(muted: &[bool], deliveries: &[Delivery]) -> usize {
+fn run(off: &[bool], deliveries: &[Delivery]) -> usize {
     let profiles = ProfileInterners::default();
-    let accounts: Vec<Account> = muted
+    let accounts: Vec<Account> = off
         .iter()
-        .map(|muted| Account {
+        .map(|off| Account {
             keys: Keys::default(),
             ids: profiles.profile("p"),
-            muted: *muted,
+            off: *off,
         })
         .collect();
     for (index, account) in accounts.iter().enumerate() {
@@ -152,11 +151,14 @@ fn run(muted: &[bool], deliveries: &[Delivery]) -> usize {
             room_name: "",
         };
         let own = account.ids.own();
-        let answer = decide_notification(&facts, settings(account.muted), &own, &records);
+        let answer = decide_notification(&facts, settings(account.off), &own, &records);
 
         let place = (facts.event.room, facts.event.id);
-        if account.muted {
-            assert!(matches!(answer, NotifyAnswer::Silent(_)), "a muted account");
+        if account.off {
+            assert!(
+                matches!(answer, NotifyAnswer::Silent(_)),
+                "an account with them off"
+            );
             continue;
         }
         let accounts_told = told.entry((room, event)).or_default();
@@ -215,12 +217,12 @@ fn one_notification_stands_for_one_event_id_in_one_room() {
     };
     let seed = TestRng::deterministic_rng(RngAlgorithm::ChaCha);
     let mut runner = TestRunner::new_with_rng(config, seed);
-    let muted = vec(prop::bool::weighted(0.15), ACCOUNTS);
+    let off = vec(prop::bool::weighted(0.15), ACCOUNTS);
     let delivery = (0..ACCOUNTS, 0..ROOMS.len(), 0..EVENTS.len());
     let shared = Cell::new(0_usize);
     runner
-        .run(&(muted, vec(delivery, 1..30)), |(muted, deliveries)| {
-            shared.set(shared.get() + run(&muted, &deliveries));
+        .run(&(off, vec(delivery, 1..30)), |(off, deliveries)| {
+            shared.set(shared.get() + run(&off, &deliveries));
             Ok(())
         })
         .expect("the design's sentence holds");

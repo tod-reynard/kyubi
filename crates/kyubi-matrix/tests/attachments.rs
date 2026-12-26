@@ -26,6 +26,7 @@ use kyubi_matrix::account::send_as::{SendAs, SendChecks};
 use kyubi_matrix::storage::AcctId;
 use kyubi_media::{Done, Prepared};
 use matrix_sdk::Client;
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::{UInt, event_id, mxc_uri, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
@@ -209,6 +210,7 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
         r.send_permit().await,
         permit,
         &item,
+        Mentions::new(),
     )
     .await
     .expect("queued");
@@ -231,6 +233,10 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
 
 /// A photo of 3 by 2 pixels as a phone writes one: lying on its side, with
 /// what stands it up and a comment in the file.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test decodes a picture it made"
+)]
 pub(crate) fn photo() -> Vec<u8> {
     let image = kyubi_media::prepare(kyubi_media::ImageFormat::Png, PIXEL).expect("a PNG");
     let target = kyubi_media::EncodeTarget {
@@ -255,6 +261,10 @@ pub(crate) fn photo() -> Vec<u8> {
 /// file it was made from, and neither holds what the file said beside its
 /// pixels. A kept name says the format that is sent (D290).
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test decodes a picture it made"
+)]
 async fn a_picture_goes_out_re_encoded_with_its_own_size() {
     let r = room().await;
     r.server
@@ -295,6 +305,7 @@ async fn a_picture_goes_out_re_encoded_with_its_own_size() {
         r.send_permit().await,
         permit,
         &item,
+        Mentions::new(),
     )
     .await
     .expect("queued");
@@ -386,6 +397,7 @@ async fn a_caption_is_the_body_and_a_kept_name_the_filename() {
         r.send_permit().await,
         permit,
         &item,
+        Mentions::new(),
     )
     .await
     .expect("queued");
@@ -410,6 +422,7 @@ async fn a_permit_for_something_else_uploads_nothing() {
         r.send_permit().await,
         for_other,
         &prepared(),
+        Mentions::new(),
     )
     .await;
     assert!(
@@ -426,6 +439,7 @@ async fn a_permit_for_something_else_uploads_nothing() {
             r.send_permit().await,
             elsewhere,
             &item,
+            Mentions::new(),
         )
         .await;
         assert!(
@@ -453,6 +467,7 @@ async fn a_permit_for_something_else_uploads_nothing() {
         r.send_permit().await,
         wrong_acct,
         &item,
+        Mentions::new(),
     )
     .await;
     assert!(

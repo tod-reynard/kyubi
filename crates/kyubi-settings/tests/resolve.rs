@@ -22,11 +22,15 @@
 //! says so ([Q368](../../../docs/open-questions.md#for-the-user)).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use kyubi_settings::Setting;
+use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::groups::{Media, MediaAutoload};
 use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::{FileFormat, Refusal};
@@ -51,7 +55,7 @@ pub(crate) struct UrlPreviews {
 #[setting(group = "grants", order = 3)]
 pub(crate) struct Grants {
     /// The accounts a grant names.
-    #[setting(safe = "subset", nonempty_scopes = ["space", "room"], tags = ["security", "privacy"])]
+    #[setting(safe = "subset", nonempty_scopes = ["space", "room"], identifies = false, tags = ["security", "privacy"])]
     pub share_with: std::collections::BTreeSet<String>,
 }
 
@@ -70,7 +74,7 @@ pub(crate) struct Features {
 #[setting(group = "allow", order = 2)]
 pub(crate) struct Allow {
     /// The members allowed.
-    #[setting(max_scope = "account", merge = "tighten-only", safe = "subset", tags = ["privacy"])]
+    #[setting(max_scope = "account", merge = "tighten-only", safe = "subset", identifies = false, tags = ["privacy"])]
     pub members: std::collections::BTreeSet<String>,
 }
 
@@ -113,13 +117,17 @@ fn plain_env() -> EnvFindings {
 }
 
 fn load_with_env(config: &Path, env: EnvFindings) -> Settings {
-    Settings::load(Options {
+    let mut settings = Settings::load(Options {
         config: config.to_owned(),
         machine_policy: Some(config.join("machine")),
         env,
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the store loads")
+    .expect("the store loads");
+    settings
+        .open_accounts(Arc::new(MemoryVault::default()))
+        .expect("the accounts open");
+    settings
 }
 
 fn load(config: &Path) -> Settings {
@@ -138,6 +146,7 @@ fn account(settings: &mut Settings, acct: &str, profile: &str, network: NetworkP
 
 fn facts(direct: bool, join_rule: JoinRule) -> Facts {
     Facts {
+        os: System::Linux,
         direct,
         encrypted: false,
         join_rule,
@@ -325,6 +334,11 @@ fn receive_from_resolves_per_account_and_only_tightens() {
         &dir,
         "settings.jsonc",
         r#"{ "encryption.receive_from": "cross-signed" }"#,
+    );
+    write(
+        &dir,
+        "accounts/acct-loose/settings.toml",
+        "[encryption]\nreceive_from = \"any-device\"\n",
     );
     let mut settings = load(&dir);
     account(
@@ -560,7 +574,8 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
             "spaces:\n  \"{S}\":\n    privacy.receipts.public: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n    privacy.receipts.public: false\n"
         ),
     );
-    settings.reload().expect("reloads");
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
     let y = inspect(&settings, &at(Y), key);
     assert_eq!(y.value, json!(false));
     assert_eq!(
@@ -812,7 +827,7 @@ fn example_6_a_grant_counts_only_where_nonempty_scopes_allow() {
         .file(&FileId::Account("acct-a".to_owned()))
         .expect("read");
     let codes: Vec<&str> = file.diagnostics.iter().map(|d| d.code).collect();
-    assert_eq!(codes, ["unsealed-rooms", "nonempty-scope"]);
+    assert_eq!(codes, ["nonempty-scope"]);
     let g = graph();
     let at = |id| Context::Account {
         account: "acct-a",
@@ -1058,7 +1073,8 @@ fn scope_diagnostics_come_from_the_cores_answer() {
     write(&dir, "settings.jsonc", "{");
     write(&dir, "policy.jsonc", "{}");
     write(&dir, "policy.toml", "");
-    let settings = load(&dir);
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
     let codes = |id: FileId| -> Vec<&'static str> {
         let mut c: Vec<&'static str> = settings
             .file(&id)
@@ -1297,6 +1313,7 @@ fn a_thread_block_decides_for_threads_alone() {
     ];
     let at = |room, thread| {
         let facts = Facts {
+            os: System::Linux,
             thread,
             ..facts(false, JoinRule::Invite)
         };
@@ -1358,4 +1375,26 @@ fn a_forgotten_account_resolves_nothing_and_leaves_the_others() {
             .file(&FileId::Account("acct-kept".to_owned()))
             .is_some()
     );
+}
+
+/// D504 took `notifications.muted` away. A file that still holds it is read
+/// as before, with a note, and its other settings count.
+#[test]
+fn a_file_with_the_removed_mute_is_still_read() {
+    let dir = config("removed-mute");
+    let file = "accounts/acct-a/settings.toml";
+    let text = "[notifications]\nmuted = true\ncontent = \"sender\"\n";
+    write(&dir, file, text);
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "work", NetworkPolicy::Direct);
+    let found = settings
+        .file(&FileId::Account("acct-a".to_owned()))
+        .expect("read");
+    let codes: Vec<&str> = found.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["unknown-key"]);
+    let place = Place::Account;
+    let account = "acct-a";
+    let stack = settings.stack(&Context::Account { account, place });
+    let content = stack.expect("stack").get("notifications.content");
+    assert_eq!(content.expect("resolves").value, json!("sender"));
 }

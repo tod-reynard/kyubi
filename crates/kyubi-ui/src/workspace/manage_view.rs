@@ -293,6 +293,7 @@ impl Workspace {
                             .child(about),
                     ),
             )
+            .children(self.requests_button(p, format!("{base}.requests"), account, room))
             .child(self.icon_button(
                 format!("{base}.members"),
                 Icon::Members,
@@ -981,11 +982,16 @@ impl Workspace {
                 ])),
                 Stage::Saving => {
                     let done = saving.changes.iter().filter(|(_, a)| a.is_some()).count();
-                    bar.child(said(format!(
-                        "Saving {done} of {}\u{2026}",
-                        saving.changes.len()
-                    )))
-                    .child(answers(vec![cancel("Stop")]))
+                    let mut text = format!("Saving {done} of {}\u{2026}", saving.changes.len());
+                    let mut then = Vec::new();
+                    if let Some(task) = self.manage.task(p) {
+                        then.extend(self.pause_answer(task));
+                        if let Some(note) = self.task_note(task) {
+                            text = format!("{text} {note}");
+                        }
+                    }
+                    then.push(cancel("Stop"));
+                    bar.child(said(text)).child(answers(then))
                 }
             }),
         };

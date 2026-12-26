@@ -15,19 +15,23 @@
 //! The sender's server sets the time, so a value outside what a calendar
 //! holds leaves the time out of the label instead of failing the row.
 //!
-//! The unread count is the core's room badge (TH-6, TH-7) over the room
-//! list's counts, without threads: the room list does not count threads
+//! The marks are the core's room badge (TH-6, TH-7) over the room list's
+//! counts, as the room's level shows it (NL-4, D501), without threads: the room list does not count threads
 //! in the first release (the owner's decision of 2026-12-06,
 //! features-and-mscs.md, Threads).
 
-use jiff::civil::Weekday;
+use jiff::civil::{Date, Weekday};
 use jiff::{Timestamp, tz::TimeZone};
+use kyubi_core::layout::PanelId;
+use kyubi_core::levels::{Level, level_marks, total_marks};
 use kyubi_core::membership::offers;
-use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge};
+use kyubi_core::message_search::{Day, Narrowing, Stretch};
+use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge, thread_badge};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
 
-use super::Workspace;
 use super::navigator::NavRow;
+use super::{PanelKind, Workspace};
+use crate::accounts::AccountModel;
 use crate::snapshot::EntrySnap;
 
 /// The time a row's label reads: its minute in `zone`, or none when
@@ -43,6 +47,35 @@ pub(super) fn time_text(ms: u64, zone: &TimeZone) -> Option<String> {
         t.hour(),
         t.minute()
     ))
+}
+
+/// When `day` begins in `zone`, in milliseconds since the Unix epoch: the
+/// first moment after where the zone's clocks skip its midnight, 0 for a day
+/// before the epoch, and `u64::MAX`, which no message has, for a day after
+/// the last that jiff's calendar holds.
+fn day_start(day: Day, zone: &TimeZone) -> u64 {
+    let date = || {
+        let (year, month) = (i16::try_from(day.year).ok()?, i8::try_from(day.month).ok()?);
+        Date::new(year, month, i8::try_from(day.day).ok()?).ok()
+    };
+    date()
+        .and_then(|date| date.to_zoned_datetime(zone.clone()).ok())
+        .map_or(u64::MAX, |start| {
+            u64::try_from(start.timestamp().as_millisecond()).unwrap_or(0)
+        })
+}
+
+/// The moments of the days a search wants (MS-17), in `zone`.
+fn stretch_in(narrowing: &Narrowing, zone: &TimeZone) -> Stretch {
+    Stretch {
+        from: narrowing.first.map(|day| day_start(day, zone)),
+        until: narrowing.end.map(|day| day_start(day, zone)),
+    }
+}
+
+/// [`stretch_in`] in this machine's zone.
+pub(super) fn stretch(narrowing: &Narrowing) -> Stretch {
+    stretch_in(narrowing, &system_zone())
 }
 
 /// The head of a timeline row's label, "sender, time, text", or
@@ -126,16 +159,53 @@ pub(super) fn day(ms: u64) -> Option<String> {
     ))
 }
 
-/// A room entry's badge: the core's, over the room list's counts.
-pub(super) fn entry_badge(entry: &RoomEntry) -> RoomBadge {
-    room_badge(
+/// A room with nothing unread.
+const NOTHING: RoomBadge = RoomBadge {
+    unread: false,
+    count: 0,
+    mentions: 0,
+};
+
+/// How much a room of `model` notifies: as at the default level until the
+/// account has reported its levels (D501).
+pub(super) fn level_of(model: &AccountModel, room: RoomKey) -> Level {
+    model
+        .levels
+        .get(&room)
+        .map_or(Level::Mentions, |known| known.level)
+}
+
+/// The marks of an entry of `model`: the core's, over the room list's
+/// counts and the room's level (D501).
+pub(super) fn entry_badge(model: &AccountModel, entry: &RoomEntry) -> RoomBadge {
+    let badge = room_badge(
         UnreadCounts {
             messages: entry.messages,
             notifications: entry.notifications,
             mentions: entry.highlights,
         },
         &[],
-    )
+    );
+    level_marks(level_of(model, entry.room), badge)
+}
+
+/// [`entry_badge`], and for an invitation that waits for an answer a dot,
+/// whatever its level.
+pub(super) fn entry_marks(model: &AccountModel, entry: &RoomEntry) -> RoomBadge {
+    let badge = entry_badge(model, entry);
+    RoomBadge {
+        unread: badge.unread || offers(Some(entry.membership)).accept,
+        ..badge
+    }
+}
+
+/// What marks of a room or a space say, for a label and a snapshot.
+pub(super) fn marks_text(badge: RoomBadge) -> String {
+    match (badge.mentions, badge.unread) {
+        (0, false) => "nothing unread".to_owned(),
+        (0, true) => "unread".to_owned(),
+        (count, _) => super::threads::mentions_text(count),
+    }
 }
 
 /// An account's membership of a room, as a snapshot names it.
@@ -160,17 +230,6 @@ pub(super) fn membership_mark(entry: &RoomEntry) -> Option<&'static str> {
     }
 }
 
-/// Whether an entry calls for attention: something unread, or an invitation
-/// that waits for an answer.
-pub(super) fn entry_calls(entry: &RoomEntry) -> bool {
-    entry_badge(entry).unread || offers(Some(entry.membership)).accept
-}
-
-/// [`entry_calls`], and whether the room mentions the account.
-pub(super) fn entry_marks(entry: &RoomEntry) -> (bool, bool) {
-    (entry_calls(entry), entry_badge(entry).mentions > 0)
-}
-
 /// A room entry's label: "name, unread, as account", or "name, Invited, as
 /// account" with the [`membership_mark`] of a room it is not in.
 pub(super) fn entry_label(
@@ -179,27 +238,93 @@ pub(super) fn entry_label(
     mark: Option<&str>,
     account: &str,
 ) -> String {
-    let says = mark.map_or_else(|| super::threads::room_badge_text(badge), str::to_owned);
+    let says = mark.map_or_else(|| marks_text(badge), str::to_owned);
     format!("{name}, {says}, as {account}")
 }
 
 impl Workspace {
-    /// The badge of a room the navigator lists; nothing unread when the
+    /// The marks of a room the navigator lists; nothing unread when the
     /// browsed account has no entry for it.
     pub(super) fn nav_badge(&self, room: RoomKey) -> RoomBadge {
-        self.nav_entry(room).map_or(
-            RoomBadge {
-                unread: false,
-                count: 0,
-                mentions: 0,
-            },
-            entry_badge,
-        )
+        let model = self.accounts.get(self.nav.account);
+        model
+            .zip(self.nav_entry(room))
+            .map_or(NOTHING, |(model, entry)| entry_badge(model, entry))
+    }
+
+    /// The marks of a panel's tab (D505): a room's those of its row in the
+    /// room list, and a thread's the thread's own, by the level of its room.
+    /// What else is open about a room, such as its members, has none: nothing
+    /// is read there.
+    pub(super) fn panel_marks(&self, panel: PanelId) -> RoomBadge {
+        match self.panel_kind(panel) {
+            PanelKind::Timeline(account, room) => self.room_marks(account, room),
+            PanelKind::Thread(account, room, thread) => {
+                let model = self.accounts.get(account);
+                let held = self.threads.info(account, room, thread);
+                model.zip(held).map_or(NOTHING, |(model, (_, info))| {
+                    let badge = thread_badge(info.facts());
+                    let own = RoomBadge {
+                        unread: super::threads::wants_reading(badge),
+                        count: badge.count,
+                        mentions: badge.mentions,
+                    };
+                    level_marks(level_of(model, room), own)
+                })
+            }
+            _ => NOTHING,
+        }
+    }
+
+    /// The marks of a room as account `account` lists it.
+    fn room_marks(&self, account: usize, room: RoomKey) -> RoomBadge {
+        self.accounts.get(account).map_or(NOTHING, |model| {
+            let entry = model.rooms.iter().find(|entry| entry.room == room);
+            entry.map_or(NOTHING, |entry| entry_marks(model, entry))
+        })
+    }
+
+    /// The marks of a collapsed group of tabs together: each room and each
+    /// thread once, though it has several tabs, and as itself in each account.
+    pub(super) fn group_marks(&self, panels: &[PanelId]) -> RoomBadge {
+        let kinds: Vec<PanelKind> = panels.iter().map(|p| self.panel_kind(*p)).collect();
+        let marks: Vec<(u64, RoomBadge)> = panels
+            .iter()
+            .zip(&kinds)
+            .map(|(panel, kind)| {
+                let first = kinds.iter().position(|other| other == kind);
+                (first.unwrap_or_default() as u64, self.panel_marks(*panel))
+            })
+            .collect();
+        total_marks(&marks)
+    }
+
+    /// `label` with what `marks` say after it, where they say anything.
+    pub(super) fn with_marks(label: String, marks: RoomBadge) -> String {
+        if marks.unread {
+            format!("{label}, {}", marks_text(marks))
+        } else {
+            label
+        }
+    }
+
+    /// The marks of a row of the navigator's tree. A folded subspace has
+    /// those of the rooms it hides (D501), and an open one none: its rooms
+    /// show their own.
+    pub(super) fn row_badge(&self, row: &NavRow) -> RoomBadge {
+        match (row.space, row.open) {
+            (false, _) => self.nav_badge(row.room),
+            (true, true) => NOTHING,
+            (true, false) => {
+                let account = self.nav.account;
+                self.space_mark(account, &self.marked_rooms(account), row.room)
+            }
+        }
     }
 
     /// The snapshot of the navigator's row at `index`.
     pub(super) fn nav_entry_snap(&self, index: usize, row: NavRow) -> EntrySnap {
-        let badge = self.nav_badge(row.room);
+        let badge = self.row_badge(&row);
         EntrySnap {
             account: self.nav.account + 1,
             room: row.room.0,
@@ -212,10 +337,15 @@ impl Workspace {
             count: badge.count,
             mentions: badge.mentions,
             muted: self.room_is_muted(self.nav.account, row.room),
+            level: self
+                .accounts
+                .get(self.nav.account)
+                .and_then(|model| model.levels.get(&row.room))
+                .map(|known| super::quiet::level_name(known.level)),
             membership: self
                 .nav_entry(row.room)
                 .map_or("joined", |e| membership_name(e.membership)),
-            latest: self.nav_latest(row.room),
+            latest: self.nav_latest(row.room).map(|line| line.said()),
         }
     }
 }
@@ -237,9 +367,12 @@ pub(super) fn log_time(ms: u64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use jiff::tz::{TimeZone, offset};
+    use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
     use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
+    use kyubi_matrix::account::search::narrowed;
 
-    use super::{entry_badge, entry_label, row_head_in, time_text};
+    use super::super::preset_tests::account_one;
+    use super::{entry_badge, entry_label, entry_marks, row_head_in, stretch_in, time_text};
 
     /// 2026-12-13 09:05:30.250 UTC.
     const MS: u64 = 1_797_152_730_250;
@@ -260,6 +393,36 @@ mod tests {
             time_text(0, &TimeZone::UTC).as_deref(),
             Some("1970-01-01 00:00")
         );
+    }
+
+    /// The days a search names are this computer's, from their first moment
+    /// to the first of the next, also where its clocks skip midnight.
+    #[test]
+    fn a_searchs_days_begin_when_the_zones_do() {
+        let stretch = |query: &str, zone: &TimeZone| {
+            let stretch = stretch_in(&narrowed(query), zone);
+            (stretch.from, stretch.until)
+        };
+        let utc = TimeZone::UTC;
+        assert_eq!(stretch("tea", &utc), (None, None));
+        let (from, until) = stretch("after:2026-12-12 before:2026-12-14", &utc);
+        assert_eq!(from, Some(1_797_120_000_000));
+        assert_eq!(until, Some(1_797_120_000_000 + 86_400_000));
+        let hour = 3_600_000;
+        let west = TimeZone::fixed(offset(-10));
+        let east = TimeZone::fixed(offset(10));
+        let day = "after:2026-12-12";
+        assert_eq!(stretch(day, &west).0, Some(1_797_120_000_000 + 10 * hour));
+        assert_eq!(stretch(day, &east).0, Some(1_797_120_000_000 - 10 * hour));
+        // Sao Paulo's clocks went from midnight to one on 2015-10-18.
+        let skips = TimeZone::posix("<-03>3<-02>,M10.3.0/0,M2.3.0/0").expect("a zone");
+        assert_eq!(
+            stretch("before:2015-10-18", &skips).1,
+            stretch("before:2015-10-18", &TimeZone::fixed(offset(-3))).1
+        );
+        // Before the epoch, and after the last day there is.
+        assert_eq!(stretch("before:1812", &utc).1, Some(0));
+        assert_eq!(stretch("after:9999", &utc).0, Some(u64::MAX));
     }
 
     #[test]
@@ -297,27 +460,57 @@ mod tests {
         }
     }
 
+    /// NL-4 and D501: at each level, the number is that of the mentions, and
+    /// the dot stands for anything else unread. Before the account has
+    /// reported a level the room is marked as at the default one.
     #[test]
-    fn a_room_entrys_label_carries_the_core_badge() {
-        let quiet = entry_badge(&entry(0, 0, 0));
-        assert!(!quiet.unread);
-        assert_eq!((quiet.count, quiet.mentions), (0, 0));
-        assert_eq!(
-            entry_label("general", quiet, None, "work"),
-            "general, nothing unread, as work"
-        );
-        let busy = entry_badge(&entry(7, 3, 1));
-        // TH-6: the count is the larger of notifications and mentions.
-        assert!(busy.unread);
-        assert_eq!((busy.count, busy.mentions), (3, 1));
-        assert_eq!(
-            entry_label("general", busy, None, "work"),
-            "general, 3 unread, 1 mention, as work"
-        );
-        // TH-7: an unread message that does not notify still marks the
-        // room unread.
-        let read_only = entry_badge(&entry(2, 0, 0));
-        assert!(read_only.unread);
-        assert_eq!((read_only.count, read_only.mentions), (0, 0));
+    fn an_entry_is_marked_by_its_level() {
+        let mut model = account_one();
+        let read = entry(0, 0, 0);
+        let busy = entry(7, 3, 1);
+        let active = entry(2, 2, 0);
+        let cases = [
+            (None, [(false, 0), (true, 1), (true, 0)]),
+            (Some(Level::All), [(false, 0), (true, 1), (true, 0)]),
+            (Some(Level::Mentions), [(false, 0), (true, 1), (true, 0)]),
+            (Some(Level::Quiet), [(false, 0), (true, 1), (false, 0)]),
+            (Some(Level::Mute), [(false, 0), (false, 0), (false, 0)]),
+        ];
+        for (level, expected) in cases {
+            model.levels = level
+                .map(|level| {
+                    let from = LevelFrom::Room;
+                    (RoomKey(1), RoomLevel { level, from })
+                })
+                .into_iter()
+                .collect();
+            let marks = [&read, &busy, &active].map(|entry| {
+                let badge = entry_badge(&model, entry);
+                assert_eq!(badge.count, badge.mentions);
+                (badge.unread, badge.count)
+            });
+            assert_eq!(marks, expected);
+        }
+        let label = |entry| {
+            let badge = entry_badge(&account_one(), entry);
+            entry_label("general", badge, None, "work")
+        };
+        assert_eq!(label(&read), "general, nothing unread, as work");
+        assert_eq!(label(&busy), "general, 1 mention, as work");
+        assert_eq!(label(&active), "general, unread, as work");
+    }
+
+    /// An invitation has its dot in a total whatever its level.
+    #[test]
+    fn an_invitation_keeps_its_dot() {
+        let mut model = account_one();
+        let level = Level::Mute;
+        let from = LevelFrom::Outer;
+        model.levels.insert(RoomKey(1), RoomLevel { level, from });
+        let mut invited = entry(0, 0, 0);
+        invited.membership = kyubi_matrix::account::rows::Membership::Invited;
+        assert!(!entry_badge(&model, &invited).unread);
+        let marks = entry_marks(&model, &invited);
+        assert!(marks.unread && marks.count == 0);
     }
 }

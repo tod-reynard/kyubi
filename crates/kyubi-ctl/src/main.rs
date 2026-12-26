@@ -233,9 +233,6 @@ enum Command {
         /// device out.
         #[arg(long)]
         forget: bool,
-        /// For `remove`: keep the account's settings.
-        #[arg(long)]
-        keep_settings: bool,
         /// For `load`: seed the scenario on the running harness now, under a
         /// new run ID, and write the fixture file, instead of checking that
         /// it was seeded.
@@ -644,18 +641,11 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             name,
             timeout,
             forget,
-            keep_settings,
             seed,
         } => match (verb.as_str(), name.as_deref()) {
-            ("remove", Some(account)) => fixture::remove(
-                &root()?,
-                account,
-                fixture::RemoveHow {
-                    forget: *forget,
-                    keep_settings: *keep_settings,
-                },
-                parse_duration(timeout)?,
-            ),
+            ("remove", Some(account)) => {
+                fixture::remove(&root()?, account, *forget, parse_duration(timeout)?)
+            }
             ("login", Some(role)) => {
                 let root = root()?;
                 fixture_login(
@@ -831,6 +821,34 @@ fn target_dir() -> PathBuf {
     kyubi_e2e_peer::workspace_root().join("target")
 }
 
+/// Copies a built program to where an instance runs it. A copy that already
+/// holds this build is used as it is: Windows keeps a just-exited process's
+/// executable locked for a moment, and a relaunch of the same build
+/// (`fixture reset`, then a replayed `launch`) has nothing to copy. Otherwise
+/// the copy is retried for a few seconds.
+fn copy_program(from: &Path, to: &Path) -> Result<(), Failure> {
+    let failed =
+        |e: std::io::Error| Failure::new(1, "Failed", format!("could not copy the binary: {e}"));
+    let bytes = std::fs::read(from).map_err(failed)?;
+    if std::fs::read(to).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    drop(bytes);
+    let mut copied = std::fs::copy(from, to);
+    for _ in 0..50 {
+        if copied.is_ok() {
+            break;
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "kyubi-ctl is a blocking CLI process with no executor"
+        )]
+        std::thread::sleep(Duration::from_millis(200));
+        copied = std::fs::copy(from, to);
+    }
+    copied.map(drop).map_err(failed)
+}
+
 fn launch(
     root: &Path,
     fixture_file: Option<&Path>,
@@ -931,29 +949,15 @@ fn launch(
         "kyubi-{fixture}-{instance}{}",
         std::env::consts::EXE_SUFFIX
     ));
-    // A shadow that already holds this build is used as it is: Windows keeps
-    // a just-exited process's executable locked for a moment, and a relaunch
-    // of the same build (`fixture reset`, then a replayed `launch`) has
-    // nothing to copy. Otherwise the copy is retried for a few seconds.
-    let current = std::fs::read(&shadow).is_ok_and(|old| old == bytes);
     drop(bytes);
-    let mut copied = if current {
-        Ok(0)
-    } else {
-        std::fs::copy(&exe, &shadow)
-    };
-    for _ in 0..50 {
-        if copied.is_ok() {
-            break;
-        }
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "kyubi-ctl is a blocking CLI process with no executor"
-        )]
-        std::thread::sleep(Duration::from_millis(200));
-        copied = std::fs::copy(&exe, &shadow);
+    copy_program(&exe, &shadow)?;
+    // The app starts it from its own directory, under this name (D850). A
+    // build made before there was one has none.
+    let decoder = format!("kyubi-decoder{}", std::env::consts::EXE_SUFFIX);
+    let built = exe.with_file_name(&decoder);
+    if built.exists() {
+        copy_program(&built, &run_dir.join(&decoder))?;
     }
-    copied.map_err(|e| Failure::new(1, "Failed", format!("could not copy the binary: {e}")))?;
 
     let stderr_path = root.join(DISCOVERY_DIR).join("launch-stderr.log");
     let stderr = std::fs::File::create(&stderr_path)
@@ -1027,6 +1031,9 @@ fn clear_discovery(root: &Path) {
     }
 }
 
+/// Waits until the instance that was asked to quit is gone: its discovery
+/// file, which it removes first, and then its hold on the data directory,
+/// which it keeps until its accounts have stopped (D790).
 fn wait_gone(root: &Path, pid: u32, within: Duration) {
     let deadline = Instant::now() + within;
     while Instant::now() < deadline {
@@ -1034,6 +1041,7 @@ fn wait_gone(root: &Path, pid: u32, within: Duration) {
             .join(DISCOVERY_DIR)
             .join(format!("{pid}.json"))
             .exists()
+            && !runs_at(root)
         {
             return;
         }
@@ -1045,18 +1053,38 @@ fn wait_gone(root: &Path, pid: u32, within: Duration) {
     }
 }
 
+/// Whether a kyubi holds the root's data directory (D790). One whose lock
+/// cannot be read counts as running, so nothing is taken from it; its
+/// endpoint then says whether it answers.
+fn runs_at(root: &Path) -> bool {
+    kyubi_platform::runs_on(&root.join(kyubi_core::dirs::DATA_DIR)).unwrap_or(true)
+}
+
 /// The newest discovery file in the root, of `--pid`'s process when given:
-/// the core's `discovery_choice` (CT-2) over the files read.
+/// the core's `discovery_choice` (CT-2) over the files read. Where no kyubi
+/// holds the root, those files were left by one that crashed, and are
+/// removed.
 fn discover(root: &Path) -> Result<Discovery, Failure> {
     let pid = PID.get().copied().flatten();
     let dir = root.join(DISCOVERY_DIR);
     let entries = std::fs::read_dir(&dir).map_err(|e| no_root(root, &e))?;
-    let found: Vec<Discovery> = entries
+    let (paths, mut found): (Vec<PathBuf>, Vec<Discovery>) = entries
         .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .filter_map(|text| serde_json::from_str::<Discovery>(&text).ok())
-        .collect();
+        .map(|e| e.path())
+        .filter(|path| path.extension().is_some_and(|x| x == "json"))
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).ok()?;
+            Some((path, serde_json::from_str::<Discovery>(&text).ok()?))
+        })
+        .unzip();
+    // Asked after the files were read: an app holds the root before it
+    // writes its file, so with the root free all of these are stale.
+    if !found.is_empty() && !runs_at(root) {
+        for path in &paths {
+            let _another_call_may_have = std::fs::remove_file(path);
+        }
+        found.clear();
+    }
     let files: Vec<DiscoveryFile> = found
         .iter()
         .map(|d| DiscoveryFile {

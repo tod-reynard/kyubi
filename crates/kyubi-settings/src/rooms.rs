@@ -15,8 +15,9 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::edit::EditOp;
-use crate::read::{ReadFile, Section, Unread};
+use crate::accounts::SealedText;
+use crate::edit::{EditOp, SettingEdit};
+use crate::read::{FileKind, ReadFile, Section, Table, Unread};
 use crate::schema::{FileFormat, Slot, SlotPermit};
 use crate::store::{
     Context, FileId, Inspection, Origin, Place, ScopeFile, Settings, SettingsError,
@@ -42,7 +43,7 @@ pub struct RoomSetting {
     /// a room's or a space's ID.
     pub inspection: Inspection,
     /// The place in the inspection's layers of the room's or space's own
-    /// plain values, if they define it.
+    /// values, plain or in a block for this system, if they define it.
     pub layer: Option<usize>,
     /// The value the sealed file holds for it there, which an edit changes
     /// and a reset removes.
@@ -96,15 +97,7 @@ impl Settings {
             },
             ..ReadFile::default()
         };
-        let mut file = ScopeFile {
-            id: FileId::Rooms(account.to_owned()),
-            path: None,
-            format: None,
-            text: String::new(),
-            read: ReadFile::default(),
-            diagnostics: Vec::new(),
-            base_lost: false,
-        };
+        let mut file = ScopeFile::empty(FileId::Rooms(account.to_owned()));
         match rooms {
             RoomsText::Missing => {}
             RoomsText::Text(text) => self.read_into(&mut file, text, FileFormat::Jsonc, lost)?,
@@ -153,7 +146,10 @@ impl Settings {
         self.occurrences(&edit.key).iter().any(|(file, section)| {
             matches!(file, FileId::Account(a) if a == account)
                 && section.table == table
-                && section.condition.is_none() == edit.condition.is_none()
+                && match &edit.condition {
+                    None => self.is_own(section.condition.as_deref().unwrap_or_default()),
+                    Some(_) => section.condition.is_some(),
+                }
         })
     }
 
@@ -173,7 +169,138 @@ impl Settings {
         self.cleared(target, &self.rooms_text(account)?)
     }
 
-    fn rooms_text(&self, account: &str) -> Result<String, WriteError> {
+    /// Moves what an account's settings still say of single rooms and spaces,
+    /// from before those were sealed on their own (D146), to its room
+    /// settings. Answers the text for the actor to seal, which has the old
+    /// values beneath the sealed ones, key by key, as they apply already.
+    /// Once it is given back ([`Settings::set_rooms`]), the next call takes
+    /// the old tables out of the account's settings and answers `None`, as it
+    /// does when there are none.
+    ///
+    /// # Errors
+    ///
+    /// One of the two could not be read whole, or not written.
+    pub fn fold_rooms(&mut self, account: &str) -> Result<Option<String>, WriteError> {
+        let id = FileId::Account(account.to_owned());
+        let Some(old) = self.file(&id) else {
+            return Ok(None);
+        };
+        let of_rooms = |section: &Section| section.table != Table::Top;
+        let unread = &old.read.unread;
+        if unread.file {
+            return Err(WriteError::AccountUnread);
+        }
+        let lost = unread.rooms
+            || unread.spaces
+            || !unread.tables.is_empty()
+            || unread.blocks.iter().any(of_rooms)
+            || unread.keys.iter().any(|(section, _)| of_rooms(section));
+        let tables: Vec<_> = old
+            .read
+            .sections
+            .iter()
+            .filter(|(section, _)| of_rooms(section))
+            .map(|(section, values)| (section.clone(), values.clone()))
+            .collect();
+        let pins = old.read.settings_parents.clone();
+        if lost {
+            return Err(WriteError::InPlainFile);
+        }
+        if tables.is_empty() && pins.is_empty() {
+            return Ok(None);
+        }
+        let before = self.rooms_text(account)?;
+        let sealed = self.sealed_read(&before, FileFormat::Jsonc)?;
+        let mut text = before.clone();
+        for (section, values) in tables {
+            let target = match section.table.clone() {
+                Table::Room(room) => Target::Room {
+                    account: account.to_owned(),
+                    room,
+                },
+                Table::Space(space) => Target::Space {
+                    account: account.to_owned(),
+                    space,
+                },
+                Table::Top => continue,
+            };
+            let there = sealed.sections.get(&section);
+            for (key, value) in values {
+                if there.is_some_and(|there| there.contains_key(key)) {
+                    continue;
+                }
+                let edit = Edit {
+                    target: target.clone(),
+                    condition: section.condition.clone(),
+                    key: key.to_owned(),
+                    op: EditOp::Set(value),
+                };
+                // A block of the sealed settings keeps what it says.
+                let mut checked = self.checked(&edit)?;
+                checked.exact = true;
+                text = self.edited(&checked, &text, FileFormat::Jsonc)?;
+            }
+        }
+        for (table, pin) in pins {
+            if !sealed.settings_parents.contains_key(&table)
+                && let [kind, id] = table.path().as_slice()
+            {
+                text = crate::jsonc::pinned(&text, kind, id, &pin)?;
+            }
+        }
+        if text != before {
+            return Ok(Some(text));
+        }
+        self.change_account(account, |store, old| {
+            let text = store.without_rooms(old.format, &old.text)?;
+            Ok(SealedText { text, ..old })
+        })?;
+        Ok(None)
+    }
+
+    /// An account's text without its tables of rooms and spaces. YAML is
+    /// written anew from its values, since nothing else here takes a table
+    /// out of it.
+    fn without_rooms(&self, format: FileFormat, old: &str) -> Result<String, WriteError> {
+        let read = self.sealed_read(old, format)?;
+        let text = match format {
+            FileFormat::Jsonc => {
+                let text = crate::jsonc::without_key(old, "rooms")?;
+                crate::jsonc::without_key(&text, "spaces")?
+            }
+            FileFormat::Toml => crate::toml::without_keys(old, &["rooms", "spaces"])?,
+            FileFormat::Yaml => {
+                let mut text = String::new();
+                for (section, values) in &read.sections {
+                    if section.table != Table::Top {
+                        continue;
+                    }
+                    for (key, value) in values {
+                        let edit = SettingEdit {
+                            section: section.clone(),
+                            key,
+                            op: EditOp::Set(value.clone()),
+                        };
+                        text = crate::yaml::edit(&text, FileKind::Account, self.registry(), &edit)?;
+                    }
+                }
+                text
+            }
+        };
+        let after = self.sealed_read(&text, format)?;
+        let mut kept = read.sections;
+        kept.retain(|section, _| section.table == Table::Top);
+        if after.sections == kept && after.settings_parents.is_empty() {
+            Ok(text)
+        } else {
+            Err(WriteError::Mismatch {
+                old: old.to_owned(),
+                new: text,
+            })
+        }
+    }
+
+    pub(crate) fn rooms_text(&self, account: &str) -> Result<String, WriteError> {
         let file = self.rooms.get(account).ok_or(WriteError::RoomsUnread)?;
         if file.read.unread.file {
             return Err(WriteError::RoomsUnread);
@@ -212,15 +339,10 @@ impl Settings {
         };
         let slot = Slot {
             scope: target.scope(),
-            condition_block: false,
-        };
-        let section = Section {
-            table: target.table(),
             condition: None,
         };
-        let own = self
-            .rooms(account)
-            .and_then(|file| file.read.sections.get(&section));
+        let table = target.table();
+        let sealed = self.rooms(account).map(|file| &file.read);
         let stack = self.stack(&Context::Account { account, place })?;
         let mut settings = BTreeMap::new();
         for meta in self.registry().settings() {
@@ -234,7 +356,13 @@ impl Settings {
             let layer = inspection
                 .layers
                 .iter()
-                .position(|l| l.origin == own_origin && l.conditions.is_empty());
+                .rposition(|l| l.origin == own_origin && self.is_own(&l.conditions));
+            let own = sealed.and_then(|read| {
+                read.sections
+                    .get(&self.edit_section(&[read], &table, meta.key))?
+                    .get(meta.key)
+                    .cloned()
+            });
             for layer in &mut inspection.layers {
                 if let Origin::Room(id) | Origin::Space(id) | Origin::Account(id) =
                     &mut layer.origin
@@ -247,7 +375,7 @@ impl Settings {
                 RoomSetting {
                     inspection,
                     layer,
-                    own: own.and_then(|values| values.get(meta.key).cloned()),
+                    own,
                 },
             );
         }

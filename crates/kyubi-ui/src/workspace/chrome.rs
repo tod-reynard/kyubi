@@ -10,19 +10,24 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement as _,
-    MouseButton, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, div, transparent_black,
+    Action, AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement as _, MouseButton, ParentElement as _, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, transparent_black,
 };
+use gpui_base::input::InputState;
 use gpui_component::TitleBar;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, PanelId, Region};
+use kyubi_core::thread_rules::RoomBadge;
+use kyubi_matrix::account::rows::RoomKey;
 
-use super::context_menu::actions::Subject;
-use super::context_menu::{HasMenu as _, side_of};
+use super::badges::Badged as _;
+use super::context_menu::actions::{At, Open as OpenMenu, Subject};
+use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
+use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
@@ -35,16 +40,21 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
 /// The height of the window bar.
-const WINDOW_BAR: f32 = 36.;
+pub(super) const WINDOW_BAR: f32 = 36.;
 /// What the window bar keeps free at each end for its mark and buttons, on
 /// both sides alike so that the field between stays centred.
 const BAR_ENDS: f32 = 240.;
 /// The width of the window bar's field, where the window has room for it.
 const BAR_FIELD: f32 = 360.;
+/// The height it is drawn at. What a press on it takes is as high as the bar.
+const BAR_FIELD_HIGH: f32 = 25.;
+/// The IDs of its two halves.
+const BAR_SWITCHER: &str = "kyubi.bar.switcher";
+const BAR_PALETTE: &str = "kyubi.bar.palette";
 /// The least width of that field while it is centred: its words.
 const BAR_FIELD_LEAST: f32 = 210.;
 /// What the mark and the name take at the bar's left, their spaces included.
-const BAR_NAME: f32 = 90.;
+const BAR_NAME: f32 = 104.;
 /// What the window's own three buttons take, where kyubi draws them.
 const BAR_WINDOW_BUTTONS: f32 = 102.;
 /// What the profile's button takes at most beside the name.
@@ -123,14 +133,14 @@ impl Workspace {
         &self,
         accessibility_id: String,
         which: Icon,
-        label: &'static str,
+        label: impl Into<SharedString> + Copy,
         on: bool,
         panel: Option<u64>,
         action: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
-        let tip = self.key_tip(Words::say(label), panel, action.boxed_clone());
+        let tip = self.badge_tip(Words::say(label), panel, action.boxed_clone());
         self.icon_button_with(accessibility_id, which, label, on, panel, action)
-            .tooltip(tip)
+            .key_tipped(tip)
     }
 
     /// [`Self::icon_button`] without its tooltip, for one that names the key
@@ -139,7 +149,7 @@ impl Workspace {
         &self,
         accessibility_id: String,
         which: Icon,
-        label: &'static str,
+        label: impl Into<SharedString>,
         on: bool,
         panel: Option<u64>,
         action: Box<dyn Action>,
@@ -148,7 +158,7 @@ impl Workspace {
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.into())
             .debug_selector(|| accessibility_id.clone())
             .pressable(accessibility_id, a11y::click_handler(panel, action))
             .cursor_pointer()
@@ -162,6 +172,73 @@ impl Workspace {
             .when(on, |d| d.bg(t.selection))
             .when(!on, |d| d.hover(|d| d.bg(t.hover)))
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
+    }
+
+    /// [`Self::icon_button`] in the window bar: it is as high as the bar,
+    /// so that a pointer thrown at the top of the screen is on it (D812),
+    /// and looks like the others.
+    pub(super) fn bar_button(
+        &self,
+        accessibility_id: String,
+        which: Icon,
+        label: &'static str,
+        on: bool,
+        action: Box<dyn Action>,
+    ) -> Stateful<gpui::Div> {
+        let t = &self.tokens;
+        let colour = if on { t.text } else { t.text_muted };
+        let tip = self.badge_tip(Words::say(label), None, action.boxed_clone());
+        let group = SharedString::from(accessibility_id.clone());
+        div()
+            .id(group.clone())
+            .group(group.clone())
+            .role(Role::Button)
+            .aria_label(label)
+            .debug_selector(|| accessibility_id.clone())
+            .pressable(accessibility_id, a11y::click_handler(None, action))
+            .key_tipped(tip)
+            .cursor_pointer()
+            .flex_none()
+            .h_full()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .size(scaled(26.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(RADIUS_CONTROL)
+                    .when(on, |d| d.bg(t.selection))
+                    .when(!on, |d| d.group_hover(group, |d| d.bg(t.hover)))
+                    .child(icon(which, 15.).text_color(colour)),
+            )
+    }
+
+    /// The button at the end of panel `panel`'s filter field that empties
+    /// it, `named` by what it clears; none while `input` is empty.
+    pub(super) fn clear_button(
+        &self,
+        panel: u64,
+        accessibility_id: String,
+        named: &'static str,
+        input: &Entity<InputState>,
+        action: Box<dyn Action>,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        (!input.read(cx).value().is_empty()).then(|| {
+            self.icon_button(
+                accessibility_id,
+                Icon::Close,
+                named,
+                false,
+                Some(panel),
+                action,
+            )
+            // It stands in a field one line high.
+            .size(scaled(20.))
+            .into_any_element()
+        })
     }
 
     /// The button that hides dock `dock`, drawn at the end of the tab bar or
@@ -207,12 +284,11 @@ impl Workspace {
             let shown = self.dock_is_drawn(region);
             let has_panels = self.layout.root(region).is_some();
             has_panels.then(|| {
-                self.icon_button(
+                self.bar_button(
                     format!("kyubi.bar.dock.{}", region_name(region)),
                     which,
                     label,
                     shown,
-                    None,
                     Box::new(actions::ToggleDock { side }),
                 )
                 .aria_toggled(shown.into())
@@ -222,9 +298,24 @@ impl Workspace {
         // One field in two halves: where to go, and what to do. In a window
         // with no room for its keys beside the bar's ends the halves keep
         // their words, and their tooltips say the keys.
-        let room = window.viewport_size().width / window.rem_size() * 16.;
+        // Where Kyubi decorates the window, a shadow stands around the frame.
+        let shadow = gpui_component::window_paddings(window);
+        let room = window.viewport_size().width - shadow.left - shadow.right;
+        let room = room / window.rem_size() * 16.;
         let roomy = room >= BAR_ENDS * 2. + BAR_FIELD * 0.9;
-        let docks: Vec<_> = [
+        let settings = (!resting).then(|| {
+            self.bar_button(
+                "kyubi.bar.settings".to_owned(),
+                Icon::Settings,
+                "Settings",
+                false,
+                Box::new(actions::OpenSettings),
+            )
+        });
+        let privacy = (!resting).then(|| self.render_privacy_button());
+        let mut buttons: Vec<_> = [
+            privacy,
+            settings,
             dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"),
             dock(
                 Region::Bottom,
@@ -245,27 +336,47 @@ impl Workspace {
         let crowded = bar_is_crowded(
             room,
             (chip.is_some(), !resting),
-            docks.len() + 1,
+            // The settings', and the dashboard's, which may hold a number.
+            buttons.len().max(2),
             (own_left.is_some(), own_right.is_some()),
         );
+        // At the window's own corner the last button is what a pointer thrown
+        // there means, so the space beside it is the button's too.
+        let beside = scaled(8.);
+        if own_right.is_none()
+            && let Some(last) = buttons.pop()
+        {
+            buttons.push(last.pr(beside));
+        }
+        // Each half is as high as the bar, and the field drawn behind the two.
         let half = |id: &'static str, label: &'static str, action: Box<dyn Action>| {
-            let tip = self.key_tip(Words::say(label), None, action.boxed_clone());
+            let tip = self.badge_tip(Words::say(label), None, action.boxed_clone());
             div()
                 .id(id)
+                .group(id)
                 .role(Role::Button)
                 .aria_label(label)
+                .debug_selector(|| id.to_owned())
                 .pressable(id, a11y::click_handler(None, action))
-                .tooltip(tip)
+                .key_tipped(tip)
                 .cursor_pointer()
                 .flex_1()
                 .min_w_0()
                 .h_full()
+                .flex()
+                .items_center()
+        };
+        let words = |id: &'static str| {
+            div()
+                .w_full()
+                .min_w_0()
+                .h(scaled(BAR_FIELD_HIGH - 2.))
                 .px(scaled(9.))
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(scaled(8.))
-                .hover(|d| d.bg(t.hover).text_color(t.text))
+                .group_hover(id, |d| d.bg(t.hover).text_color(t.text))
         };
         let search = div()
             .occlude()
@@ -282,44 +393,71 @@ impl Workspace {
             })
             .overflow_hidden()
             .debug_selector(|| "bar-search".to_owned())
-            .h(scaled(25.))
+            .relative()
+            .h_full()
+            .px(gpui::px(1.))
             .flex()
             .flex_row()
             .items_center()
-            .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(t.divider)
-            .bg(t.surface)
             .text_size(scaled(12.))
             .text_color(t.text_muted)
             .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .child(
+                        div()
+                            .w_full()
+                            .h(scaled(BAR_FIELD_HIGH))
+                            .rounded(RADIUS_CONTROL)
+                            .border_1()
+                            .border_color(t.divider)
+                            .bg(t.surface),
+                    ),
+            )
+            .child(
                 half(
-                    "kyubi.bar.switcher",
+                    BAR_SWITCHER,
                     "Go to a room, a space or a view",
                     Box::new(actions::switcher::Open),
                 )
-                .children(roomy.then(|| icon(Icon::Search, 13.).text_color(t.text_muted)))
-                .child(div().flex_1().min_w_0().truncate().child("Go to a room"))
-                .children(
-                    self.frame_keys
-                        .switcher()
-                        .filter(|_| roomy)
-                        .map(|k| self.key_cap(&k)),
+                .child(
+                    words(BAR_SWITCHER)
+                        .children(roomy.then(|| icon(Icon::Search, 13.).text_color(t.text_muted)))
+                        .child(div().flex_1().min_w_0().truncate().child("Go to a room"))
+                        .children(
+                            self.frame_keys
+                                .switcher()
+                                .filter(|_| roomy)
+                                .map(|k| self.key_cap(&k)),
+                        ),
                 ),
             )
-            .child(div().flex_none().w(gpui::px(1.)).h_full().bg(t.divider))
+            .child(
+                div()
+                    .flex_none()
+                    .w(gpui::px(1.))
+                    .h(scaled(BAR_FIELD_HIGH - 2.))
+                    .bg(t.divider),
+            )
             .child(
                 half(
-                    "kyubi.bar.palette",
+                    BAR_PALETTE,
                     "Open the command palette",
                     Box::new(actions::palette::Open),
                 )
-                .child(div().flex_1().min_w_0().truncate().child("Run a command"))
-                .children(
-                    self.frame_keys
-                        .palette()
-                        .filter(|_| roomy)
-                        .map(|k| self.key_cap(&k)),
+                .child(
+                    words(BAR_PALETTE)
+                        .child(div().flex_1().min_w_0().truncate().child("Run a command"))
+                        .children(
+                            self.frame_keys
+                                .palette()
+                                .filter(|_| roomy)
+                                .map(|k| self.key_cap(&k)),
+                        ),
                 ),
             );
         let (between, over) = match (resting, crowded) {
@@ -330,35 +468,21 @@ impl Workspace {
         let bar = TitleBar::new()
             .window_controls(false)
             .h(scaled(WINDOW_BAR))
-            // On macOS the bar keeps room for the system's own buttons.
-            .when(cfg!(not(target_os = "macos")), |bar| bar.pl(scaled(12.)))
+            // On macOS the bar keeps room for the system's own buttons, and
+            // elsewhere the mark has the corner.
+            .when(cfg!(not(target_os = "macos")), gpui::Styled::pl_0)
             .children(own_left)
             .bg(t.background)
             .text_color(t.text)
             .child(
                 div()
                     .when(!crowded, gpui::Styled::flex_1)
+                    .h_full()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(scaled(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .gap(scaled(8.))
-                            .debug_selector(|| "bar-mark".to_owned())
-                            .child(icon(Icon::Kamon, 17.).text_color(t.accent))
-                            .when(!crowded, |d| {
-                                d.child(
-                                    div()
-                                        .text_size(scaled(13.5))
-                                        .font_weight(FontWeight::BOLD)
-                                        .child("Kyubi"),
-                                )
-                            }),
-                    )
+                    .child(self.bar_mark(!crowded))
                     .children(chip)
                     .children((!resting).then(|| self.jump_buttons())),
             )
@@ -370,24 +494,16 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .justify_end()
-                    .pr(scaled(8.))
+                    .h_full()
+                    .when(own_right.is_some(), |d| d.pr(beside))
                     .child(
                         div()
                             .occlude()
+                            .h_full()
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
-                            .children((!resting).then(|| {
-                                self.icon_button(
-                                    "kyubi.bar.settings".to_owned(),
-                                    Icon::Settings,
-                                    "Settings",
-                                    false,
-                                    None,
-                                    Box::new(actions::OpenSettings),
-                                )
-                            }))
-                            .children(docks),
+                            .children(buttons),
                     ),
             )
             .children(own_right);
@@ -412,6 +528,75 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Kyubi's mark, with its `named` name where there is room for it. A
+    /// click opens the menu of what acts on Kyubi as a whole (D810), for a
+    /// hand on the mouse that would otherwise have to type a command's name.
+    /// With no profile connected there is nothing for a menu to act on.
+    /// The space before it, up to the window's corner, is part of it (D812).
+    fn bar_mark(&self, named: bool) -> AnyElement {
+        let t = &self.tokens;
+        // The system's own buttons stand in that corner on macOS.
+        let before = if cfg!(target_os = "macos") { 0. } else { 12. };
+        let mark = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(scaled(8.))
+            .debug_selector(|| "bar-mark".to_owned())
+            .child(icon(Icon::Kamon, 17.).text_color(t.accent))
+            .when(named, |d| {
+                d.child(
+                    div()
+                        .text_size(scaled(13.5))
+                        .font_weight(FontWeight::BOLD)
+                        .child("Kyubi"),
+                )
+            });
+        if self.resting {
+            return mark.ml(scaled(before)).into_any_element();
+        }
+        let open = |at: Option<At>| OpenMenu {
+            on: Some(Subject::App),
+            at,
+        };
+        // The hover's ground stands around the mark, which stays where it was.
+        let ground = mark
+            .gap(scaled(6.))
+            .px(scaled(4.))
+            .py(scaled(3.))
+            .rounded(RADIUS_CONTROL)
+            .group_hover(APP_MENU, |d| d.bg(t.hover))
+            .when(named, |d| {
+                d.child(icon(Icon::ChevronDown, 11.).text_color(t.text_muted))
+            });
+        div()
+            .id(APP_MENU)
+            .group(APP_MENU)
+            .role(Role::Button)
+            .aria_label("Kyubi menu")
+            .pressable(APP_MENU, move |event, window, cx| {
+                window.dispatch_action(Box::new(open(Some(at_click(event)))), cx);
+            })
+            .menu_of(Subject::App)
+            .key_tipped(self.badge_tip(Words::say("Kyubi menu"), None, Box::new(open(None))))
+            .occlude()
+            .cursor_pointer()
+            .flex_none()
+            .h_full()
+            .flex()
+            .items_center()
+            .map(|d| {
+                if before > 0. {
+                    d.pl(scaled(before - 4.))
+                } else {
+                    d.ml(scaled(-4.))
+                }
+            })
+            .mr(scaled(-4.))
+            .child(ground)
+            .into_any_element()
+    }
+
     /// The buttons that go back and forward through what had the focus
     /// (D494), as the mouse's side buttons do. They are grey where there is
     /// nowhere to go, and a press then says so.
@@ -419,11 +604,12 @@ impl Workspace {
         let t = &self.tokens;
         let jump = |id: &str, which: Icon, label: &'static str, action: Box<dyn Action>| {
             let leads = self.layout.can_jump(id == "back");
-            self.icon_button(format!("kyubi.bar.{id}"), which, label, false, None, action)
+            self.bar_button(format!("kyubi.bar.{id}"), which, label, false, action)
                 .when(!leads, |d| d.opacity(t.fade(NOWHERE)))
         };
         div()
             .occlude()
+            .h_full()
             .flex()
             .flex_none()
             .flex_row()
@@ -452,12 +638,13 @@ impl Workspace {
         let name = self.window_profile().to_owned();
         let title = crate::stage::title(&name, cx);
         let action = || Box::new(actions::profile::OpenSwitcher);
-        let tip = self.key_tip(Words::say("Switch profile"), None, action());
+        let tip = self.badge_tip(Words::say("Switch profile"), None, action());
         let open = a11y::click_handler(None, action());
         let behind = stage.clone();
         Some(
             div()
                 .id("bar-profile")
+                .group("bar-profile")
                 .role(Role::Button)
                 .aria_label(format!("Profile {title}"))
                 .debug_selector(|| "bar-profile".to_owned())
@@ -468,18 +655,26 @@ impl Workspace {
                     }
                 })
                 .menu_of(Subject::Profile { name: None })
-                .tooltip(tip)
+                .key_tipped(tip)
                 .occlude()
                 .cursor_pointer()
-                .relative()
+                // As high as the bar, whose top it takes (D812).
+                .h_full()
                 .flex()
                 .flex_none()
-                // In a narrow window the label is cut sooner.
-                .max_w(scaled(if roomy { 140. } else { 64. }))
-                .rounded(RADIUS_CONTROL)
-                .hover(|d| d.bg(t.hover))
-                .child(crate::stage::tag(&t, &name, &title))
-                .child(ElsewhereDot { stage, tokens: t })
+                .items_center()
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_none()
+                        // In a narrow window the label is cut sooner.
+                        .max_w(scaled(if roomy { 140. } else { 64. }))
+                        .rounded(RADIUS_CONTROL)
+                        .group_hover("bar-profile", |d| d.bg(t.hover))
+                        .child(crate::stage::tag(&t, &name, &title))
+                        .child(ElsewhereDot { stage, tokens: t }),
+                )
                 .into_any_element(),
         )
     }
@@ -525,7 +720,7 @@ impl Workspace {
             PanelKind::Timeline(a, r) => room(a, r),
             PanelKind::Members(a, r) => format!("Members · {}", room(a, r)),
             PanelKind::Manage(a, r) => format!("Manage · {}", room(a, r)),
-            PanelKind::Search(a, Some(r)) => format!("Search · {}", room(a, r)),
+            PanelKind::Search(..) => self.search_tab_text(panel),
             PanelKind::RoomInfo(a, r) => format!("About {}", room(a, r)),
             PanelKind::Person(a, person) => self
                 .person_name(a, person)
@@ -540,10 +735,7 @@ impl Workspace {
             PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
             PanelKind::SpaceBrowser(context) => self.browser_name(context),
             PanelKind::Settings(SettingsOf::Room(a, r)) => format!("Settings · {}", room(a, r)),
-            // An account's: its avatar stands before the words.
-            PanelKind::Settings(SettingsOf::Account(_)) => "Settings".to_owned(),
             PanelKind::Verification(_) => "Verification".to_owned(),
-            PanelKind::Search(_, None) => "Search every room".to_owned(),
             PanelKind::View(_) | PanelKind::Settings(SettingsOf::Window) | PanelKind::Kept(_) => {
                 self.title_for(Reader::Eye, panel)
             }
@@ -555,7 +747,8 @@ impl Workspace {
     /// group's tabs are of more than one account (D496); `back` is the colour
     /// under them.
     /// The tab of a view of an account leads with the account's, and that of
-    /// any other panel that is no room's has none.
+    /// any other panel that is no room's has none, but the settings' has
+    /// their icon.
     fn tab_avatars(&self, panel: PanelId, mixed: bool, back: gpui::Hsla) -> Option<gpui::Div> {
         let p = panel.raw();
         // Larger under a badge, which covers a corner of it.
@@ -566,9 +759,27 @@ impl Workspace {
                 .browsers
                 .get(&context)
                 .and_then(|b| b.room.map(|r| (b.account, r, b.name.clone()))),
-            PanelKind::Settings(SettingsOf::Account(account))
-            | PanelKind::Verification(account)
-            | PanelKind::Search(account, None) => {
+            // The window's settings are of no account (D660).
+            PanelKind::Settings(SettingsOf::Window) => {
+                let settings = icon(Icon::Settings, 14.).text_color(self.tokens.text_muted);
+                return Some(
+                    div()
+                        .flex_none()
+                        .child(settings)
+                        .debug_selector(|| format!("tab-{p}-settings")),
+                );
+            }
+            // One of all accounts is of no single one.
+            PanelKind::Search(..) if self.searches_all(panel) => {
+                let search = icon(Icon::Search, 14.).text_color(self.tokens.text_muted);
+                return Some(
+                    div()
+                        .flex_none()
+                        .child(search)
+                        .debug_selector(|| format!("tab-{p}-search")),
+                );
+            }
+            PanelKind::Verification(account) | PanelKind::Search(account, None) => {
                 let avatar = self.account_avatar(account, 16., Element::TabAccountAvatar);
                 let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
                 return Some(div().flex_none().child(avatar));
@@ -596,6 +807,27 @@ impl Workspace {
             self.with_account(shown, account, Element::TabAccountAvatar, back, named)
         } else {
             div().flex_none().child(shown)
+        })
+    }
+
+    /// The number or the dot of `marks` on a tab (D505), as on a room's row
+    /// in the room list (D501), named after `of` for the tests. The dot takes
+    /// the colour of `room`, whose tab it is, where the row's does.
+    fn tab_mark_of(
+        &self,
+        of: &str,
+        marks: RoomBadge,
+        room: Option<(usize, RoomKey)>,
+    ) -> Option<gpui::Div> {
+        if marks.count > 0 {
+            let name = format!("{of}-count");
+            return Some(self.count_pill(marks.count, true).debug_selector(|| name));
+        }
+        marks.unread.then(|| {
+            let seed = room.and_then(|(account, room)| self.room_seed(account, room));
+            let name = format!("{of}-unread");
+            self.own_dot(Element::RoomListUnread, seed)
+                .debug_selector(|| name)
         })
     }
 
@@ -748,13 +980,16 @@ impl Workspace {
                 PanelKind::SpaceBrowser(context) => self.browsers.get(&context).map(|b| b.account),
                 _ => self.panel_room(*panel).map(|(account, _)| account),
             });
+        // Whether the digits choose among these tabs (D860).
+        let numbered = self.group_of_tabs() == id;
         let first = tab_accounts.next();
         let mixed = tab_accounts.any(|account| Some(account) != first);
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
             let p = panel.raw();
             let shown = i == active;
             let preview = self.layout.is_preview(*panel);
-            let title = self.marked_title(*panel);
+            let marks = self.panel_marks(*panel);
+            let title = Self::with_marks(self.marked_title(*panel), marks);
             let tab = div()
                 .id(SharedString::from(format!("tab-{p}")))
                 .role(Role::Tab)
@@ -798,6 +1033,11 @@ impl Workspace {
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
             tab.menu_of(Subject::Panel { panel: p })
+                .when(numbered, |d| {
+                    d.key_badge(self.focused_place(), move |_| {
+                        vec![Box::new(actions::ActivateTab { tab: i + 1 })]
+                    })
+                })
                 .on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
                 .tooltip(id_tip(
                     self.title_for(Reader::Eye, *panel),
@@ -861,6 +1101,7 @@ impl Workspace {
                             self.panel_account_id(*panel).as_slice(),
                         )),
                 )
+                .children(self.tab_mark_of(&format!("tab-{p}"), marks, room))
                 // A dock's tabs carry no X: the dock is hidden, and a panel of
                 // it is closed by name, from its menu (D160).
                 .children(dock.is_none().then(|| {
@@ -872,11 +1113,17 @@ impl Workspace {
                             cx.stop_propagation();
                             close(window, cx);
                         })
-                        .tooltip(self.key_tip(
-                            Words::say("Close"),
-                            shown.then_some(p),
-                            Box::new(actions::Close),
-                        ))
+                        .map(|d| {
+                            let of = shown.then_some(p);
+                            let tip =
+                                self.badge_tip(Words::say("Close"), of, Box::new(actions::Close));
+                            // The key closes the tab that is shown.
+                            if shown {
+                                d.key_tipped(tip)
+                            } else {
+                                d.tooltip(tip.alone())
+                            }
+                        })
                         .size(scaled(17.))
                         .flex()
                         .items_center()
@@ -949,7 +1196,7 @@ impl Workspace {
             .pressable(format!("kyubi.group.{name}.unzoom"), |_, window, cx| {
                 window.dispatch_action(Box::new(actions::ToggleZoom), cx);
             })
-            .tooltip(self.key_tip(
+            .key_tipped(self.badge_tip(
                 Words::say("Show the other groups"),
                 shown.as_ref().map(PanelId::raw),
                 Box::new(actions::ToggleZoom),
@@ -981,6 +1228,8 @@ impl Workspace {
         let t = &self.tokens;
         let p = panel.raw();
         let count = panels.len();
+        // What is unread in any of its tabs, most of which it doesn't name.
+        let marks = self.group_marks(panels);
         // Above or below its siblings it is a row, and else a column.
         let flat = within == Some(Axis::Vertical);
         let tab = div()
@@ -1024,12 +1273,16 @@ impl Workspace {
                     self.panel_account_id(panel).as_slice(),
                 )))
             })
-            .child(div().flex_none().child(count.to_string()));
+            .child(div().flex_none().child(count.to_string()))
+            .children(self.tab_mark_of(&format!("strip-{p}"), marks, None));
         let tabs = if count == 1 { "tab" } else { "tabs" };
         let strip = div()
             .id(SharedString::from(format!("tabs-{}", node_name(id))))
             .role(Role::TabList)
-            .aria_label(format!("{count} {tabs}, collapsed"))
+            .aria_label(Self::with_marks(
+                format!("{count} {tabs}, collapsed"),
+                marks,
+            ))
             .aria_expanded(false)
             .size_full()
             .bg(t.background)

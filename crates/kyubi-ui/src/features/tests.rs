@@ -31,9 +31,9 @@ use kyubi_feature_api::gate::{
     TransportNeeds,
 };
 use kyubi_feature_api::hooks::{AccountHooks, ServiceCtx, ServiceFuture, ServiceSpec};
-use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec};
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::render::{RenderCx, Rendered, RendererKey, RendererRegistry};
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
+use kyubi_feature_api::{FeatureModule, ItemName, ModuleId, ModuleInfo, feature_flag};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, SendType, ServerFactsData};
 use kyubi_matrix::account::rows::{
@@ -164,6 +164,7 @@ static SERVICES: [ServiceSpec; 1] = [ServiceSpec {
 }];
 
 static BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    layer: Layer::Every,
     context: "TestPanel",
     keystrokes: "ctrl-alt-shift-k",
     action: "kyubi_test::Ping",
@@ -220,6 +221,13 @@ impl FeatureModule for TestModule {
 
     fn renderers(&self, reg: &mut RendererRegistry) {
         reg.register(RendererKey::EventType(SEND_TYPE), render_note);
+    }
+
+    fn item_name(&self) -> Option<ItemName> {
+        Some(ItemName {
+            one: "a note",
+            many: "Notes",
+        })
     }
 
     fn actions(&self, reg: &mut ActionRegistry) {
@@ -354,7 +362,8 @@ fn load(dir: &std::path::Path) -> Settings {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .unwrap();
+    .unwrap()
+    .with_memory_accounts();
     settings.set_account(
         ACCT,
         AccountInfo {
@@ -414,7 +423,7 @@ fn test_entry(resolutions: &[(ModuleId, Resolution)]) -> Option<Resolution> {
 fn the_test_module_registers() {
     let modules = Modules::collect();
     let entry = modules.get("kyubi_test").expect("the test module");
-    assert_eq!(entry.flag_key, "features.kyubi_test");
+    assert_eq!(entry.flag_key.as_deref(), Some("features.kyubi_test"));
     assert_eq!(
         entry.send_types,
         vec![SendType {
@@ -1131,9 +1140,9 @@ fn the_renderer_is_chosen_through_the_core() {
     }
     match modules.choose(&row, &resolutions(&modules, false), UnsupportedEvents::Hide) {
         Some(Choice::Fallback(fallback)) => {
-            assert!(matches!(fallback.row, FallbackRow::Hidden));
+            assert!(matches!(fallback.row, FallbackRow::MessageStub));
         }
-        other => panic!("the fallback hides the row, not {other:?}"),
+        other => panic!("the fallback leaves a trace of the row, not {other:?}"),
     }
     // What a panel's snapshot says of the row (`RowSnap::text`): the
     // renderer's label, here the event type as the module gives none; the
@@ -1146,7 +1155,10 @@ fn the_renderer_is_chosen_through_the_core() {
     };
     assert_eq!(text(true, show), Some(SEND_TYPE.to_owned()));
     assert_eq!(text(false, show), Some("hi (fallback)".to_owned()));
-    assert_eq!(text(false, UnsupportedEvents::Hide), None);
+    // `hide` is for events Kyubi does not know: this one says what it is
+    // (SW-4, D650).
+    let hidden = text(false, UnsupportedEvents::Hide);
+    assert_eq!(hidden, Some("Alice sent a note".to_owned()));
     let active = test_entry(&resolutions(&modules, true)).unwrap();
     let failed = parse_failed(&row, active, show);
     assert!(matches!(failed.row, FallbackRow::Body));
@@ -1191,8 +1203,14 @@ fn the_selection_reaches_module_and_fallback_rows() {
     // The fallback draws it: its body under `show`, its stub under `stub`.
     assert!(is_listed(&row, chosen(&off, UnsupportedEvents::Show)));
     assert!(is_listed(&row, chosen(&off, UnsupportedEvents::Stub)));
-    // The fallback hides it, so nothing is there to select.
-    assert!(!is_listed(&row, chosen(&off, UnsupportedEvents::Hide)));
+    assert!(is_listed(&row, chosen(&off, UnsupportedEvents::Hide)));
+    // The fallback hides an event nothing here knows, so nothing is there
+    // to select.
+    let mut unknown = row.clone();
+    unknown.content = RowContent::OtherMessageLike {
+        event_type: "org.example.unknown".to_owned(),
+    };
+    assert!(!is_listed(&unknown, chosen(&off, UnsupportedEvents::Hide)));
     // The thread panel draws no dispatched row.
     assert!(!is_listed(&row, Dispatched::NotDrawn));
     // An unknown state event is a stub whatever the setting says (RN-4).
@@ -1229,6 +1247,7 @@ fn fallback_rows_say_what_the_table_says() {
         Fallback {
             row: FallbackRow::Body,
             note: None,
+            known: None,
         },
         &|_| unreachable!("the row has no formatted text"),
     );
@@ -1241,6 +1260,7 @@ fn fallback_rows_say_what_the_table_says() {
         Fallback {
             row: FallbackRow::MessageStub,
             note: None,
+            known: None,
         },
         &|_| unreachable!("a stub shows no text"),
     );
@@ -1253,6 +1273,7 @@ fn fallback_rows_say_what_the_table_says() {
         Fallback {
             row: FallbackRow::Hidden,
             note: None,
+            known: None,
         },
         &|_| unreachable!("a hidden row shows nothing"),
     );
@@ -1269,6 +1290,7 @@ fn fallback_rows_say_what_the_table_says() {
             Fallback {
                 row: FallbackRow::Text(at),
                 note: None,
+                known: None,
             },
             &|html| format!("sanitized {}", html.len()),
         )
@@ -1282,10 +1304,49 @@ fn fallback_rows_say_what_the_table_says() {
         Fallback {
             row: FallbackRow::Text(0),
             note: None,
+            known: None,
         },
         &|_| unreachable!("a plain representation is not sanitized"),
     );
     assert_eq!(plain.map(|s| s.0), Some("<b>hi</b>".to_owned()));
+}
+
+/// A row whose module is not active says what it is and why, and never that
+/// Kyubi does not support it (D650).
+#[test]
+fn a_row_of_an_inactive_module_says_what_it_is() {
+    let modules = Modules::collect();
+    let row = note_row(&serde_json::json!({ "text": "hi", "body": "hi (fallback)" }));
+    let lines = |resolutions: &[(ModuleId, Resolution)], setting| {
+        let Some(Choice::Fallback(fallback)) = modules.choose(&row, resolutions, setting) else {
+            panic!("the fallback draws the row");
+        };
+        crate::module_rows::fallback_text(&row, fallback, &|_| unreachable!("plain text"))
+    };
+    let off = resolutions(&modules, false);
+    let said = |text: &str, tag: &str| Some((text.to_owned(), tag.to_owned()));
+    assert_eq!(
+        lines(&off, UnsupportedEvents::Show),
+        said("hi (fallback)", "Notes are off here")
+    );
+    for setting in [UnsupportedEvents::Stub, UnsupportedEvents::Hide] {
+        assert_eq!(
+            lines(&off, setting),
+            said("Alice sent a note", "Notes are off here")
+        );
+    }
+    let mut server = off;
+    for (_, resolution) in &mut server {
+        resolution.reason = GateReason::Server;
+    }
+    assert_eq!(
+        lines(&server, UnsupportedEvents::Show),
+        said("hi (fallback)", "Notes do not work here")
+    );
+    assert_eq!(
+        lines(&[], UnsupportedEvents::Show),
+        said("hi (fallback)", "Notes are not ready here yet")
+    );
 }
 
 /// What draws the rows in a window.
@@ -2140,6 +2201,46 @@ fn a_rooms_own_flag_value_takes_effect(cx: &mut TestAppContext) {
     assert!(keys.contains(&"composer.markdown".to_owned()));
     assert!(keys.contains(&"composer.read_only".to_owned()));
     assert!(keys.contains(&"composer.paste_check".to_owned()));
+}
+
+/// A module that registers no flag has no switch (D650): it is on for the
+/// account and in a room, a value left under its key in a settings file
+/// changes nothing, and no room is asked for one.
+#[gpui::test]
+fn a_module_without_a_switch_is_on_whatever_a_file_says(cx: &mut TestAppContext) {
+    let dir = config("no-switch", "{ \"features.kyubi_quiet\": false }");
+    let account = Arc::new(FakeAccount {
+        sent: Mutex::new(Vec::new()),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::clone(&account) as Arc<dyn AccountHandle>;
+    let mut state = FeatureState::default();
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(load(&dir)));
+        let modules = Modules::freeze([&TestModule as &dyn FeatureModule, &QuietModule]);
+        assert_eq!(modules.get("kyubi_quiet").expect("it").flag_key, None);
+        let keys = room_setting_keys(&modules);
+        assert!(!keys.iter().any(|key| key.contains("kyubi_quiet")));
+        install(modules, cx);
+        state.account_added(0, &handle, NetworkPolicy::Direct, cx);
+        let syncing = AccountState::Syncing;
+        let facts = AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct));
+        state.before_event(0, ACCT, &handle, syncing, &facts, cx);
+        state.open_timeline(0, &handle, RoomKey(5), cx);
+        let room_facts = AccountEvent::RoomFacts {
+            room: RoomKey(5),
+            facts: room(100),
+        };
+        state.before_event(0, ACCT, &handle, syncing, &room_facts, cx);
+        let settings = room_settings(RoomKey(5), false);
+        state.before_event(0, ACCT, &handle, syncing, &settings, cx);
+    });
+    assert_eq!(state.account_active(0, "kyubi_quiet"), Some(true));
+    let there = state.resolutions(0, Some(RoomKey(5)));
+    let active: Vec<_> = there
+        .iter()
+        .map(|(id, r)| (id.as_str(), r.active))
+        .collect();
+    assert_eq!(active, [("kyubi_quiet", true), ("kyubi_test", false)]);
 }
 
 /// `timeline.unsupported_events` for a room is the room's own value once

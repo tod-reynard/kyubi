@@ -13,7 +13,7 @@ use kyubi_feature_api::FeatureModule as _;
 use kyubi_feature_api::events::{EventKind, EventRole};
 use kyubi_feature_api::gate::{DestinationClass, TransportNeeds};
 use kyubi_feature_api::registry::{ModuleEntry, Modules};
-use kyubi_feature_spaces::{ID, SPACES_FLAG, Spaces};
+use kyubi_feature_spaces::{ID, Spaces};
 use kyubi_matrix::account::facts::ServerFactsData;
 
 const POLICIES: [NetworkPolicy; 4] = [
@@ -82,7 +82,9 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].flag_key, "features.spaces");
+    // Kyubi is not whole without spaces, so nothing turns them off (D650).
+    assert_eq!(found[0].flag_key, None);
+    assert_eq!(Spaces.settings().len(), 0);
     assert_eq!(Spaces.info().mscs, &[1772, 2946]);
 }
 
@@ -161,19 +163,6 @@ fn every_action_and_binding_is_in_the_spaces_namespace() {
     for entry in modules.actions() {
         assert_eq!(entry.palette.category, "Spaces");
     }
-}
-
-/// The flag: `features.spaces`, on by default, `replace`, room scope.
-#[test]
-fn the_flag_is_on_by_default() {
-    let meta = SPACES_FLAG.metas.first().expect("one setting");
-    assert_eq!(meta.key, "features.spaces");
-    assert_eq!(
-        (meta.default_value)().expect("default"),
-        serde_json::Value::Bool(true)
-    );
-    assert_eq!(SPACES_FLAG.feature, Some("spaces"));
-    assert_eq!(Spaces.settings().len(), 1);
 }
 
 /// Egress: the account's homeserver and other homeservers through it,

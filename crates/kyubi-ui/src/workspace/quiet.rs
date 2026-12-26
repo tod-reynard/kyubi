@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Timed mutes, quiet hours and "Does this notify?" in the window
-//! (D340 to D342;
+//! (D340 to D342), and how much a room notifies (D500 to D502;
 //! [ui-and-keyboard.md, Quiet](../../../../docs/ui-and-keyboard.md#quiet)).
 //!
 //! The account's actor keeps its mutes and tells them
@@ -11,8 +11,9 @@
 //! title, and which reason a message or a room is silent for are
 //! `kyubi_core::quiet`'s. This file reads the clock, asks, and carries the
 //! answers out. `quiet/dialog.rs` draws the one dialog, which offers the
-//! lengths of a mute or gives an answer, and `quiet/words.rs` puts the
-//! core's reasons into words.
+//! lengths of a mute or the levels or gives an answer, `quiet/levels.rs`
+//! asks for a level and sets it, and `quiet/words.rs` puts the core's
+//! reasons into words.
 //!
 //! The window notes the core's decision on every event the notifier is
 //! handed ([`Workspace::decided`]), by the account and the event's number
@@ -30,27 +31,32 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString, Task, Window};
+use kyubi_core::account_state::sync_phase;
+use kyubi_core::gate::SyncPhase;
 use kyubi_core::notify::{AccountCounts, NotifySettings, SharedEvent};
 use kyubi_core::quiet::{
     Length, LocalTime, MessageFacts, Mute, Outcome, QuietFacts, QuietHours, RoomCount, Weekday,
-    account_is_muted, counted_highlights, keep_outcome, mute_for, mute_holds, next_end,
-    room_outlook, why_message,
+    counted_highlights, keep_outcome, mute_for, mute_holds, next_end, room_outlook, why_message,
 };
+use kyubi_core::taskbar::{RoomUnread, profile_total};
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::levels::LEVEL;
 use kyubi_matrix::account::quiet::{
     MessageNotifies, Mutes, QuietCommand, RoomNotifies, Shown, wall_clock,
 };
-use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::rows::{Membership, RoomKey, RowKey};
 use tokio::sync::oneshot::{self, error::RecvError};
 
 use self::dialog::{Choice, Dialog, Run};
+pub(super) use self::words::level_name;
 use super::staged::InPlace as _;
-use super::{PanelKind, SettingsOf, Workspace, labels, notifier};
-use crate::settings_editor::Select;
+use super::{PanelKind, Workspace, labels, notifier};
+use crate::settings_editor::EditorAction;
 use crate::snapshot::QuietSnap;
 use crate::views::ViewKind;
 
 pub(super) mod dialog;
+mod levels;
 mod words;
 
 #[cfg(test)]
@@ -116,6 +122,44 @@ pub mod actions {
         pub room: bool,
     }
 
+    /// A level a room or a space can be set to.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum LevelArg {
+        /// None of its own: what its space, the account or the default says.
+        Default,
+        /// Every message notifies.
+        All,
+        /// Mentions and keywords notify, and other messages leave a dot.
+        Mentions,
+        /// Mentions and keywords notify, and other messages leave no mark.
+        Quiet,
+        /// Nothing notifies or leaves a mark.
+        Mute,
+    }
+
+    /// Ask how much the room of the focused panel, or the room or space
+    /// selected in the navigator, notifies.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct Levels {
+        /// Ask about the space whose tab the navigator shows instead.
+        #[serde(default)]
+        pub space: bool,
+    }
+
+    /// Set how much the room of the focused panel, or the room or space
+    /// selected in the navigator, notifies.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct SetLevel {
+        /// The level.
+        pub level: LevelArg,
+        /// Set it for the space whose tab the navigator shows instead.
+        #[serde(default)]
+        pub space: bool,
+    }
+
     gpui::actions!(
         quiet_dialog,
         [
@@ -137,7 +181,7 @@ use actions::For;
 const LOOK: Duration = Duration::from_secs(60);
 
 /// Said where the account's actor no longer answers.
-const STOPPED: &str = "Refused: the account has stopped";
+const STOPPED: &str = "Refused: the account is not connected";
 
 /// The hour that "until morning" means, 08:00 (D340).
 const MORNING: i8 = 8;
@@ -363,20 +407,9 @@ impl Workspace {
         })
     }
 
-    /// Whether account `account` is muted, by its setting (D66) or for a
-    /// while (D340).
-    pub(super) fn account_muted(&self, account: usize) -> bool {
-        let set = self.accounts.get(account).is_some_and(|a| a.muted);
-        let own = self.mute_of(Subject {
-            account,
-            room: None,
-        });
-        account_is_muted(set, own, self.quiet.looked)
-    }
-
-    /// Account `account`'s part of the window title's total: the highlights
-    /// of its rooms without the muted ones (QT-7), and whether the account
-    /// is muted, by its setting (D66) or for a while.
+    /// Account `account`'s part of the profile's total: the mentions its
+    /// rooms show (D501) without the muted ones (QT-7), and whether the account
+    /// is muted for a while.
     pub(super) fn quiet_counts(&self, account: usize) -> AccountCounts {
         let looked = self.quiet.looked;
         let Some(model) = self.accounts.get(account) else {
@@ -386,7 +419,7 @@ impl Workspace {
             .rooms
             .iter()
             .map(|entry| RoomCount {
-                highlights: entry.highlights,
+                highlights: labels::entry_badge(model, entry).mentions,
                 mute: self.mute_of(Subject {
                     account,
                     room: Some(entry.room),
@@ -395,8 +428,45 @@ impl Workspace {
             .collect();
         notifier::account_counts(
             counted_highlights(&rooms, looked).into_iter(),
-            self.account_muted(account),
+            self.account_mute_holds(account),
         )
+    }
+
+    /// How many unread messages that notify the profile has (D830): the
+    /// core's, over every room each account has joined, told apart by the
+    /// profile's number for them. An account that is signed out, paused or has
+    /// stopped counts nothing: what is read elsewhere would never take its
+    /// messages off.
+    pub(crate) fn unread_total(&self) -> u64 {
+        let mut rooms = Vec::new();
+        // A room without such a number counts by itself, under one that the
+        // profile, which numbers upwards, does not reach.
+        let mut alone = u64::MAX;
+        for (account, model) in self.accounts.iter().enumerate() {
+            let phase = sync_phase(model.state);
+            if matches!(phase, SyncPhase::TokenRejected | SyncPhase::Stopped) {
+                continue;
+            }
+            let muted = self.account_mute_holds(account);
+            for entry in &model.rooms {
+                let unread = entry.messages > 0 || entry.highlights > 0;
+                if !unread || entry.space || entry.membership != Membership::Joined {
+                    continue;
+                }
+                let room = model.handle.shared_room(entry.room).unwrap_or_else(|| {
+                    alone -= 1;
+                    alone
+                });
+                rooms.push(RoomUnread {
+                    room,
+                    level: labels::level_of(model, entry.room),
+                    messages: entry.messages,
+                    mentions: entry.highlights,
+                    muted: muted || self.room_is_muted(account, entry.room),
+                });
+            }
+        }
+        profile_total(&rooms)
     }
 
     /// What may be quiet about room `room` of account `account` now, under
@@ -640,13 +710,21 @@ impl Workspace {
         let mut choices: Vec<Choice> = words::LENGTHS
             .iter()
             .filter(|(_, _, length)| *length != For::Morning || !zone(cx).is_unknown())
-            .map(|(id, label, length)| Choice::new(id, label, Run::Mute(*length)))
+            .map(|(id, label, length)| Choice::new(id, *label, Run::Mute(*length)))
             .collect();
         if let Some(mute) = self.mute_of(subject).filter(|m| mute_holds(Some(*m), now)) {
             text.push(format!("It is muted {}.", until(mute, cx)));
             choices.insert(0, Choice::new("unmute", "Take the mute off", Run::Unmute));
         }
         text.push(words::MUTE.to_owned());
+        if subject.room.is_none() {
+            // What stays, and spares the rooms with a level of their own.
+            choices.push(Choice::new(
+                "level",
+                "Change the account's level…",
+                Run::OpenSetting(LEVEL),
+            ));
+        }
         self.open_dialog(subject, format!("Mute {name}"), text, choices, window, cx);
     }
 
@@ -706,12 +784,44 @@ impl Workspace {
                     self.toggle_do_not_disturb(None, cx);
                 }
             }
+            Run::Level(level) => {
+                if let Some(room) = subject.room {
+                    self.write_level(subject.account, room, level, cx);
+                }
+            }
+            Run::Levels => {
+                if let Some(room) = subject.room {
+                    self.ask_level_of(subject.account, room, window, cx);
+                }
+            }
             Run::OpenSetting(key) => {
-                self.open_editor(SettingsOf::Account(subject.account), window, cx);
-                let key = key.to_owned();
-                window.dispatch_action(Box::new(Select { key }), cx);
+                self.open_setting(subject.account, key, window, cx);
             }
             Run::Close => {}
+        }
+    }
+
+    /// Opens the settings at the one with this key, on the tab of `account`
+    /// (D660), which shows what decides for it and changes what it says
+    /// itself.
+    fn open_setting(
+        &mut self,
+        account: usize,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.open_account_settings(Some(account + 1), window, cx) {
+            return;
+        }
+        // Not sent as GPUI actions: those go to what the last frame drew,
+        // which was not this editor yet (B500). The search is emptied since
+        // an editor open already lists only what its search found.
+        for action in [
+            EditorAction::ClearSearch,
+            EditorAction::Select(key.to_owned()),
+        ] {
+            self.editor_action(action, window, cx);
         }
     }
 
@@ -812,7 +922,7 @@ impl Workspace {
             rule: facts.rule,
         });
         let lasts = |mute| until(mute, cx);
-        let (text, fix) = words::message(why, &lasts);
+        let (text, fix) = words::message(why, facts.level, &lasts);
         let title = "Did this message notify?".to_owned();
         self.open_answer(asked, title, text, fix, window, cx);
     }
@@ -863,7 +973,7 @@ impl Workspace {
         let quiet = self.quiet_facts(asked.subject.account, room, hours, cx);
         let outlook = room_outlook(facts.push, settings, &quiet);
         let lasts = |mute| until(mute, cx);
-        let (text, fix) = words::room(outlook, &lasts);
+        let (text, fix) = words::room(outlook, facts.level, &lasts);
         let title = "Does this room notify?".to_owned();
         self.open_answer(asked, title, text, fix, window, cx);
     }
@@ -896,7 +1006,7 @@ impl Workspace {
             Run::Unmute => mute_holds(self.mute_of(subject), now),
             Run::UnmuteAccount => mute_holds(self.mute_of(account), now),
             Run::EndDoNotDisturb => notifier::do_not_disturb(cx),
-            Run::Mute(_) | Run::OpenSetting(_) | Run::Close => true,
+            Run::Mute(_) | Run::Level(_) | Run::Levels | Run::OpenSetting(_) | Run::Close => true,
         };
         let mut choices = Vec::new();
         if let Some(fix) = fix.filter(stands) {

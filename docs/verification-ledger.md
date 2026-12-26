@@ -30052,6 +30052,248 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     further entry of `named`, and the run that holds it took as long as
     the others (59 s).
 
+### 2026-12-25, Quick reactions, not verified
+
+- **Component and properties**:
+  [165. Quick reactions](verification.md#165-quick-reactions), a new
+  component, QR-1 to QR-10, in a new module,
+  `kyubi-core::quick_reactions` (`offered`, `listed`, `well_kept`,
+  `counted`, `counting`, `menu_start`, `menu_step`), for D515 and D516
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies in `52abc0b14`, and after the audit frozen
+  again with `counting`, `menu_start` and QR-10, every earlier clause
+  unchanged, in the commit "Freeze the spec of quick reactions again";
+  not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D515 and D516
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The additions after the audit: the same model, role and setting.
+  No switch of model; no subagent was started. The audit: the
+  verus-auditor, on the model its definition sets (Fable 5.2, `high`).
+
+- **Size**: `quick_reactions.rs` 819 lines, 595 without blank and
+  comment lines: 24 specification functions, 10 lemmas and seven exec
+  functions, all stubs. In `fmt.rs` 35 lines of `Debug`.
+
+- **Effort**: one session. Verus ran in the cloud container, as the
+  launching session asked, with `cargo verus focus` on the module. The
+  first run found it well formed: 13 verified and 12 errors, which are
+  the five stubs and seven of the nine lemmas, all left with empty
+  bodies; `lemma_qr4_by_example` and `lemma_qr8_by_example` need no
+  hint. With the additions: 15 verified and 14 errors, the two more
+  being the new stubs; `lemma_qr10_by_example` needs no hint.
+  `cargo clippy` of `kyubi-core` with warnings denied,
+  `scripts/verus-api-check.py` and verusfmt 0.7.4 passed. The gate, on
+  CI, has not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: QR-1 and QR-2: `spec_chosen`, with quantifiers
+  over the list and the most used, beside the walks, and
+  `lemma_qr1_and_qr2_by_example`. QR-3: `spec_left`,
+  `lemma_qr3_hiding_brings_nothing_in` and `lemma_qr3_by_example`. QR-4:
+  the clause of `listed` on `spec_stands_at`,
+  `lemma_qr4_keys_send_what_is_offered` and `lemma_qr4_by_example`.
+  QR-5: `lemma_qr5_by_example`, and the clause of `counted`. QR-6 and
+  QR-7: `spec_is_next` and `spec_counts` beside the walks,
+  `lemma_qr6_by_example` and `lemma_qr7_by_example`. QR-8: the literal
+  clauses of `menu_start` and `menu_step`, and `lemma_qr8_by_example`.
+  QR-9: the signatures. QR-10: the clauses of `counting` that say when
+  each answer is given, and `lemma_qr10_by_example`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) QR-1, places counted over the entries that can be had,
+  not as written: `spec_chosen`, the example and QR-4's relation; (2)
+  QR-1, a repeat shown at its last place: `spec_chosen`, and the
+  example; (3) QR-1, the first eight that can be had count, not the
+  first eight: `spec_chosen`; (4) QR-2, a most used one that is in the
+  list takes a place and is then left out: `spec_chosen`
+  (`spec_is_full`), and the example; (5) QR-2, the whole list is passed
+  over, past the eighth entry too: `spec_chosen`, and the example; (6)
+  QR-2, the setting is not held to six: the same; (7) QR-3, the hidden
+  ones are taken out of `used` first, so that another comes in:
+  `spec_left`, the relation and the example; (8) QR-4, places from 0, or
+  the ninth entry sends: the clause of `listed`, and the example; (9)
+  QR-4, a key goes by the buttons shown, so a repeat sends nothing: the
+  same; (10) QR-5, 64 is a count that may be kept, or 65 reactions are:
+  the example; (11) QR-6, the reaction goes behind its equals:
+  `spec_counts`, and the example; (12) QR-6, it always goes to the
+  front: the same; (13) QR-7, halves are rounded down: `spec_is_aged`,
+  the clause that the result is well kept, and the example; (14) QR-7,
+  only the reaction that was sent is halved: `spec_counts`, and the
+  example; (15) QR-7, the new one goes when 64 are kept: the same; (16)
+  QR-8, down from the last entry leads into the row: the clause on
+  `Down`, and the example; (17) QR-8, up from the first entry leads to
+  the row's last cell: the clause on `Quick(0)`, and the example; (18)
+  QR-8, left and right go round the row: the example alone. Slips, the
+  body alone: (19) QR-1, a repeat looked for over the whole list; (20)
+  QR-2, no look for a repeat in `used`; (21) QR-3, `hidden` compared
+  with the place; (22) QR-4, `nth` 0 taken from 1 without a check; (23)
+  QR-5, only neighbours compared for a repeat; (24) QR-6, the old entry
+  left in; (25) QR-7, the last one dropped also where the reaction was
+  there; (26) QR-8, the end of the row taken from `entries`. Added after
+  the audit, misreadings: (27) QR-10, the room's value goes before the
+  account's, so that a room with one of its own is counted while the
+  account's is 0: the clause on `Forget`, and the example; (28) QR-10, a
+  room at 0 deletes the account's counts: the clause on `Skip`, and the
+  example; (29) QR-8, the menu opens on the row wherever there is one:
+  the clause of `menu_start` on `entries > 0`. Slips: (30) QR-10, the
+  two values taken for each other; (31) QR-8, `menu_start` answers the
+  first entry without a look at `entries`, as its stub does.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of quick reactions").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D515, D516 and the
+  brief of the session that wrote them. The callers are being written in
+  the same feature and were not there to read. A script outside the
+  tree, not committed, held transcriptions of the walks against ones of
+  the literal clauses with small limits: for 23,040 inputs of `offered`
+  and 1,102 of `counted` the literal clauses leave exactly one answer,
+  and it is that of the walks; and the examples of both hold with the
+  real limits. It is the specifier's own and no second check. Not on the
+  high-stakes list: a reaction is sent only where the user presses it,
+  and the counts leave the machine nowhere. Not reviewed by a person.
+
+  The verus-auditor (D89) read the first freeze, `52abc0b14`, before any
+  proof. The specifier had its findings and what was decided on each
+  from the session that started both, not the auditor's report. It found
+  no wrong rule and two that no contract held, both accepted: (1) where
+  the menu opens was a specification function that no exec function
+  gave, so the shell would have decided it: `menu_start`; (2) whether a
+  reaction is counted, and when the counts go, was a comparison left to
+  the shell, and D516 did not say what holds where the setting is 0 for
+  the account and above 0 for a room: D516 now says it, in `ab326d3ee`,
+  and `counting` gives it, with QR-10. It named two readings, that the
+  row is one line and that new reactions can push one another out once
+  64 counts are 2 or more; both are accepted and written down as
+  readings 8 and 9. Each new clause was checked against D515 and D516 as
+  amended, and each new stub fails its contract. The additions have not
+  been audited.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 165 lists under *Not proved*.
+
+- **Notes**: for the prover. The walks recur from the end, so a loop
+  from the start carries them over `take(i)`; `spec_put` is a walk from
+  the end, and needs a small lemma for a list whose counts are all as
+  low as the new one, which the last example of `lemma_qr7_by_example`
+  has at 63 entries. The literal clauses name their witness only through
+  `exists`: what the walks give with nothing hidden for `offered`, the
+  new count and the place it is put at for `counted`.
+
+### 2026-12-25, Quick reactions, verified
+
+- **Component and properties**:
+  [165. Quick reactions](verification.md#165-quick-reactions), QR-1 to
+  QR-10, all proved, in `kyubi-core::quick_reactions`. It follows the
+  entry "Quick reactions, not verified" of the same day, which froze the
+  specification (`52abc0b14`, `677c73db0`). No specification function,
+  `requires` or `ensures` of it changed. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6` at a
+  reasoning-effort setting of 8, as the earlier entry says. The proof:
+  the same model and setting, as the verus-prover, a subagent of the
+  session that builds D515 and D516 (Claude Code harness, cloud
+  container). No escalation to the specifier, no switch of model.
+
+- **Size**: `quick_reactions.rs` 2,190 lines, 1,840 without blank and
+  comment lines, against 595 of the frozen specification. Seven public
+  exec functions and ten private ones, 243 lines without their
+  contracts, invariants and hints; nine private specification functions
+  and 37 private lemmas. A script counted them.
+
+- **Effort**: one session of a good hour. The bodies and the first proof
+  were written in one go and run with the release's `verus` binary on
+  the module and a stub of `GridStep`, 7 to 20 s a run: 58 verified and
+  5 errors. About twelve more such runs until it verified. Their causes:
+  the clause on the order in `spec_left` and in `spec_counts`, whose
+  triggers stand only under the inner `exists` (six runs); four lemmas
+  over the solver's budget, split (the walk over the list, the clauses
+  on the choice, the places after a count, the examples); a bound on the
+  list's length missing in a loop; lists written with `seq!` that the
+  solver did not take for the same list built by `push`; a `hide` that
+  did not stand first. Clippy then asked for four changes in the bodies,
+  and two of the new forms made Verus panic (below). A trim took out 70
+  hints one by one, and left two lemmas that ran out of their budget as
+  soon as other code changed, which the first round of mutants showed;
+  their hints went back in, and the module then verified with eight
+  seeds of the solver. The dearest function takes 3.8 million rlimit
+  units, the module 27 million.
+
+  The gate, in the container and not on CI, as the launching session
+  asked: `cargo verus verify -p kyubi-core` with
+  `--fwd-verus-args-to roots --check-toolchain -- --no-cheating`, 8,933
+  verified, 0 errors, in 8 minutes beside the mutants.
+  `scripts/verus-api-check.py`: 0 findings.
+  `cargo clippy -p kyubi-core --all-targets` with warnings denied, and
+  verusfmt 0.7.4: passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the earlier entry lists them, all proved.
+
+- **Mutants**: the 31 planned ones, run by the prover because the
+  launching session asked for it, where D84 leaves them to the
+  independent mutation pass; that pass is still owed, and this run is no
+  part of it. Each was applied to a copy outside the tree and the whole
+  module verified. Verus rejected all 31 (8 and 10 in two forms each).
+  Numbers 8 to 10, 13, 16 to 18 and 27 to 29 fail at a frozen literal
+  clause or a worked example, 6 at the example of seven, 4 and 7 at the
+  examples and the relation of QR-3, 5 at the relation of QR-3 and that
+  of QR-4, and the slips, 19 to 26, 30 and 31, at the walk they no
+  longer follow or at a check of the arithmetic. For a misreading of a
+  walk a failure can also mean only that the private lemmas no longer
+  fit, as for 1 to 3, 11, 12, 14 and 15. So a script outside the tree,
+  not committed, ran the misreadings 1 to 7 and 11 to 15 against
+  transcriptions of the literal clauses, with small limits, and of the
+  examples: each breaks a literal clause, and each but 3 an example too,
+  as the plan says. None survived.
+
+- **Second check**: missing, as the earlier entry says: an item of
+  `TODO.md` ("The property test of quick reactions"), for neither Verus
+  role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: a guard on a `match`, or in a
+  `matches!`, over an indexed place makes Verus panic. The entry of the
+  list is taken out with `?` in a function of its own (`offered_at`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the earlier entry's. The prover found no
+  gap in the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 165 lists under *Not proved*.
+
+- **Notes**: what the run found about Verus is in
+  [implementation/verus.md](implementation/verus.md#findings-of-2026-12-25-quick-reactions).
+
 ### 2026-12-15, Announcements (AN-10 on four more inputs), not verified
 
 - **Component and properties**:
@@ -53546,6 +53788,1872 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
 
+### 2026-12-23, Settings resolver (the operating system in a condition block), not verified
+
+- **Component and properties**:
+  [2. Settings resolver](verification.md#2-settings-resolver), SR-2,
+  SR-7, SR-13, SR-14 and SR-18, proved on 2026-12-01 and amended for
+  [D530](architecture.md#decision-records). Specified and frozen in the
+  commit "Freeze the specs of the operating system in blocks and in
+  `when`"; not proved. Every other property of the component stands as
+  it was proved, over the changed `CondSet` and `Facts`. SR-27, new,
+  specified after the audit and frozen in the commit "Freeze where an
+  edit of a setting goes, after the audit (SR-27)"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D530 and D531
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. The audit: Claude
+  Fable 5.2, as the verus-auditor. The answers to it and SR-27:
+  `claude-opus-5-6` again, as the verus-specifier, at the same setting,
+  in a second session.
+
+- **Size**: over the two commits, `settings/layer.rs` 226 lines added
+  and 36 removed, `settings/props.rs` 76 and 12, `settings/unread.rs` 5
+  lines added and 2 removed, all by `git diff --numstat`. New: the
+  specification functions `asks_room`, `system_alone`, `room_block` and
+  `spec_never_holds`, the exec function `block_never_holds` and four
+  lemmas. After the audit: `settings/edit.rs` about 175 lines more, with
+  `system_block`, `spec_edit_block`, `same_section`, the exec function
+  `edit_block` and three lemmas; `settings/props.rs` about 60, with one
+  lemma; and in `settings/layer.rs` the two patterns of the audit's last
+  note.
+
+- **What was changed in proved code**: nothing that decides, but for the
+  stubs. `block_applies` has three terms more, by which a block that
+  asks for a system never applies yet; `block_never_holds` answers no;
+  `permits` and the rank's exec functions (`cond_rank_of`,
+  `key_rank_of`) are as they were, so a block of systems is still
+  refused a broader setting, and two blocks that differ in a system
+  alone have one rank. The constants of the ranks' bounds and radixes in
+  the private lemmas were changed to the new ones (10,241, 1,023, 16,384
+  and 1,024), and so was one private `ensures`. No other proof was
+  touched.
+
+- **Effort**: one session with the entry after this one, with Verus in
+  the session's own container, as the launching session asked, and not
+  on CI. The gate on the frozen text is in that entry. What fails here:
+  the postconditions of `block_applies`, `block_never_holds`, `permits`,
+  `cond_rank_of` and `key_rank_of`; the two new lemmas
+  `lemma_sr7_systems_in_the_order_of_names` and
+  `lemma_sr14_a_value_for_one_system`; and five older ones that count
+  the names: `lemma_sr7_plain_then_blocks_fewest_first` (the rlimit),
+  `lemma_sorted_names_start_late`, `lemma_names_compare_from`,
+  `lemma_count_is_the_list_length` and
+  `lemma_names_before_from_the_start`. The amended SR-2, SR-13 and SR-14
+  lemmas and the new lemma of SR-18 verified with the bodies they had.
+  The gate after the audit, over both entries: 7,582 verified and 27
+  errors, one for each function that fails, in 5 min 20 s. The five new
+  ones are `edit_block` and the four lemmas of SR-27.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: SR-2: the lemma is a relation. SR-7:
+  `lemma_sr7_ties_break_by_the_sorted_name_lists`, as before, and
+  `lemma_sr7_systems_in_the_order_of_names`, by examples. SR-13: the
+  last clause of `lemma_sr13_trust_is_derived`. SR-14: the literal
+  clause of `permits`, `lemma_sr14_a_block_against_plain_values` and
+  `lemma_sr14_a_value_for_one_system`. SR-18: the literal clauses of
+  `block_applies`, `lemma_sr18_conditions_follow_the_table`,
+  `lemma_sr18_the_system_is_one_and_the_same`, and the second clause of
+  `block_never_holds`. SR-27: the literal clause of `edit_block`,
+  `lemma_sr27_nothing_of_the_system_stands_above`,
+  `lemma_sr27_an_edit_takes_effect`,
+  `lemma_sr27_other_systems_keep_their_results` and, in values,
+  `lemma_sr27_a_zoom_edited_on_windows`.
+
+- **Mutants**: planned, none run but the stubs. Misreadings, applied to
+  the specification function and the body together: (1) SR-14, a block
+  that has a system may set a broader setting whatever stands beside it,
+  so `[dm][os=windows]` may: the literal clause of `permits`,
+  `lemma_sr14_a_block_against_plain_values`, the zoom example and SR-2's
+  lemma; (2) SR-14, only the conditions another member can make hold
+  count as a room's, so `[favourite][os=linux]` or `[thread][os=linux]`
+  may: the same but for the example; (3) SR-14, a block of systems may
+  set anything, whatever its scope:
+  `lemma_sr14_a_block_against_plain_values`; (4) SR-14, a set without a
+  condition is as plain values: the literal clause; (5) SR-18, a block
+  with two systems holds on either: the literal clauses of
+  `block_applies`, `block_never_holds`; (6) SR-18, a system holds only
+  where there is a room or a panel:
+  `lemma_sr18_the_system_is_one_and_the_same`; (7) SR-18, `[os=linux]`
+  holds on macOS too, as another Unix: the literal clauses; (8) SR-13,
+  the system is untrusted: `lemma_sr13_trust_is_derived`; (9) SR-7, the
+  systems after `thread`, as they were added last, or under `linux`,
+  `macos`, `windows` without `os=`, which puts `linux` before
+  `low_priority`: `lemma_sr7_systems_in_the_order_of_names`; (10) SR-7,
+  a system does not count as a condition, so `[dm][os=windows]` ties
+  with `[thread]`: the same lemma; (11) `block_never_holds` answers yes
+  only for all three systems: its second clause. Slips: (12) the radix
+  1,024 left at 128, so a block of two conditions overlaps one of three;
+  (13) the rank's radix left at 2,048, so blocks reach into the next
+  source; (14) the flag of `macos` read for `windows` in `block_applies`
+  or in the rank; (15) `block_never_holds` without one of the three
+  pairs. For SR-27, run by the specifier in copies outside the tree, on
+  `settings::edit` alone, with bodies and proofs written for the probe,
+  and all rejected; the independent pass (D84) is still owed.
+  Misreadings: (16) an edit goes to the first block that has this
+  system's condition, whatever stands beside it, as `[dm][os=windows]`;
+  (17) to any block of systems alone, another system's too; (18) to a
+  block of two systems, one of them this; (19) to a block with a trusted
+  condition beside the system's, as `[favourite][os=windows]`; (20)
+  always to the plain values. Each failed the literal clause of
+  `edit_block` and `lemma_sr27_nothing_of_the_system_stands_above`, and
+  (17) `lemma_sr27_other_systems_keep_their_results` too. Slips: (21)
+  the flag of `windows` read for `macos`; (22) the last block of the
+  list left out.
+
+- **Second check**: missing for the amendment: an open item of
+  [TODO.md](../TODO.md), with its row in verification.md's
+  *Property tests in the shell*. The random stacks of `kyubi-settings`
+  draw no system. SR-27's part of it is in the same row and item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D530 and
+  configuration.md's *Condition blocks*. A script outside the tree
+  compared the new rank with the sorted lists of names for all 1,024
+  sets: one order, no two ranks alike, the greatest 10,241, and the
+  whole rank below 2^32. A probe outside the tree, thrown away, proved
+  the two new lemmas and the contracts of `block_applies`,
+  `block_never_holds` and `permits` with bodies written for it, so none
+  of them is false. The five older lemmas were not tried in it; what the
+  two of SR-7 say follows from the script's order. The component is on
+  the high-stakes list; the owner has not read the amended statements,
+  nor SR-27's.
+
+- **Audit (D89)**: the `verus-auditor` (Claude Fable 5.2), on
+  2026-12-23, on the frozen spec `996d982`, this entry and the next one
+  together. No WRONG, two WEAK, one DOUBT, and two notes from the list
+  of what it dropped. The launching session decided each. Those on this
+  component:
+  1. WEAK, taken: no core function decided where an edit goes, though
+     configuration.md and D530 (proposed) say it and D15 puts it in the
+     core. On Windows, with the zoom 100 and 125 in `[os=windows]`, an
+     editor that writes 150 to the plain value leaves 125 in force. Now
+     SR-27 and `edit_block`. A probe outside the tree proved its
+     contract and its four lemmas (`settings::edit`: 16 verified, 0
+     errors; `settings::props`: only the zoom lemma of SR-14 left), so
+     none of them is false. That is the specifier's own and no second
+     check. SR-27 itself has not been audited.
+  2. Note, taken in the design: a block of systems alone that is given
+     twice, or is not an object, counts as the safest value of every
+     security-ordered setting it may set, application-wide ones
+     included, on that system only. configuration.md's
+     *What cannot be read* says so.
+  3. Note, taken: a condition added later and left out of `asks_room`
+     would count as no condition of a room, and a block with it could
+     set anything. `asks_room` now takes `CondSet` apart by a pattern
+     without `..`, and so does `cond_untrusted`, where one left out
+     would count as trusted. A trial flag, added to `CondSet` in a copy,
+     was refused at both ("pattern does not mention field", E0027).
+     Neither function means anything else than before.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the failing items above, the verus-prover's; that
+  the shell names the right system in `Facts`; that the write procedure
+  asks `edit_block`, and with every block that sets the key.
+
+- **Notes**: for the prover. `lemma_cond_tail_is_injective` still passes
+  with the bodies' old weights, but its chain of `lemma_radix` says
+  nothing of the new ones. For `lemma_sr14_a_value_for_one_system` the
+  pattern of `lemma_sr8_worked_example_1` serves, with
+  `reveal(key_rank)` for the order of the three layers and
+  `trace(s.take(3)) == trace(s.take(2))`; the witness for
+  `block_never_holds` is a context in which every other condition holds.
+  For SR-27: `lemma_sr7_plain_then_blocks_fewest_first` gives the order
+  of the plain values and the block; `lemma_sr27_an_edit_takes_effect`
+  is `lemma_sr5_set_gives_the_value`, once a later layer of the same
+  section is shown to contribute nothing; the zoom needs
+  `lemma_sr20_edit_changes_one_key` for each edit and
+  `lemma_sr1_replace_takes_the_highest_layer` for each result. The
+  readings are in section 2 ("The operating system in a block", "Where
+  an edit goes").
+
+### 2026-12-23, The operating system in `when`, not verified
+
+- **Component and properties**:
+  [120. The operating system in `when`](verification.md#120-the-operating-system-in-when),
+  a new component, KW-1 to KW-6, in a new module of `kyubi-core::keys`,
+  `keys::when` (`settle`, `double_equals`), for
+  [D531](architecture.md#decision-records). Specified and frozen with
+  stub bodies in the commit "Freeze the specs of the operating system in
+  blocks and in `when`"; not proved. The types went in ahead of it, in
+  `1081df3`, for the shell to build against.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0; gpui 0.3.0.
+
+- **Model and effort**: as in the entry above: `claude-opus-5-6`, as the
+  verus-specifier, at a reasoning-effort setting of 8, in the same
+  session.
+
+- **Size**: `keys/when.rs` 619 lines: eleven specification functions,
+  nine lemmas with empty bodies and two exec functions, both stubs. In
+  `fmt.rs` 32 lines of `Debug`, 4 more for the entry above.
+
+- **Effort**: one session with the entry above. The gate on the frozen
+  text,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,582 verified and 22 errors, one for each function that fails, in 5
+  min 44 s, the entry above and this one together. What fails in this
+  module: the postconditions of the two stubs and eight of the nine
+  lemmas; `lemma_kw4_refused_on_every_system_or_on_none` needs no proof.
+  Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and the API scan
+  passed. The first draft did not parse, `when` being a keyword in a
+  `decreases` clause.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: KW-1: `lemma_kw1_what_is_left_answers_alike`
+  and `lemma_kw1_the_depth_is_the_same`, relations over GPUI's matcher,
+  and for the model of the matcher `lemma_kw1_the_model_is_gpuis`, in
+  values. KW-2: the last two clauses of `settle` and
+  `lemma_kw2_nothing_about_the_system_changes_nothing`. KW-3: the two
+  clauses of `settle` on `spec_decided`,
+  `lemma_kw3_the_system_alone_leaves_nothing` and
+  `lemma_kw3_the_examples_of_the_design`. KW-4: the clause of `settle`
+  on `spec_beside_arrow`, `lemma_kw4_refused_on_every_system_or_on_none`
+  and the examples. KW-5: the clauses of `double_equals` by places,
+  `lemma_kw5_once_is_enough` and `lemma_kw5_by_example`. KW-6: the
+  signatures.
+
+- **Mutants**: planned, none run but the stubs. Misreadings, applied to
+  the specification function and the body together: (1) KW-4, refused
+  only on the system kyubi runs on: the clause on `BesideArrow`, KW-4's
+  lemma and the examples; (2) KW-4, a `>` whose side holds always loses
+  that side, so `os=macos > Input` is `Input` on macOS: the clause on
+  `BesideArrow`, and KW-1's lemma, since `Input` also holds where
+  nothing is around it; (3) KW-4, a `>` is not looked at where what it
+  is joined to decides the whole, as in
+  `os=macos && (os=linux > Input)`: the clause and the examples; (4)
+  KW-4, any system beside `>` is refused, also
+  `(Timeline && os=macos) > Input`: the clause and the examples; (5)
+  KW-3, `os!=linux` read as `os=linux`: the clauses on `spec_decided`
+  and the examples; (6) KW-3, `!` of a condition that is decided is left
+  as it was: the same; (7) KW-3, `A || os=macos` is `A` on macOS, or
+  `A && os=linux` is `A` there: the same, and KW-1's lemmas; (8) KW-1,
+  `!!A` is made `A`: KW-1's lemma, since `!` looks at the whole stack,
+  and KW-2's; (9) the model: `!` looks only at the part of the stack
+  before the depth, or `>` tries a later parent, or `>` holds for the
+  context just inside alone, or the child sees the whole stack for `!`:
+  `lemma_kw1_the_model_is_gpuis`; (10) KW-5, an `=` after `!` is doubled
+  too, or one before another is: the examples, and the clauses by
+  places. Slips: (11) the sides of `>` exchanged in what is left; (12)
+  `&&` left as `||`; (13) only one of the two sides of `&&`, `||` or `>`
+  settled, so an `Os` stays; (14) the text's first or last character
+  left out, or read past its end; (15) `BesideArrow` found for two
+  systems and not for the third.
+
+- **Second check**: missing: an open item of [TODO.md](../TODO.md), with
+  its row in verification.md's *Property tests in the shell*.
+
+- **Human help**: none. The launching session gave the two types and the
+  four answers' meaning.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D531,
+  ui-and-keyboard.md's *User keymap files* and gpui 0.3.0's
+  `src/keymap/context.rs` and `src/keymap.rs`. A probe outside the tree,
+  thrown away, proved all nine lemmas and both contracts, given bodies
+  that return the specification functions' values (42 verified, 0
+  errors, 3 s), so no statement is false and the clauses agree with the
+  specification functions. That is the specifier's own and no second
+  check. Not on the high-stakes list: it decides where a key acts. Not
+  reviewed by a person.
+
+- **Audit (D89)**: the one of the entry above, on `996d982`. On this
+  component:
+  1. DOUBT, the spec kept and the design changed (`3f7d7ee`):
+     `(Timeline || os=macos) > Input` is `BesideArrow` on every system,
+     while ui-and-keyboard.md said that the system may stand anywhere
+     but as a whole side of `>`. On macOS that side holds always, so
+     nothing is left to be inside of. The text now says that some other
+     condition must be left there on every system on which the side can
+     hold, and gives this example. KW-4's prose says the same in both
+     forms; `(os=linux && os=macos) > Input`, which can hold nowhere,
+     stays `Never`.
+  2. WEAK, kept in the shell: a system kyubi does not know, as in
+     `Timeline && os=macosx`, and a bare `os` are refused by the shell
+     alone. The core sees an `Atom` and cannot tell. It is conversion of
+     input (D15), and is to stand in one place: one function of
+     `kyubi-settings` from a name to a `System`, asked by the reader of
+     settings files and by the keymap's loader, with an exhaustive test.
+     Section 120 says so, and the open `TODO.md` item names the case.
+
+- **Upgrade breakage**: none yet. A GPUI bump reads `eval_inner`,
+  `depth_of` and `binding_enabled` again.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 120 lists under *Not proved*.
+
+- **Notes**: for the prover. One induction over the condition gives that
+  `spec_settled_on` answers as `spec_beside_arrow` and `spec_decided`
+  say, and one for each leaf that it is one of the original's. KW-1 is
+  one induction for any `contexts` and `all` with `all` not empty where
+  `contexts` is not; for `!` it needs a term for the first context
+  (`all.take(0 + 1)`), and for `>` the claim for every `take` of the
+  parent's stack and every `skip` of the child's. KW-5's lemma carries,
+  over a beginning of the text, that every `=` of the result has a
+  neighbour that keeps it from being lone, or waits for the next
+  character.
+
+### 2026-12-23, Settings resolver (the operating system in a condition block), verified
+
+- **Component and properties**:
+  [2. Settings resolver](verification.md#2-settings-resolver), SR-2,
+  SR-7, SR-13, SR-14 and SR-18 as amended for
+  [D530](architecture.md#decision-records), and SR-27. The proof of the
+  spec of the entry of the same name above, frozen in "Freeze the specs
+  of the operating system in blocks and in `when`" and amended in
+  "Freeze where an edit of a setting goes, after the audit (SR-27)".
+  Attempted and proved: all of them. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds D530 and D531 (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: by `git diff --numstat`, `settings/layer.rs` 119 lines added
+  and 64 removed, `settings/edit.rs` 43 and 5, `settings/props.rs` 34
+  and 1. About 70 of the added lines are exec code. The ratio of proof
+  to exec was not counted by a script.
+
+- **Effort**: one session with the entry after this one, in a disposable
+  cloud container, where Verus ran locally from the unpacked release, as
+  the launching session asked, and not on CI. To iterate, `settings` ran
+  as a crate of its own outside the tree, with `keys::chords` and
+  without `derived`: 19 s, against 2 to 3 minutes for one module of the
+  whole crate. The amended functions and lemmas, the five older lemmas
+  that count the names among them, went through at the first run, and so
+  did SR-27. A first version left `cond_rank_of` at three quarters of
+  the default resource limit and two lemmas at more than half, so the
+  rank's function was split in two (`cond_count_of`, `cond_tail_of`),
+  and one lemma now says that `names_before` lowers the tail number, on
+  which the other two rest. Two runs of that change failed: `hide` in a
+  `proof` block, where it must open the function; and `cond_rank_of`'s
+  bound, which needs that a block of all ten conditions has the tail
+  number 0, together with a proof of `lemma_cond_tail_is_injective` by
+  two halves of five flags, which reached the limit and was given up for
+  the one by `names_before`. The highest is now `cond_tail_of`, at 39 %
+  of the limit; `settings` alone, 433 verified and 0 errors. The gate,
+  over both entries,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,626 verified, 0 errors, in 6 min 24 s. `scripts/verus-api-check.py`:
+  0 findings. `verusfmt --check` 0.7.4 on the files and clippy on
+  `kyubi-core` with all targets and warnings denied are clean.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above. The `TODO.md` item
+  ("The test of the operating system in a condition block") stays open.
+  *Added on 2026-12-23,* `random_stacks.rs` and `systems.rs` in
+  `kyubi-settings`: no counterexample. Their author had read the
+  specification functions, so the item stays open for that.
+
+- **Human help**: none. The specifier's probe was still in the
+  container, and the prover read it: the proof of
+  `lemma_sr14_a_value_for_one_system` and the witness of
+  `block_never_holds` began as the probe's. SR-27's proofs were written
+  without one, from the notes of the entry above.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. SR-27 was proved after an audit of it (the
+  `verus-auditor`, 2026-12-23) had found nothing wrong. That audit names
+  one weak point and one doubt, about what the caller is told and not
+  about a statement, which the launching session is to answer: a room's
+  table that both the account's settings file and the sealed room
+  settings hold, where the edit of one file's plain value may leave the
+  other file's `[os=windows]` block in force; and which writers ask
+  `edit_block`, settings sync above all. *Answered on 2026-12-23:* the
+  shell passes the blocks of both files, and section 2 says so under
+  *What the caller must do*; `kyubi-settings`'s test `systems` has the
+  case. Every write that names no block asks `edit_block`
+  (`Settings::edit_section`), a room's among them, and a quick fix stays
+  at its entry. Settings sync is not built; it will name the section it
+  writes, as its design in configuration.md now says.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell names the right system in `Facts`,
+  and that the write procedure asks `edit_block`, with every block that
+  sets the key.
+
+- **Notes**: hints Verus did not need were removed, by a script that
+  tried each one. `hide(cond_count)` and `hide(cond_tail)` are what
+  makes the rank's lemmas cheap: each opened sum is ten branches.
+
+### 2026-12-23, The operating system in `when`, verified
+
+- **Component and properties**:
+  [120. The operating system in `when`](verification.md#120-the-operating-system-in-when),
+  KW-1 to KW-6, in `kyubi-core::keys::when`, for
+  [D531](architecture.md#decision-records). The proof of the spec of the
+  entry of the same name above. Attempted and proved: all of them. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0; gpui 0.3.0.
+
+- **Model and effort**: as in the entry above, in the same session.
+
+- **Size**: `keys/when.rs`, by `git diff --numstat`, 442 lines added and
+  9 removed: about 180 of exec functions with their contracts, the rest
+  one specification function, eight private lemmas and the bodies of the
+  frozen ones.
+
+- **Effort**: one session with the entry above; the gate is there. The
+  module with `keys::chords` as a crate of its own: 47 verified, 0
+  errors, in 3 s. The lemmas went through at the first run that reached
+  them. Eight runs failed, all for want of a hint: a trigger over a name
+  bound by `matches`, which Verus refuses; `==` on `System`, whose
+  derived `PartialEq` has no specification here, now `same_system`; and
+  six on `double_equals`, first the resource limit (the clause by places
+  is triggered by `text@[i]`, and `spec_lone` speaks of the characters
+  beside it, so each instance made the next one; hidden, it does not),
+  then the clause's bounds, which hold no `text@[i]` to trigger on and
+  needed a quantifier over `spec_lones(text@, i)`.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above. The `TODO.md` item
+  ("The test of the operating system in `when`") stays open.
+  *Added on 2026-12-23,* `keymap/user/tests.rs` in `kyubi-ui`: no
+  counterexample. Their author had read the specification functions, so
+  the item stays open for that.
+
+- **Human help**: none. The specifier's probe was still in the
+  container, and the prover read it: the inductions follow it, rewritten
+  and trimmed. The probe left the two exec bodies unproved.
+
+- **Unsupported features met**: none but the derived `PartialEq`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, found no statement false or
+  unprovable, and noticed no slip or misreading that the spec lets
+  through.
+
+- **Upgrade breakage**: none yet. A GPUI bump reads `eval_inner`,
+  `depth_of` and `binding_enabled` again.
+
+- **Left unverified**: what section 120 lists under *Not proved*.
+
+- **Notes**: `settle` asks `verdict`, which builds nothing, once for
+  each system whether the condition is refused, and builds what is left
+  for the one it runs on, moving the leaves and never copying the
+  condition.
+
+### 2026-12-23, The inbox by messages, not verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), changed to
+  [D433 and D434](architecture.md#decision-records), in
+  `kyubi-core::inbox` and a new submodule, `inbox::look`. Attempted,
+  specified and frozen with stub bodies: IB-2, IB-4 to IB-8, IB-10 and
+  IB-12, changed, and IB-15 to IB-22, new (`note_added`, `note_read`,
+  `inbox_groups`, `next_unread`, and the new `waiting`, `trusted_count`,
+  `to_look`, `unread_events`, `look_on` and `further_after`).
+  `note_done` and `room_done` are taken out with their clauses of IB-3:
+  nobody called them. IB-1, the rest of IB-3, IB-9, IB-11, IB-13 and
+  IB-14 stay proved, as the entries "The inbox" of 2026-12-22 have it.
+  Audited and frozen again, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D433 to D435
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. That session gave
+  the rules and the shapes; the changes to them are under *Notes*. The
+  audit, `claude-fable-5-2` at high, as the verus-auditor. The amendment
+  for it, `claude-opus-5-6` at a reasoning-effort setting of 8, as the
+  verus-specifier. Prover: not yet.
+
+- **Size**: `inbox.rs` goes from 1,984 to 2,701 lines and `look.rs` has
+  835. `cases.rs` and `scan.rs` lose some 600 lines, the proofs and
+  bodies that say the old rules. The proof finds them at
+  `692eab02`. What is left there and in `sorting.rs` verifies, and
+  is not called by the stubs, which two `#[expect(dead_code)]` say;
+  the proof takes them out. 66 closed specification functions.
+
+- **Effort**: three sessions: the specification, a first amendment
+  before the audit, and one for it. Verus, run in the container, the
+  whole crate with `--no-cheating`: 7,553 verified and 38 errors before
+  the audit, 7,558 and 46 as frozen now. Each error is a postcondition
+  of a stub or of a lemma with an empty body, in `inbox.rs` and
+  `look.rs` alone. Every stub fails. `same_row` fails too: its body is
+  the old one, and does not know the new rows. Of the new or changed
+  lemmas with an empty body six verify
+  (`lemma_ib4_no_other_message_has_a_say`,
+  `lemma_ib8_ties_stand_as_given`, `lemma_ib18_in_values`,
+  `lemma_ib18_requests_only_end_it`, `lemma_ib22_in_values` and
+  `lemma_ib22_what_lies_further_back_is_covered`).
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: one line for each property in section 110. In
+  short: IB-2 the order of arrival has no say; IB-4 no other message
+  has; IB-5 to IB-7 and IB-19 the literal clauses of `inbox_groups`,
+  which say the rule both ways, and that asking for the whole changes
+  the listing alone; IB-10 the clauses of `next_unread` and the relation
+  to the groups; IB-15 and IB-18 the literal clauses; IB-16 that a
+  longer walk changes nothing and that what is read is read further
+  back; IB-17 what IB-16 says of an event further back; IB-20 that the
+  number is a sum; IB-21 the count of the wanted places; IB-22 that what
+  is no longer offered is covered by IB-3; IB-15 also that a room is
+  passed over exactly where a look would end at its newest event; and
+  for each an example in values.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none. They replace numbers (4), (6) to (9), (11) to (13), (16),
+  (20) and (23) to (25) of the entry "The inbox, not verified" and
+  numbers (5) and (10) of "The inbox, a mention takes the message over",
+  and are numbered anew after the audit. Those marked (P) were run
+  outside Verus, in Python, on random small inputs, against a
+  transcription of the clauses, relations and examples as they are
+  frozen, and were refused. Misreadings, applied to the body and to its
+  specification function together:
+  - (1) (P) IB-2, a new message goes first whatever its time, or behind
+    those of its own time: the clause on a new event;
+  - (2) (P) IB-2, a full list loses its oldest message though a read one
+    is held, or its newest, or the newest of the read ones, or never the
+    new one: the clause on a full list, and
+    `lemma_ib2_the_order_of_arrival_has_no_say`;
+  - (3) (P) IB-2, a mention stays in the place of the message it takes
+    over though its time differs: the clause on the held one's removal;
+  - (4) (P) IB-2, another account's mention is done because the held one
+    was: the same clause and `lemma_ib2_an_event_is_held_once`;
+  - (5) (P) IB-4, a message is compared with the number that is counted,
+    the old rule: IB-6's clause on `unread`, and
+    `lemma_ib4_no_other_message_has_a_say`;
+  - (6) (P) IB-4, a count of nothing reads a message: `note_read`'s
+    clauses, and `lemma_ib4_the_counts_have_no_say`;
+  - (7) (P) IB-4, in a room set to mentions alone it is guessed from
+    `mention` and `thread` what notifies, or a mention alone does; or a
+    room that is muted itself has no say, or has none over what is
+    `loud`: `note_read`'s clauses, `lemma_ib4_mentions_alone`;
+  - (8) (P) IB-4, a message whose room is not in `rooms` is unread:
+    `note_read`'s clause on it, and that alone;
+  - (9) (P) IB-5, "Show read" lists what a room set to mentions alone
+    does not notify of: the clause on what is listed;
+  - (10) (P) IB-5, the last five, or `whole` is not looked at: the
+    clause on what is not listed, and that on `whole`;
+  - (11) (P) IB-5, "more" counts what the filter does not want: the
+    clause that more follow only after five;
+  - (12) (P) IB-6, the marks come from the counts, as before, or from
+    the five listed: the clauses on `unread` and `mention`;
+  - (13) (P) IB-6, `further` goes where nothing is counted: its clause,
+    and `lemma_ib4_the_counts_have_no_say`;
+  - (14) (P) IB-7, a room that is counted unread has a group, as before:
+    the clause on what a group is of;
+  - (15) (P) IB-7, `Mentions` lists a `further` room only where a
+    mention is counted, or `Threads` lists one: the clause that none is
+    left out, and that on `Threads`;
+  - (16) (P) IB-7, a muted room is listed for a mention: the clause on
+    muted rooms;
+  - (17) (P) IB-8, a group stands by its room's own time, by the later
+    of that and its messages', by its oldest message, or by nothing
+    where it has none: the clause on the first messages of two groups,
+    `lemma_ib8_the_time_of_a_group` and
+    `lemma_ib8_the_message_and_not_the_room`;
+  - (18) (P) IB-10, only rooms with a group, or with an unread message
+    held, can be next, or one that is `further` alone can: the clauses
+    on what is next and on what is passed over, and
+    `lemma_ib10_what_is_listed_is_not_passed_over`;
+  - (19) (P) IB-10, the latest goes before a mention, a mention counts
+    only where the account counts it, the focused room is told by its
+    number alone, only the room's own time counts, or read messages'
+    times do: the clauses of `next_unread`,
+    `lemma_ib10_the_order_in_values` and
+    `lemma_ib10_what_is_listed_is_not_passed_over`;
+  - (20) IB-12, "N more" and "Look for older" of a room are its heading:
+    `lemma_ib12_the_rows_of_a_room`;
+  - (21) (P) IB-15, the count of an encrypted room is trusted, or a 0
+    where nothing is counted anywhere, or it is judged by the room alone
+    or by the rooms that are not muted; or a mention goes by its place
+    alone: the clauses of `trusted_count` and `to_look`;
+  - (22) (P) IB-15, the newest event settles a room as the account's own
+    reply, by a thread's receipt, by the main timeline's on an unread
+    reply, or where it is not known: the clauses of `to_look`,
+    `lemma_ib15_as_a_look_would_say`;
+  - (23) (P) IB-15, a muted room is looked through now, or is in neither
+    list: the clauses of `to_look`;
+  - (24) (P) IB-16, the main timeline's receipt reads threads, or says
+    nothing where it names a reply; the account's own reply reads the
+    main timeline, or its message only itself; or a thread's receipt
+    reads every thread: the clauses of `unread_events`,
+    `lemma_ib17_and_no_sooner` and `lemma_ib16_in_values`;
+  - (25) (P) IB-17, the account's own message, or a main receipt on a
+    reply, does not end the main timeline, or the main receipt ends the
+    whole: `lemma_ib17_and_no_sooner`;
+  - (26) (P) IB-18, the main receipt ends the look though not all that
+    is counted was found, or does not where threads are not kept apart;
+    one message found ends it; one request too many is made; a failed
+    request is made again, ends the look as done, or is asked about
+    before all else: `look_on`'s clauses and
+    `lemma_ib18_requests_only_end_it`;
+  - (27) (P) IB-19, a heading opens the first message always, a mention
+    already read, or a mention among the five alone: the clauses on
+    `opens`;
+  - (28) (P) IB-20, a room of which only older messages may wait counts
+    one, or one that has messages and is `further` counts nothing;
+    invitations count nothing; the messages listed alone count; or the
+    button has a mention that is only counted: `waiting`'s clauses and
+    `lemma_ib20_in_values`;
+  - (29) (P) IB-21, only listed mentions count, read ones too, those the
+    account counts, or all under `Threads`: the clauses on `mentions`
+    and `lemma_ib21_the_mentions_are_counted`;
+  - (30) (P) IB-22, a thread's receipt takes `further` back, any receipt
+    for the main timeline does, or none; the bound is off by one; or a
+    receipt brings it up: the clauses of `further_after` and
+    `lemma_ib22_what_lies_further_back_is_covered`.
+
+  Slips, the body alone:
+  - (31) 499 or 501 messages kept, or `<` for `<=` in the search for the
+    place in `note_added`; or the read message to go is looked for
+    before the new one is in;
+  - (32) the held message is not taken out before the mention goes in,
+    or its place is not moved by one;
+  - (33) four or six messages listed, or "more" too high by one;
+  - (34) `opens` answers a place among the group's messages and not
+    among all;
+  - (35) the counts taken from another account's room of the same
+    number;
+  - (36) the sum in `waiting` wraps or panics past the largest number;
+  - (37) 49 or 51 rooms in `now`, or the fifty-first in neither list;
+  - (38) `same_row` as it is: "N more" is never found again;
+  - (39) `trusted_count` panics for a place that is no room's.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with the changed rules and the look
+  after a start: not built, and owed by neither Verus role. Its
+  `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. verusfmt 0.7.4 does not parse a
+  block that begins an expression inside a block
+  (`{ &&& a &&& b } ==> c`); in parentheses it does.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D430 to D435,
+  ui-and-keyboard.md and the brief of the session that wrote them, and
+  after that against the one caller, `workspace/inbox.rs`, and against
+  matrix-sdk 0.20.1. A transcription in Python, not kept, held every
+  clause of `inbox_groups`, `next_unread`, `note_added` and
+  `unread_events`, every relation and every example over some 360,000
+  random inputs, and refused the misreadings marked (P). `unread_events`
+  was compared with a reference in another style, one pass that
+  remembers which receipts it met. Reading the caller and the SDK found
+  three places where D433 or D434 may not do what it is meant to; they
+  are in section 110 (*What the shell supplies*, *Left as it is*) and in
+  the specifier's report: Synapse's counts are always 0, what only the
+  counts read comes back, and a count of nothing hides what a look
+  found. The owner has not read it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what the shell does with the answers (section 110, *Not proved*).
+
+- **Amended the same day**, before the audit, by the session that wrote
+  D433 (`claude-opus-5-6`), on the last two of these points: in IB-4 and
+  IB-6 the counts of a room no longer say whether a message is read or
+  `further` stands. `lemma_ib4_the_counts_have_no_say` is new, in place
+  of `lemma_ib4_a_count_of_nothing_is_not_kept`, and the read room of
+  the example has a message that is done. The Python transcription was
+  not run on the change, which is how the first finding below came
+  about.
+
+- **Audit** (D89), 2026-12-23, by the verus-auditor (`claude-fable-5-2`
+  at high), of `ddb7dbf3`, with a transcription of its own. The session
+  that wrote D433 decided on each finding, and the specifier amended the
+  specification and D433 and D434, where the choices are marked
+  proposed:
+  - (1) wrong, `lemma_ib10_what_is_listed_is_not_passed_over` was false
+    for a room that is `further` and nothing else: narrowed, and the
+    lemma says now that such a room is never next;
+  - (2) wrong, whether a message notifies in a room set to mentions
+    alone was guessed: `Note::loud`, and a room that is muted itself
+    notifies of nothing;
+  - (3) wrong, `LookRoom::behind` disagreed with IB-16: replaced by the
+    newest event, judged by the walk's own rules;
+  - (4) weak, a count of 0 from a homeserver that counts nothing, and
+    one of an encrypted room, were left to the shell to tell:
+    `trusted_count`;
+  - (5) weak, when `counted` is taken: when the walk starts;
+  - (6) weak, a client that does not keep threads apart, and a count
+    that is never reached: `Look::threads_apart`, and the second
+    documented and accepted;
+  - (7) weak, a receipt handed over again reads what comes later from a
+    slow clock: it is handed over once. The contract of `receipt_seen`
+    stays;
+  - (8) weak, `own` was open to state events: a message-like event only;
+  - (9) wrong, low, the button counted a room of which nothing is known:
+    it counts nothing;
+  - (10) weak, no number for the `@` at a heading: `Group::mentions`,
+    IB-21;
+  - (11) weak, nothing said when `further` goes, what a failed request
+    does, or what the view says while it looks: `further_after`, IB-22;
+    `Look::failed`; and ui-and-keyboard.md;
+  - (12) doubt, a muted room was passed over for good: it is in `left`;
+  - (13) doubt, D435 has no property: accepted, noted under
+    *Not proved*;
+  - (14) a group stood by its room's own time: it stands by its newest
+    listed message;
+  - (15) a full list lost unread messages while it held read ones: the
+    oldest read one goes first;
+  - (16) an event heard again that is not listed any more: the shell
+    takes it out, documented at `note_removed`. And the field
+    documentation of the counts said that they hold the threads:
+    matrix-sdk 0.20.1 leaves replies out of a room's own counts where
+    threading support is on (`RoomReadReceiptEventFilter` in
+    `event_cache/caches/read_receipts.rs`), as section 110 had it.
+
+  In three places the amendment goes further than the decision.
+  `further_after` takes the time the look went back to, since a receipt
+  that another device sends halfway through a long room leaves unread
+  what lies between. A newest reply that bears the main timeline's
+  receipt and is read in its thread settles a room, as the walk has it.
+  And the button's mention comes from `Group::mentions`, so that a room
+  with a held message and a mention that is only counted does not show
+  one.
+
+  The transcription, not kept, was written again for the amended text
+  and held: every clause, all relation lemmas and all examples, over
+  some 425,000 random inputs. Running it found two lemmas of the
+  amendment too wide, and they were narrowed before the freeze:
+  `lemma_ib21_the_mentions_are_counted` holds only at the place that
+  counts for a room, and `lemma_ib2_an_event_is_held_once` only for a
+  list that stands by time, and in a full one for two arrivals of the
+  same `done`. All 82 variants of the misreadings marked (P) were
+  refused.
+
+- **Notes**: until the proof lands the stubs list nothing and look for
+  nothing. Changed from the shapes the brief proposed: `waiting` takes
+  the groups alone, since an invitation has no messages and so counts
+  one like any group without them, and answers the mention too, since
+  whether any group has one is a decision; `to_look` answers the rooms
+  past the fifty beside the others; `unread_events` answers `main_read`
+  and `whole_read` beside the places. A mention that takes a message
+  over goes in by its own time like any arrival, and among messages of
+  the same time first.
+
+### 2026-12-23, The inbox by messages, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-1 to IB-22, in
+  `kyubi-core::inbox` and `inbox::look`, against the spec frozen in
+  `fe18263d`. Proved: all of them, the whole contract of the 17 public
+  functions and every public lemma. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry "The inbox by messages, not
+    verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D433 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model, no escalation to
+    the specifier.
+
+- **Size**: `inbox.rs` grows from 2,701 to 3,515 lines, `look.rs` from
+  835 to 1,453, `cases.rs` from 424 to 1,444 and `scan.rs` from 412 to
+  802; `arrivals.rs` is new, with 977 (what an arrival does to the list,
+  IB-2). `sorting.rs` stays as it was. A script (not committed) compared
+  the specification functions and the contracts with the freeze: the one
+  difference is a `decreases` clause on
+  `lemma_ib20_the_number_is_a_sum`, which calls itself.
+
+- **Effort**: one session of about an hour and a quarter. The bodies
+  came first, in a commit of their own. The proofs were then written one
+  module at a time, in a small crate outside the repository that holds
+  the inbox's files by links, 10 to 25 s a run. Failed runs on the way,
+  each for a missing hint or the resource limit:
+  - `held_at` did not say that its place is one of the list's, and
+    `to_look` needed that the length of `rooms` is a `usize`, which
+    `counting` now says;
+  - the resource limit in the first proof of `note_added`'s clauses in
+    one lemma, in `lemma_cut_before`, `lemma_ib2_an_event_is_held_once`
+    and `lemma_arrives_again` (all IB-2) and in `lemma_lists_right`,
+    each split into smaller lemmas;
+  - the crate's first gate, 7,699 verified and 1 error: the resource
+    limit in `inbox_groups`, which had passed in the small crate at 28
+    million units of its 30. Its body now only calls `sorted_groups` and
+    hides `spec_inbox`, and lemmas give its clauses: 2.3 million.
+
+  The gate on the final text,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,710 verified, 0 errors. The API scan: 0 findings. The component
+  takes some 70 million rlimit units, the heaviest function 8.2 million
+  (`lemma_added_once`). In a copy of the module outside the crate,
+  `assert(false)` at the start of every function, lemma and loop body,
+  206 places, was refused at each. The hints were not trimmed: in the
+  proof of 2026-12-22 a trim made the solver's work grow, and proofs
+  that passed outside the crate failed in it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry "The inbox by messages, not
+  verified"; all proved as frozen, and none was found false.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: as in that entry, not built. The prover ran, outside
+  the repository, the examples of the frozen lemmas as tests, and a
+  naive reference written from the prose of section 110 against
+  `note_read`, `inbox_groups` under every filter and `next_unread` on
+  60,000 random inputs and against `unread_events` on 200,000 random
+  walks: no difference. Written by a Verus role, it is not that check,
+  and it was not kept.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `Vec::split_off`,
+  `usize::saturating_add` and an or-pattern over pairs verified as
+  written. `hide` has to stand first in a body.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or statement of a lemma. One gap between IB-2
+  and D433 was noticed and is reported to the session that wrote D433,
+  not mended: of a full list the messages that are `done` go first, and
+  not all that count as read by IB-4. A message of a room that is muted
+  itself, that is not in `rooms`, or that its room does not notify of
+  any more counts as read, is listed nowhere and is not `done`. So with
+  499 such messages held and one unread mention older than they are, the
+  next arrival takes the mention out (run on the built code: the unread
+  count goes from 1 to 0). `note_added` is not told of the rooms, so the
+  core cannot tell. The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 110's *Not proved*.
+
+- **Notes**: `unread_events` keeps the threads that are read in a list
+  and goes over the walk once. `next_unread` goes over the messages once
+  for each room that is not passed over by its own facts, as
+  `inbox_groups` does, with each message's room found once before.
+
+### 2026-12-23, Reading a room, not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), a new
+  component, RR-1 to RR-11, in a new module, `kyubi-core::reading`
+  (`opening_step` and the methods of `Reading`), for
+  [D520 and D521](architecture.md#decision-records). Specified and
+  frozen with stub bodies in the commit that adds this entry; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D520 and D521
+  and builds the shell (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `reading.rs` 1,216 lines, 862 without blank and comment
+  lines: 33 specification functions, nine lemmas with empty bodies and
+  fourteen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The first run on the module was well formed. The whole
+  crate with `--no-cheating` and `--check-toolchain`: 7,588 verified and
+  23 errors, all postconditions of the fourteen stubs and the nine
+  lemmas. Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and the
+  API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as section 119 lists them: for each function
+  literal clauses over the rows, with the numbers 10 and 32, beside the
+  equality with its specification function; the relations
+  `lemma_rr2_it_lands_at_the_line`,
+  `lemma_rr4_the_same_receipt_starts_over_once`,
+  `lemma_rr5_found_is_opened`, `lemma_rr7_an_arrival_counts_once`,
+  `lemma_rr8_it_leads_somewhere_while_it_counts` and
+  `lemma_rr9_a_jump_is_gone_back`; and the values of
+  `lemma_rr2_in_values`, `lemma_rr6_in_values` and
+  `lemma_rr9_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  against Verus but the stubs. Misreadings, applied to the specification
+  function and the body together: (1) RR-1, an own message is new: every
+  literal clause that reads `spec_unread`, and the values; (2) RR-1, the
+  receipt's own row is new: the same; (3) RR-1, a change of topic is
+  new, or a poll is not: the same; (4) RR-1, a key no row has makes
+  every row new, or `Never` does: the clauses on `Land` and the line;
+  (5) RR-2, eleven pages, or nine: the clause on `Older`; (6) RR-2,
+  `Earlier` lands on the first loaded row once the search ended: the
+  clause on `Land`, and `lemma_rr2_it_lands_at_the_line`; (7) RR-3, with
+  `Never` the receipt stays nowhere: the clause on the receipt's place;
+  (8) RR-3, `Earlier` gets a line over the first loaded new row: the
+  clause on the line; (9) RR-4, any new row after the receipt starts the
+  reader over, whatever the line: the clause for a loaded row, and
+  `lemma_rr4_the_same_receipt_starts_over_once`; (10) RR-4, `Earlier`
+  starts over each time: the clause for it, and the same lemma; (11)
+  RR-4, `Earlier` never does, or does while the held row is loaded: the
+  clause for it, and two values; (12) RR-4, starting over forgets the
+  places to go back to: the relation with `old`'s places in the clause
+  on `spec_start`; a mutant of the call and not of that function; (13)
+  RR-5, `found` sets the place for a key no row has, or where it was
+  known: the two clauses on no change; (14) RR-5, `found` clears what
+  was seen: the clauses on the rest; (15) RR-6, the newest new row on
+  screen always takes the place, so it goes back on scrolling up: the
+  clause that it never does, and a value; (16) RR-6, a mention is seen
+  only when it is new, or only the last one on screen is: the clause on
+  the mentions; (17) RR-7, `first` shows while its row is on screen, or
+  not with `Earlier`: the clause on `first`, and a value; (18) RR-7,
+  `newest` only for a message of somebody else: the clause on it; (19)
+  RR-7, `new` leaves out what was seen, or counts what is on screen: its
+  clause, the lemma on arrivals and the values; (20) RR-8, a mention on
+  screen counts, or one of the account's own: the clauses on `mentions`,
+  and the values; (21) RR-8, the next mention is always the first of
+  all, or none where none is below: the clauses of `next_mention`, and
+  the values; (22) RR-9, a place on screen is gone back to: the clause
+  on `spec_below`, and a value; (23) RR-9, the places passed over stay:
+  the clause that the row is that of the first place not kept; (24)
+  RR-9, without an answer the places are forgotten: the clause on
+  `None`; (25) RR-9, 31 places or 33, or the newest goes: the clauses of
+  `left`, and `lemma_rr9_a_jump_is_gone_back`; (26) RR-10, the pairs
+  applied one after another: `spec_renames`, and the values of an
+  exchange; (27) RR-10, a key no pair has is dropped: the same clauses.
+  Slips, the body alone: (28) `<=` for `<` at `screen.end`; (29) an
+  index past the end where `screen.end` is behind the rows; (30) the
+  search for the last place that begins at the front; (31) the mentions
+  not carried; (32) `line` or `reached` left as they were by
+  `read_again`.
+
+- **Second check**: missing. `kyubi-ui` is the crate that owes it, from
+  D520, D521, ui-and-keyboard.md and the prose of RR-1 to RR-11, by an
+  author of neither Verus role who has not read the specification
+  functions (D77). Neither its row in *Property tests in the shell* nor
+  its `TODO.md` item is there yet: both belong to the session that
+  builds the shell.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520, D521,
+  ui-and-keyboard.md and the brief of the session that wrote them. A
+  script outside the tree, not committed, held a transcription of the
+  specification functions against one of the literal clauses, over
+  120,000 random cases of up to five rows and five keys, repeated ones
+  and places past the end among them: the literal clauses, the six
+  relations and all values hold, and each of four misreadings, (1), (2),
+  (9) with (10), and (15), breaks a literal clause. It is the
+  specifier's own and no second check. Two rules of the brief were
+  changed or settled: read again, a receipt starts the reader over only
+  for another line, and `Earlier` only once and while no row has the key
+  held; section 119 says why (readings 1 and 2). Not on the high-stakes
+  list. Not audited yet (D89), and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `spec_first` recurses from the front and
+  `spec_last` and `spec_count` from the back, so a loop from the front
+  carries `spec_first(p, from, end) == spec_first(p, at, end)` and
+  `n == spec_count(p, from, at)`, and one from the back the like for
+  `spec_last`. Three lemmas on them, over any `spec_fn`, should serve
+  every function: `None` exactly where nothing is picked, and else the
+  first, or the last; and a count is 0 exactly where nothing is picked,
+  and no more than its places. One lemma ties `spec_place` to
+  `spec_stands`, and one `spec_new` to `spec_unread`. Two predicates
+  that agree on a stretch give the same count and the same first place
+  there; that is what the lemma on arrivals and that on the same receipt
+  need, for `rows + more`. The set of mentions is an `ISet` made from
+  the held vector, so its order and its repeats are free.
+
+### 2026-12-23, Reading a room (frozen again after its audit), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13 (RR-12 and RR-13 are new), in `kyubi-core::reading` (`entry` and
+  the methods of `Reading`). The second freeze of the spec whose first
+  is the entry "Reading a room, not verified" of this date (commit
+  `05ff4da4`), after the verus-auditor's review of it (D89) and with
+  D520 and D521 completed for what it found. Stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The audit, `claude-fable-5-2`, as the verus-auditor. No switch
+  of model; no subagent was started.
+
+- **Size**: `reading.rs` 1,886 lines, 1,352 without blank and comment
+  lines: 53 specification functions, twelve lemmas with empty bodies and
+  seventeen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. One run failed on syntax (`matches` with `&&` to the right
+  of `||`); the next was well formed. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 7,595 verified and 27 errors,
+  all postconditions of this module: of the seventeen stubs and of ten
+  lemmas. The other two, `lemma_rr2_no_landing_after_the_reader_acted`
+  and `lemma_rr4_the_same_receipt_starts_over_once`, verify with their
+  empty bodies. Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and
+  the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as section 119 lists them, for each property.
+  New are `spec_searched`, the table of the search in literal terms;
+  `lemma_rr2_ten_pages_at_most`, over any sequence of steps;
+  `lemma_rr2_no_landing_after_the_reader_acted`; and
+  `lemma_rr4_what_comes_after_a_moved_receipt`. The two lemmas that
+  verify already only unfold definitions, and their properties are
+  carried by the literal clauses of `look` and `read_again`.
+
+- **Mutants**: planned for the independent mutation pass (D84), against
+  the proved module. Those marked T were tried in the transcription
+  named under *Spec review*, applied to the specification functions
+  alone, and each breaks at least one literal clause, named here first.
+  Misreadings: (1, T) RR-1, an own message is new: every clause that
+  reads `spec_unread`; (2, T) RR-1, the mark's own row is new: the same;
+  (3) RR-1, a change of topic is new, or a poll is not: the same; (4, T)
+  RR-1, a mark whose row has gone makes nothing new, as the first freeze
+  had it: the same, and a value; (5, T) RR-1, without a mark every row
+  is new: the same; (6, T) RR-2, eleven pages: `spec_searched`, and
+  `lemma_rr2_ten_pages_at_most`; (7, T) RR-2, the pages asked for are
+  not counted: the same two; (8, T) RR-2, a page is asked for while one
+  is out: `spec_searched`; (9, T) RR-2, a page that failed or reached
+  the start does not end the search: `spec_searched`; (10, T) RR-2, a
+  search given up lands on the first loaded new row: `spec_searched`,
+  and `lemma_rr2_it_lands_at_the_line`; (11, T) RR-2, a receipt named at
+  a row that is not there ends the search: the same; (12, T) RR-2, a
+  mark found after the reader acted still lands: the clause of `look` on
+  a settled room; (13, T) RR-3, nothing stands for a missing receipt:
+  `spec_fresh`; (14, T) RR-3, a line while the mark is not loaded:
+  `spec_line_over`; (15, T) RR-3, a room opened for a message lands: the
+  clause of `opened`; (16, T) RR-4, the line and not the event decides,
+  as the first freeze had it: the clauses of `read_again`, and
+  `lemma_rr4_the_same_receipt_starts_over_once`; (17, T) RR-4, the same
+  receipt starts over each time: the same; (18, T) RR-4, a receipt with
+  nothing new after it is held from then on: the clause that nothing
+  changes, and `lemma_rr4_what_comes_after_a_moved_receipt`; (19, T)
+  RR-4, a search begun by `read_again` lands: `spec_searched` with
+  `lands` false; (20, T) RR-4, starting over forgets the places to go
+  back to: the clause on `jumps`; (21, T) RR-5, the line is drawn anew
+  although the mark was loaded: the clause of `look` on the line; (22,
+  T) RR-5, a mark that is found takes back what was reached: the clause
+  on the rest; (23, T) RR-6, rows drawn while the room looks count as
+  seen: the clause on it; (24, T) RR-6, the newest new row goes back on
+  scrolling up: the clause that it never does; (25) RR-6, a mention is
+  seen only when it is new: the clause on the mentions; (26, T) RR-7,
+  `first` shows while the room looks: its clause; (27, T) RR-7, a change
+  of topic below counts as the newest message: `spec_message_below`;
+  (28) RR-7, `new` leaves out what was seen, or counts what is on
+  screen: its clause and the lemma on arrivals; (29) RR-8, a mention on
+  screen counts; the next one is always the first of all: the clauses of
+  `buttons` and `next_mention`; (30, T) RR-9, a jump down is noted: the
+  clause that no other is; (31, T) RR-9, a jump made from none is noted
+  at the highest row on screen: `spec_made_from`; (32, T) RR-9, a row
+  that is not loaded leaves the jump without an origin: the same; (33,
+  T) RR-9, the newest message on screen forgets nothing: the clause of
+  `drawn` on `jumps`; (34) RR-9, a place on screen is gone back to:
+  `spec_below`; (35) RR-10, the pairs applied one after another:
+  `spec_renames`; (36) RR-12, a tab that stood elsewhere opens, or one
+  that stood at its newest message does not: the cases of `entry`; (37)
+  RR-13, a panel counts as showing its newest message while the room
+  looks: its clause. Slips, the body alone: (38) `<=` for `<` at
+  `screen.end`; (39) an index past the end where `screen.end` is behind
+  the rows; (40) `out` left as it was by an answered page; (41) `event`
+  not set by `read_again` where it starts over; (42) the mentions kept
+  in order but not when they are carried; (43) `jumped` that leaves the
+  search running.
+
+- **Second check**: missing, as the first entry says: from D520, D521,
+  ui-and-keyboard.md and the prose of RR-1 to RR-13, in `kyubi-ui`, by
+  an author of neither Verus role (D77). Its row in
+  *Property tests in the shell* and its `TODO.md` item belong to the
+  session that builds the shell and are not there yet.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor's findings on the first freeze, and
+  the answers. (1) A receipt that is not loaded had no identity, so a
+  second one never started the reader over, and a redacted first new row
+  did so with the same receipt: `ReadUpTo` carries the receipt's event,
+  which decides (RR-4). (2) A held row that is not among the rows made
+  nothing new: it makes all of them new (RR-1), and at opening it is
+  waited for (RR-2). (3) The search was in no contract: it is the state
+  `Opening`, with RR-2 and RR-13 and the steps `opened`, `look`,
+  `read_again` and `acted`. (4) `new` is counted from the newest new row
+  seen: kept, as D521 now says; the comment on the field says so. (5)
+  Settled by (1). (6) The row the SDK draws the receipt at may stand
+  before the receipt's own: a matter of the shell, whose duty in section
+  119 is corrected. (7) Going back left choices to the shell: `jumped`
+  takes the rows, the screen and both ends of the jump and notes only
+  one that goes up; `spec_newest_below` is what the button, the
+  forgetting and `stays_on_send` go by; `at_newest` is gone. (8), (9)
+  What arrives while the room is on screen gets no line, and a receipt
+  moved by another device moves it: no change, as D520 now says. The
+  specifier settled for itself that the receipt held does not advance
+  where nothing is new after it (reading 1), and set `entry` apart.
+
+  A script outside the tree, not committed, held a transcription of the
+  specification functions against one of the literal clauses, over
+  450,000 random cases of up to five rows and five keys, repeated ones,
+  receipts out of step and places past the end among them, with the
+  relations and all values. It found one contradiction, in a room
+  without a receipt whose newest row has the key of an earlier one,
+  where the specification function landed and the literal clauses did
+  not: a room without a receipt now has no line and never lands,
+  whatever the keys. After that all hold. It is the specifier's own and
+  no second check. Not on the high-stakes list. This freeze is not
+  audited, and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover, beside those of the first entry. The
+  private fields may get a type invariant for the order of `mentions`,
+  which the view does not show (section 119, *Cost*). `spec_mark` does
+  not depend on the rows but for a missing receipt. `spec_asks` recurses
+  over the steps from the front, so its lemma is one induction, with
+  `spec_look` unfolded once.
+
+### 2026-12-23, Reading a room (frozen a third time, two cases of RR-4), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-4 of
+  RR-1 to RR-13, in `kyubi-core::reading` (`read_again`). The third
+  freeze of the spec, after commit `9786040`, for two sentences added to
+  [D520](architecture.md#decision-records) in commit `13c7fcf`: a room
+  without a line gets one at the next focus, and a receipt that moved to
+  an event that is not loaded is not looked for while the event it stood
+  on before is loaded. No signature, no other contract and no body
+  changed. Stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `reading.rs` 2,031 lines, 1,455 without blank and comment
+  lines: 55 specification functions, fourteen lemmas with empty bodies
+  and seventeen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The first run was well formed. On the module alone: 15
+  verified and 30 errors, all postconditions: of the seventeen stubs and
+  of thirteen lemmas. `lemma_rr2_no_landing_after_the_reader_acted`
+  verifies with its empty body, and
+  `lemma_rr4_the_same_receipt_starts_over_once` does not any more. The
+  whole crate was not run. Clippy with warnings denied, rustdoc,
+  verusfmt 0.7.4 and the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: for RR-4, as section 119 lists them. New are
+  `spec_held_there` in the literal clauses, the clause on a reader with
+  a line, `lemma_rr4_a_room_without_a_line_gets_one` and
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`.
+  `lemma_rr4_the_same_receipt_starts_over_once` now also speaks of the
+  reader whose search has ended.
+  `lemma_rr4_what_comes_after_a_moved_receipt` was false for a receipt
+  ahead of the rows and leaves that case out. One value of
+  `lemma_rr2_in_values` turned round (a reader on a loaded row and a
+  receipt that is not), and thirteen are new.
+
+- **Mutants**: planned beside those of the second entry, of which (16),
+  (17), (18) and (20) are read against the new clauses. All were tried
+  in the transcription, applied to the specification functions alone,
+  and each breaks a literal clause or a lemma, named here first.
+  Misreadings: (44) RR-4, a receipt ahead of the rows is looked for all
+  the same, as the second freeze had it: the clause for `Earlier`, and
+  the lemma on it; (45) it is held from then on: the same two; (46) none
+  that is not loaded is looked for after a loaded one, also where the
+  held row has gone: the clause for `Earlier`, and a value; (47) the row
+  that stands for a missing receipt counts as a held one: the same; (48)
+  the same receipt never draws a line, as the second freeze had it: the
+  clause for `Row`, and `lemma_rr4_a_room_without_a_line_gets_one`; (49)
+  without a line the same receipt starts over also where it is not
+  loaded, and so asks for ten pages at each focus: the clause for
+  `Earlier`, and `lemma_rr4_the_same_receipt_starts_over_once`; (50) it
+  does also where the mark was not loaded, and takes back what was seen
+  or gone to: the clause for `Row`, and the same lemma; (51) a line
+  whose row has gone counts as none: the clause on a reader with a line,
+  and the same lemma. Slip, the body alone: (52) `line` tested after it
+  was drawn anew.
+
+- **Second check**: missing, as the entries before say, and by an author
+  of neither Verus role (D77). It owes the two cases as well: a room
+  left with nothing new and refocused after a message came, and a
+  receipt of another device that is ahead of the loaded messages.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520 as completed.
+  The brief asked that the same receipt start over wherever no line is
+  held. The spec has it only where the receipt's row and the mark's are
+  loaded (reading 2): D520 looks again only for a receipt that has
+  moved, and otherwise each focus of a room whose search was given up
+  would ask for ten pages more and bring back a button that went away. A
+  first receipt after none, and one where the held row has gone, are
+  looked for as before (reading 5). The lemmas of RR-4 were changed as
+  said above; RR-12 has no lemma, and its five cases stand. The script
+  outside the tree, not committed, was changed in the same places and
+  held against the literal clauses, the lemmas and the values over
+  480,000 random cases: all hold, and all 37 misreadings, eight of them
+  new, break something. It is the specifier's own and no second check.
+  Not on the high-stakes list. Neither this freeze nor the second is
+  audited, and none is reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `spec_holds` is `spec_held_there` once
+  `spec_place` is tied to the rows. After a start over with `lands`
+  false, either the room looks or there is a line, which is the first
+  half of `lemma_rr4_the_same_receipt_starts_over_once`; the second is
+  that `Mark::Before` is never loaded.
+
+- **Second audit** (verus-auditor, 2026-12-23, of the third freeze): no
+  clause found wrong, and four remarks. Two are settled before the
+  proof. Nothing told the shell which event the receipt held stands on,
+  so the button had nowhere to lead once the receipt had moved: `held`
+  says it, and section 119 has the shell look for that event. A room
+  without a receipt opened before its rows had nothing new ever after:
+  the shell opens with rows only. Two stay as they are: the same receipt
+  with a row that a gap took away begins no search, and a line drawn for
+  the same receipt forgets which rows were seen.
+
+### 2026-12-23, Reading a room, verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13, in `kyubi-core::reading`, against the spec frozen in
+  `995b7010`. Proved: the whole contracts of the eighteen exec functions
+  and the fourteen property lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the three entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `git diff --numstat` gives 1,704 lines added to `reading.rs`
+  and 40 removed, all of these the stubs' bodies and two `use` lines.
+  Without blank and comment lines the bodies of the exec functions, 26
+  private helpers among them, are about 530 lines; the hints and
+  invariants in them and all proof functions, the frozen lemmas'
+  statements included, about 1,310: a ratio of 2.5. Contracts (about
+  430) and specification functions (about 620, nearly all frozen) are
+  not counted. Counted by a script over the formatted source.
+
+- **Effort**: one session of about half an hour, in a disposable cloud
+  container, where Verus ran locally. The module was verified outside
+  the crate, with the `verus` binary on a root file that holds copies of
+  the items it imports, in about 10 s a run, against 1 min 47 s for a
+  focused run in the crate. Bodies and lemmas were written at once, and
+  the module went through at the seventh run. The six that failed:
+  - one stopped before the solver: a field of a type with a type
+    invariant cannot be passed by `&mut` to a function that may unwind;
+  - one with 22 failing functions and loops: the bound of a slice's
+    length not in reach (`rows@.len() == rows.len()`), facts from before
+    a loop needed at a `return` inside it, and lemmas not called;
+  - three with eleven, nine and four: `spec_moved` (below), closures
+    over `was.mark` where the specification has `was@.mark`, triggers
+    not named, and the three lemmas in values, not yet written;
+  - one with two, the lemmas of RR-6 and RR-9 in values, not yet
+    written.
+
+  A scripted trim, seven rounds in two minutes with up to three variants
+  side by side, took out 32 of the hints, and two lemmas fell away with
+  them. The final module: 109 verified, 0 errors, 16.7 million rlimit
+  units, of which `lemma_example` takes 4.5 million and `drawn` 2.2
+  million; 6.3 s in the solver. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,688 verified, 0 errors, in 6 min 52 s. `scripts/verus-api-check.py`:
+  0 findings. The plain build, `cargo test -p kyubi-core --locked` (the
+  crate holds no test), rustdoc and clippy with all targets, warnings
+  denied, and `verusfmt --check` 0.7.4 are clean. Not run on CI for this
+  entry.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer.
+
+- **Second statements**: as section 119 lists them; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  three entries above stand as the specifier wrote them.
+
+- **Second check**: missing, as the entries above say.
+
+- **Human help**: none. The specifier's notes named the three lemmas on
+  `spec_first`, `spec_last` and `spec_count` and the two that tie places
+  and new rows to the literal clauses; the proof follows them.
+
+- **Unsupported features met**: the `&mut` borrow of a field above. The
+  field is swapped out with `core::mem::swap`, changed and assigned.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audits are in the entries above. The prover
+  changed no specification function, `requires`, `ensures`, lemma
+  statement or public signature, found no statement false or unprovable,
+  and noticed no slip or misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell reads
+  for the arguments and does with the answers, as section 119's
+  *Not proved* says.
+
+- **Notes**: the plan of the proof.
+  - The type invariant of `Reading`: the keys of the mentions seen stand
+    in ascending order, each once, and there are 32 places to go back to
+    at most. `find` looks a key up by halves and `add` keeps the order,
+    also in `carried`.
+  - Each exec function proves only the equality with its specification
+    function. One lemma for each specification function gives the
+    literal clauses (`lemma_sought`, `lemma_drawn`, `lemma_new_below`,
+    `lemma_mentions`, `lemma_back`, `lemma_origin`, `lemma_moved`).
+  - `after_mark` turns a mark into the first place a row may be new at,
+    so that a loop asks no more than `i >= from`.
+  - A lemma that reads a closure of a closed specification function
+    writes the same closure again, and Verus took the two for one term,
+    but for `spec_moved`, whose closure compares a field of a tuple.
+    There the closure comes from a private specification function with
+    the same arguments (`spec_names`).
+  - The values rest on one lemma, `lemma_example`, about any stretch of
+    `spec_example` and any mark. It is the module's heaviest.
+
+### 2026-12-23, Reading a room (frozen a fourth time, after its property test), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-3, RR-5
+  and RR-7 of RR-1 to RR-13, in `kyubi-core::reading`. The fourth freeze
+  of the spec, after the proof of the third (the entry before this one),
+  for bug B527, which the independent property test found: the spec
+  contradicted D520. No signature and no exec body changed. The proof is
+  open.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: 121 lines added to `reading.rs` and 31 removed: two
+  specification functions changed (`spec_mark`, `spec_first_shown`), one
+  literal predicate (`spec_fresh`), two clauses of `buttons`, three
+  lemma statements, and one new lemma with an empty body.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. On the module: 100 verified and 10 functions failing, all
+  postconditions: `mark_of`, `read_again`, `buttons`, `lemma_sought`,
+  `lemma_rr4_what_comes_after_a_moved_receipt`,
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`,
+  `lemma_rr5_found_is_opened`,
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`,
+  `lemma_rr2_in_values` and `lemma_rr6_in_values`. The whole crate was
+  not run, and neither were clippy and rustdoc. verusfmt passed.
+
+- **Exec bugs a failed proof exposed**: none. The bug was in the spec,
+  which the proved code followed.
+
+- **Second statements**: as section 119 lists them. New are
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`, which goes
+  through B527 step by step and names the line by the first unread row
+  and not by `spec_line`; the clause of `buttons` that `first` has a
+  line or a held event; and values in `lemma_rr2_in_values` and
+  `lemma_rr6_in_values`. `lemma_rr5_found_is_opened` now also speaks of
+  a receipt that was named before its row came, and
+  `lemma_rr4_the_same_receipt_starts_over_once` leaves that case out no
+  longer: its old exception was the bug seen from the other side.
+
+- **Mutants**: planned beside those of the second and third entries, for
+  the independent mutation pass (D84). Misreadings: (53) RR-3, a receipt
+  named at a row that has not come sets the mark on that row, as the
+  third freeze had it: `spec_fresh`, both lemmas of RR-5,
+  `lemma_rr4_the_same_receipt_starts_over_once`, and a value; (54) RR-7,
+  `first` shows wherever the mark's row is not loaded, as the third
+  freeze had it: the two clauses of `buttons`, and a value; (55) RR-7,
+  `first` needs a held event and a line: the clause of `buttons`, and
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`. Slip, the body
+  alone: (56) the mark's row looked up among the rows from `from` on, or
+  not at all, in `mark_of`. (53) and (54) were applied together to the
+  specification functions and the bodies of the scratch proof named
+  under *Spec review*: seven functions failed, `lemma_sought`, `buttons`
+  and five of the lemmas in this entry.
+
+- **Second check**: exists: `kyubi-ui`'s `reading_tests`, which found
+  the bug. Its model shows `first` also where the row that stood for a
+  missing receipt has gone, which RR-7 no longer has; its author is to
+  settle that from D521.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520 and D521. The
+  tester's trial fix was taken: the state for "not loaded" exists
+  (`Mark::Before`), and `awaits_mark`, RR-4 and RR-5 are right for it as
+  they stand. Drawing the line in `look` wherever there is none was
+  rejected: it would give a line to what arrives while the reader
+  watches, and `awaits_mark` would still have told the shell not to call
+  `look`. RR-1 and RR-2 say the same as before for every state in which
+  the row is not loaded. In case (b) of RR-4 a row that came unnoticed
+  no longer starts the reader over, which took back what was seen; it
+  brings the line by RR-5 (reading 18). A mark whose row a gap took away
+  keeps its key, as before (reading 19). That the contracts can be met
+  and every lemma is true was checked with a scratch proof outside the
+  tree, not committed, with changed bodies of `mark_of` and `buttons`:
+  110 verified, 0 errors. Not on the high-stakes list. This freeze is
+  not audited (D89), and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the ten functions above, the verus-prover's; what
+  section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `mark_of` has to look the key up, and
+  `start` and the callers of `first_new` each call it, so the table
+  under *Cost* holds only if its answer is passed on. In `read_again`
+  and the lemma on a receipt ahead, the literal clauses speak of
+  `Mark::Row(key)` where the specification function has `Mark::Before`:
+  without the row, both make the same rows unread, which has to be
+  asserted for each row. The other lemmas need `lemma_place` for the key
+  that was named, and the values the stretches 0 to 5, 0 to 4 and 5 to 9
+  of `lemma_example`.
+
+### 2026-12-23, Notification levels, not verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels), a
+  new component, NL-1 to NL-7, in a new module, `kyubi-core::levels`
+  (`room_level`, `matched`, `lets_through`, `why_rule`, `room_push`,
+  `level_marks`, `total_marks`, `notifying`), for
+  [D500 to D502](architecture.md#decision-records). Specified and frozen
+  with stub bodies in `a2ebb88`, audited, amended and frozen again the
+  same day; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, in the
+  verus-specifier's role, by the session that builds the levels (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+  The audit: the verus-auditor, a subagent of that session, whose
+  definition names Claude Fable 5.2.
+
+- **Size**: as frozen again, twelve specification functions, five lemmas
+  and eight exec functions, all stubs.
+
+- **Effort**: one session, with Verus in its own container. Two runs of
+  the module by itself, about two minutes each with the dependencies'
+  build: the first found the text well formed, the second is of what was
+  frozen, 9 verified and 8 errors, all postconditions of the seven stubs
+  and of `lemma_nl5_a_space_in_values`. Each stub fails the clause on
+  its specification function and a literal one. The first draft had two
+  functions more, for the inbox's counts; they went when the inbox's own
+  component was to ask for the level itself. As frozen again: 10
+  verified and 9 errors, all postconditions of the eight stubs and of
+  the same lemma.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: NL-1: the literal clauses of `room_level` and
+  `lemma_nl1_a_room_defers_outward`. NL-2: the clauses of `matched` and
+  `lemma_nl3_what_mentions_lets_through`. NL-3: the clauses of
+  `lets_through` by level, that lemma and
+  `lemma_nl3_lower_levels_let_less_through`. NL-4: the clauses of
+  `level_marks` and `lemma_nl4_the_marks_in_values`. NL-5: the clauses
+  of `total_marks` and `lemma_nl5_a_space_in_values`. NL-6: the clauses
+  of `notifying`. NL-7: the clauses of `why_rule` and of `room_push`.
+
+- **Mutants** (planned, each to be put into the body and the
+  specification function together): NL-1, the homeserver's rule before
+  the room's own level; the default for direct messages before the
+  homeserver's rule. NL-2, a rule for the text taken as ordinary; an
+  underride the user made taken as ordinary. NL-3, `quiet` letting
+  ordinary messages through; a thread's reply passing at `mute`. NL-4,
+  the number taken from the badge's count; `mentions` without its dot.
+  NL-5, the dot only where a room has a number; a room counted in each
+  of its rows. NL-6, `quiet` counting as `mute`. NL-7, the mute named
+  before the rule that turns everything off. Slips in the body alone:
+  the level of the rule with `Mentions` and `Mute` exchanged; a sum that
+  wraps.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the notification levels").
+
+- **Human help**: the owner's words behind D500 and D501; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D500 to D502 by its author. The audit (D89)
+  found one thing wrong and five weak, and left three remarks. Wrong:
+  `matched` told an ordinary message from a loud one by the rule's kind
+  alone, so an underride the user made was ordinary and the default rule
+  for followed threads loud; it now takes whether the rule is a default
+  one. Weak: `why_rule` took the rule's meaning and what it makes of the
+  message as two inputs that could disagree (it takes the rule once); a
+  room's own "Does this notify?" had no function (`room_push`); each
+  room counted once was assumed (`total_marks` takes the rooms' keys);
+  that `notifying` can be 0 for a message that notified, and that an
+  invitation is not `level_marks`'s, are said in section 117 and stay.
+  Remarks: a policy did not pin the level (`pinned`); how matrix-sdk
+  reads a rule that is turned off (said in section 117); an unused
+  parameter of a lemma (gone).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 117's *Not proved*
+  lists.
+
+- **Notes**: for the prover: `total_marks` needs a loop with the sum so
+  far held at the largest `u64`, and one inside it that looks for an
+  earlier row of the room; and `lemma_nl5_a_space_in_values` the
+  recursive function unfolded over two and three rooms.
+
+### 2026-12-23, Notification levels, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-1 to NL-7, in `kyubi-core::levels`, against the amended spec frozen
+  in `f7967cc`. Proved: the whole contracts of the eight exec functions
+  and the five lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audit, as in the entry
+  above. The proof: `claude-opus-5-6`, in the verus-prover's role, by
+  the session that wrote the specification and builds the levels, at a
+  reasoning-effort setting of 8. A subagent for the proof could not be
+  started, so specifier and prover are one here.
+
+- **Size**: nine exec functions (`stands_first` is new and private), two
+  loops with nine lines of invariants, and a proof of 14 lines for
+  `lemma_nl5_a_space_in_values`.
+
+- **Effort**: one session. The first run ended before the proof, on a
+  match arm with both an or-pattern and a guard, which Verus does not
+  support; the second verified everything, 22 of the module by itself in
+  2 min 17 s, the dependencies' build included. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,601 verified, 0 errors, in 8 min 20 s beside other builds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: all that the entry above plans were run, each in the body
+  and its specification function together, and `quiet` taken as a mute
+  by `room_push` besides. Verus rejected every one, by a literal clause
+  of the function or a lemma in values; a room counted in each of its
+  rows by `lemma_nl5_a_space_in_values` alone. Both slips in the body
+  alone were rejected too. None survived. They ran several to a run, in
+  different functions, and each function's own errors were read.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: an or-pattern and a guard in one match
+  arm.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement changed with the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 117's *Not proved* lists.
+
+- **Notes**: `total_marks` looks for an earlier row only for a room with
+  mentions, so a space of many quiet rooms costs one pass.
+
+### 2026-12-23, The inbox's look under notification levels, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-15 and IB-18
+  changed to [D500](architecture.md#decision-records), in
+  `kyubi-core::inbox::look`. Specified and frozen with stub bodies:
+  `trusted_count`, `look_on`, and the private `places`, by which
+  `to_look` answers. Audited and frozen again the same day (`798924de`,
+  *Spec review*), and proved against that text the same day: both
+  properties, with every clause and lemma. Not proved: none. The rest of
+  the component stays proved, as the entry "The inbox by messages,
+  verified" has it.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that joined the inbox and
+  the levels (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model. The revision after
+  the audit: the same model, role and setting, in another subagent. The
+  audit: the verus-auditor, Claude Fable 5.2. The proof:
+  `claude-opus-5-6`, as the verus-prover, another subagent of that
+  session, at the same setting. No switch of model and no escalation to
+  the specifier.
+
+- **Size**: `look.rs` goes from 1,453 to 1,720 lines, and to 1,770 after
+  the audit. Four new closed specification functions (`spec_number`,
+  `spec_muted`, `spec_count_is_silent`, `spec_all_found`), one new type
+  (`RoomCount`) and three new lemmas. With the proof it has 1,880: 57
+  lines of bodies in place of the three stubs, with the invariant and
+  the two hints of `places` among them. The private `count_of`, which
+  `trusted_count` and `places` share, is new. The values are proved in
+  51 lines, most of them the example again.
+
+- **Effort**: the specification, one session, and a short one after the
+  audit. The gate on the frozen text, with the same result before and
+  after the audit,
+  `cargo verus verify -p kyubi-core --locked --check-toolchain --fwd-verus-args-to roots -- --no-cheating`:
+  7,975 verified and 4 errors. What fails are the postconditions of the
+  three stubs and `lemma_ib15_the_levels_in_values`, whose body is
+  empty. `to_look` verifies with the body and the proof it had, from the
+  contract of `places`.
+
+  The proof, one session of under an hour. It began from the bodies the
+  specifier had written to see that the text can be proved, a scratch
+  file outside the repository. The prover read them against the prose,
+  wrote the match in `count_of` flatter, and dropped six of the
+  seventeen hints in the proof of the values. No run failed for a wrong
+  answer or a missing hint. The gate, the command above, on the final
+  text: 7,981 verified and 0 errors (12 and a half minutes). The API
+  scan: 0 findings. The heaviest of the new proofs, the values, takes
+  2.0 million rlimit units and `places` 0.2 million, of the 30 million
+  allowed by default. A comparison with the freeze shows no change to a
+  specification function, a contract or a doc comment; what went besides
+  the stubs is the `expect(dead_code)` on `nothing_waits`, which
+  `places` calls again.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-15, the literal clauses of `trusted_count`
+  and `to_look`, which say where the counts are of no use where the rule
+  says where they are; `lemma_ib15_the_count_is_of_what_notifies`, which
+  derives both sides from the messages that wait; and
+  `lemma_ib15_the_levels_in_values`. IB-18, the clauses of `look_on`,
+  `lemma_ib18_each_count_by_its_kind` and the values.
+
+- **Mutants**: planned, for the independent pass (D84), and in part run
+  already, as said below. They stand beside numbers (21) to (26) of "The
+  inbox by messages, not verified", of which (21) now reads the counts
+  by the level. Misreadings, applied to the body and to its
+  specification function together:
+  - (40) IB-15, the old rule: the count of what notifies is trusted at
+    every level and in every mode;
+  - (41) IB-15, at `All` it is trusted where the homeserver counts
+    mentions alone, or nothing;
+  - (42) IB-15, at `Mentions` and `Quiet` the count of what notifies is
+    taken;
+  - (43) IB-15, a count of mentions alone is trusted though more is
+    counted;
+  - (44) IB-15, a room whose level is `Mute` is not muted unless the
+    shell says so, or what the shell says has no say;
+  - (45) IB-15, a homeserver counts for the account only where it counts
+    a mention;
+  - (46) IB-18, everything found is held against a count of the
+    mentions, or the mentions against a count of what notifies.
+
+  Slips, the body alone: (47) `Quiet` is forgotten beside `Mentions`;
+  (48) `>=` for `>` between the two counts; (49) a level that is not
+  known counts as `Mentions`.
+
+  Added after the audit. Misreadings: (50) IB-15, `beyond_mentions` has
+  no say; (51) IB-15, it takes the trust away also where nothing but
+  mentions is counted; (52) IB-15, it has a say at `All`; (53) IB-15,
+  where it holds, the count of what notifies is taken. Slip: (54)
+  `beyond_mentions` is forgotten at `Quiet`.
+
+  The specifier ran (40) to (46), nine variants, in a copy of the module
+  outside the repository with bodies written for that: Verus refused
+  each, at two to four functions. With those bodies and a proof of the
+  values the frozen text verified, so it can be proved. After the audit
+  the same was done with the text as it is now: the whole crate has
+  7,981 verified and no error, and Verus refused (43) and (50) to (53),
+  at four functions each, and (54), at one.
+
+  The session that ordered the proof asked the prover to run (40) to
+  (42) and (44) to (46) on the text and the bodies as they are now,
+  against the usual rule (D84). They ran as the same nine variants, each
+  a copy of the module beside it in a copy of the crate, and Verus
+  refused each, in a literal clause of a public function and not only in
+  a hint:
+  - (40), (41), for a homeserver that counts mentions alone and for one
+    that lets nothing through, and (42): the clauses of `trusted_count`
+    and of `to_look`, and `lemma_ib15_the_count_is_of_what_notifies`;
+    the values too, but for the second of (41);
+  - (44), both ways: the clause of `to_look` that none looked through
+    now is muted in either way, and the values;
+  - (45): the clauses of `trusted_count` and of `to_look` on what is
+    counted in any room, and the values;
+  - (46), both ways: the clause of `look_on` for `Done`,
+    `lemma_ib18_each_count_by_its_kind` and `lemma_ib18_in_values`.
+
+  No run of (47) to (49) is on record. The independent pass is still to
+  be made.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with the levels: not built. Its
+  `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: verusfmt 0.7.4 breaks
+  `a matches P(_) || b ==> c` into `|  |`, which does not parse; the
+  clause is written as a negation.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D434, D500 and
+  component 117, and after that against the callers, `account/look.rs`
+  and `account/levels.rs`, and the default rules as matrix-sdk 0.20.1
+  reads them (`get_default_room_notification_mode`). Changed from the
+  shapes the brief proposed: the level may be not known, as it is where
+  the settings cannot be read; `trusted_count` answers what its number
+  is a count of, and `Look` counts the mentions found apart, since a
+  reply in a followed thread or a keyword would else end a look for one
+  mention; and a count of mentions alone that holds more than mentions
+  leaves the room to its newest event. The owner has not read it.
+
+  Audited on 2026-12-23 by the verus-auditor (Claude Fable 5.2), which
+  found nothing wrong and made six points. The answers:
+  1. Element Web's keywords notify without a highlight, so in a room
+     where the homeserver counts every message such a message was
+     counted and passed over. Changed: `LookRoom::beyond_mentions`, and
+     with it no count is trusted where more is counted than are
+     mentions. `lemma_ib15_the_count_is_of_what_notifies` had named the
+     gap as an exception, and now has none.
+  2. A count of a mention that is not trusted is not used. Kept, and
+     said in D434 and among the readings.
+  3. Taking many rooms off `mute` can list many as ones with older
+     messages. Kept, and said there too.
+  4. The homeserver never comes to a sender or underride rule after a
+     rule for the room. Taken as an obligation of the shell where the
+     room's rule keeps ordinary messages out. Where it lets them through
+     the message is counted, without a highlight, and `beyond_mentions`
+     says so, which the lemma covers. By the same reasoning the
+     specifier added replies in threads under `threads.notify = "all"`
+     that the homeserver does not count.
+  5. matrix-sdk's default mode is not what the homeserver does. Taken as
+     an obligation, after reading `rules.rs` and `room/mod.rs`.
+  6. Three wordings. Changed. For `beyond_mentions` a default rule for
+     mentions counts beside the user's own, since Element Web can take
+     its highlight off.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over (section 110,
+  *Not proved*).
+
+- **Notes**: `kyubi-matrix` does not compile against the new fields
+  until its look hands over `level`, `homeserver` and `beyond_mentions`
+  and counts the mentions it finds.
+
 ### 2026-12-23, Image packs, not verified
 
 - **Component and properties**:
@@ -55039,6 +57147,552 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: no hint was needed. The caller is
   `Workspace::apply_capture`.
 
+### 2026-12-23, The status bar (a press on a view's button), not verified
+
+- **Component and properties**: BA-10 and BA-11 of
+  [109. The status bar](verification.md#109-the-status-bar), and BA-9
+  for a sixth function, in `kyubi-core::status_bar` (`view_press`,
+  `ViewPlace`, `ViewPress`), from
+  [D436](architecture.md#decision-records). Attempted: specified and
+  frozen with a stub body. Not audited, not proved. BA-1 to BA-8 are not
+  touched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D436 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. Prover: not yet.
+
+- **Size**: `status_bar.rs` grows by 103 lines: one struct, one enum,
+  one closed specification function and one exec function, a stub. Two
+  `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session. One Verus run on the frozen text, in the
+  cloud container, the whole crate:
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,635 verified, 1 error, the contract of the stub `view_press` (its
+  first clause and that on `Leave`), and none of names, types or
+  triggers. Clippy, the API scan (676 files, 0 findings) and verusfmt
+  were clean.
+
+- **Exec bugs a failed proof exposed**: none. The body is not written.
+
+- **Second statements**: BA-10 and BA-11: the literal clauses of
+  `view_press`. BA-9: the signature. No lemma in values: the clauses on
+  `Hide` name whole values already.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the body and to `spec_view_press` together:
+  - (1) BA-10, the bottom dock is hidden wherever the view is: the
+    clauses on the left and the right dock;
+  - (2) BA-10, a dock that hides itself is hidden like any other: the
+    clause on `Leave`;
+  - (3) BA-11, a press in the centre gives something away too: the
+    clause on the centre;
+  - (4) BA-11, a shown dock is on screen, so `on_screen` is not asked:
+    the clause on a panel not on screen, and those on `Hide`;
+  - (5) BA-10, a shown dock is hidden though it is drawn as an overlay:
+    the clauses on `Hide` and on `Leave`;
+  - (6) BA-11, the keyboard leaves a hidden dock: the clause on a hidden
+    dock;
+  - (7) BA-10, a shown dock drawn as an overlay makes a press open: the
+    clause on `Leave`.
+
+  Slips, the body alone:
+  - (8) `overlay` negated: the first clause and those on `Hide`;
+  - (9) a dock that hides itself is left only where `overlay` says so,
+    which it does not while the view is zoomed: the first clause and
+    that on `Leave`.
+
+- **Second check**: the row "The status bar" of
+  *Property tests in the shell*: not built. The `TODO.md` item "The
+  status bar's independent test" now names `view_press` too.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D436,
+  ui-and-keyboard.md (*Regions*) and the contracts of `Layout::find`,
+  `draw_state`, `dock_extents`, `set_dock_visibility` and
+  `toggle_dock_focus`. The session that builds the shell had asked for
+  the fields `front` and `focused` where `on_screen` and `overlay`
+  stand. With those a press answered `Hide` for a dock that is shown and
+  not drawn (the window too small, a group elsewhere zoomed) and for a
+  strip, and it hid a shown dock drawn as an overlay, which *Regions*
+  has behave as one that hides itself. Whether the keyboard is in the
+  dock follows from its being drawn, so it is no input. The readings are
+  in section 109. On a copy of the function in a file of its own, not
+  kept, with the two enums of `layout` written out: a body meets the
+  contract; the stub does not; the literal clauses alone imply the first
+  one for every place; and each of the nine mutants was refused, each
+  misreading by a literal clause. The caller is the status bar of
+  `kyubi-ui`, not written yet, whose `Workspace::on_screen` supplies the
+  field of that name. Not on the high-stakes list: nothing here leaves
+  the machine or shows what is hidden. The audit (D89) is owed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; what the shell
+  supplies and does with the answer (section 109, *Not proved*).
+
+- **Notes**: until the proof lands the stub always opens the view, so a
+  build on the frozen spec never puts one away.
+
+### 2026-12-23, The status bar (a press on a view's button), verified
+
+- **Component and properties**:
+  [109. The status bar](verification.md#109-the-status-bar), BA-10,
+  BA-11 and BA-9 for the sixth function, in `kyubi-core::status_bar`,
+  against the spec frozen in the entry above. Proved: the whole contract
+  of `view_press`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the body, `claude-opus-5-6`, by the session that
+  wrote D436 and the shell, at a reasoning-effort setting of 8. It wrote
+  no part of the spec. The verus-prover was not started for a body of
+  one `match` that needs no proof (D71 names it for the role).
+
+- **Size**: 12 lines of exec code for the stub's 2; no proof line.
+
+- **Effort**: one Verus run, the whole crate with the command of the
+  entry above: 7,636 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited on `c8d4ea02` by the verus-auditor,
+  `claude-fable-5-2` at `high`, before the proof. No WRONG. Two WEAK:
+  the shell and not the core puts a `ViewPlace` together, so nothing
+  proved says that `on_screen` asks for the active tab (kept: the shell
+  passes `Workspace::on_screen`, which the view tests hold to the case,
+  and section 109 lists it under *Not proved*); and `Leave` was carried
+  out by `toggle_dock_focus`, which from an inconsistent place could
+  enter a dock (changed: `focus_dock(Centre)`, in section 109 and the
+  shell). One DOUBT, a shown dock the window is too small for, stays as
+  the readings of section 109 have it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and does with the answer
+  (section 109, *Not proved*).
+
+### 2026-12-23, The inbox's tabs, not verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), in
+  `kyubi-core::inbox` and its private `scan`, for
+  [D437](architecture.md#decision-records). IB-7, IB-8, IB-11 and IB-20
+  are changed, IB-23 and IB-24 are new, and IB-9 and IB-10 are said
+  again for the tabs with the same rules. Specified and frozen with stub
+  bodies: `waiting`, `next_filter`, the new `next_tab`,
+  `invites_waiting` and `waiting_in_all`, and the private `is_grouped`
+  and `part`, by which `inbox_groups` answers. Not proved: these seven,
+  and six lemmas whose bodies are empty. The rest of the component stays
+  proved, as the entries "The inbox by messages, verified" and "The
+  inbox's look under notification levels, verified" have it.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the tabs
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model. The audit and the proof: not made yet.
+
+- **Size**: `inbox.rs` goes from 3,516 to 3,754 lines, `scan.rs` from
+  802 to 784, `cases.rs` from 1,444 to 1,442. Five new closed
+  specification functions (`spec_tabs`, `spec_invites_waiting`,
+  `spec_sum`, and for the lemmas `spec_invite_counts` and
+  `spec_example_invites`), one new type (`Tab`), three new functions and
+  seven new lemmas. With the bodies and proofs of the trial below,
+  `inbox.rs` has 4,061 lines and `scan.rs` 794.
+
+- **Effort**: one session. All runs were of the inbox's modules alone,
+  without `--no-cheating`, which refuses the flags that choose modules.
+  The frozen text, in the crate, `cargo verus focus` on `inbox`,
+  `cases`, `scan`, `arrivals`, `sorting` and `look`: 251 verified and 13
+  errors. What fails are the seven stubs and the six lemmas that are
+  left empty: `lemma_ib9_no_invitation_is_marked`,
+  `lemma_ib24_each_invitation_counts_once`,
+  `lemma_ib24_nothing_counts_twice`, `lemma_ib24_the_button_is_a_sum`,
+  `lemma_ib7_invitations_in_values` and
+  `lemma_ib24_the_button_in_values`. `inbox_groups` verifies with the
+  body it had, from the contracts of `is_grouped` and `part`, and
+  `lemma_ib23_each_tab_stands_once` with an empty body.
+
+  To see that the text can be proved, the specifier wrote bodies and
+  proofs in a copy outside the repository, with `inbox`, `cases`, `scan`
+  and `arrivals` under a small crate root: 218 verified and 0 errors.
+  The heaviest of the new proofs, `lemma_ib24_nothing_counts_twice`,
+  takes 0.9 million rlimit units, of the 30 million allowed by default.
+  The gate over the whole crate has not been run on this text.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-7, the literal clauses of `inbox_groups`,
+  filter by filter, and `lemma_ib7_invitations_in_values`; IB-8, the
+  clause that of two invitations the later stands first, and the same
+  values; IB-9, `lemma_ib9_no_invitation_is_marked`; IB-11, the literal
+  clauses of `next_filter`, one a step; IB-20, those of `waiting` and
+  `lemma_ib20_in_values`; IB-23, those of `next_tab` and
+  `lemma_ib23_each_tab_stands_once`; IB-24, those of `invites_waiting`
+  and `waiting_in_all`, `lemma_ib24_each_invitation_counts_once`,
+  `lemma_ib24_nothing_counts_twice`, `lemma_ib24_the_button_is_a_sum`
+  and `lemma_ib24_the_button_in_values`.
+
+- **Mutants**: planned, for the independent pass (D84), beside those of
+  "The inbox by messages, not verified", of which (28) loses
+  "invitations count nothing", now the rule for `waiting`. Misreadings,
+  applied to the body and to its specification function together:
+  - (55) IB-7, the invitation of a muted account is not listed;
+  - (56) IB-7, that to a muted room is not;
+  - (57) IB-7, invitations stand under `All` too, as before;
+  - (58) IB-7, muted rooms stand under `All`, since they do under
+    `Invites`;
+  - (59) IB-11, the filters still go round over `Invites`;
+  - (60) IB-20, a room of which only older messages may wait counts one;
+  - (61) IB-20, the old rule: a group without a message counts one, so
+    an invitation does;
+  - (62) IB-24, the invitation of a muted account counts;
+  - (63) IB-24, that to a muted room does;
+  - (64) IB-24, the button has the largest number of the tabs and not
+    their sum;
+  - (65) IB-24, the button counts the tabs on which something waits;
+  - (66) IB-23, a step past the last tab stays there;
+  - (67) IB-8, the oldest invitation stands first.
+
+  Slips, the body alone: (68) only the messages listed count in
+  `waiting`; (69) `silenced` is forgotten beside `muted` in
+  `invites_waiting`; (70) the last tab alone decides the mention; (71)
+  the sum wraps past the largest number; (72) `is_grouped` leaves muted
+  invitations out; (73) `next_tab` stays where it is; (74) a step from
+  `Invites` leads to `Mentions`.
+
+  The specifier ran all twenty on the trial's bodies, (67) on the
+  specification alone, and Verus refused each:
+  - (55), (56): the clause that no invitation is left out, by way of
+    `lemma_all_are_grouped`, and `lemma_ib7_invitations_in_values`;
+  - (57), (58): `lemma_headed_right`, by which the clauses on what a
+    group is of are proved, and other lemmas, for (57) both lemmas of
+    IB-7 in values;
+  - (59), (66): the literal clauses of `next_filter` and of `next_tab`;
+  - (60), (61): the literal clause on what counts nothing, for (60)
+    `lemma_ib20_in_values` too. With (61)
+    `lemma_ib24_nothing_counts_twice` ran out of its resource limit
+    instead of failing outright;
+  - (62), (63): the literal clauses of `invites_waiting` and
+    `lemma_ib7_invitations_in_values`;
+  - (64), (65): the literal clauses of `waiting_in_all` for two tabs and
+    the values, for (64) `lemma_ib24_the_button_is_a_sum` too;
+  - (67): the lemmas on the order, and the values;
+  - (68) to (74): each in the function that was changed.
+
+  They are to be run again on the prover's bodies.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with the tabs: not built. Its
+  `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: a trigger may not hold a closure, so a
+  lemma of the trial that relates two sums over places needed a named
+  specification function.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D430, D431, D433,
+  D437 and D504, and after that against the caller, `refresh_inbox` and
+  `inbox_rooms` in `kyubi-ui`, against what `kyubi-matrix` hands over
+  for invited rooms, and against matrix-sdk 0.20.1. "Invitations first"
+  is gone from IB-8, since no list holds both. What the reading of the
+  callers found is in section 110: a lasting mute of an account does not
+  reach its invitations as the shell stands, and the time of an
+  invitation is when this device first heard of it. The verus-auditor
+  ([D89](architecture.md#decision-records)) read it after this freeze:
+  what it found and what was changed is the next entry. The owner has
+  not read it. The component is not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over (section 110,
+  *Not proved*), and until the proof is made the thirteen items named
+  above.
+
+- **Notes**: `next_tab`, `invites_waiting` and `waiting_in_all` have no
+  caller yet; the change that builds D437 is to call them. The stubs
+  must not land without the proof, since the inbox would list nothing.
+  The section "The inbox" of ui-and-keyboard.md still describes the head
+  and the keys from before D437.
+
+### 2026-12-23, The inbox's tabs after the audit, not verified
+
+- **Component and properties**: the same component and freeze as the
+  entry before this one, `4a883375`, revised for the audit. IB-11 and
+  IB-23 are now statements of one step, `turned`, over the tab, the
+  filter and "Show read", in place of `next_filter` and `next_tab`, and
+  IB-25 is new (`listed_by`). The groups, their order, the counts and
+  the sum are untouched. Specified and frozen again with stub bodies:
+  `turned` and `listed_by`, beside the five that the entry before names
+  and that are still stubs. Not proved: these seven, and eight lemmas
+  whose bodies are empty, the six named there and
+  `lemma_ib23_a_step_back_undoes_one_on` and
+  `lemma_ib25_a_tab_lists_its_own`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry before.
+
+- **Model and effort**: the revision, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the tabs
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model. The audit, Claude Fable 5.2, as the
+  verus-auditor. The proof: not made yet.
+
+- **Size**: `inbox.rs` goes from 3,754 to 3,906 lines. Three new closed
+  specification functions (`spec_stepped`, `spec_turned`,
+  `spec_listed_by`), two new types (`View`, `Turn`), two functions in
+  place of two, and three new lemmas. With the bodies and proofs of the
+  trial it has 4,276 lines.
+
+- **Effort**: one session. The frozen text, `cargo verus focus` on
+  `inbox`, `cases`, `scan`, `arrivals`, `sorting` and `look`, without
+  `--no-cheating`: 254 verified and 15 errors, the seven stubs and the
+  eight empty lemmas. `lemma_ib25_the_filter_named_is_listed` and
+  `lemma_ib23_each_tab_stands_once` verify with empty bodies. The same
+  modules with the trial's bodies and proofs, outside the repository:
+  279 verified and 0 errors. The new ones need one helper, on where each
+  step leads. The gate over the whole crate, clippy and rustdoc have not
+  been run on this text.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-11, the literal clauses of `turned` on a
+  filter by name, on each step from each filter, on another tab and on
+  what each turn leaves alone, and
+  `lemma_ib23_a_step_back_undoes_one_on`; IB-23, its literal clauses on
+  a tab by name and on the four steps, the same lemma, and
+  `lemma_ib23_each_tab_stands_once`; IB-25, the literal clauses of
+  `listed_by`, `lemma_ib25_a_tab_lists_its_own`, which holds it against
+  the groups, and `lemma_ib25_the_filter_named_is_listed`. The others
+  are as in the entry before.
+
+- **Mutants**: planned, for the independent pass (D84). They take the
+  place of (59), (66), (73) and (74) of the entry before, whose
+  functions are gone; the rest of that list stands. Misreadings, applied
+  to the body and to its specification function together:
+  - (75) IB-11, a step through the filters on the Invites tab turns the
+    filter that is not shown;
+  - (76) IB-11, "Show read" on the Invites tab does the same;
+  - (77) IB-11, a filter by name leaves the tab as it is;
+  - (78) IB-11, `Invites` by name becomes the filter of the
+    Notifications tab;
+  - (79) IB-11, a filter by name takes "Show read" back;
+  - (80) IB-23, a tab by name puts the filter back to `All`;
+  - (81) IB-11 and IB-23, a step past either end stays there;
+  - (82) IB-11, the filters go round over `Invites`;
+  - (83) IB-25, the Invites tab lists with the view's "Show read";
+  - (84) IB-25, it lists by the view's own filter.
+
+  Slips, the body alone: (85) a step back through the tabs stays; (86)
+  the two steps through the filters are the wrong way round; (87) a step
+  back from a held `Invites` leads to `Mentions`; (88) the Notifications
+  tab always lists without the read messages.
+
+  The specifier ran all fourteen on the trial's bodies, over the module
+  `inbox`, and Verus refused each:
+  - (75) to (82): the literal clauses of `turned`: for (75) and (76)
+    those on another tab and on what is left alone; for (77) and (78)
+    that on a filter by name; for (79) and (80) that on what is left
+    alone; for (81) and (82) those on the steps. Beside them (77), (78)
+    and (79) fail `lemma_ib25_the_filter_named_is_listed`, and (81)
+    fails `lemma_ib23_a_step_back_undoes_one_on`;
+  - (83), (84): the literal clause of `listed_by` and
+    `lemma_ib25_the_filter_named_is_listed`. With (84)
+    `lemma_ib25_a_tab_lists_its_own` ran out of its resource limit
+    instead of failing outright;
+  - (85) to (88): in the function that was changed.
+
+  They are to be run again on the prover's bodies.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with every turn from every view:
+  not built. Its `TODO.md` item is the last point of "The inbox: what is
+  left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A type named `View` hides the
+  trait of that name that Verus's prelude brings, and with it `@`; the
+  module imports the trait without its name
+  (`use vstd::view::View as _`) under `verus_only`.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: the verus-auditor read the first freeze before any
+  proof ([D89](architecture.md#decision-records)). It found the groups,
+  the order, the counts and the sum right, and two gaps in the steps:
+  - `next_filter` and `next_tab` knew nothing of each other, so that a
+    filter by name shows its tab, and that a step through the filters or
+    "Show read" does nothing on another tab, was left to the shell. Now
+    `turned` decides all three together, and `listed_by` what is listed
+    then.
+  - That the tabs and the filters go round at the ends too was in the
+    properties, and neither in D437 nor among the readings. D437 says it
+    now, so it is no reading.
+
+  It also named text of section 110 that was out of date, mended here:
+  D437 names the muted room beside the muted account; `next_tab`,
+  `invites_waiting` and `waiting_in_all` were said to have no caller;
+  the reading on the steps from `Invites`; and the time of an
+  invitation, which is the member event's own where the homeserver sends
+  one, and that of first hearing only otherwise. The entry before has
+  the last one wrong too. The specifier checked the revision against
+  D437 as amended and the last point against matrix-sdk 0.20.1. The
+  owner has not read it. The component is not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over (section 110,
+  *Not proved*), and until the proof is made the fifteen items named
+  above.
+
+- **Notes**: `kyubi-ui` still calls `next_filter`, so it does not
+  compile against this freeze alone; the shell change that lands with it
+  calls `turned` and `listed_by`. The stubs must not land without the
+  proof.
+
+### 2026-12-23, The inbox's tabs, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), in
+  `kyubi-core::inbox` and its private `scan`, against the spec frozen in
+  `843a050a` (the two entries before this one). Proved: IB-7, IB-8,
+  IB-11, IB-20 and IB-23 to IB-25, by the seven functions that were
+  stubs (`waiting`, `invites_waiting`, `waiting_in_all`, `turned`,
+  `listed_by`, `is_grouped`, `part`) and the eight lemmas that were
+  empty. The rest of the component was proved and still is. Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the two entries before.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the tabs (Claude Code harness, cloud container),
+    at a reasoning-effort setting of 8. No switch of model, no
+    escalation to the specifier. The bodies and proofs are those of the
+    specifier's trial, which the prover read against the contracts and
+    took over, so specification and proof are not independent here.
+
+- **Size**: `inbox.rs` goes from 3,906 to 4,269 lines, `scan.rs` from
+  784 to 794. New are six private lemmas and two private specification
+  functions that serve only the proofs (`spec_counting`,
+  `spec_places_kept`). A script (not committed) compared every
+  specification function, contract and statement of a lemma with the
+  freeze: the one difference is a `decreases` clause on three lemmas
+  that call themselves, `lemma_ib9_no_invitation_is_marked`,
+  `lemma_ib24_nothing_counts_twice` and
+  `lemma_ib24_the_button_is_a_sum`.
+
+- **Effort**: one session of about three quarters of an hour, most of it
+  spent waiting for Verus. One change to the trial's bodies: the two
+  steps through the tabs share one arm in `turned`, since of two tabs
+  both lead to the other. No run on the way failed. The gate on the
+  final text,
+  `cargo verus verify -p kyubi-core --locked --check-toolchain --fwd-verus-args-to roots -- --no-cheating`:
+  8,297 verified, 0 errors, in 9 min 53 s. The inbox's modules alone:
+  279 verified, 0 errors. The API scan: 0 findings. In a copy outside
+  the repository, `assert(false)` at the start of the seven functions,
+  of their loop bodies, of the fourteen new or filled lemmas and of
+  `lemma_ib23_each_tab_stands_once`, 25 places, was refused at each. The
+  hints were not trimmed. Clippy and rustdoc were not run.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the two entries before; all proved as
+  frozen, and none was found false.
+
+- **Mutants**: the session that builds the tabs asked the prover to run
+  the specifier's plan, which [D84](architecture.md#decision-records)
+  leaves to an independent pass; that pass is still to be made. Run on
+  the bodies above, over the inbox's modules, in a copy outside the
+  repository: (55) to (88) without (59), (66), (73) and (74), whose
+  functions are gone, 30 in all. Verus refused each:
+  - (55), (56): `lemma_all_are_grouped` and
+    `lemma_ib7_invitations_in_values`; (57), (58): `lemma_headed_right`
+    and `lemma_ib10_what_is_listed_is_not_passed_over`, for (57) both
+    lemmas of IB-7 in values, for (58) `lemma_opens_right` and
+    `lemma_all_are_listed` too;
+  - (60), (61): the literal clauses of `waiting` and
+    `lemma_ib20_in_values`, for (61) `lemma_ib24_nothing_counts_twice`
+    too, which failed outright this time;
+  - (62), (63): the literal clauses of `invites_waiting`, by way of
+    their lemma, and `lemma_ib7_invitations_in_values`;
+  - (64), (65): the literal clauses of `waiting_in_all` and
+    `lemma_ib24_the_button_in_values`, for (64)
+    `lemma_ib24_the_button_is_a_sum` too;
+  - (67), applied to the sort key as well: the lemmas on the order, and
+    `lemma_ib7_invitations_in_values`;
+  - (68) to (72): each in the function that was changed;
+  - (75) to (80): the literal clauses of `turned`, for (77) to (79)
+    `lemma_ib25_the_filter_named_is_listed` too;
+  - (81), (82): at first only in the private `lemma_stepped_in_words`,
+    which is no part of the spec. With that lemma changed to the same
+    misreading, the literal clauses of `turned` refuse both, and
+    `lemma_ib23_a_step_back_undoes_one_on` refuses (81);
+  - (83), (84): the literal clause of `listed_by` and
+    `lemma_ib25_the_filter_named_is_listed`. With (84)
+    `lemma_ib25_a_tab_lists_its_own` ran out of its resource limit, as
+    it did for the specifier;
+  - (85) to (88): in the function that was changed.
+
+- **Second check**: as in the entry before, not built.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none beyond the entries before.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification and noticed no
+  gap in it. The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 110's *Not proved*.
+
+- **Notes**: `kyubi-ui` still calls `next_filter`, which is gone, so
+  this must land together with the shell's change.
+
 ### 2026-12-22, The passphrase fallback, and asking for the own keys again, not verified
 
 - **Component and properties**: two additions decided the same day.
@@ -55407,6 +58061,347 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   signature, which has no `requires`.
 
 - **Mutants**: planned for the independent mutation pass (D84), none run
+
+### 2026-12-23, Animated pictures, not verified
+
+- **Component and properties**:
+  [145. Animated pictures](verification.md#145-animated-pictures), a new
+  component, AM-1 to AM-11, in a new module, `kyubi-core::animation`
+  (`motion`, `press`, `worth_trying`, `shows_badge`, `file_step`,
+  `shows_pause`, `frame_time`, `cost`, `admitted`, `animated_images`,
+  and the types they take), from
+  [D750 and D751](architecture.md#decision-records). Specified and
+  frozen with stub bodies as `6e0a9e62` (AM-1 to AM-9), audited, and
+  frozen again with the audit's findings in the commit that brings this
+  text, which replaces the first freeze: the proof is owed to the second
+  alone. Not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, two subagents of the session that wrote D750 and D751
+  (Claude Code harness, cloud container), one for each freeze, each at a
+  reasoning-effort setting of 8; the agent definition names Opus 5.5 at
+  `high`. The audit between them: Claude Fable 5.2, `high`, as the
+  verus-auditor. No switch of model; no subagent was started. Prover:
+  not yet.
+
+- **Size**: `animation.rs`, 1,033 lines, 733 without blank and comment
+  lines: five enums, three structs, fourteen closed specification
+  functions, twenty lemmas with empty bodies and ten exec functions,
+  each a stub.
+
+- **Effort**: two sessions, one draft each; Verus ran in the container,
+  not on CI. The second freeze's module alone: 28 verified, 10 errors,
+  92 s. The gate on the frozen text (the whole crate, `--no-cheating`):
+  8,139 verified, 10 errors, the postconditions of the ten stubs, 7 min
+  41 s. The first freeze's gate gave 8,128 verified and 8 errors. The
+  twenty lemmas, which speak of the specification functions alone, went
+  through with their empty bodies. Clippy with all targets, rustdoc,
+  verusfmt and the API scan are clean.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: AM-1: the last three clauses of `motion`,
+  `lemma_am1_the_viewer_asks_nothing_else` and
+  `lemma_am2_nothing_moves_unasked`. AM-2: the same clauses,
+  `lemma_am2_nothing_moves_unasked`, `lemma_am2_out_of_sight_it_stops`,
+  `lemma_am2_keys_and_pointer_alike` and `lemma_am2_hover_in_values`.
+  AM-3: the last four clauses of `press`, and
+  `lemma_am3_a_press_turns_it`. AM-4: the last five clauses of
+  `worth_trying`, and `lemma_am4_tried_in_values`. AM-5: the last four
+  clauses of `shows_badge`, `lemma_am5_a_badge_can_be_pressed` and
+  `lemma_am5_badges_in_values`. AM-6: the last five clauses of
+  `frame_time`, and `lemma_am6_frame_times_in_values`. AM-7: the last
+  two clauses of `cost`, the last three of `admitted`,
+  `lemma_am7_limits_in_values` and `lemma_am7_fewer_refuse_nothing`.
+  AM-8: the last four clauses of `animated_images`, and
+  `lemma_am8_an_unread_room_moves_nothing`. AM-9: the signatures. AM-10:
+  the last five clauses of `file_step`,
+  `lemma_am10_a_pointer_alone_brings_little`,
+  `lemma_am10_a_press_answers`, `lemma_am10_a_smaller_file_comes_too`
+  and `lemma_am10_fetches_in_values`. AM-11: the last clause of
+  `shows_pause`, `lemma_am11_the_button_is_on_what_goes_on`,
+  `lemma_am11_never_beside_the_badge` and
+  `lemma_am11_buttons_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier of the second freeze ran each once, in a copy of the module
+  outside the tree with bodies written for that and not kept, which
+  verified unchanged (43 verified): Verus refused all 80. Those of the
+  first freeze are among them, carried over to the new signatures.
+  Misreadings, applied to the body and to the specification function its
+  contract names together, with what refused them beside or instead of
+  the literal clauses:
+  - (1) AM-1, the viewer obeys `never`:
+    `lemma_am1_the_viewer_asks_nothing_else`;
+  - (2) AM-1, the viewer plays although the system asks for less motion:
+    `lemma_am2_nothing_moves_unasked`;
+  - (3) AM-1, the viewer stops in a window that is not active: the lemma
+    of (1), and `lemma_am3_a_press_turns_it`;
+  - (4) AM-1, AM-2, a pause leaves the still picture:
+    `lemma_am2_hover_in_values`, `lemma_am3_a_press_turns_it`;
+  - (5) AM-2, a picture the pointer left holds its frame:
+    `lemma_am2_hover_in_values`;
+  - (6) AM-2, out of sight a picture is its still picture:
+    `lemma_am2_out_of_sight_it_stops`;
+  - (7) AM-1, AM-2, the wish for less motion beats a press:
+    `lemma_am2_keys_and_pointer_alike`;
+  - (8) AM-2, `never` beats a press: the same;
+  - (9) AM-2, the selection does not count: the same;
+  - (10) AM-2, a press plays out of sight too:
+    `lemma_am2_out_of_sight_it_stops`;
+  - (11) AM-2, a pause ends when the pointer comes back:
+    `lemma_am2_keys_and_pointer_alike`;
+  - (12) AM-2, a window that is not active counts as in sight:
+    `lemma_am2_out_of_sight_it_stops`;
+  - (13) AM-3, AM-5, a picture at its end counts as moving:
+    `lemma_am3_a_press_turns_it`, `lemma_am5_badges_in_values`;
+  - (14) AM-3, AM-5, one that holds its frame counts as moving: the
+    same;
+  - (15) AM-4, what is said beats what was learned:
+    `lemma_am5_a_badge_can_be_pressed`;
+  - (16) AM-4, a JPEG said to move is tried:
+    `lemma_am4_tried_in_values`;
+  - (17) AM-4, a GIF is tried also when said to stand still: the same;
+  - (18) AM-4, a sticker is tried also when said to stand still: the
+    same;
+  - (19) AM-4, any PNG is tried: the same;
+  - (20) AM-4, a WebP is tried only when said to move: the same;
+  - (21) AM-5, a WebP nobody spoke of has a badge:
+    `lemma_am5_badges_in_values`;
+  - (22) AM-5, a GIF that proved to stand still keeps its badge: the
+    same;
+  - (23) AM-5, a JPEG said to move has a badge:
+    `lemma_am5_a_badge_can_be_pressed`;
+  - (24) AM-5, a GIF said to stand still has a badge: the same;
+  - (25) AM-6, less than 10 lasts 100, and 10 does not:
+    `lemma_am6_frame_times_in_values`;
+  - (26) AM-6, everything under 20 lasts 100: the same;
+  - (27) AM-6, 11 to 19 last what they say: the same;
+  - (28) AM-7, each side has its own limit:
+    `lemma_am7_limits_in_values`;
+  - (29) AM-7, a 65th plays: the same;
+  - (30) AM-7, the new one is not counted: the same;
+  - (31) AM-7, one picture is counted and not three: the same;
+  - (32) AM-7, three bytes a pixel: the same;
+  - (33) AM-7, 256 million bytes: the literal clause on a refusal alone;
+  - (34) AM-8, in a room the account's setting beats the room's:
+    `lemma_am8_an_unread_room_moves_nothing`;
+  - (35) AM-8, `never` wins wherever it is set: the same;
+  - (36) AM-8, the account's default is `always`: the literal clause on
+    it alone;
+  - (37) AM-8, an unread room follows its account: the lemma of (34);
+  - (38) AM-8, an unread room has the default: the same;
+  - (39) AM-2, a picture its list only lays out is in sight:
+    `lemma_am2_out_of_sight_it_stops`, `lemma_am2_hover_in_values`;
+  - (40) AM-1, the viewer hears `on_screen`: the lemma of (1);
+  - (41) AM-4, a press does not try what is said to stand still:
+    `lemma_am4_tried_in_values`;
+  - (42) AM-4, a press tries a JPEG: the same;
+  - (43) AM-4, a press tries what proved to stand still:
+    `lemma_am5_a_badge_can_be_pressed`;
+  - (44) AM-4, a sticker is tried as an image is:
+    `lemma_am4_tried_in_values`;
+  - (45) AM-5, a custom emoji that proved to move has a badge:
+    `lemma_am5_badges_in_values`;
+  - (46) AM-10, a pointer fetches what `media_loads` holds back:
+    `lemma_am10_a_pointer_alone_brings_little`,
+    `lemma_am10_fetches_in_values`;
+  - (47) AM-10, a press overrules `media_loads`:
+    `lemma_am10_a_press_answers`, `lemma_am10_fetches_in_values`;
+  - (48) AM-10, a refused press waits for a press: the same;
+  - (49) AM-10, an unknown size waits for a press:
+    `lemma_am10_a_smaller_file_comes_too`,
+    `lemma_am10_fetches_in_values`;
+  - (50) AM-10, a press lifts the limit of 64 MiB: the lemmas of (47);
+  - (51) AM-10, a press does not lift that of 8 MiB: the same;
+  - (52) AM-10, an upload has no limit: the same;
+  - (53) AM-10, an upload over 8 MiB waits for a press: the same;
+  - (54) AM-10, a passing pointer fetches: the lemmas of (46);
+  - (55) AM-10, a press waits for the 150 milliseconds too: the lemmas
+    of (47);
+  - (56) AM-10, a file is fetched for a picture out of sight: the lemmas
+    of (46);
+  - (57) AM-10, a file of 8 MiB waits: `lemma_am10_fetches_in_values`;
+  - (58) AM-11, the button is on whatever moves under the pointer:
+    `lemma_am11_the_button_is_on_what_goes_on`,
+    `lemma_am11_buttons_in_values`;
+  - (59) AM-11, it is on what the selection keeps going: the same;
+  - (60) AM-11, it is only on what was pressed: the same;
+  - (61) AM-11, it is there without the pointer:
+    `lemma_am11_buttons_in_values`;
+  - (62) AM-11, it is on a picture that ended:
+    `lemma_am11_never_beside_the_badge` and the lemmas of (58);
+  - (63) AM-11, it is in the viewer: `lemma_am11_buttons_in_values`;
+  - (64) AM-11, with `always` it is there whatever was pressed: the
+    lemmas of (58).
+
+  Slips, the body alone, each refused in its function:
+  - (65) `motion` forgets `covered`;
+  - (66) `motion` forgets `on_screen`;
+  - (67) `motion` asks for the pointer and the selection both;
+  - (68) `press` forgets `ended`;
+  - (69) `worth_trying` takes an APNG for a PNG;
+  - (70) `worth_trying` forgets the press;
+  - (71) `shows_badge` forgets what was learned;
+  - (72) `shows_badge` gives an emoji one;
+  - (73) `frame_time` lets 11 to 19 last what they say;
+  - (74) `cost` is 0 where a `u64` does not hold it;
+  - (75) `admitted` admits a picture without pixels;
+  - (76) `animated_images` forgets the account's;
+  - (77) `animated_images` reads the room's outside a room;
+  - (78) `file_step` forgets `tried`;
+  - (79) `file_step` takes 8 MiB for the limit of 64;
+  - (80) `shows_pause` forgets the wish for less motion.
+
+- **Second check**: the row "Animated pictures" of
+  *Property tests in the shell*: not built. It is part of the `TODO.md`
+  item "Animated pictures, component 145", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: the first freeze was checked by its specifier against
+  D750 and D751, sentence by sentence; the shape of the functions and
+  most of the rules are the session's that wrote them. The readings are
+  listed in section 145. Three things differed from that session's plan,
+  each because the decisions ask for it: `shows_badge` is told `ended`,
+  since a picture at its last frame does not play; `ImageKind` has a
+  `Jpeg`, which D751 never tries, and an `Apng`, so that the shell does
+  not have to turn a type into a statement of the event. Read for the
+  assumptions: Matrix 1.18 on `is_animated`, and how `image` 0.25.10
+  gives a frame's delay. The shell held nothing that decides any of this
+  yet, so there was no code to compare with.
+
+  The verus-auditor (D89; Claude Fable 5.2, `high`) read the first
+  freeze, `6e0a9e62`, before any proof. The specifier of the second had
+  its findings and what was decided on each from the session that
+  started both, not the auditor's report. All were accepted, those that
+  change the design in D750 and D751: (1) no function said when a file
+  is fetched, so the shell would have decided what is asked of the
+  homeserver: `file_step`, AM-10; (2) a room whose settings were not
+  read fell back to the account's or to `hover`, where the room may say
+  `never`: `in_room`, and both answers are the resolver's (AM-8); (3) a
+  picture that its list only lays out counted as in sight: `on_screen`
+  (AM-2); (4) nothing said whose width and height the limits count: the
+  file's own; (5) nor what `playing` and `held` count once a picture
+  left the screen, or for the viewer: D751 amended, and the caller's
+  list; (6) nor who says that a picture `ended`: the decoder; (7)
+  `shows_badge` was "not to be asked" of a custom emoji, and could not
+  tell: `PicturePart` in place of `small`, and an emoji has none (AM-5);
+  (8) a press on a picture wrongly said to stand still did nothing,
+  though the specification of Matrix has receivers not trust the flag:
+  `worth_trying` hears the press (AM-4), and the comment that a badge
+  never promises what a press cannot do was wrong, since a size limit
+  can refuse it; (9) with `always`, or after a press, nothing told the
+  mouse how to pause: `shows_pause`, AM-11.
+
+  The second specifier's own: `shows_pause` is not the plan's "pressed,
+  or `always`" but "would still be wanted without the pointer and the
+  selection", D750's words, which differ for the frame in which a paused
+  picture, or one the system just asked to stand still, still moves;
+  `shows_pause` cannot tell a custom emoji, so the caller must not ask;
+  the size after a download is asked about once more. Of `media_loads`
+  it read that a click loads every item (EG-24), so the refusal of a
+  press cannot occur today. The second freeze has not been audited. The
+  component is on the high-stakes list since then, for AM-10; the owner
+  has not read its clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; what the shell
+  does with the answers (section 145, *The caller* and *Not proved*).
+
+- **Notes**: until the bodies are written no picture moves, none is
+  tried or fetched and none has a badge or a button. Bodies with one
+  `nonlinear_arith` fact each in `cost` and `admitted` were enough in
+  the specifier's copy.
+
+### 2026-12-23, Animated pictures, verified
+
+- **Component and properties**:
+  [145. Animated pictures](verification.md#145-animated-pictures), AM-1
+  to AM-11, in `kyubi-core::animation`, against the spec frozen for the
+  second time in `c9cbcc33`. Proved: all eleven, that is the whole
+  contracts of the ten exec functions, whose bodies were stubs. The
+  twenty lemmas verified before with their empty bodies and are
+  unchanged. Not proved: none. The entry of the specification is
+  ["Animated pictures, not verified"](#2026-12-23-animated-pictures-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `animation.rs` grows from 1,033 to 1,156 lines, 857 of them
+  neither blank nor comment, 124 more than the frozen spec. New private
+  items: three exec functions (`wanted`, `moving`, `over`), each with
+  the specification function it answers as its `ensures`, and one lemma,
+  `lemma_pixels_fit`. Exec and proof lines were not counted apart.
+
+- **Effort**: one session, all runs in the container, none on CI.
+  - The bodies went through on the module at the first run.
+  - One run failed, 42 verified and 1 error: in trimming, the lemma had
+    lost the fact that a picture with both sides has a pixel, and
+    `admitted` could not show `1 <= width * height`. A missing hint, not
+    a wrong answer; it was put back.
+  - The module
+    (`cargo verus focus -p kyubi-core --fwd-verus-args-to roots -- --verify-module animation`),
+    44 verified, 0 errors, 122 s.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,155 verified, 0 errors, in 6 min 41 s. The tree held the shell
+    session's uncommitted work too, none of it in `kyubi-core`.
+  - Clippy with all targets, rustdoc, the plain build and verusfmt are
+    clean, and `scripts/verus-api-check.py` has 0 findings in 727 files.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it; the entry above says what its own runs, on
+  other bodies, gave.
+
+- **Second check**: none yet, as in the entry above; it stays open in
+  the `TODO.md` item "Animated pictures, component 145".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable, and no gap. The second freeze was not audited
+  again before the proof: AM-10, AM-11 and the changes to AM-2, AM-4,
+  AM-5 and AM-8 answer the audit of the first, and no auditor has read
+  them. The component is on the high-stakes list for AM-10; the owner
+  has not read its clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell does with the answers (section
+  145, *The caller* and *Not proved*).
+
+- **Notes**: the only facts Z3 needed are two about `width * height`, by
+  `nonlinear_arith`, in the one lemma that `cost` and `admitted` share.
   under Verus. Misreadings, applied to the specification function and
   the body together: (1) KV-18, the two bounds swapped, 300 seconds old
   and 600 ahead; (2) KV-18, a bound that leaves out its last second, as
@@ -55572,6 +58567,979 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the loop walks back from the last message and stops at the
   first harmful one. Its invariant says that no message from `i` on is
   harmful, and that `from` is the first wanted one of them.
+
+### 2026-12-23, Text files, and opening one, not verified
+
+- **Component and properties**:
+  [124. Text files](verification.md#124-text-files), TF-1 to TF-21, in
+  the new module `kyubi-core::text_file` (`text_claim`, `text_fetch`,
+  `text_kept`, `text_code`, `reads_as_text`, `char_shown`, `char_name`,
+  `text_rows`, `text_card`, `markdown_view` and `line_highlighted`), for
+  [D570 and D571](architecture.md#decision-records);
+  `Limits::document()` of
+  [16. Rich-text sanitizer](verification.md#16-rich-text-sanitizer)
+  (HS-4, HS-5); and RF-7 of
+  [97. Received files](verification.md#97-received-files) amended:
+  `message_opens` takes a file that claims to be text, which opens the
+  viewer. Specified and frozen, audited, and frozen again with the
+  changes under *Spec review*; the twelve bodies are stubs, and
+  `message_opens` answers `Nothing` for the new kind until its body is
+  written. Not proved: TF-1 to TF-21, the document's limits and RF-7 as
+  amended. The other properties of component 97 are not touched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The second freeze: another run of the same role, model and
+  effort. The audit between them: Fable 5.2, `high`, as the
+  verus-auditor. No switch of model within a run.
+
+- **Size**: counted without blank and comment lines: `text_file.rs` 546
+  lines, `claim.rs` 483, `rows.rs` 694 and `bounds.rs` 97; eleven exec
+  functions with stub bodies, and `Limits::document()` in
+  `rich_text.rs`; 50 specification functions, 43 public lemmas with
+  empty bodies, three private ones, which are proved, and eight types.
+
+- **Effort**: two sessions of the specifier. The first freeze: neither
+  Verus nor verusfmt is installed where the spec was written;
+  `cargo check`, clippy, rustdoc and `scripts/verus-api-check.py` passed
+  there. Run on CI of `58ee2894`, the commit that freezes the spec:
+  `check-verus` 51314032106, well formed, 7,662 verified and 27 errors.
+  Eight are the bodies: `text_claim`, `text_fetch`, `text_kept`,
+  `text_code`, `reads_as_text`, `char_shown`, `text_rows` and
+  `message_opens`, each failing its mirror clause, and all but
+  `text_claim` a clause beside it. Nineteen are lemmas whose empty
+  bodies leave the proof to the prover: the eleven of `claim.rs`, which
+  need the string literals revealed; `lemma_tf11_each_part_is_a_text`;
+  and seven of `rows.rs`, the three of TF-13, `lemma_tf14_a_row_fits`,
+  the two of TF-15 and the one of TF-16. The other eleven new lemmas,
+  `lemma_rf7_a_file_wins_over_links` and the three private ones verified
+  as they are. `check` 51314032078: the lint stage failed on verusfmt
+  0.7.4's layout, which `on-ci` 51314042369 gave and the next commit
+  applies, changing line breaks and trailing commas alone. The second
+  freeze: the same checks passed there. Run on CI of `39517052`, the
+  commit that freezes it: `check-verus` 51321510188, well formed, 7,682
+  verified and 37 errors, each a postcondition of a body not written
+  yet. Thirteen are the exec bodies: the eleven of `text_file`,
+  `Limits::document()` and `message_opens`. Twenty-four are lemmas left
+  to the prover: the eleven of `claim.rs`;
+  `lemma_tf11_each_part_is_a_text` and `lemma_tf19_names_in_values`; and
+  eleven of `rows.rs`, the three of TF-13, `lemma_tf14_a_row_fits`,
+  `lemma_tf14_a_name_takes_its_length`, the two of TF-15, the one of
+  TF-16 and the three of TF-18. The other nineteen lemmas and the three
+  private ones verified as they are. `check` 51321510179 failed on
+  verusfmt's layout alone, which `on-ci` 51321508691 gave and the next
+  commit applies.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: TF-1:
+  `lemma_tf1_what_follows_the_last_full_stop`, the five lemmas that
+  spell the lists, and `lemma_tf1_the_lists_are_well_formed`. TF-2: the
+  first of these, the names letter by letter, and
+  `lemma_tf4_claims_in_values`. TF-3:
+  `lemma_tf3_parameters_and_spaces_count_for_nothing` and the values.
+  TF-4: `lemma_tf4_the_name_goes_first`, `lemma_tf4_no_case_counts` and
+  the values. TF-5 and TF-6: the literal clauses and
+  `lemma_tf6_what_matters_alone`. TF-7: the literal clause and
+  `lemma_tf7_the_limits_in_values`. TF-8: the two literal clauses,
+  `lemma_tf8_opening_only_adds`, `lemma_tf8_only_a_size_holds_back` and
+  the values. TF-9: the two literal clauses,
+  `lemma_tf9_a_refused_body_is_not_fetched_again` and the values. TF-10:
+  the literal clauses and `lemma_tf10_marks_in_values`. TF-11: the
+  clause on each character and `lemma_tf11_each_part_is_a_text`. TF-12:
+  the literal clauses, `lemma_tf12_named_characters_in_values`,
+  `lemma_tf12_drawn_characters_in_values`,
+  `lemma_tf12_joiners_and_selectors_in_values`,
+  `lemma_tf12_a_run_is_seen`,
+  `lemma_tf12_when_what_stands_before_counts` and
+  `lemma_tf12_printable_ascii_is_drawn`. TF-13:
+  `lemma_tf13_the_rows_tile_the_text`,
+  `lemma_tf13_every_character_is_in_one_row` and
+  `lemma_tf13_rows_in_values`. TF-14: `lemma_tf14_a_row_fits`,
+  `lemma_tf14_a_character_takes_cells`,
+  `lemma_tf14_letters_and_lines_take_one_cell`,
+  `lemma_tf14_a_name_takes_its_length`, `lemma_tf14_cells_in_values` and
+  `lemma_tf14_wide_characters_in_values`. TF-15:
+  `lemma_tf15_a_row_ends_where_it_must`,
+  `lemma_tf15_a_line_that_fits_is_one_row` and the values of TF-13.
+  TF-16: `lemma_tf16_the_lines_are_counted` and the same values. TF-17:
+  none beside the signatures. TF-18: the literal clauses,
+  `lemma_tf18_the_card_is_the_first_lines`,
+  `lemma_tf18_the_rest_does_not_count` and
+  `lemma_tf18_the_card_in_values`. TF-19: the literal clauses,
+  `lemma_tf19_names_in_values` and `lemma_tf14_a_name_takes_its_length`.
+  TF-20: the literal clauses, `lemma_tf20_bounds_in_values` and
+  `lemma_tf20_less_is_rendered_too`. TF-21: the literal clause and
+  `lemma_tf21_the_end_is_plain`. The document's limits: the three
+  numbers of the contract, which names no specification function. RF-7:
+  the literal clause on `Viewer`, and the relation and the values added
+  to `lemma_rf7_a_file_wins_over_links`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) TF-1, a first full stop begins no extension, as for a
+  saved name: `lemma_tf1_what_follows_the_last_full_stop` with an empty
+  stem, and `.env` in the values; (2) TF-1, the first full stop counts:
+  the same lemma and `a.tar.md`; (3) TF-1, an entry left out of a list,
+  or put on the other: the letters and the well-formedness; (4) TF-2, a
+  name without a full stop is taken for an extension: the same lemma,
+  `txt` and `md`; (5) TF-2, a whole name counts before an extension: the
+  same lemma and `readme.doc`; (6) TF-3, the parameters stay: TF-3's
+  lemma and three values; (7) TF-3, every type that begins with `text`:
+  `textual/plain` and `text`; (8) TF-3, a type that ends in `+xml` or
+  `+json`: `image/svg+xml`; (9) TF-4, the type goes first:
+  `lemma_tf4_the_name_goes_first`; (10) TF-4, Markdown by either wins
+  over text: the same lemma and `Log.TXT`; (11) TF-5, a pending upload
+  is read whatever it claims: the clauses on `NotText` and `Stored`;
+  (12) TF-6, a pending upload over the limit is too large: the clause on
+  `Stored` and the values; (13) TF-7, too large for the preview is
+  `TooLarge`: the clauses on both answers, TF-8's relation and TF-9's
+  lemma; (14) TF-8, a preview of unknown size is fetched, as an image's
+  is: the clause on `Fetch`, `lemma_tf8_only_a_size_holds_back` and the
+  values; (15) TF-8, an opened file of unknown size waits: the same;
+  (16) TF-9, one limit for both purposes: the clauses and TF-9's lemma;
+  (17) TF-7 to TF-9, below a limit and not at it: the clauses and the
+  values; (18) TF-7, KiB and MiB read as thousands: the values; (19)
+  TF-10, the two orders of UTF-16 swapped: the literal clauses and the
+  values; (20) TF-10, the mark is not counted: the clauses on the count;
+  (21) TF-11, only a NUL at the beginning counts, or any other control
+  does: the clause and the values; (22) TF-12, the marks U+200E, U+200F
+  and U+061C are left out, as in a saved name: the named values; (23)
+  TF-12, a joiner or a selector is named wherever it stands: the clause
+  on a joiner, and `lemma_tf12_joiners_and_selectors_in_values`; (24)
+  TF-12, U+2028 ends a line and is not named: the named values; (25)
+  TF-13, a line end that ends the text opens an empty line: the clause
+  on the last row, `rows@.len() == 0` for no text, and the values; (26)
+  TF-13, an empty line has no row: TF-13's first lemma and the values;
+  (27) TF-13, `\r\n` is two line ends, or a `\r` alone none: the same,
+  and TF-16's count; (28) TF-14, a tab is four cells wherever it stands:
+  `lemma_tf14_a_character_takes_cells` and the values; (29) TF-14, a
+  tab's stops are counted from the line's beginning and not the row's:
+  TF-14's and TF-15's lemmas; (30) TF-14, a named character takes one
+  cell: the values, `lemma_tf14_cells_in_values` and
+  `lemma_tf14_a_name_takes_its_length`; (31) TF-14, a row holds less
+  than the window's width and never as much:
+  `lemma_tf15_a_line_that_fits_is_one_row`; (32) TF-15, the break is
+  before the last space: `lemma_tf15_a_row_ends_where_it_must` and the
+  values; (33) TF-15, the break is made also where the line ends with
+  the row: `lemma_tf15_a_line_that_fits_is_one_row` and `a b` in three
+  cells; (34) TF-15, the first space and not the last: the same lemma as
+  (32); (35) TF-15, a word that is longer than the window stands alone
+  and is not cut: TF-14's lemma; (36) TF-16, the rows are counted and
+  not the lines: `lemma_tf16_the_lines_are_counted`; (37) TF-16, lines
+  count from 0: the same; (38) RF-7, a text file is saved, as it was:
+  the clause on `Viewer` and the relation. Slips, the body alone: (39)
+  TF-1, the name's capitals not folded; (40) TF-8, `opened` not looked
+  at; (41) TF-9, the two limits swapped; (42) TF-10, `FF FE` looked for
+  before the length is; (43) TF-11, the last character not looked at;
+  (44) TF-12, `0x202D` for `0x202E`; (45) TF-14, the column not set back
+  at a new row; (46) TF-15, the last space of the row before remembered
+  into the next; (47) TF-14, no cells taken as none, so that no row
+  takes a character; (48) TF-16, `line` counted up after every row; (49)
+  RF-7, the new kind answered with `Nothing`, which is the body as
+  committed. Planned with the second freeze. Misreadings: (50) TF-5, a
+  refused file that is pending is read again, or one that is opened
+  fetched: the clauses on `NotText` and `Stored` and the values; (51)
+  TF-12, a joiner or a selector is drawn after a character of its own
+  kind, so that a run stays hidden: `lemma_tf12_a_run_is_seen` and the
+  values; (52) TF-12, a joiner is not drawn after a selector: the clause
+  on a joiner, and the heart on fire in the values; (53) TF-12, a joiner
+  is drawn after any character outside ASCII: the clause, and U+00E9 and
+  U+05FF in the values; (54) TF-12, every selector is drawn after a
+  digit, or U+FE0F after any ASCII: the values; (55) TF-12, first in a
+  line is drawn: the clause, the values and
+  `lemma_tf12_when_what_stands_before_counts`; (56) TF-14, the character
+  before is none at the beginning of each row: the values of TF-13,
+  U+6F22 with U+E0100 in one cell; (57) TF-14, two cells from U+1100 on:
+  `lemma_tf14_letters_and_lines_take_one_cell` and the wide values; (58)
+  TF-14, a drawn joiner takes one cell:
+  `lemma_tf14_a_character_takes_cells` and the values; (59) TF-15, the
+  space after a full row begins the next, as first frozen:
+  `lemma_tf15_a_row_ends_where_it_must` and `abcde fghij` in the values;
+  (60) TF-15, all the spaces after a full row stay in it: the same lemma
+  and the values; (61) TF-15, a full row before a space ends after an
+  earlier one: the same, `ab cd ef` in five cells; (62) TF-18, ten rows
+  and not ten lines, or an empty line not counted:
+  `lemma_tf18_the_card_is_the_first_lines` and the values; (63) TF-18, a
+  line that is cut goes on in the next row: the same; (64) TF-19,
+  lower-case digits, no zeros in front, or always six digits: the
+  clauses and the values; (65) TF-20, the depth named before the size,
+  or a bound that is itself refused: the clauses and the values; (66)
+  TF-21, only what stands before the line is held against the MiB: the
+  clause and `lemma_tf21_the_end_is_plain`. Slips: (67) TF-12, `before`
+  not looked at for U+FE0F; (68) TF-18, `\r\n` stepped over as one
+  character; (69) TF-19, 0x10000 given four digits; (70) TF-21,
+  `before + line` added in `usize`; (71) `Limits::document()` with a
+  message's text, which is the body as committed.
+
+- **Second check**: none yet. The row "Text files" of verification.md's
+  *Property tests in the shell* says what is owed, by neither Verus
+  role; it is planned for the change that builds D570, and an open item
+  of [TODO.md](../TODO.md) ("The property test of text files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D570, D571, D190,
+  D300, D301 and D136, the brief of the session that builds the shell,
+  components 17, 48, 82 and 97, and ruma-events 0.36.0's
+  `FileMessageEventContent`. The brief's list of characters was held
+  against Unicode 15.0's properties as Perl 5 has them: TF-12 names
+  exactly `Bidi_Control`, `Default_Ignorable_Code_Point` without ZWNJ,
+  ZWJ and `Variation_Selector`, the controls, U+FFF9 to U+FFFB, U+2028
+  and U+2029, and so 3,750 characters more than the brief listed, nearly
+  all of them reserved. A throwaway Python model, not committed, found
+  no counterexample: the rows of `spec_text_rows` meet the statements of
+  TF-13 to TF-16 for each of the 19,608 texts of up to five characters
+  of seven kinds in nine windows (176,472 cases); those statements leave
+  no other list for the 781 texts of up to four characters of five kinds
+  in four windows; and the 41 claims, 18 lists of rows, 18 columns and
+  109 characters in values are what the model gives. It is the
+  specifier's own and no second check. Each stub fails its contract, as
+  the run on CI shows.
+
+  The verus-auditor read the first freeze on 2026-12-23 (D89; Fable 5.2,
+  `high`). Its findings and the answers, decided by the session that
+  builds D570, each a change of the spec: (1) joiners and variation
+  selectors were always drawn, so a run of them hid text: `char_shown`
+  takes the character before, and draws one only after a character it
+  can belong to (TF-12), which is option (b) of
+  [Q861](open-questions.md#for-the-user). (2) Two cells for all from
+  U+1100 on wrapped the output of `tree`, Vietnamese and curly quotes
+  early: two cells for a list of stretches, none for a drawn joiner or
+  selector (TF-14), and a word on rows that are drawn too wide under
+  *What the shell supplies*. (3) Rules were left to the shell:
+  `text_card` (TF-18), `char_name` (TF-19), `markdown_view` (TF-20),
+  `line_highlighted` (TF-21) and `Limits::document()`. (4) What `o` does
+  on a file over 4 MiB contradicted D570: D570 now says that the viewer
+  opens and offers to save it, RF-7 stands, and the comment at
+  `TEXT_VIEW_BYTES` says so. (5) A file read and found to be no text was
+  fetched again: `SentText::refused` (TF-5). (6) A space after a word
+  that just fits stood in a row of its own, or took the word with it:
+  the row takes that one space or tab past the edge (TF-14, TF-15).
+  Everything else stands, the note on memory among it.
+
+  The second freeze was checked by the specifier against these and D570
+  and D571 as edited. U+2B1B, U+2B1C, U+2B50 and U+2B55 were added to
+  the list of finding 2, which named the emoji of the basic plane that
+  are drawn as such by default and left these out. `sanitize` has no
+  precondition and its contract is stated for any `Limits`, so HS-1 to
+  HS-9 need nothing for the document's. A throwaway Python model of the
+  changed functions, not committed, found no counterexample: TF-13 to
+  TF-16 and TF-18's relation for each of the 66,430 texts of up to five
+  characters of nine kinds in nine windows (597,870 cases), where the
+  statement of TF-15 left exactly one end for each row; TF-18's second
+  lemma for the 1,365 texts of up to five characters of four kinds, both
+  with three lines of one or two characters for the card's ten of 200;
+  and the values of the changed lemmas, 26 lists of rows, 107 widths,
+  155 characters and eight names. TF-5 to TF-9 and TF-12 are on the
+  high-stakes list; the owner has not read their top-level clauses.
+
+- **Upgrade breakage**: none. A new version of Unicode may add to the
+  three properties TF-12 follows; the reserved characters of the first
+  are named already.
+
+- **Left unverified**: the bodies and the proofs, the verus-prover's;
+  what section 124 lists under *Not proved*.
+
+- **Notes**: two lemmas that the specification function of the rows
+  needs to end are proved here, since without them that function is not
+  well formed. Until the proof lands no file claims to be text, so
+  everything stays as it was before D570.
+
+### 2026-12-23, Text files, and opening one, verified
+
+- **Component and properties**:
+  [124. Text files](verification.md#124-text-files), TF-1 to TF-21, in
+  `kyubi-core::text_file`; `Limits::document()` of
+  [16. Rich-text sanitizer](verification.md#16-rich-text-sanitizer); and
+  RF-7 of [97. Received files](verification.md#97-received-files) as
+  amended, against the spec frozen in `39517052` and laid out in
+  `0bf1eddc`. Proved: all of them, that is the contracts of the thirteen
+  functions and the 43 public lemmas. Not proved: none. The entry of the
+  specification is
+  ["Text files, and opening one, not verified"](#2026-12-23-text-files-and-opening-one-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model,
+    no subagent, no escalation to the specifier.
+
+- **Size**: counted by a script (not committed) as non-blank,
+  non-comment lines of the four files: 512 exec, 558 specification,
+  2,944 proof functions, and 309 contracts, invariants and proof blocks
+  of exec functions. Ratio of the rest to exec about 7.4 to 1. More than
+  half of the proof lines are lists and texts written out letter by
+  letter. New: 24 private exec functions, seven private specification
+  functions, 47 private lemmas, and in `id_escape` two crate-private
+  lemmas on the length and the values of an escape; `escape` and
+  `lemma_escape` there became crate-private.
+
+- **Effort**: one session of about an hour. The pinned release ran in
+  the cloud container, on a crate root that declares `id_escape` and
+  `text_file` alone, 6 to 30 s a run. The bodies came first, in
+  `ae4b1ee3`, and no proof changed an answer. Failed runs, by cause:
+  - The bodies before their invariants, 34 errors, as expected; run
+    again on CI by `check-verus` 51326751082 of `52e2a90f`, 7,720
+    verified and 34 errors.
+  - `claim.rs`: two runs. A `nat` where an `int` was wanted; and five
+    types that do not begin with `text/`, which needed the first
+    character that differs.
+  - `rows.rs`: five runs. The resource limit in five lemmas over the
+    list of rows, from a quantifier over a row and the one before it,
+    which fed itself; a step for an empty row, one for a card's tenth
+    row and one for what two texts share; and the rows in values, where
+    `by (compute)` did not end and fuel for a whole text at once was too
+    much for eight characters.
+  - The trim, one hint of each function in every run, took out 62
+    assertions and lemma calls. Those of `text_rows`, `text_card`,
+    `lemma_rows`, `lemma_card_beside_rows` and
+    `lemma_tf15_a_row_ends_where_it_must` were put back: without them
+    the functions verified, and then failed or took up to five times as
+    much after a harmless edit.
+
+  The gate on the final text, in the container:
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,803 verified, 0 errors. The heaviest function of the component takes
+  7.6 million rlimit units of its 30, `lemma_rows`.
+  `scripts/verus-api-check.py`: 0 findings in 680 files; clippy clean.
+  On CI, `check-verus` 51334026107 of `2f996f91` passed with the same
+  count, and `check` 51334026070 passed.
+
+- **Exec bugs a failed proof exposed**: none; no body gave a wrong
+  answer. The bodies were run before their proofs on what the lemmas
+  state in values, with the same answers.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it. Since `text_rows` verified with nearly no
+  hints during the trim, one check that its context is sound was made:
+  `false` asserted in its loop is refused.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `by (compute)` over a recursive function
+  on a list of characters did not end within 200 s.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature: a script compared each item
+  of the seven files with `0bf1eddc`, white space and trailing commas
+  aside. It found no statement false or unprovable, and noticed no slip
+  or misreading that the spec lets through. The owner has not read the
+  top-level clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 124 lists under *Not proved*.
+
+- **Notes**: what no clause states was measured in a release build in
+  the container: `text_rows` over 4,194,304 characters (line ends alone,
+  one word, words of 100 letters, Persian letters) in windows of 1, 80,
+  1,000,000 and `usize::MAX` cells took 34 to 127 ms. `row_end` looks at
+  a character at most twice: what stands behind a row's last space is
+  read again for the next row, which has no space there to break at.
+  `text_card` stops at the end of the tenth line, or at the cut in it.
+
+### 2026-12-23, Sealed settings, not verified
+
+- **Component and properties**:
+  [129. Sealed settings](verification.md#129-sealed-settings), a new
+  component, SD-1 to SD-8, in a new module,
+  `kyubi-core::sealed_settings` (`account_settings_source`,
+  `text_edit_step`, `rewrite_allowed`), for
+  [D620 and D622](architecture.md#decision-records). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of sealed
+  settings (component 129)"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `sealed_settings.rs` 268 lines, 145 without blank and
+  comment lines: five specification functions, two lemmas with empty
+  bodies and three exec functions, all stubs. In `fmt.rs` 46 lines of
+  `Debug`.
+
+- **Effort**: one session, Verus on CI, on a draft whose sources are
+  those frozen. The first run of the gate (`on-ci` 51326505020,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`):
+  7,641 verified and 3 errors, one for each stub, each at the clause on
+  its specification function and at a literal one. Both lemmas verify as
+  they stand. In the same run the API scan had no finding and verusfmt
+  0.7.4 changed nothing. Clippy with warnings denied and rustdoc passed
+  (`on-ci` 51327965059).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SD-1: the clause on `Nothing`. SD-2: the
+  clauses on `Sealed` with each `drop_plain` and on `Move`, and
+  `lemma_sd2_a_move_cut_short_is_finished`, the starts of a move in
+  values. SD-3: the clauses on `Unopened`, on `Broken` and on two files
+  that differ. SD-4: the clause on `Take` and `TakeAndEnd`. SD-5: the
+  clause for each wish. SD-6: the clauses on `Refuse` and on `Wait`.
+  SD-7: the three clauses of `rewrite_allowed`, and
+  `lemma_sd7_a_rewrite_loses_no_save`, a relation between the two
+  decisions. SD-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together: (1) SD-1, a sealed file that did not open counts as
+  none where there is no plain one: the clauses on `Nothing` and
+  `Unopened`; (2) SD-2, a sealed file that did not open is replaced from
+  a whole plain one: the clauses on `Move` and `Unopened`; (3) SD-2, a
+  plain file is moved only where `same` is true: the clause on `Move`,
+  and SD-2's lemma; (4) SD-2, the sealed file wins over a plain one that
+  says something else, and the plain one goes, or stays: the clauses on
+  `Sealed` and on two files that differ; (5) SD-2, a plain file beside a
+  sealed one that opened is moved again, over it: the clauses on `Move`
+  and `Sealed`, and SD-2's lemma; (6) SD-3, a plain file that cannot be
+  read is passed over where the sealed one opened, or where there is
+  none: the clause on `Broken`; (7) SD-3, two files are always a
+  conflict, also when they say the same: the clause on `Sealed` with
+  `drop_plain`, and SD-2's lemma; (8) SD-4, a session that is given up
+  drops a new text without a mistake: SD-4's clause; (9) SD-4, a text
+  with a mistake is taken when the session is given up: SD-4's clause;
+  (10) SD-5, "Done" ends with a mistake, or with a file that cannot be
+  read: the clauses on `Done` and `Refuse`; (11) SD-5, "Done" keeps the
+  session while the file is gone: the clause on `Done`; (12) SD-5, a
+  session that is given up keeps a file with a mistake: the clause on
+  `GiveUp`; (13) SD-5, a file that is gone while the user edits ends the
+  session: the clauses on `Live` and `Wait`; (14) SD-6, a file that
+  cannot be read is reported while the user edits: the clauses on
+  `Refuse` and `Wait`; (15) SD-7, a file that is gone may be written:
+  the clause on `Gone`; (16) SD-7, a file with a mistake, or a new text
+  without one, may be written over: the first clause of
+  `rewrite_allowed`, and SD-7's lemma. Slips, the body alone: (17)
+  `drop_plain` always false, or always true; (18) `same` read the wrong
+  way round; (19) `Nothing` for a plain file that is broken; (20) `Take`
+  and `TakeAndEnd` exchanged; (21) `End` for a new text at "Done"; (22)
+  `Wait` for a mistake; (23) `rewrite_allowed` the wrong way round.
+  SD-8, a body that panics or does not end on some input: Verus refuses
+  it.
+
+- **Second check**: none yet: an open item of [TODO.md](../TODO.md)
+  ("The independent test of sealed settings"), by neither Verus role
+  (D77). Its row is in verification.md's *Property tests in the shell*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D620, D621, D622,
+  D147, D146 and D32, and against the brief of the session that builds
+  the shell, which gave the types. The readings are in section 129. The
+  callers were not written when this was frozen; the contracts were
+  checked against their design and against how `kyubi-settings` finds
+  and watches a scope's files today (a missing file, two files, a link
+  that leads nowhere, events held back about 100 ms). A script outside
+  the tree, not committed, held a transcription of the clauses against
+  one of the specification functions over all 32 inputs: the clauses
+  leave one answer for each, the specification functions', and each stub
+  breaks a clause. It is the specifier's own and no second check. Not
+  yet audited (D89). SD-1 to SD-3 decide whether a stricter setting is
+  passed over and when a plain file that can say who the user is goes,
+  so the component belongs on the high-stakes list, to which it is not
+  yet added. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 129 lists under *Not proved*.
+
+- **Notes**: for the prover. Each body can be a `match` on the pair of
+  its arguments, and the lemmas should verify with their empty bodies.
+
+### 2026-12-23, Editing an account, not verified
+
+- **Component and properties**:
+  [121. Editing an account](verification.md#121-editing-an-account), a
+  new component, AE-1 to AE-13, in a new module,
+  `kyubi-core::account_edit` (`may_restart`, `after_stop`,
+  `devices_to_sign_out`, `sign_out_warnings`, `typed_word`, `step`,
+  `answer_of`, `way`), for
+  [D540 to D544](architecture.md#decision-records). Specified and frozen
+  with stub bodies in the commit "Freeze the spec of editing an
+  account"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `account_edit.rs` 1,201 lines, 824 without blank and comment
+  lines: 24 specification functions, 13 lemmas with empty bodies and
+  eight exec functions, all stubs. In `fmt.rs` 130 lines of `Debug`,
+  which prints neither a device's number nor what was typed.
+
+- **Effort**: one session, all runs of Verus on CI. The first, `on-ci`
+  51308212236, on the module alone: well formed, 24 verified and 17
+  errors, all of them postconditions. Eight are the stubs, each failing
+  the clause on its specification function and a literal one. Nine are
+  lemmas whose empty bodies leave work to the prover:
+  `lemma_ae5_others_keep_the_order` and `lemma_ae5_devices_in_values`
+  (the filter), `lemma_ae8_the_word_by_example` (the literals' bytes),
+  `lemma_ae9_the_course_in_values` (the two statements of the word), and
+  the five over runs. The four lemmas on restarts and on ends verified
+  as they are. Clippy asked for an `# Errors` section, which was added.
+  The gate of the frozen text, `on-ci` 51309081144,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,657 verified and the same 17 errors. The plain build, clippy with
+  warnings denied and rustdoc passed in the same run; verusfmt 0.7.4 and
+  the API scan passed too.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: AE-1 and AE-2: the literal clauses of
+  `may_restart`, and `lemma_ae3_restarts_in_values`. AE-3: the three
+  literal clauses of `after_stop`,
+  `lemma_ae3_a_restart_never_goes_around_tor` and the same values. AE-4:
+  the clause that no device of the answer is the own, and
+  `lemma_ae5_devices_in_values`. AE-5: the clauses by positions,
+  `lemma_ae5_others_keep_the_order` and the values. AE-6: the three
+  clauses on the reasons, and the values. AE-7: nine clauses, one for
+  each value. AE-8: `spec_word_alone`, the word by position, in
+  `typed_word` and in `step`'s clause on `Send`;
+  `lemma_ae8_the_word_by_example`; and
+  `lemma_ae8_nothing_is_sent_before_the_agreement`. AE-9: the clauses on
+  the stages and on `Cancelled`, `lemma_ae9_the_course_in_values`,
+  `lemma_ae9_one_request_at_a_time` and
+  `lemma_ae9_a_cancelled_deed_did_nothing`. AE-10: the clauses on the
+  four ends, `lemma_ae10_done_only_on_the_servers_word` and
+  `lemma_ae10_the_answer_decides`. AE-11: the clauses on the six
+  answers, `lemma_ae11_ends_in_values` and
+  `lemma_ae11_the_end_of_a_call_in_the_deed`. AE-12: three clauses.
+  AE-13: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together:
+  1. AE-1, a change to the same policy is a change always, or never,
+     whatever the endpoint: the clauses on `Restart` and `Unchanged`,
+     and the values of the two proxies.
+  2. AE-1, the endpoint of `tor` or `direct` counts: the clause on
+     `Unchanged`.
+  3. AE-1, `NotAllowed` is not asked for new circuits: the clause on
+     `Restart`.
+  4. AE-1, `NotAllowed` before `Unchanged` or `NoTor`: their clauses.
+  5. AE-2, new circuits under `proxy` too (`spec_hides` holds of it),
+     which is AE-3's misreading as well: the clauses on `NoTor`, on
+     `StayStopped` and on a start under `Proxy`, and both AE-3 lemmas.
+  6. AE-2, new circuits write the registry: the clause on `write`.
+  7. AE-3, a write that failed goes back to the old policy whatever it
+     is: the clauses on `Proxy` and `Direct` and on `StayStopped`.
+  8. AE-3, a write that failed starts with the policy asked for all the
+     same: the clause on `spec_registry_holds`.
+  9. AE-3, a write that failed always leaves the account stopped: the
+     clause on `StayStopped`, and the values.
+  10. AE-3, new circuits without a write leave it stopped: the same
+      clause, and `lemma_ae3_a_restart_never_goes_around_tor`.
+  11. AE-4, `Others` is every listed device: the clause on the own
+      device, and the values.
+  12. AE-6, an own device that is not listed is no hindrance, for `One`
+      or for `Others`: the clause on `OwnMissing`, and the values.
+  13. AE-6, an empty list is an answer: the clauses on the length and on
+      `NoneListed`.
+  14. AE-5, `One` signs out the first listed device, or a device that is
+      not listed: the clauses on `One` and `NoneListed`.
+  15. AE-7, an unknown answer counts as the better, for each of the
+      three: its clause on `None`.
+  16. AE-7, both a verified device and a recovery key are needed to drop
+      the warning: the clauses on `Some(true)`.
+  17. AE-8, upper case is taken too, or a text that only begins with the
+      word, or that holds it: the clause of `typed_word`, and the
+      examples.
+  18. AE-8, no space may stand around it, or a line break may: the same.
+  19. AE-8, a deactivation is confirmed whatever was typed, or devices
+      need the word too: the clause on `Send`, and the course in values.
+  20. AE-9, a cancel ends a deed while a request is out: the clauses on
+      `Sent`, `SentWithPassword` and `Cancelled`, and
+      `lemma_ae9_a_cancelled_deed_did_nothing`.
+  21. AE-9, a password given while one is out sends a second request:
+      the clause on `SendWithPassword`, and
+      `lemma_ae9_one_request_at_a_time`.
+  22. AE-9, a cancel at the password is ignored: the clause on
+      `Cancelled`.
+  23. AE-10, `Unknown` ends as refused: the clauses on both, and
+      `lemma_ae11_the_end_of_a_call_in_the_deed`.
+  24. AE-10, a deed that ended as unknown is confirmed again: the clause
+      on `Send`, and `lemma_ae10_the_answer_decides`.
+  25. AE-11, 408 is a refusal, 429 or every 401 is not, or a 5xx is: the
+      clauses on `Refused` and `Unknown`, and the values.
+  26. AE-11, a rejected token means refused, or done: the same.
+  27. AE-11, an approval counts as a password, or any challenge does:
+      the clause on `NoWay`.
+  28. AE-12, an OAuth account without a known page is edited here: the
+      clause on `Here`.
+
+  Slips, the body alone: (29) `may_restart` compares `from` with itself;
+  (30) `after_stop` ignores `written`; (31) the loop over `listed`
+  begins at the second device, or leaves out the last; (32) the search
+  for the own device stops at the first one listed; (33) the length of
+  the word is not compared, so that `deactivate now` passes; (34) spaces
+  are taken off at one end only; (35) `wrong` is `true` for
+  `NeedsPassword`; (36) `status / 100 == 5`; (37) `with_password`
+  negated; (38) `Page` and `NoPage` exchanged.
+
+- **Second check**: none yet. Its row in verification.md's
+  *Property tests in the shell* says so, and it is an open item of
+  [TODO.md](../TODO.md) ("The property test of editing an account").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D540 to D544,
+  accounts-and-crypto.md and the brief of the session that wrote them,
+  and against matrix-sdk 0.20.1 and ruma-client-api 0.26.0 for how the
+  two calls end. A model written apart in Python, outside the tree and
+  not committed, held the literal clauses against the specification
+  functions over every input of the restart, of `step` and of
+  `answer_of` with statuses 0 to 1,000, and over every list of up to
+  four devices: one answer each, but for the order and the repeats of
+  the devices, which the literal clauses leave to the specification
+  function and the relation. The word's two statements agree on some 600
+  texts. The lemmas over runs held for all 222,222 runs of up to five
+  inputs and 120,000 random ones of up to 25. It is the specifier's own
+  and no second check. Three things of the brief were changed: `step`
+  reads the typed text itself, where the brief had the caller say
+  whether the word was typed; signing out answers a reason, where the
+  brief had nothing; and the end of a call no longer says whether a
+  refused password brought an error, which decided nothing. Reading the
+  SDK found that both calls are repeated by default after a 5xx or a 429
+  and tell of the last answer alone, so the section asks the shell to
+  send once. Not audited yet (D89). On the high-stakes list; the owner
+  has not read the top-level clauses.
+
+- **Upgrade breakage**: none yet. A new matrix-sdk or ruma may change
+  which errors `as_uiaa_response` gives, and the retries.
+
+- **Left unverified**: the eight bodies and the lemmas, the
+  verus-prover's; what section 121 lists under *Not proved*.
+
+- **Notes**: for the prover. One lemma that ties `spec_typed_word` to
+  `spec_word_alone` gives `typed_word`, the clause on `Send` and the
+  course in values. For the runs, a lemma that gives the run of
+  `take(i + 1)` as one `spec_step` of the run of `take(i)`, and one that
+  a stage with a request out goes back to a place in the run where it
+  got its action with no answer since, should carry all five; see the
+  findings of 2026-12-22 on runs over prefixes. The stubs refuse every
+  restart, start nothing, sign nothing out, always warn, take no word,
+  send nothing, know no answer and know no way, so until the proof lands
+  the page can do nothing.
+
+### 2026-12-23, Editing an account (amended after the audit), not verified
+
+- **Component and properties**:
+  [121. Editing an account](verification.md#121-editing-an-account),
+  AE-1 to AE-13, in `kyubi-core::account_edit`: a second attempt at the
+  specification, after the audit of the first (the entry "Editing an
+  account, not verified" of this date). AE-1, AE-3, AE-4 to AE-6, AE-9,
+  AE-11 and AE-12 changed. AE-2, AE-7, AE-8, AE-10 and AE-13 state what
+  they did, over the new types. Specified and frozen again with stub
+  bodies in the commit "Freeze again the spec of editing an account,
+  after its audit"; not proved. Nothing called the first text.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the amendment, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The audit of the first text: the verus-auditor, whose definition
+  names Fable 5.2 at `high`. No proof was attempted, and no subagent was
+  started.
+
+- **Size**: `account_edit.rs` 1,373 lines, 948 without blank and comment
+  lines: 30 specification functions, 14 lemmas with empty bodies, and
+  eleven exec functions, of which nine are stubs and two
+  (`Course::deed`, `Course::stage`) only read a field. In `fmt.rs` 140
+  lines of `Debug`, which prints neither a device's number nor what was
+  typed.
+
+- **Effort**: one session, all runs of Verus on CI. `on-ci` 51315889417,
+  on the module alone: well formed at the first run, 26 verified and 19
+  errors, all of them postconditions. Nine are the stubs, each failing
+  the clause on its specification function and a literal one. Ten are
+  lemmas whose empty bodies leave work to the prover: the nine of the
+  first entry and `lemma_ae11_wrong_exactly_when_one_was_sent`. The four
+  on restarts, on the ends in values and on the way verified as they
+  are. The gate, `on-ci` 51316538521,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,659 verified and 19 errors. Clippy with warnings denied and rustdoc
+  passed in both runs; verusfmt 0.7.4 and the API scan passed too.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  New or changed: the clauses of `may_restart` on `check.may_start`
+  (AE-1); the clauses of `after_stop` on the policy it starts with, on
+  `Proxy` and `Direct`, and on when it stays stopped for each policy the
+  registry may hold, and both AE-3 lemmas, over every value of `holds`;
+  the clauses of `devices_to_sign_out`, now over rows and by pairs of
+  positions, and the values with a list that names the own device twice
+  (AE-4 to AE-6); the clauses of `step` that the deed is kept and that
+  an action names it (AE-9); its clauses on `Password`, which take
+  `wrong` from the stage, and
+  `lemma_ae11_wrong_exactly_when_one_was_sent` (AE-11); the clauses of
+  `begin`, and `lemma_ae12_no_course_for_an_oauth_session` (AE-8,
+  AE-12). Gone, with the flag it was about:
+  `lemma_ae11_the_end_of_a_call_in_the_deed`, whose statements are now
+  `step`'s own clauses.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. The first entry's list holds, with `check.may_start`
+  for `allowed`, `after_answer` for `answer_of`, and without (8) and
+  (30), which these replace. Misreadings, applied to the specification
+  function and the body together:
+  1. AE-1, `allowed` of the answer is read instead of `may_start` (the
+     auditor's: `allowed.tor_external` is always true), or
+     `homeserver_accepted`: the clauses on `Restart` and `NotAllowed`,
+     and the values with `no`.
+  2. AE-3, a write that went through starts the policy asked for,
+     whatever the registry holds: the clause on `holds`, and the values.
+  3. AE-3, the registry's policy is started whatever it is, since it is
+     the account's own: the clauses on `Proxy` and `Direct`, and
+     `lemma_ae3_a_restart_never_goes_around_tor`.
+  4. AE-3, `written` is not asked for where the registry holds the
+     policy asked for, so that another proxy whose write failed starts
+     with the old one: the same clauses, and the values.
+  5. AE-3, new circuits start with what the registry holds: the same.
+  6. AE-3, an entry that cannot be read starts what was asked for: the
+     clause on `None`.
+  7. AE-4, only the marked row is left out, and another row with its
+     number is not: the clause on every marked row, and the values of
+     `twice`.
+  8. AE-4, `One` is compared with the first marked row alone, or with
+     marks of its own row alone: the clause on `OwnChosen`, and the
+     values.
+  9. AE-6, no marked row is no hindrance: the clause on `OwnMissing`.
+  10. AE-11, a password is called wrong whenever one is wanted, or
+      never: the clauses on `Password`, and
+      `lemma_ae11_wrong_exactly_when_one_was_sent`.
+  11. AE-12, a course for the way `Page` as well: the clause of `begin`,
+      and `lemma_ae12_no_course_for_an_oauth_session`.
+  12. AE-9, the action of a deactivation is that of signing out: the
+      clause on the action's deed.
+
+  Slips, the body alone: (13) `holds` ignored for `written`; (14) the
+  search for a marked row stops at the first row; (15) the marks are
+  looked for only behind the row that is judged; (16) `after_answer`
+  gets a constant for `with_password`; (17) `step` gives back a course
+  with the other deed; (18) `begin` starts at `Sent`.
+
+- **Second check**: none yet. Its `TODO.md` item now asks for every
+  policy that may be read back, and for lists that name a device twice.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit found nothing wrong and named ten things:
+  four weak places, answered by changing the specification, and six that
+  need none. As the session that asked for it passed them on, with the
+  answers:
+  1. *The own device was one number*, though a server's list may name a
+     device twice, so that a second row could be signed out as another
+     device. Changed: the mark goes on each row, and a number that any
+     marked row carries is the own device's.
+  2. *`allowed` was the shell's word*, and `policy_check`'s answer has a
+     field of that name that is always true for `tor-external`. Changed:
+     `may_restart` takes the whole answer and reads `may_start`. That it
+     was asked for the right policy stays the shell's, and is said so.
+  3. *The deed, its stage and "a password was sent" were three values*
+     the shell could mix up, and nothing tied a deed to `way`. Changed:
+     `Course` has private fields and is no `Clone`, `begin` gives one
+     only for the way `Here`, `step` takes it and reads the end of the
+     call itself, and the actions name the deed.
+  4. *`written` stood for what the registry holds.* Changed:
+     `after_stop` gets the policy that was read back, and starts with no
+     other.
+  5. A write that failed is forgotten at the next start: kept, and now
+     said in D541.
+  6. A restart does not ask for the account's profile: kept; it starts
+     by the ordinary start rules, and only accounts of an active profile
+     are in the window.
+  7. Nothing says that leaving Tor was agreed to: kept; the form's
+     button beside its warning is the agreement.
+  8. A complete backup here says nothing of keys that other devices
+     alone hold: kept; the question says so (D543).
+  9. `way` goes by the session, not by the server: kept; the page offers
+     a known account page after a refusal.
+  10. A success whose body cannot be read is not done: kept, as unknown.
+
+  Beyond the brief, the specifier left out `after_stop`'s `from`, which
+  the amended rule never reads; folded `DeedAnswer` and `answer_of` into
+  the stages an answer leads to, with a private `after_answer` under
+  `step`; and added the lemma on a wrong password. The model apart in
+  Python was written again for the new text (not committed): over every
+  input of the restarts and of `step` with every end of a call, and
+  every list of up to four rows, the literal clauses leave the answers
+  that verification.md says, and the lemmas held for 252,860 runs. It is
+  the specifier's own and no second check. Read again in matrix-sdk
+  0.20.1: `client.send` repeats a request after it refreshed a rejected
+  token, whatever the request's configuration (`client/futures.rs`). A
+  session from a password or an SSO token has no refresh token, so
+  nothing is repeated there; an OAuth session has one, and never sends
+  here. Not audited again. On the high-stakes list; the owner has not
+  read the top-level clauses.
+
+- **Upgrade breakage**: none yet. A new matrix-sdk or ruma may change
+  which errors `as_uiaa_response` gives, the retries, and the repeat
+  after a refresh.
+
+- **Left unverified**: the nine stubs and the lemmas, the
+  verus-prover's; what section 121 lists under *Not proved*.
+
+- **Notes**: for the prover, the first entry's notes hold. The stub of
+  `step` calls `after_answer` and drops the answer, only so that the
+  private function is used. The stubs still refuse every restart, start
+  nothing, sign nothing out and begin no deed.
+
+### 2026-12-23, Editing an account, verified
+
+- **Component and properties**:
+  [121. Editing an account](verification.md#121-editing-an-account),
+  AE-1 to AE-13, in `kyubi-core::account_edit`, against the spec frozen
+  in `9bf9f90a`. Proved: all thirteen, that is the whole contracts of
+  the nine functions that were stubs, `after_answer` among them, and the
+  fourteen lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the two entries "Editing an account, not
+    verified" and "Editing an account (amended after the audit), not
+    verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `account_edit.rs` 2,061 lines, 1,586 without blank and
+  comment lines. By a count of those lines: 236 in the bodies of the
+  exec functions, their invariants and proof blocks included; 288 in 14
+  private lemmas, contracts included; 49 in the bodies of the public
+  lemmas, of which four are empty (the two of AE-3,
+  `lemma_ae11_ends_in_values` and
+  `lemma_ae12_no_course_for_an_oauth_session`). Five private
+  specification functions and ten private exec functions are new.
+
+- **Effort**: one session, all runs of Verus on CI (`on-ci`), each on
+  `9bf9f90a` with a patch of the working tree.
+  - 51319939093, the first attempt, the module alone: 71 verified, 3
+    errors. `lemma_others` and `lemma_ae5_others_keep_the_order` lacked
+    a term that a quantifier's trigger asks for
+    ([the finding](implementation/verus.md#findings-of-2026-12-23)), and
+    `devices_to_sign_out` failed on its first clause and the one on
+    `NoneListed`.
+  - 51320540978: 72 verified, 3 errors. The clause on `NoneListed` ran
+    out of its rlimit: read as a premise it names a new marked row for
+    each row. A lemma of its own (`lemma_no_others`) proves it apart
+    from the body. Clippy refused `step`, which only read the course it
+    takes (`needless_pass_by_value`).
+  - 51322215623: 74 verified, 2 errors, the two lemmas again. The body
+    verified.
+  - 51322815946: 75 verified, 1 error, `lemma_others`.
+  - 51323317951: no result, a mistake in the command.
+  - 51323476143: 76 verified, 0 errors. Clippy is clean.
+  - 51324113603, the trim: each hint left out in turn, function by
+    function, on a copy of the module with its three imported types
+    written out. About 50 hints went, and two lemmas with them.
+  - 51324672026, trimmed: 74 verified, 0 errors. The dearest function is
+    `lemma_ae8_the_word_by_example` with 1.9 million rlimit units of 30.
+  - 51325172019: the gate with warnings denied, as `just verify` does
+    not run it, stopped at warnings of other modules. No verdict.
+  - 51326536195, the gate as `just verify` runs it,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    7,707 verified, 0 errors, in 4 min 8 s with the dependencies' build.
+    `scripts/verus-api-check.py`: 677 files, 0 findings. The erasure
+    build, clippy on all targets with warnings denied and rustdoc passed
+    in the same run.
+
+- **Exec bugs a failed proof exposed**: none. The failed clauses of
+  `devices_to_sign_out` lacked hints; its answers did not change.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entries above. The `TODO.md`
+  item ("The property test of editing an account") stays open, for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature: the diff takes out nothing
+  but the stubs' bodies. It found no statement false or unprovable, and
+  noticed no slip or misreading that the spec lets through. One wording
+  of section 121 is behind the frozen text: a reading speaks of the
+  answer `WrongPassword`, which is now the stage
+  `Password { wrong: true }`. The owner has not read the top-level
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 121 lists under *Not proved*.
+
+- **Notes**: `lemma_word_two_ways` ties the word with its spaces taken
+  off to the word by position; `typed_word` and every lemma about the
+  word rest on it. Of the six lemmas over runs, `lemma_one_more` gives
+  the run one step at a time, and `lemma_after_a_request`, which says
+  what became of one request before any later input, carries three;
+  `lemma_begun`, `lemma_who_sent` with `lemma_who_said_done`, and
+  `lemma_password_sent` carry one each. The filter's order and that it
+  repeats nothing are two lemmas of the module, since none was found in
+  vstd.
 
 ### 2026-12-23, The palette's order, not verified
 
@@ -56087,6 +60055,331 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   over runs in values rest on two private ones, the end of a send that
   met one thing and of one that met two, stated through `spec_gives`,
   the end a single step gives.
+
+### 2026-12-23, What a feature switch turns off, not verified
+
+- **Component and properties**:
+  [133. What a feature switch turns off](verification.md#133-what-a-feature-switch-turns-off),
+  a new component, SW-1 to SW-6, in a new module, `kyubi-core::switch`
+  (`switch_value`, `offered_in_room`, `fallback_setting`), for
+  [D650](architecture.md#decision-records). `gate` gains one lemma,
+  `lemma_gt4_the_room_check_is_last`, which SW-3 needs, since the gate's
+  specification functions are closed. Specified with stub bodies and
+  frozen in the commit that adds this entry; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent in the Claude Code harness in a cloud container, at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `switch.rs` 265 lines, 161 without blank and comment lines:
+  four specification functions, five lemmas and three exec functions,
+  all stubs. In `gate.rs` one lemma. No new type.
+
+- **Effort**: one session. Verus was not run: there is none in the
+  container, and the session that asked for the spec starts the run on
+  CI. So it is not known yet that the specification is well formed; the
+  plain build does not check erased code. `cargo check`, clippy and
+  rustdoc of `kyubi-core` passed, and the API scan. verusfmt was not at
+  hand, so the layout inside `verus!` is by hand.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SW-1: the clauses of `switch_value`, and
+  `lemma_sw1_only_a_switch_turns_a_module_off`. SW-2: the clauses of
+  `offered_in_room`, and `lemma_sw2_pinned_messages_by_example`. SW-3:
+  it is a relation itself,
+  `lemma_sw3_every_check_but_the_room_predicate`. SW-4: the clauses of
+  `fallback_setting`. SW-5: a relation too,
+  `lemma_sw5_an_inactive_modules_event_leaves_a_trace` and
+  `lemma_sw5_hide_still_hides_the_unknown`. SW-6: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  1. SW-1, a value `false` left in a file turns off a module without a
+     switch: `switch_value`'s first clause, and SW-1's lemma;
+  2. SW-1, a switch that was not read is on, as a default would be:
+     `switch_value`'s last two clauses, and SW-1's lemma;
+  3. SW-2, the list is offered only where the module is active, so it
+     goes with the power to pin: the clause for a room resolution, and
+     the lemmas of SW-2 and SW-3;
+  4. SW-2, the account must be active as well as the room: the same
+     clause, and the lemmas of SW-2 and SW-3;
+  5. SW-2, a room that is not active falls back to the account's answer:
+     the same;
+  6. SW-2, nothing is offered until the room's resolution arrives: the
+     clause for no room resolution, and the lemmas of SW-2 and SW-3;
+  7. SW-3, a room is offered whatever fails but its switch (`reason` is
+     not `Flag`): the clause for a room resolution, and the lemmas of
+     SW-2 and SW-3;
+  8. SW-4, `hide` counts as `show` for an inactive module: the clauses
+     on `Show` and `Stub`, and SW-5's first lemma;
+  9. SW-4, `hide` counts as `stub` for every reason: the clauses on
+     `Hide` and `Stub`, and SW-5's second lemma;
+  10. SW-4, `show` counts as `stub` too for an inactive module: the
+      clauses on `Show` and `Stub`, and SW-5's first lemma.
+
+  Slips, the body alone: (11) SW-1, `has_switch` negated; (12) SW-1,
+  `NotBoolean` answered with `true`; (13) SW-2, the two resolutions
+  exchanged; (14) SW-3, `Capability` in the place of `Room`; (15) SW-4,
+  `ParseFailed` in the place of `Inactive`; (16) SW-5, the setting
+  returned unchanged, which is the stub.
+
+- **Second check**: the row "What a feature switch turns off" of
+  verification.md's *Property tests in the shell*. It does not exist; it
+  is an open item of [TODO.md](../TODO.md), for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none known before the first run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the text of D650 as
+  the task gave it, before the record stood in architecture.md, and
+  against the contracts of `flag_value` (GT-8), `resolve` (GT-1 to GT-4)
+  and `fallback_row` (RN-4 to RN-8). The shell functions that will call
+  it were read first, for what they need of the contracts; section 133
+  lists what that showed under *Readings chosen* and *Not proved*. The
+  stubs do not meet the contracts: always off fails for a module without
+  a switch, never offered fails for an active module, and the setting
+  unchanged fails for `Inactive` under `hide`. Audited the same day by
+  the verus-auditor (`claude-fable-5-2`, D89): it may be proved as it
+  stands; a sentence of the component table said "never" where the
+  account's answer stands in until the room's arrives, and *Not proved*
+  did not name a list that is already open. Both are mended here. Not on
+  the high-stakes list: it decides nothing that leaves the machine or is
+  kept secret. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies and the lemmas; what section 133
+  lists under *Not proved*.
+
+- **Notes**: for the prover. The lemmas already call what they are
+  thought to need from `gate` and `renderer`; the others have empty
+  bodies. `GateReason` is imported for the specification alone, and the
+  body of `offered_in_room` will want it in the plain build.
+
+### 2026-12-23, What a feature switch turns off, verified
+
+- **Component and properties**:
+  [133. What a feature switch turns off](verification.md#133-what-a-feature-switch-turns-off),
+  SW-1 to SW-6, in `kyubi-core::switch`, against the spec frozen in the
+  commit that adds the entry above. Proved: the whole contracts of
+  `switch_value`, `offered_in_room` and `fallback_setting`, the five
+  lemmas, and `gate`'s `lemma_gt4_the_room_check_is_last`. Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above. Audit:
+    `claude-fable-5-2`, no change to a contract.
+  - Proof: `claude-opus-5-6`, by the session that asked for the spec and
+    wrote its callers, not by a verus-prover: each body is one
+    expression and needed no proof. Effort setting 8, Claude Code in a
+    cloud container. No escalation to the specifier.
+
+- **Size**: 13 exec lines in three bodies; no proof line beside the
+  specifier's lemmas.
+
+- **Effort**: two runs of the whole crate on CI, one for each text.
+  Frozen spec (`check-verus` 51336412203): 7,826 verified, 3 errors, the
+  three stub bodies, and no lemma. Bodies written (`check-verus`
+  51338503019):
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,829 verified, 0 errors. `check` failed once, on verusfmt's layout of
+  three calls in a lemma, which was then mended.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run (D84). The plan stands as the specifier
+  wrote it.
+
+- **Second check**: missing; an open item of [TODO.md](../TODO.md), for
+  neither Verus role (D77). The view tests of the callers
+  (`workspace::view_tests::switches`) are by the session that wrote the
+  bodies.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor's, as in the entry above. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 133 lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-23, Sealed settings, revised after the audit, not verified
+
+- **Component and properties**:
+  [129. Sealed settings](verification.md#129-sealed-settings), in
+  `kyubi-core::sealed_settings`, first specified in the entry
+  [Sealed settings](#2026-12-23-sealed-settings-not-verified). SD-4 to
+  SD-7, the editing session, are changed; SD-1 to SD-3 and SD-8 state
+  what they did. Frozen again, with stub bodies, in the commit "Freeze
+  the spec of sealed settings again after its audit (component 129)";
+  not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the revision, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. The audit before
+  it: see *Spec review*.
+
+- **Size**: `sealed_settings.rs` 296 lines, 153 without blank and
+  comment lines: four specification functions, four lemmas with empty
+  bodies and two exec functions, both stubs.
+
+- **Effort**: one session. Verus was not run on this text: the container
+  has none, and the branch was not to be pushed. That it is well formed,
+  that both stubs fail and that the lemmas verify is still to be seen on
+  CI, and so is verusfmt's layout of the `verus!` block, which was
+  written by hand.
+
+- **What changed**, and why:
+  - `text_edit_step` takes `behind`, that a change made in the app is
+    not in the file yet, and answers `Rewrite` where the file may be
+    written. `rewrite_allowed`, its specification function and
+    `lemma_sd7_a_rewrite_loses_no_save` are gone. Before, the rule about
+    the write stood alone, and nothing said what becomes of a change
+    that may not be written yet.
+  - `TakeAndEnd` is gone. A new text without a mistake gives `Take`,
+    whatever is wished, and the core is asked again at once with what
+    came of it. Before, a text that could not be applied was deleted
+    with its file at "Done".
+  - `Gone`, like a text, is passed only once it has settled.
+  - Of `account_settings_source` only the documentation changed: `Move`
+    deletes nothing, and it may be asked at any time in a run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SD-1 to SD-3 and SD-8 as in the first entry.
+  SD-4: the clause on `Take`, and `lemma_sd5_what_follows_a_take`. SD-5:
+  the clause for each wish, and the same lemma, the answers after a
+  `Take` in values. SD-6: the clauses on `Refuse` and on `Wait`. SD-7:
+  the clause on `Rewrite`; `lemma_sd7_behind_changes_one_answer`, a
+  relation between the answers with and without a change that is owed;
+  and `lemma_sd7_a_change_stays_owed`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs, and those only in the script under *Spec review*. (1)
+  to (7), (9) to (14), (17) to (19) and (22) of the first entry stand.
+  Withdrawn, with what they were about: (15), (16), (20), (21) and (23).
+  Changed: (8) SD-4, a session that is given up ends without taking a
+  new text: SD-4's clause and the clause on `GiveUp`. New misreadings,
+  applied to the specification function and the body together: (24)
+  SD-4, a change that is owed holds back a save, which is refused, or
+  waits: SD-4's clause and `lemma_sd7_behind_changes_one_answer`; (25)
+  SD-5, "Done" ends for a text that could not be applied: the clauses on
+  `Done` and `Refuse`, and `lemma_sd5_what_follows_a_take`; (26) SD-5, a
+  session that is given up keeps such a text: the clause on `GiveUp` and
+  the same lemma; (27) SD-5, "Done" goes on while a change is owed, or
+  writes it first: the clauses on `Done` and `Rewrite`, and
+  `lemma_sd7_behind_changes_one_answer`; (28) SD-7, a file that is gone
+  is made again for a change that is owed: the clauses on `Wait` and
+  `Rewrite`, and `lemma_sd7_a_change_stays_owed`; (29) SD-7, a file with
+  a mistake, or one that could not be read, is written over: the clauses
+  on `Refuse`, `Wait` and `Rewrite`, and the same lemma; (30) SD-7, the
+  file is written whenever it holds nothing new, whether a change is
+  owed or not: the clauses on `Wait` and `Rewrite`. New slips, the body
+  alone: (31) `behind` is not read, so a change is never written; (32)
+  `behind` read the wrong way round; (33) `End` for a new text at "Done"
+  or when given up; (34) `Rewrite` and `Wait` exchanged.
+
+- **Second check**: none yet: the open item of [TODO.md](../TODO.md)
+  ("The independent test of sealed settings"), by neither Verus role
+  (D77). Its row in verification.md's *Property tests in the shell* has
+  the thirty inputs of `text_edit_step` now.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the first version was audited on 2026-12-23 (D89).
+  The specifier has the audit only as the session that builds the
+  feature passed it on, without the auditor's model or the wording of
+  the findings: no statement was wrong, and the editing session had
+  gaps. The answers are that session's decisions, listed under
+  *What changed* and as the last three readings of section 129; the rest
+  of what it asked for is in that section's lists of what the shell does
+  and of what is not proved. The specifier checked the revision against
+  D620, D621, D622 and D147, and `account_settings_source`'s
+  documentation against its caller, `settle` and `discard_account` in
+  `crates/kyubi-settings/src/accounts.rs`. `text_edit_step` has no
+  caller yet; the one planned is `kyubi-ui`'s settings editor, in the
+  same feature. A script outside the tree, not committed, held a
+  transcription of the clauses against one of the specification function
+  over all thirty inputs: the clauses leave one answer for each, the
+  specification function's; each constant answer breaks a clause; and
+  what `lemma_sd5_what_follows_a_take` says of taking twice, and
+  `lemma_sd7_behind_changes_one_answer`, hold. It is the specifier's own
+  and no second check. The revision has not been audited. Not read by
+  the owner; the component is still to join the high-stakes list, as the
+  first entry says.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 129 lists under *Not proved*.
+
+- **Notes**: for the prover. Each body can be a `match` on its
+  arguments, and the lemmas should verify with their empty bodies. The
+  shell already calls `account_settings_source`, so on this commit every
+  account's settings count as unread, and the tests of `kyubi-settings`
+  that read them fail until the body is written.
+
+### 2026-12-23, Sealed settings, verified
+
+- **What**: component 129, `kyubi-core::sealed_settings`: the two bodies
+  of the spec frozen again after its audit
+  ([the entry before](#2026-12-23-sealed-settings-revised-after-the-audit-not-verified)).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in that entry.
+- **Model and effort**: `claude-opus-5-6` in the session that builds the
+  feature (Claude Code, cloud container). No verus-prover was started:
+  both bodies are a `match` over finite enums.
+- **Result**: verified at the first run, on CI (run 51342558956: 7,832
+  verified, 0 errors in `kyubi-core`), all four lemmas with empty
+  bodies. No clause of the spec was changed.
+- **Exec bugs a failed proof exposed**: none.
+- **Spec review**: the audit of the first version was the
+  verus-auditor's (Claude Fable 5.2, its own configuration). In its
+  words: nothing wrong, and gaps where an app change that could not be
+  written is never owed to the file, where the plain file goes after
+  `Move` by the shell's decision, and where no input says whether a
+  taken text was applied; and doubts about a save over a text the app
+  changed since, about "Done" while the file is gone, and about asking
+  in the middle of a run. The revised version has not been audited.
+- **Trusted assumptions added**: none.
+- **Human help**: none.
+- **Left unverified**: what section 129 lists under *Not proved*; the
+  independent test ([TODO.md](../TODO.md)).
 
 ### 2026-12-23, The room's sidebar, not verified
 
@@ -56851,6 +61144,316 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_a_wait_began` and `lemma_asks_are_counted` are those of
   `f8d2c23d` with what is owed added.
 
+### 2026-12-23, Vim keys, not verified
+
+- **Component and properties**:
+  [123. Vim keys](verification.md#123-vim-keys), a new component, VI-1
+  to VI-22, in a new module, `kyubi_core::vim`, with its examples in
+  `vim::cases` and its other lemmas in `vim::props`, for
+  [D560 to D563](architecture.md#decision-records). Specified and frozen
+  with stub bodies in the commit "Freeze the spec of Vim keys (component
+  123)", and frozen again after its audit in "Freeze the spec of Vim
+  keys again after its audit (component 123)"; not proved. The fourteen
+  lemmas in values and four of the twelve others verify as frozen, since
+  they speak of the specification functions alone.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds Vim keys
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. The changes after
+  the audit are by a second verus-specifier of the same model and
+  setting. The audit: `claude-fable-5-2`, as the verus-auditor.
+
+- **Size**: without blank and comment lines, `vim.rs` 2,064 (its types,
+  93 specification functions and 15 exec functions, all stubs but the
+  constant `no_keys`), `vim/cases.rs` 638 (examples, one to a line) and
+  `vim/props.rs` 412 (twelve lemmas, eight of them with empty bodies).
+  In `fmt.rs` 337 lines of `Debug`, which print no character of a draft.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. As first frozen, `vim::cases` alone: 13 verified, 0 errors,
+  some 7 s. `vim::props` alone: 2 verified and 8 errors, the lemmas left
+  to the prover. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`,
+  in some 8 min: 7,686 verified and 22 errors, all of them the fourteen
+  stubs and the eight lemmas; `apply`'s stub and three of the lemmas
+  stop at the resource limit, the others at a postcondition. Clippy,
+  verusfmt 0.7.4 and the API scan passed. After the audit's answers: the
+  gate, in some 8 min, 7,690 verified and 22 errors, the same fourteen
+  stubs and eight lemmas. `lemma_vi3_two_escapes_lead_to_normal` had
+  begun to pass the resource limit, and hides the functions it does not
+  speak of.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: *values* is the lemma `lemma_vi<n>_…_in_values`
+  of `vim::cases`. VI-1: values. VI-1 also: `press`'s two clauses on
+  Insert. VI-2: `press`'s clause on the greatest count, and values.
+  VI-3: `press`'s two clauses on `escape`, and
+  `lemma_vi3_two_escapes_lead_to_normal`. VI-4: `press`'s clause that
+  says exactly when a key is `NotMine`. VI-5:
+  `lemma_vi5_the_nth_marked_place` and `lemma_vi5_a_line`. VI-6:
+  `lemma_vi6_where_a_motion_can_lead`, and values. VI-7: values. VI-8:
+  `lemma_vi8_what_an_object_names`, and values. VI-9: values, and
+  `lemma_vi9_a_count_in_visual`. VI-10: `lemma_vi10_a_put_is_capped`,
+  and values. VI-11 and VI-12: values. VI-13:
+  `lemma_vi13_what_stands_after_a_command`. VI-14: `apply`'s three
+  clauses on `read_only`, `lemma_vi14_what_can_change`, and values.
+  VI-15: `lemma_vi15_what_is_yanked`, and values. VI-16: the clauses of
+  `adopt` and `selection`, and values. VI-17: the clauses of `stores`
+  and `source`, `lemma_vi17_what_reaches_the_clipboard` across `apply`
+  and `stores`, and values. VI-18: the clauses of `again` and
+  `repeated`, and values. VI-19: `lemma_vi19_what_was_added_was_typed`.
+  VI-20: the clause on the sum. VI-21: the clauses in numbers. VI-22:
+  the signatures. VI-7, VI-9, VI-11 and VI-12 thus rest on examples and
+  on the relations of VI-13 to VI-15.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, for the specification function and the body together;
+  those marked * the specifier applied to the specification functions
+  alone, and `vim::cases` refused each. VI-1: `W` parts words at
+  punctuation*; `u` in Visual undoes*; another operator behind an
+  operator takes its place*. VI-2: the counts are added*; `0` is always
+  a digit*. VI-3: `escape` with keys pending drops them and leaves
+  Visual too. VI-4: a key that means nothing is `NotMine`, and so
+  types*. VI-5: an empty line is no word*. VI-6: `w` fails with no word
+  left*; `;` after `t` stays where it is*. VI-7: `w` under an operator
+  crosses the line's end*; `c w` is `c e` wherever the caret is*; whole
+  lines instead, wherever the text begins*. VI-8: `a w` takes the blanks
+  before the word first*; a line's indentation goes with it*; quotations
+  are paired from the caret*. VI-9: the last lines leave the break
+  before them*; `>` fills an empty line*; the caret goes to the line's
+  first place, blank or not*. VI-10: `p` puts lines above the caret's*;
+  the caret ends on the first character put*; the cap leaves out the
+  break beside the lines, one cell too many (the lemma). VI-11: always a
+  space*; `3 J` joins three breaks*; a selection's last line is left
+  out*. VI-12: `3 r` with two characters left replaces them*. VI-13: the
+  caret stays where the text was cut*. VI-14: a text that is read alone
+  takes `J`, or lets `i` enter Insert (the clauses of `apply`). VI-15:
+  an empty stretch is yanked, and clears the register; `P` keeps what it
+  replaced (the lemma, and for the first the values). VI-16: the caret
+  one past the selection*. VI-17: what is removed goes to the clipboard
+  as a yank does*. VI-18: the break that ends a selection counts as a
+  line*. VI-19: only the length is compared. VI-20: a new step leaves
+  what could be done again. VI-21: a `0` starts a count; 501
+  repetitions. After the audit: VI-1, a key behind `ctrl-r` that names
+  no register is typed*; `r enter` in Visual is a command*. VI-6, `l` at
+  the line's end drops the kept column*. VI-9, `g u u` leaves the caret
+  where it was*; a Visual Line yank or change of case leaves it at the
+  earlier end of the selection*; a count of 99 before `>` moves 99 times
+  (the lemma). VI-10, lines put in Insert have their break before them*;
+  the caret stays before what was put*. VI-14, `enter` sends a text that
+  is read alone*. VI-17, `"+p` in Visual sends what it replaced to the
+  clipboard, as a removal does*. VI-18, `.` puts again what `ctrl-r`
+  put*. Slips, for the body alone: VI-1, `Delete` read as `X`; VI-2, the
+  digit added before the product by ten; VI-3, `escape` drops the count
+  and keeps the register; VI-4, the last arm of a match answers
+  `NotMine`; VI-5, the search from the place itself where it begins one
+  further on; VI-6, the line's end of the caret taken for that of the
+  line `j` leads to; VI-7, `from` and `to` not put in order for a motion
+  back; VI-8, the depth of brackets not reset; VI-9, the break after the
+  last of several lines copied twice by `>`; VI-10, a break after each
+  copy and before it; VI-11, the blank looked for in the old text and
+  not in what was joined; VI-12, `r` in Visual replaces breaks; VI-13,
+  the caret taken to rest by the old text; VI-14, `read_only` tested
+  before the edit is known, for operators only; VI-15, the yank with its
+  break; VI-16, `back` ignored; VI-17, `*` left out; VI-18, the count of
+  `.` multiplied with the command's; VI-19, the part behind compared
+  from the wrong end; VI-20, `ahead` not raised; VI-21, no cap before
+  the product, so that it overflows; VI-22, `caret
+  - 1` before the caret is held to the text. After the audit: VI-1, the count of a `Pending` left from Normal kept by `ctrl-r`; VI-14, `Redo` left out where `read_only` is tested; VI-17, `P`
+    alone told from a removal; VI-10, the caret behind one copy and not
+    behind all.
+
+- **Second check**: none yet. Its row is in verification.md's
+  *Property tests in the shell*, and an item in
+  [TODO.md](../TODO.md#verified-core) asks for it, by neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none that stopped the work.
+  `by (compute_only)` works out a call in a `match` once for each arm,
+  so the specification functions bind it first; it goes round without
+  end where a text is bound by `let` in the lemma; it does not reduce
+  `<=` and subtraction on `char`, so digits are a table; and it has no
+  `usize::MAX`. vstd states no bound on a slice's length, so `TEXT_MAX`
+  is one.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against ui-and-keyboard.md's
+  *Vim keys* and D560 to D563; of the rows in values, 182 in Vim 9.1,
+  which agrees but for the listed differences and for the caret once
+  Insert is left. A throwaway model outside the tree, not committed, a
+  transcription of the specification functions into Rust, was held
+  against the shell session's prototype: `press` over every stage,
+  operator and mode with 300 characters and all named keys, without a
+  difference; `apply` over some hundreds of thousands of random cases,
+  with the differences below; and the lemmas of `vim::props` over
+  480,000 random cases, all of which hold. It is the specifier's own and
+  no second check. Each stub fails its contract. The prototype differed,
+  and the specification follows the design, in: `J` over a Visual
+  selection whose last line is empty (one line too few); `.` after a
+  selection that ends on a break (one line too many); lines put into
+  Visual characters (one cell over the cap); the caret after `r` in
+  Visual (on a break); an empty stretch in Visual, which was yanked; `J`
+  over an empty line behind a blank (two spaces); `>` on empty brackets
+  (the line was not moved); and counts of 0 or above 9,999. Reading the
+  shell was limited to what the brief says of the caller, which is
+  written in the same feature. The component joins the high-stakes list
+  for VI-17, what reaches the clipboard. Not read by the owner.
+
+  The audit of `000f0039` (D89), by `claude-fable-5-2` as the
+  verus-auditor, and the answers, with the design's *Vim keys* changed
+  where it was silent:
+
+  1. *Weak*: nothing said where the text is kept that a put in Visual
+     takes the place of, so that `"+p` could send it to the clipboard.
+     Changed: `stores` takes the command. A put stores in the unnamed
+     register alone; the clipboard is written only by a yank with no
+     name, `"`, `+` or `*`, or by a removal that is no put and names `+`
+     or `*`. New: `lemma_vi17_what_reaches_the_clipboard`.
+  2. *Weak*: `ctrl-r` in Insert was the text field's. Changed: it waits
+     for a register's name and gives a put; `escape` or any other key
+     behind it drops it. The put goes in at the caret and stays in
+     Insert, and `.` keeps what it was. In Replace `ctrl-r` is dropped.
+  3. *Weak*: a named key that means nothing was `NotMine` in Normal and
+     Visual. Changed: none is outside Insert and Replace.
+  4. *Weak*: a text that is read alone could answer Undo, Redo, Repeat
+     or Send. Changed: it does nothing then.
+  5. *Wrong*: the caret after `g ~ ~`, `g u u` and `g U U`, after a yank
+     or a change of case in Visual Line, and the kept column after `h`
+     or `l` that cannot move. Changed to the design's new words. In Vim
+     9.1 the first two hold but for the cases that section 123 lists
+     among its readings.
+  6. *Doubt*: `space` and `backspace` stay in the line. Kept: the design
+     now lists it as a difference.
+  7. *Doubt*: `r enter` in Visual. Changed: it is dropped.
+
+  By the session that writes the shell: a count before `>` and `<` in
+  Visual now counts at most 20 (`INDENTS_MAX`), so that one key cannot
+  add 19,998 blanks to each line. The findings the auditor dropped need
+  no answer. The 26 rows in values added for 2 and 5 were run in Vim
+  9.1, with the same answers.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and eight lemmas, the verus-prover's;
+  what section 123 lists under *Not proved*.
+
+- **Notes**: for the prover. Loops that look for the n-th mark give
+  `spec_next` and `spec_prev` by one unfolding a step. `apply`'s
+  contract is one equation: a private function for each specification
+  function, in the same order, keeps every query small. Where the caret
+  rests after an edit is said by `spec_after`: lemmas that tie a line of
+  the text after a deletion to lines of the old text spare the body a
+  copy of the text.
+
+### 2026-12-23, Vim keys, verified
+
+- **Component and properties**:
+  [123. Vim keys](verification.md#123-vim-keys), VI-1 to VI-22, against
+  the spec frozen in `86b2ce7a`. Proved: all, that is the contracts of
+  the fourteen functions that were stubs, the fourteen lemmas in values
+  and the twelve of `vim::props`. Not proved: none. The entry of the
+  specification is
+  ["Vim keys, not verified"](#2026-12-23-vim-keys-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds Vim keys (Claude Code harness, cloud container),
+    at a reasoning-effort setting of 8. No switch of model; no subagent
+    was started; no escalation to the specifier.
+
+- **Size**: without blank and comment lines, counted by a script over
+  the six files but `cases`: 1,698 lines of exec bodies, and 4,672 of
+  specification functions, contracts, lemmas, invariants and hints, a
+  ratio of 1 to 2.8. The new files are `vim/keys.rs` 484 (what a key
+  means), `vim/marks.rs` 497 (places), `vim/carry.rs` 831 (motions,
+  objects and commands) and `vim/edits.rs` 1,007 (edits); `vim/props.rs`
+  grew from 412 to 1,776.
+
+- **Effort**: one session of some 40 minutes, with Verus in the
+  session's own container and not on CI. The module was iterated on
+  alone, as a crate of its own that holds nothing but `vim`, in 2 to 10
+  s a run, where the whole crate takes 90 s before the solver starts.
+  The keys, the places, the motions, the objects and the edits each went
+  through in one to five runs. The failed runs and their causes:
+  - missing facts: `typed`'s loop did not know the slices' lengths;
+    `again` did not pass on that a count is at least 1; the line below
+    another was not said to begin no earlier than that one; the lines
+    that `>` moves were not said to begin at a line's start; a count of
+    a register's copies did not know the register's length; and three
+    lemmas were called where their conditions did not hold;
+  - an invariant that does not hold where the loop is left;
+  - an overflow of `b + 1`, brought in while clippy's findings were
+    answered, for a slice as long as a `usize` holds, and seen at the
+    next run;
+  - resource limits: moving lines (the loop, its lemma and `indent`),
+    the three functions that choose by the command, and the lemma on
+    what every command comes to. Each went away by hiding the
+    specification functions the step does not speak of, and by a lemma
+    for one line or one operator.
+  - The final version: every function under the default limit; the
+    dearest is `lemma_put` with 8.5 million rlimit units. The gate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating --num-threads 2`,
+    7,887 verified, 0 errors, in some 12 min beside another build.
+    Clippy, verusfmt 0.7.4 and the API scan (683 files, 0 findings)
+    passed.
+
+- **Exec bugs a failed proof exposed**: none; no run showed a wrong
+  answer. The bodies were written from the specification functions, not
+  from the prototype, whose differences the entry above lists.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet, as in the entry above; the
+  [TODO.md](../TODO.md#verified-core) item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none that stopped the work. Clippy's
+  `manual_let_else` asks for a `let … else` with a field in its pattern,
+  which the `verus!` macro expands to one that rustc's
+  `non_shorthand_field_patterns` warns of; a `match` over the whole
+  answer avoids both.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 123 lists under *Not proved*. The
+  time a command takes was measured and not proved: 16,368 commands over
+  six texts of 64,000 cells, with and without a count of 9,999, in a
+  release build in the session's container, took 5.2 ms at most.
+
+- **Notes**: one loop on (`marks::next`) and one back (`marks::prev`)
+  find every mark that a place and its neighbours decide; brackets and
+  quotations have loops that count as they go. The text after an edit is
+  never built: `edits::cell` reads one cell of it through the edit, so
+  where the caret rests is found by the same rule as in any text,
+  without the lemmas on lines of the old text that the specifier's note
+  proposes. That loop takes the end of a line as a ghost argument, since
+  the whole text after `>` may be longer than a 32-bit `usize` holds.
+
 ### 2026-12-23, The log table's selection, not verified
 
 - **Component and properties**:
@@ -57534,6 +62137,247 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-23, The message a reply answers, not verified
+
+- **Component and properties**:
+  [139. The message a reply answers](verification.md#139-the-message-a-reply-answers),
+  a new component, RP-1 to RP-12, in a new module, `kyubi-core::replied`
+  (`Replied` with `looking`, `stage` and `step`; `quotes_to_ask`,
+  `still_to_ask`, `quote_shown` and `draft_step`). Specified and frozen;
+  not audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D690 to D692
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `replied.rs`, 1,066 lines by `wc -l`: 19 specification
+  functions, ten of them for the second statements alone, 15 lemmas,
+  eight types, and seven exec functions, of which `looking` and `stage`
+  are written, since each is its contract, and five are stubs. `Debug`
+  for the types in `fmt.rs`.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. Two runs failed on syntax: a struct literal at the end of a
+  clause wants parentheses, and `x matches P || y` reads `||` as part of
+  the pattern. Then the whole crate with `--no-cheating` and
+  `--check-toolchain` gave 8,039 verified and 18 errors, all in the new
+  module: the five stubs and 13 lemmas with empty bodies.
+  `lemma_rp10_try_again_does_something` and
+  `lemma_rp11_a_draft_by_what_came_of_the_message` need no hint. Clippy
+  with warnings denied, rustdoc, verusfmt 0.7.4 and the API scan passed.
+  In a copy outside the tree, thrown away, a body for each stub and a
+  proof for each lemma went through with no assumption at the default
+  resource limit (46 verified, 0 errors, 46 s in all), so the
+  specification can be met. That copy changed the text twice: the clause
+  on the order of `quotes_to_ask` did not follow from itself, since its
+  trigger stood below an inner quantifier, and now names `comes_first`;
+  and one lemma of 19 runs in values ran out of its limit and is now
+  three.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: listed for each property in section 139. RP-1
+  to RP-6 have lemmas over any run of inputs, told by the inputs and not
+  the stages; RP-7 to RP-11 a literal clause for each answer; and four
+  lemmas give runs and lists in values.
+
+- **Mutants**: planned for the independent mutation pass (D84), but for
+  those marked *, which the specifier ran on the copy with bodies and
+  which Verus rejected at the place named. Misreadings, applied to the
+  specification function and the body together: (1)* RP-4, a return
+  while the request is out is not kept: the clause of `step`,
+  `lemma_rp4_there_is_a_way_on` and the examples; (2)* RP-2, a press
+  while the request is out is remembered as a right to another: the
+  examples, and since then the clause on a press while asked; (3)* RP-6,
+  a late undecryptable copy takes back what could be read:
+  `lemma_rp6_what_was_found_stays` and its examples, and since then the
+  clause on it; (4)* RP-6, a key counts before the message was found:
+  the same; (5) RP-1, a turn asks again after a failure, so that
+  scrolling retries: the clause on when `step` asks, `lemma_rp1_once`;
+  (6) RP-1, a second look at the device that finds nothing starts the
+  message again: the clause on `Device(None)`, `lemma_rp1_once`; (7)
+  RP-3, a turn asks before the device has answered: the clause for
+  `Looking`, `lemma_rp3_a_request_needs`; (8) RP-4, a return asks by
+  itself: the clause on when `step` asks; (9) RP-5, an answer on its way
+  brings a deleted message back: the clause on `Deleted`,
+  `lemma_rp5_deleted_is_final`; (10) RP-6, a refusal is treated as a
+  failure: the clause on `Refused`,
+  `lemma_rp6_found_or_refused_is_not_asked_again`; (11) RP-4, a press
+  while another request is out is lost: its clause; (12) RP-7, a message
+  that a row above the screen answers too is left out: the clause on
+  which; (13) RP-7, the numbers in the order of their last row, or
+  newest first: the clause on the order; (14) RP-7, the row at `end`
+  counts as on screen: the clause on which; (15) RP-9, ignored before
+  deleted: two clauses of `quote_shown`; (16) RP-9, a hidden result of
+  the pool is shown, or the pool's text wherever the pool has it: the
+  clause for `Pooled`, `lemma_rp9_the_pools_text_as_in_a_row`; (17)
+  RP-9, the pool's text passed as the account's own: the clause for
+  `Own`; (18) RP-10, *Try again* also after a refusal: the clause for
+  `Failed`; (19) RP-11, an undecryptable message cannot be answered, or
+  a failure makes the draft wait: the clauses of `draft_step`; (20)
+  RP-11, a confirmation also sends to a message that was deleted since:
+  the clause for `Refuse`. Slips, the body alone: (21) `step` answers
+  `true` without a change of the stage; (22) `busy` not read; (23)
+  `again` left set by the second request; (24) a repeated number found
+  only when its two rows are neighbours; (25) `first` not read; (26)
+  `waiting` not read; (27) `confirmed` not read; (28) `confirm` not
+  read.
+
+- **Second check**: missing, a `TODO.md` item ("The property test of the
+  message a reply answers"), for neither Verus role (D77). The row in
+  verification.md's *Property tests in the shell* describes it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D690, D691, D692,
+  D46, D80, D322, D332 and D412, the brief of the session that wrote
+  them, `Room::event` in matrix-sdk 0.20.1's source, and the shell that
+  exists: the quote and the waiting draft in `timeline_view.rs` and
+  `drafts.rs`, the pool's row in `rows.rs`, and the queue's caller
+  `page_turns.rs`. The brief proposed the inputs; `busy` was added for
+  D690's one request at a time, `still_to_ask` for what is scrolled past
+  while it waits, and `confirm` for D80. Each stub fails its contract.
+  Not audited yet (D89). It belongs on the high-stakes list; the owner
+  has not read the top-level statements. Audited on 2026-12-23 by a
+  verus-auditor (`claude-fable-5-2` as its definition sets it), which
+  found no value on which a contract departs from D690 to D692, and ten
+  remarks on what the contracts leave to their caller. Answered without
+  a change to any contract: each request takes a turn of its own (it was
+  one turn for all that were on screen); it is sent without the SDK's
+  retries; an account that may not send is given no turn; a list that is
+  not drawn has nothing on screen; a change of the ignore list starts
+  over, since Synapse refuses an ignored person's message; a 403 counts
+  as a refusal only with `M_FORBIDDEN`; D690 now says what reading 1
+  chose. That one request at a time rests on what the shell says of
+  `busy` is now in the summary row. Left as they are: a press at
+  `NotAsked` (reading 3; the shell offers it only after a failure), and
+  a stored draft written on the pool's text, which goes out unasked
+  while the pool has not decrypted the message again, as an answer to
+  such a row does.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: five bodies and 13 lemmas, the verus-prover's;
+  what section 139 lists under *Not proved*.
+
+- **Notes**: for the prover. RP-1 goes by one induction: the requests
+  made plus one where the stage still allows one without a press or a
+  return (`Looking`, `NotAsked`, `Asked { again: true }`) stay within
+  the bound. RP-1's second lemma and RP-2 share an induction from the
+  first request on, and RP-5 and RP-6 one over the whole run, for
+  `was_deleted`, `was_readable` and "found undecryptable" together. An
+  example goes push by push, each run in an `assert .. by` of its own.
+  `lemma_rp9_the_pools_text_as_in_a_row` is one call of key_pool's
+  `lemma_ks33_a_row_waits_exactly_while_nothing_shows_it`. A function
+  must not be named `has`, a keyword of Verus.
+
+### 2026-12-23, The message a reply answers, verified
+
+- **Component and properties**:
+  [139. The message a reply answers](verification.md#139-the-message-a-reply-answers),
+  RP-1 to RP-12, in `kyubi-core::replied`, against the spec frozen in
+  `a7bd6630`, of which `5bd1b742` changed one doc comment after the
+  audit. Proved: all twelve, that is the whole contracts of
+  `Replied::step`, `quotes_to_ask`, `still_to_ask`, `quote_shown` and
+  `draft_step`, whose bodies were stubs, and the 13 lemmas that failed
+  with empty bodies. `lemma_rp10_try_again_does_something` and
+  `lemma_rp11_a_draft_by_what_came_of_the_message` verified before and
+  are unchanged. Not proved: none. The entry of the specification is
+  ["The message a reply answers, not verified"](#2026-12-23-the-message-a-reply-answers-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier. The
+    specifier's thrown-away proofs were not seen, only the notes in the
+    entry above.
+
+- **Size**: `replied.rs` has 1,164 lines without blank and comment
+  lines, against 744 as frozen: 90 lines in the seven bodies written,
+  two of them private helpers, of which 12 are invariants and calls of
+  lemmas; the rest is proof, that is nine private lemmas, three private
+  specification functions and the hints.
+
+- **Effort**: one session, all runs in the container, none on CI. All 13
+  lemmas went through at the first run. The bodies took four, on the
+  module with `cargo verus focus`, 100 to 135 s each:
+  - run 1, 2 errors: `quotes_to_ask` and `still_to_ask`. The contract of
+    the private `unasked_row` was a `forall` whose only trigger was the
+    fact it was to give.
+  - run 2, 2 errors: what a lemma gives before a loop is not known at a
+    `return` inside it, so `still_to_ask` wanted it in its invariant.
+  - run 3, 1 error: the case of no number in `unasked_row` still had no
+    term to start from in `quotes_to_ask`. It now speaks of the row at
+    hand.
+  - run 4: 49 verified, 0 errors.
+
+  A scripted trim of 44 hints on a copy of the tree took 11 runs, and 13
+  went. A further cut by hand failed once: the case split on the row a
+  step adds, in `lemma_among_the_first`, is needed though the assertion
+  inside it is not.
+
+  The final version:
+  - The module: 48 verified, 0 errors, 10.0 million rlimit units, the
+    largest function 1.6 million.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,159 verified, 0 errors, in 7 min 21 s.
+  - `cargo clippy -p kyubi-core --all-targets --locked`, rustdoc with
+    warnings denied, `cargo fmt --check` and verusfmt 0.7.4 passed.
+    `scripts/verus-api-check.py`: 0 findings in 727 files.
+
+- **Exec bugs a failed proof exposed**: none; each failed run wanted a
+  hint.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above; the `TODO.md` item
+  "The property test of the message a reply answers" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A `match` on a pair with nested
+  alternatives that bind a name verifies, so the body of `step` is one
+  table; so do a guard that calls `contains` of a slice and of a `Vec`,
+  and `==` on an `Option<u64>`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above, which holds the audit. The
+  prover changed no specification function, `requires`, `ensures` or
+  lemma statement, and found none false or unprovable. The component is
+  on the high-stakes list; the owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 139 lists under *Not proved*.
+
+- **Notes**: a `seq!` of two or more items is the view of an array and
+  not a row of pushes, so an example over a run first asserts the two
+  equal; a private broadcast lemma for one more push then gives the
+  stage and the number of requests.
+
 ### 2026-12-23, Timing schedule (the queue of turns), verified
 
 - **Component and properties**:
@@ -57787,6 +62631,1432 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a later one; every earlier send is no later than its account's held
   one. The lemmas of TM-15, TM-16, TM-17, TM-23, TM-24 and TM-25 follow
   from that of TM-18 without the queue.
+
+### 2026-12-23, Long messages, verified
+
+- **Component and properties**:
+  [135. Long messages](verification.md#135-long-messages), a new
+  component, LM-1 to LM-13, in a new module, `kyubi-core::long_message`
+  (`step`, `event_fits`, `keep_in`, `kept`, `file_kind`, `kind_of`,
+  `extension_ok` and `caption_end`). Specified, frozen, audited (D89)
+  and frozen again (`c05b11cef`), then proved against that commit, all
+  the same day. Proved: LM-1 to LM-13, the eight bodies and the nine
+  lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D670 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8,
+  and the same for the second freeze. No switch of model; no subagent
+  was started. The audit, `claude-fable-5-2` as the verus-auditor, at
+  `high`. The proof, `claude-opus-5-6` as the verus-prover, a subagent
+  of its own, at a setting of 8. No switch of model; no subagent was
+  started; nothing went back to the specifier.
+
+- **Size**: `long_message.rs`, 806 lines, 527 without blank and comment
+  lines: 17 specification functions, nine lemmas, 11 types, a constant
+  and eight exec functions, all stubs (first freeze: 686 and 452 lines,
+  16, eight, ten, none and seven). And the types' `Debug` in `fmt.rs`.
+  The proof: 152 lines added and 16 removed, 135 of the added without
+  blank and comment lines. Of those, 21 are the one private lemma and
+  the rest the bodies with their hints, three private functions (`over`,
+  `past`, `as_message`) and two constants. The file has 942 lines.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The text was well formed at its first run, of the module
+  alone: 19 verified and 7 errors, the seven stubs, each failing its
+  first clause and a literal one. All eight lemmas are proved: six with
+  an empty body, two with hints on their values. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 8,041 verified and the same 7
+  errors, in 11 min 47 s on two threads beside other builds. Clippy and
+  rustdoc with warnings denied, rustfmt on `fmt.rs` and the API scan
+  passed; verusfmt was not installed there and has not seen the file.
+  The scratch harness for the mutants ran at its third try; the two
+  failures were its own mistakes, not the spec's. The second freeze: one
+  session, well formed at its first run; the module alone 22 verified
+  and 8 errors, the eight stubs, and the whole crate with
+  `--no-cheating` and `--check-toolchain` 8,044 verified and the same 8
+  errors, in 7 min 21 s. The new lemma has two hints on its values.
+  verusfmt 0.7.4, from its release, has now formatted the file.
+
+  The proof: one session, in the same container. Three runs of the
+  module (`cargo verus focus`, `--verify-module`), the first two in 2
+  min 15 s and 2 min 22 s with 37 verified and 1 error each, the third,
+  by the `verus` binary on the file alone, with 38 verified and 0 errors
+  in 2 s. Both failures were `caption_end` at the `return` inside its
+  loop, and missing hints: the first an invariant that did not say
+  `!hides`, the second the lemma's facts, which a loop does not see from
+  before it. A hint in `extension_ok` was not needed and is gone;
+  without the lemma's call ahead of the loop `caption_end` fails, so
+  that one stays. The whole crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,060 verified, 0 errors, in 10 min 13 s, for part of that beside
+  other work. Clippy on all targets and rustdoc, with warnings denied,
+  `scripts/verus-api-check.py` (0 findings in 705 files) and verusfmt
+  passed.
+
+- **Exec bugs a failed proof exposed**: none. Both failed runs lacked a
+  hint; no body changed.
+
+- **Second statements**: named under each property in verification.md.
+  LM-1 to LM-6: the three literal clauses of `step`, which alone
+  determine the answer; `lemma_lm4_the_defaults_in_values`,
+  `lemma_lm2_an_answer_is_not_asked_about_again`,
+  `lemma_lm4_unread_asks`. LM-7: the three clauses of `event_fits` with
+  the greatest content, `lemma_lm7_sizes_in_values`. LM-8: the two
+  clauses of `kept`, `lemma_lm8_what_is_kept_is_done_next_time`. LM-9:
+  the four clauses of `keep_in`, `lemma_lm9_the_widest_place_that_wins`.
+  LM-10: the clauses of `file_kind` and `kind_of` on `Markdown`,
+  `lemma_lm10_kinds_in_values`. LM-11: the clause of `extension_ok` on
+  what is refused, `lemma_lm11_extensions_in_values`. LM-12: the literal
+  clauses of `caption_end`, the one on `hides` among them,
+  `lemma_lm12_captions_in_values`, which pins `CAPTION_CHARS`. LM-13:
+  the signatures.
+
+- **Mutants**: planned, not run by the prover (D84), for the independent
+  mutation pass. Misreadings, applied to the specification function and
+  the body together: (1) LM-1, a count equal to its limit is past it;
+  (2) LM-1, a limit of 0 is a limit; (3) LM-1, past only when both
+  counts are: each by the clauses of `step` and the defaults in values;
+  (4) LM-2, a message the user chose goes though it does not fit: the
+  same; (5) LM-2, a chosen file that loses something is asked about
+  again: the same, and the lemma on answers; (6) LM-3, `automatic` files
+  every draft: the clauses, the defaults; (7) LM-5, a draft within the
+  comfort limit goes though it does not fit: the same; (8) LM-4,
+  `automatic` sends a file that loses something: the same; (9) LM-4, an
+  unread setting read as `automatic`, or (10) as `off`: the same, and
+  `lemma_lm4_unread_asks`; (11) LM-5, `off` sends a file where no
+  message fits: the clauses, the defaults; (12) LM-6, a question always
+  offers the message: the same, and the lemma on answers; (13) LM-7,
+  base64 left out; (14) LM-7, no room for the server's part; (15) LM-7,
+  base64 rounded down: the sizes in values alone, since both limits fall
+  on whole groups of three bytes; (16) LM-7, the 512 bytes added after
+  base64: (13), (14) and (16) by the clauses of `event_fits` and the
+  sizes; (17) LM-8, going back past the hard limit remembered as `off`:
+  the clause of `kept`, its lemma; (18) LM-8, *Cancel* (`Unsaid`)
+  remembered: the clause; (19) LM-9, the account's value kept in the
+  profile; (20) LM-9, a narrower one kept in the account; (21) LM-9, the
+  default kept in the room: the clauses of `keep_in`, its lemma; (22)
+  LM-10, the setting alone decides: the clause of `file_kind`; (23)
+  LM-11, capitals taken; (24) LM-11, an empty extension taken; (25)
+  LM-11, seven characters at most: the clause of `extension_ok`, the
+  values; (26) LM-12, a cut that leaves exactly half refused; (27)
+  LM-12, a cut that leaves less than half taken; (28) LM-12, a word that
+  ends exactly at `most` cut shorter; (29) LM-12, the cut at the last
+  white space, with white space before it; (30) LM-12, a line of exactly
+  `most` characters cut: the clauses of `caption_end` or the captions in
+  values. Slips, the body alone: (31) `step` with `||` for `&&` between
+  fitting and the comfort limit; (32) `step` answering `message: true`
+  where the draft does not fit; (33) `event_fits` with an addition that
+  wraps, or saturates below the limit, near the greatest `usize`; (34)
+  `<` for `<=` at 65,536; (35) `kept` with its two values exchanged;
+  (36) `file_kind` with `||` for `&&`; (37) `extension_ok` that leaves
+  out the last character; (38) `caption_end` that starts at `most - 1`;
+  (39) `2 * at` that wraps for a great `most`. Added at the second
+  freeze, misreadings: (40) LM-12, a text that hides something captioned
+  like any other; (41) LM-12, it loses its caption only where its first
+  line is cut: each by the clause on `hides` and the captions in values;
+  (42) LM-7, a room that is not known counted as clear: the clause on
+  `Unknown`, the sizes; (43) LM-9, what is stronger than the room kept
+  in the room all the same; (44) LM-9, a narrower value kept nowhere:
+  the clauses of `keep_in`, its lemma; (45) LM-10, every extension but
+  `txt` is Markdown; (46) LM-10, every one that begins with `md`; (47)
+  LM-10, `MD` too: the clause of `kind_of`, the kinds in values; (48)
+  LM-12, a `CAPTION_CHARS` of 1,000: the captions in values alone.
+  Slips: (49) `caption_end` that returns a short line before it looks at
+  `hides`; (50) `kind_of` that compares the letters without the length.
+
+- **Mutants, tried by the specifier**: the misreadings (1) to (30), in a
+  copy outside the tree without the exec functions, where each literal
+  clause was a lemma about the specification function's own value. All
+  30 were refused, (15) by the lemma named alone, (18) and (22) by the
+  clause alone. At the second freeze (40) to (48) in the same way,
+  against the clauses of the functions that changed: all nine were
+  refused, (48) by the lemma alone and each other by both. (1) to (39)
+  were not run again. This is no independent pass.
+
+- **Second check**: missing, a `TODO.md` item ("The second check of long
+  messages"), for neither Verus role (D77). The row "Long messages" in
+  verification.md's *Property tests in the shell* describes it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D670, against the
+  layer order of configuration.md, and against the encryption of
+  matrix-sdk-crypto 0.20.1 for the bytes of LM-7. In the copy named
+  above Verus proved that every specification function's value meets the
+  literal clauses of its exec function, and that those of `caption_end`
+  leave one answer, so the contract can be met and determines its
+  result. For the four functions whose contract the second freeze
+  changed or added, that the values meet the clauses was proved again
+  there. One finding on D670: the room is not "sure to win" over its own
+  condition block, the session or a policy file
+  ([Q960](open-questions.md#for-the-user)). On the high-stakes list from
+  the start: `step` decides in which form the user's text goes, and that
+  a file which would show what a spoiler hides is never sent unasked.
+  The owner has not read the top-level statements.
+
+  Audited (D89) by the verus-auditor (`claude-fable-5-2`, `high`), on
+  2026-12-23, on the first freeze, before any proof. Nothing wrong. What
+  it found too weak or doubtful, as the session that wrote D670 handed
+  it on, with that session's answers, which the specifier carried out:
+  1. Too weak: nothing said that a text which hides something gets no
+     caption. Taken: `caption_end` has an argument `hides`, which gives
+     0 (LM-12).
+  2. Too weak: section 135 sent every answer through `step` again, and
+     *Cancel* is `Choice::Unsaid`, so a *Cancel* under a setting that
+     had changed meanwhile would have sent the message. Taken, in words:
+     *Cancel* never goes to `step`, the shell drops the send that
+     waited. `kept(Unsaid, _)` stays None.
+  3. Doubt: the file's own event may not fit, with a `--caption` of
+     50,000 characters or thousands of mentions. Taken, in words: the
+     shell asks `event_fits` about it too and refuses it with its
+     reason, the text kept. `step` has no new answer.
+  4. Too weak: that a room of unknown encryption counts as encrypted was
+     only a comment. Taken: `event_fits` takes an `Encryption` of three
+     values, with a clause for `Unknown` (LM-7).
+  5. Doubt: the cases of Q960 had no value in `Decides`, and a condition
+     of the room's own table counted as `Narrower`. Taken:
+     `Decides::Stronger`, for which `keep_in` gives None (LM-9). D670
+     proposes it, and Q960 stays open for the owner.
+  6. Too weak: the kind of a file of `/paste --as` was decided nowhere.
+     Taken: `kind_of` (LM-10).
+  7. Too weak, of low weight: the caption's 100 characters stood in no
+     statement. Taken: `CAPTION_CHARS`, pinned by the captions in values
+     (LM-12).
+
+  The second freeze has not been audited.
+
+  The prover changed no specification function, `requires`, `ensures` or
+  public signature, and found no statement false or unprovable, and no
+  gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 135 lists under *Not proved*.
+  Nothing calls the module yet.
+
+- **Notes**: from the proof. `event_fits` compares with two named
+  constants, so nothing in it can overflow, and `caption_end` tests
+  `at >= most - at`. The one private lemma,
+  `lemma_the_cut_is_the_last_end`, is by the recursion of
+  `spec_cut_back` and needs no more than its own call. The specifier's
+  notes for the prover: `event_fits` needs no wide arithmetic: a
+  comparison with the greatest content of LM-7 is enough, and constants
+  with a name say where the numbers come from. `2 * at` can pass the
+  greatest `usize`; `at >= most - at` cannot. `char::is_whitespace` has
+  vstd's specification. `caption_end` needs one invariant, that
+  `spec_cut_back` from the place reached gives what it gives from
+  `most`, and for the literal clauses one lemma by the recursion of
+  `spec_cut_back`, which went through at the first try in the copy.
+
+### 2026-12-23, Person panel (the profile's other accounts), not verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-18 to PV-29,
+  new properties for [D442](architecture.md#decision-records), in
+  `kyubi-core::person` (`looked_through`, `look_asks`, `shared_rooms`,
+  `opens_as` and `next_account`, with their input and answer types).
+  Specified and frozen (`993fd302`, PV-18 to PV-27), audited, amended
+  and frozen again; the five bodies are stubs, not proved. The amendment
+  also changes PV-5: a space is mutual like any other room, so
+  `RoomSeen` has no `space` any more. A condition went from
+  `mutual_rooms`, its specification function, its clauses, and the
+  statements and proofs of `lemma_pv5_rooms_in_values` and
+  `lemma_pv7_the_servers_word_adds_only_joined_rooms`, and all of them
+  verify. The rest of PV-1 to PV-17 and its proofs, last proved in
+  ["Person panel, verified"](#2026-12-22-person-panel-verified), are
+  unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that wrote D442 and
+  writes the shell's side (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8, not the definition's. No switch of
+  model; no subagent was started. The amendment: the same model, role
+  and setting, a second subagent of that session. The audit: Claude
+  Fable 5.2, as the verus-auditor. Prover: not yet.
+
+- **Size**: 1,076 lines added to `person.rs` and 63 removed, by
+  `git diff --numstat` against the commit before the first freeze: 22
+  specification functions, 14 lemmas with empty bodies, six types and
+  five exec functions, stubs. `Debug` impls for the six types in
+  `fmt.rs`. As first frozen: 719 lines, 17 specification functions,
+  eight lemmas and four exec functions.
+
+- **Effort**: one session, the wall-clock time not measured. The module
+  was run alone with the release's `verus` binary in the container, its
+  digest checked: well formed on its first run, 59 verified and 11
+  errors, each a postcondition, in the four stubs and in seven of the
+  eight lemmas (about 7 s). `lemma_pv21_the_rule_of_the_panels_account`
+  verifies with its empty body. Two more runs, on copies thrown away:
+  each of the four contracts, taken as a hypothesis, proves itself, so
+  no clause fails for its trigger alone; and a body and proof for
+  `shared_rooms` alone went through on its first run, every clause and
+  at the default limit, so its contract can be met. The bodies of the
+  other three were not tried.
+
+  The amendment: the same binary on the same module, well formed on its
+  first run, 61 verified and 16 errors, each a postcondition, in the
+  five stubs and in eleven of the 14 lemmas (about 7 s). PV-21's older
+  lemma, `lemma_pv29_a_room_opens_as_one_of_its_own` and
+  `lemma_pv29_in_values` verify with their empty bodies. One more run,
+  on a copy thrown away: bodies for `shared_rooms`, `look_asks` and
+  `opens_as`, and proofs of the new lemma of PV-21, of both of PV-28 and
+  of PV-29's on a press, all went through, every clause and at the
+  default limit, so those contracts can be met. The bodies of
+  `looked_through` and `next_account` were not tried, nor the values of
+  PV-23 to PV-25, whose answers the model in Python gives. Not run: the
+  crate whole with `--no-cheating`. Clippy on `kyubi-core` with its test
+  targets is clean, and `scripts/verus-api-check.py` has 0 findings.
+  `kyubi-matrix` does not compile at this commit: it still names
+  `RoomSeen::space`, which the shell's side of the feature changes.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  PV-18: the literal clauses of `looked_through` on `rooms`,
+  `lemma_pv18_a_gone_account_takes_only_its_own` and
+  `lemma_pv18_to_pv20_in_values`. PV-19: the clause on when `names` is
+  some, and the values. PV-20: the four clauses on which account it is,
+  PV-18's lemma and the values. PV-21: the literal clauses of
+  `look_asks`, `lemma_pv21_only_what_would_be_listed_is_asked_for` and
+  `lemma_pv21_the_rule_of_the_panels_account`. PV-22: the literal
+  clauses and `lemma_pv22_names_are_read_or_asked_for`. PV-23: the
+  clauses on rooms left out, on rooms nobody tells of, on repeats and on
+  the order, and `lemma_pv23_to_pv25_in_values`. PV-24: the clauses on a
+  room's accounts, `lemma_pv24_only_one_answer` and the values. PV-25:
+  the three clauses on `opens` and the values. PV-26: the three literal
+  clauses, `lemma_pv26_every_account_comes_round` and
+  `lemma_pv26_next_in_values`. PV-27: the signatures. PV-28: the clauses
+  on the empty answer, on a room's accounts and on `opens`,
+  `lemma_pv28_counts_in_facts`,
+  `lemma_pv28_an_account_that_leaves_takes_its_entries` and the values.
+  PV-29: the literal clauses of `opens_as`,
+  `lemma_pv29_a_press_takes_effect`,
+  `lemma_pv29_a_room_opens_as_one_of_its_own` and
+  `lemma_pv29_in_values`. PV-5, as amended: its literal clauses and
+  `lemma_pv5_rooms_in_values`, without the space.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none but the stubs. The specifier tried those marked * on a model
+  in Python, with the literal clauses written as checks: each breaks a
+  clause on some input. Those of `shared_rooms` were tried again on the
+  amended contract. Mutant (9) of "Person panel, not verified" (a space
+  counts) is the rule now. Misreadings, each applied to the
+  specification function and the body together:
+  - (42)* PV-18, only accounts that are online are looked through: the
+    clause that none is left out, and the values;
+  - (43)* PV-18, the panel's own account is among them: the first
+    clause;
+  - (44)* PV-18, the person's own account is among them: the second
+    clause;
+  - (45)* PV-18, a panel whose account is the person, or is gone, looks
+    through the others all the same: the third clause, PV-18's lemma and
+    the values;
+  - (46) PV-18, an account that is gone counts while its answer is held:
+    the second clause and PV-18's lemma;
+  - (47)* PV-19, names are taken through another although every device
+    has one, or (48)* although the panel's account is on the person's
+    homeserver: PV-19's clause and the values;
+  - (49)* PV-20, the first of the profile that may, with no preference:
+    the clause that none is better, and the values;
+  - (50)* PV-20, one that follows before the person's own account: the
+    same;
+  - (51)* PV-20, the last among equals: the clause on those before it,
+    and the values;
+  - (52)* PV-20, only an account that is online gives names: the clause
+    that one does where one may, and the values;
+  - (53)* PV-20, an account of any homeserver that follows gives them:
+    the clause on who may;
+  - (54)* PV-20, one that is offline and has no names is chosen: the
+    clause on who may, PV-22's lemma and the values;
+  - (55)* PV-21, an offline account is asked, (56)* a restored panel
+    asks as an opened one, or (57)* an account asks about its own user:
+    the first literal clause of `look_asks`;
+  - (58)* PV-21, the button for the devices asks for the rooms too: the
+    second clause, and PV-21's lemma;
+  - (59)* PV-21, a refresh does not ask for them again, or (60)* an
+    account that follows does not ask for them: the clause for the other
+    direction, and PV-21's lemma;
+  - (61)* PV-22, names are asked for only on the button: the last
+    clause, and PV-22's lemma;
+  - (62)* PV-22, every account on the person's homeserver is asked, or
+    (63)* one that follows is asked too: the clause on `names`, and
+    PV-22's lemma for the second;
+  - (64)* PV-23, the rooms by number, or (65)* by their last entries:
+    the clause on the order, and the values for the first;
+  - (66)* PV-23, a row for each account in a room: the clause on
+    repeats;
+  - (67)* PV-23, only rooms the panel's account is in: the clause on
+    rooms left out, and the values;
+  - (68)* PV-24, the accounts in the order of their entries: the clause
+    that they rise, and the values;
+  - (69)* PV-25, a room always opens as its first account: the first
+    clause on `opens`, and the values;
+  - (70)* PV-25, it opens as the account of its first entry: the last
+    clause on `opens`, and the values;
+  - (71)* PV-26, none after the last: the clause on `None`, and the
+    round;
+  - (72)* PV-26, the next greater one where `at` is not among them: the
+    third clause, and the values;
+  - (73)* PV-26, none where `at` is not among them: the clause on
+    `None`;
+  - (81)* PV-28, entries of an account that is gone count, or (82)*
+    those of the person's own account do: the clause on a room's
+    accounts, the lemma in facts and the values;
+  - (83)* PV-28, a panel whose account is gone, or is the person, lists
+    the others' rooms: the clause on the empty answer, and the values;
+  - (84)* PV-24, a badge only for an account that knows of the person:
+    the clause that no account of a listed room is left out, and the
+    values;
+  - (85)* PV-23, a room is listed as soon as any account is joined to
+    it: the clause that none is listed that nobody tells of, and the
+    values;
+  - (86)* PV-23, the order of the first entries, whatever they say of
+    the person: the clause on the order, and the values;
+  - (87)* PV-28, only the accounts other than the panel's count: the
+    clause that no room is left out, and the values;
+  - (88)* PV-23, only what the panel's own account knows is listed: the
+    same;
+  - (89)* PV-29, the choice holds although the account has left the
+    room: the last clause of `opens_as`, the lemma that a room opens as
+    one of its own, and the values;
+  - (90)* PV-29, a choice that has gone falls to the room's first
+    account and not to `opens`: the last clause, and the values;
+  - (91)* PV-29, the choice is passed over: the first clause, the lemma
+    on a press, and the values;
+  - (92)* PV-29, the choice taken for a place in the room's list: the
+    first clause, and the values;
+  - (93) PV-21, an account is asked for rooms that are not listed, so
+    also one that left before its turn came: the second literal clause
+    of `look_asks`, and the lemma on what would be listed;
+  - (95) PV-22, the names asked for only where the rooms are listed too:
+    the last clause of `look_asks`, and PV-22's lemma, which leaves
+    `rooms` open.
+
+  Slips, the body alone:
+  - (74) `view` compared with the length by `<=`: Verus's own check of
+    the index;
+  - (75) `itself` read for `same_server` of the panel's account: PV-19's
+    clause;
+  - (76) `>=` for `>` between two sources: the clause on those before
+    it;
+  - (77) an account pushed again for a repeated entry: the clause that
+    they rise;
+  - (78) the last entry not looked at: the clauses on rooms and on
+    accounts left out;
+  - (79) `opens` set when a room is made and not when the panel's
+    account comes later: the first clause on `opens`;
+  - (80) `at + 1` looked for in place of the next place: PV-26's second
+    clause;
+  - (94)* a room's accounts gathered only from the entry on that first
+    tells of the person: the clause that no account of a listed room is
+    left out, and the values;
+  - (96) an entry's account used as a place before it is compared with
+    the length of the profile: Verus's own check of the index.
+
+- **Second check**: missing. The row "Person panel" of verification.md's
+  *Property tests in the shell* says what is owed for PV-18 to PV-29;
+  the `TODO.md` item is "The person panel's property test", for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed: the bodies
+  need slices, `Vec::push`, `Vec::insert` and comparisons.
+
+- **Spec review**: checked by the specifier against D442, D441, D11,
+  D134, D332 and the brief of the session that wrote D442. The brief
+  gave the interface; one field was added to it, `LookFacts::online`,
+  since D442's "an account that is not syncing is not asked" could not
+  be said of `look_asks` without it, and would have rested on the
+  caller. The literal clauses were held to a model in Python and leave
+  exactly one answer (section 111, *Determinacy*). It is not the second
+  check: its author wrote the specification. The callers were being
+  written at the same time and were not read; of the shell as it stood,
+  `account/person.rs` was, whose `devices_followed` answers `true` where
+  the store cannot be read, so section 111 says which of the two
+  `follows` may do that. On the high-stakes list; the owner has not read
+  the top-level statements.
+
+  Audited (D89) by the verus-auditor, Claude Fable 5.2, on 2026-12-23,
+  with eight findings. The answers, given by the session that wrote
+  D442:
+  - (1) `shared_rooms` took any entry, so the own profile, and an entry
+    held of an account that had left, listed rooms. Accepted: it takes
+    `accounts` and lets only entries count that `looked_through` would
+    have it read (PV-28).
+  - (2) Nothing tied `look_asks` to who is looked through. Accepted in
+    its simple form: `LookFacts::rooms`, without which the rooms are not
+    asked for (PV-21). It is still the shell that reads it, with
+    `names`, from one answer of `looked_through` when the turn comes.
+  - (3) Who is "in" a room was open: joined to it, or known to share it.
+    Accepted: an entry stands for an account that is joined, and
+    `person` says that this account knows of the person. One that knows
+    lists the room, and all that are joined have a badge (PV-23, PV-24).
+    That the person's own account has none is a reading.
+  - (4) `person_asks` asks although the panel's account is offline. Not
+    changed: D442 now says that *another* account that is not syncing is
+    not asked. The panel's own asks as it always did, and a failure is
+    shown.
+  - (5) The contract cannot tell a cause that is still the user's from
+    one kept for later. Not in the contract, since each call sees one
+    turn: a duty of the shell, now under "What the shell supplies" and
+    "Not proved", which its tests pin.
+  - (6) That the third choice for the names must be online was a
+    reading. The spec holds: D442 now says "the first of the rail that
+    is syncing".
+  - (7) `follows` has two meanings where a store cannot be read. Not
+    changed: such an account gives nothing whatever it is told, which is
+    now among the readings.
+  - (8) Nothing said what becomes of the account the user chose when a
+    room's accounts change. Accepted: `opens_as` (PV-29), over a choice
+    the shell keeps by the account's slot.
+
+  Changed with the audit's answers, at the owner's wish of the same day:
+  shared spaces are listed, in a group of their own, so PV-5 has no word
+  on spaces. Which room is a space stays with the shell.
+
+  The amended text was audited again the same day, by Claude Fable 5.2,
+  with no finding on a contract and three on what the shell is to do,
+  all accepted and written into section 111 by the session that wrote
+  the shell:
+  - (1) For `KeysAsked` "a turn is made at the action" could not be
+    kept: which account gives the names is known only once the panel's
+    account was answered. It is the one exception now, once for each
+    press, and a view test has an answer that comes later than the
+    longest gap.
+  - (2) "More than one account" was not said to leave out the slots of
+    accounts that have left. It does.
+  - (3) That a slot never moves rested on nothing. A joining account
+    stands last, and the rail cannot be put in another order.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies and eleven lemmas, the
+  verus-prover's; and what section 111 lists under "Not proved".
+
+- **Notes**: until the proof lands the stubs look through nobody, ask
+  nothing, list no room, pass the user's choice over and give no next
+  account.
+
+### 2026-12-23, Person panel (the profile's other accounts), verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-18 to PV-29,
+  all proved: the five functions (`looked_through`, `look_asks`,
+  `shared_rooms`, `opens_as`, `next_account`) with every `ensures`, and
+  the 14 lemmas, against the spec frozen at `a41d9fd4`, unchanged. PV-1
+  to PV-17 verify as they were. The specification's entry is
+  ["Person panel (the profile's other accounts), not verified"](#2026-12-23-person-panel-the-profiles-other-accounts-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the specification's entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell's side (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, not the
+    definition's. No switch of model, no subagent, no escalation to the
+    specifier.
+
+- **Size**: `person.rs` grew from 2,445 to 3,240 lines, from 1,834 to
+  2,580 neither blank nor comment, counted by a script. Six private exec
+  functions (`looks`, `stays`, `name_worth`, `lists`, `has`,
+  `accounts_in`), 13 private lemmas and two private specification
+  functions, the profile and the entries of
+  `lemma_pv23_to_pv25_in_values` by name. Exec and proof lines were not
+  counted apart.
+
+- **Effort**: one session, the wall-clock time not measured. All runs
+  with the pinned release in the container, the module alone about 9 s:
+  - the first whole text: 98 verified, 3 errors, all hints or
+    limitations. `u8::from` of a `bool` is not specified by `vstd`; the
+    induction that two rising lists of the same accounts are one did not
+    name an item of the one list in the other; the values of PV-23 to
+    PV-25 had no proof yet;
+  - the second and third: those values. Unfolding the rooms twelve deep
+    does not go through; one lemma call for each entry
+    (`lemma_one_entry_read`) does;
+  - the fourth: 103 verified, 0 errors.
+
+  A script then took out each hint in turn, and all together in halves,
+  where the module still verified: 55 of 160 were removable alone, and
+  about 50 went. After clippy, `accounts_in` was restated without the
+  panel's account, and verified at once: 104 verified, 0 errors, also
+  under four other seeds (the text before it under eight). The dearest
+  functions, before that last change: `lemma_pv18_to_pv20_in_values`,
+  7.6 million rlimit units of the default's 30, `looked_through` 1.9
+  million, `shared_rooms` 0.9 million.
+
+  The crate whole, `just verus`'s command with `--no-cheating`, about 11
+  minutes: one error in each of the first two runs. The second's was a
+  resource limit in `merged` of `room_order/sorting.rs`; the first's log
+  was cut before its name was read. `merged` fails alike on the frozen
+  specification without this proof, and did not before D442. A private
+  lemma, `lemma_merge_from_behind`, took its loop from 32 million units
+  to 0.6 million; nothing of its contract or its code changed (check
+  ledger, the same day). The final text: 8,080 verified, 0 errors, 11
+  min 39 s. `scripts/verus-api-check.py` has 0 findings, and clippy on
+  `kyubi-core` with its test targets is clean.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specification's entry; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: missing, as in the specification's entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `u8::from(bool)` has no specification; a
+  `match` over the two facts stands in its place, since clippy refuses
+  the `if`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specification's entry; the owner has not
+  read the top-level statements. The prover found no gap.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved".
+
+- **Notes**: `shared_rooms` reads the entries once, and for each entry
+  that counts and tells of the person looks its room up among those
+  listed so far; for each room it lists it reads the entries once more
+  (`accounts_in`), which marks the accounts in a list of `bool`s, so
+  that they come out rising without a sort. `lemma_others` and
+  `lemma_best_source` carry PV-18 and PV-20 everywhere, and
+  `lemma_pv28_counts_in_facts`, a statement of the specification, is the
+  step from "counts" to the facts of an account in every other proof.
+
+### 2026-12-23, Room order (whom a latest message names), not verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-9, new, for
+  [D452](architecture.md#decision-records): `latest_names` with
+  `LatestSays` and `LatestNames` in `kyubi-core::room_order`. Specified
+  and frozen; not audited; not proved. RO-1 to RO-8 and their functions,
+  proved in the entry of 2026-12-22, are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D452 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started.
+
+- **Size**: one specification function, two enums, one exec function of
+  four clauses whose stub is two lines, and one lemma of sixteen cases.
+
+- **Effort**: one session. **Verus has not run on this specification**:
+  it runs on CI alone here, and the branch was not pushed. It is
+  therefore not known to type-check in Verus. `cargo check` and clippy
+  pass on `kyubi-core`, which check the macro's syntax and the erased
+  code only. verusfmt has not run on it either.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RO-9: three clauses of `latest_names` that say,
+  without the specification function, exactly when each answer is given,
+  and `lemma_ro9_names_in_values`, sixteen cases in values. The lemma's
+  body is empty; its statement is in values and does not restate the
+  definition.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to `spec_latest_names` and the body together: (1)
+  `members` as the number of the others, one at most (`members <= 1`):
+  the clauses on `Before` and `Nobody`, the lemma at 2; (2) at most two
+  others (`members <= 3`): the same clauses, the lemma at 3; (3) a
+  direct room of any size names nobody: the same clauses, the lemma at 3
+  and at the greatest count; (4) a room of two that is not direct names
+  nobody: the same clauses, the lemma's room of two; (5) exactly two
+  members, not at most: the same clauses, the lemma at 0 and 1; (6) the
+  account's own message unnamed in a direct room of two, or (7) in every
+  room: the same clauses, the lemma's own messages; (8) another's emote,
+  or (9) another's happening, unnamed in a direct room of two: the
+  clauses on `Begins` and `Nobody`, the lemma; (10) an emote named
+  before and not at its beginning: the clauses on `Before` and `Begins`,
+  the lemma; (11) an invitation named as a message is: the clauses on
+  `Before` and `Nobody`, the lemma; (12) the account's own happening
+  unnamed: the clauses on `Begins` and `Nobody`, the lemma. Slips, the
+  body alone: (13) `own` not negated; (14) `<` for `<=` at two; (15)
+  `||` for `&&` between `direct` and the count; (16) `Before` and
+  `Begins` swapped. The specifier tried (1) to (12) on a model outside
+  Verus, a thrown-away script over every kind, both booleans and seven
+  counts: each breaks a clause and a case of the lemma, and the rule as
+  meant breaks none. None has been run in Verus.
+
+- **Second check**: missing; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+  The `TODO.md` item is left to the session that wrote D452, which held
+  that file.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the rules of D452 as
+  its author gave them (the record was not yet written), D175,
+  `account/latest.rs`, whose kinds of message each fall under one
+  variant once an emote is told from a text, `latest_line` in
+  `nav_style.rs`, the caller to be, and matrix-sdk-base 0.20.1 for the
+  count of members. The stub, which names nobody, fails the contract in
+  the same model. The readings are listed in the section; that a bot's
+  message in a direct room of two reads as the other person's was
+  reported to D452's author. Not yet audited (D89). Not on the
+  high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; and what the shell
+  passes and draws, listed under the section's *Not proved*.
+
+- **Notes**: the caller, the navigator's line, is being written in the
+  same change by the session that wrote D452.
+
+### 2026-12-23, Room order (whom a latest message names), verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-9, for
+  [D452](architecture.md#decision-records): `latest_names` in
+  `kyubi-core::room_order`. Proved: RO-9, that is the contract's four
+  clauses and `lemma_ro9_names_in_values`. Not proved: none. It closes
+  the entry "Room order (whom a latest message names), not verified" of
+  the same day. The specification was frozen in `d982e0769`; the meaning
+  of the parameter `direct` was made precise in `c13339c5b` and, after
+  the audit, in `d6169ceae`. No specification function, clause or lemma
+  has changed since the freeze.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6` as the
+  verus-specifier (the earlier entry). The audit, `claude-fable-5-2` as
+  the verus-auditor. The body, `claude-opus-5-6` as the verus-prover, a
+  subagent (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8. Nothing went back to the specifier from the proof. No
+  switch of model.
+
+- **Size**: the body is one `match` of three arms: 9 lines added and the
+  stub's 2 removed (`git diff --numstat`). No proof line was added: no
+  assert, no hint, and the lemma's body is empty as it was frozen.
+
+- **Effort**: one session. The proof went through at the first run. All
+  runs are on CI, on commit `cf9a29f1d`:
+  - 51359106877 (`check-verus`), the gate: `cargo verus verify` on
+    `kyubi-core`, unfocused, with `--no-cheating` and
+    `--check-toolchain`: 8026 verified, 0 errors. `kyubi-settings` and
+    `kyubi-media`, whose islands are empty, and the erasure build passed
+    in the same run.
+  - 51359106902 (`check`): `verusfmt --check` on `room_order.rs` and
+    `fmt.rs`, and clippy, passed.
+  - 51361208101 (`on-ci`), the module alone with its times: 29 verified,
+    0 errors, 2.5 s in all, 1.8 s of it in the solver, for the whole
+    module.
+  - 51359122106 (`on-ci`) **failed**, and not by the proof:
+    `latest_names` alone had 1 verified and 0 errors, and then the build
+    was refused for its warnings, since the command did not set
+    `CARGO_BUILD_WARNINGS=warn`.
+
+  `scripts/verus-api-check.py`, run in the container: 704 files, 0
+  findings. No function has a resource limit of its own.
+
+- **Exec bugs a failed proof exposed**: none. No proof failed.
+
+- **Second statements**: as in the earlier entry: the three `<==>`
+  clauses of `latest_names` and `lemma_ro9_names_in_values`, sixteen
+  cases. All are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  earlier entry.
+
+- **Second check**: missing; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited on 2026-12-23, before the proof, by
+  `claude-fable-5-2` as the verus-auditor (D89). It found the contract
+  exact, and one narrow fault in what the caller passes as `direct`:
+  `m.direct` goes on listing someone who has left the room, so in a room
+  of two their last message would have read as that of the person who
+  stayed. It is answered in the meaning of the parameter, which now asks
+  that the sender is not known to have left (`d6169ceae`, the section's
+  *What a caller must give* and reading 1 of RO-9). No clause changed.
+  The core cannot check it: it is the caller's to keep. The amended
+  meaning has not been audited again. Not on the high-stakes list. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and draws, listed under the
+  section's *Not proved*.
+
+- **Notes**: that the other person of a direct room goes unnamed, and
+  that an invitation names nobody, are choices D452 lists as proposed.
+  If the owner decides otherwise, RO-9 changes with them.
+
+### 2026-12-23, The privacy audit, not verified
+
+- **Component and properties**:
+  [126. The privacy audit](verification.md#126-the-privacy-audit), a new
+  component, PD-1 to PD-14, in a new module, `kyubi-core::privacy_audit`
+  (`audit`, `section`, `is_looser`, `name_kind`, `undo`, `mark`,
+  `covers`, `is_dismissed`, `open_high`), for
+  [D590 to D593](architecture.md#decision-records). Specified and frozen
+  with stub bodies in the commit "Freeze the spec of the privacy audit
+  (component 126)", and frozen again after its audit in "Re-freeze the
+  spec of the privacy audit after its audit (component 126)"; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the dashboard
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. The audit (D89),
+  the verus-auditor, Claude Fable 5.2 at `high`. The amendment after it,
+  another verus-specifier, `claude-opus-5-6` at a setting of 8.
+
+- **Size**: `privacy_audit.rs` 2,736 lines, 2,013 without blank and
+  comment lines: 70 specification functions, eighteen lemmas with empty
+  bodies and nine exec functions, all stubs. In `fmt.rs` 257 lines of
+  `Debug`. In `settings.rs` SR-3's order is exported to specifications.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The module was well formed at its first full run; two
+  triggers and one enum with a field of two types had to be written
+  otherwise. The module alone: 27 verified, 22 errors, all
+  postconditions, of the nine stubs and of thirteen lemmas that need a
+  proof; the other four lemmas verify with empty bodies. The whole crate
+  with `--no-cheating` and `--check-toolchain`: 7,659 verified and 23
+  errors. The one error more is not this component's:
+  `lemma_expansion_says` of `kyubi-core::palette`, which no change here
+  touches, ran out of the default rlimit (30 million units), while the
+  commit before gave 7,633 verified and none. Alone it takes 12.2
+  million units with this module and without; in its module 11.5 million
+  without and more than 30 with. With `#[verifier::spinoff_prover]`,
+  tried in a scratch copy, it takes 6.8 million; that change is left to
+  the proof, since the file is not this component's. Clippy with
+  warnings denied, rustdoc, verusfmt 0.7.4 and the API scan passed. The
+  amendment took one session more, and put that attribute on the lemma
+  (`palette.rs`). The module alone then gave 27 verified and 23 errors,
+  all postconditions, of the nine stubs and of fourteen lemmas; the
+  whole crate with `--no-cheating` and `--check-toolchain` 7,660
+  verified and the same 23. One new clause was wrong at first: that a
+  number of equal entries is the count or, past the largest `u32`, that
+  largest number allowed both there, which the scratch proof of
+  `lemma_pa7_everything_and_nothing_else` showed. The same checks passed
+  again.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: PD-1 to PD-6: `spec_is_found`, the rows of
+  D590's table as a predicate over one line, with accounts by
+  quantifiers and numbers as sizes of sets, where `spec_audit` builds
+  the list by recursion; `audit` promises both, and
+  `lemma_pa7_everything_and_nothing_else` ties them. Beside it PD-1:
+  `lemma_pa1_in_common_in_values`; PD-2: `lemma_pa2_rooms_in_values` and
+  `lemma_pa2_key_pool_in_values`; PD-3: `lemma_pa3_devices_in_values`;
+  PD-4: `lemma_pa4_profiles_in_values`; PD-5:
+  `lemma_pa5_settings_in_values`; PD-6:
+  `lemma_pa6_only_another_profile_makes_it_serious`. PD-7:
+  `lemma_pa7_in_order`, and the clauses of `section`. PD-8: the clauses
+  of `is_looser` for each order, `lemma_pa8_looser_in_values`. PD-9: the
+  clauses of `name_kind`, `lemma_pa9_names_in_values`,
+  `lemma_pa9_the_words`. PD-10: the clauses of `undo`,
+  `lemma_pa10_places_in_values` and `lemma_pa10_the_default_or_safer`, a
+  relation between the values before and after. PD-11: the clauses of
+  `mark`, `lemma_pa11_no_number_no_mark`. PD-12: the clauses of
+  `covers`, and its three lemmas. PD-13: the clauses of `open_high`.
+  PD-14: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84). Of the
+  misreadings, the specifier ran those marked with a star on the
+  specification function alone, in a scratch copy: each breaks the
+  second statement it names. Misreadings, for the specification function
+  and the body together: (1*) PD-1, one account is enough without
+  another profile: the lemmas in values; (2*) PD-1, an address across
+  profiles is Medium: `lemma_pa7_everything_and_nothing_else`; (3*)
+  PD-1, the numbers of addresses and names exchanged:
+  `lemma_pa1_in_common_in_values`; (4) PD-1, a value that another
+  profile has is a finding only with two accounts here, or stands once
+  for each pair: the same lemma; (5*) PD-2, a room that names one
+  account twice is shared: `lemma_pa2_rooms_in_values`; (6*) PD-2, a
+  place no account has counts as an account: the same; (7*) PD-2, every
+  room of an account counts as one with another profile: the same; (8*)
+  PD-3, this device can be long unseen or unsigned:
+  `lemma_pa3_devices_in_values`; (9*) PD-3, more than 90 days, not 90:
+  the same; (10*) PD-3, not known to be signed is unsigned: the same;
+  (11*) PD-3, never seen is long unseen: the same; (12*) PD-4, pictures
+  without a place are no finding: `lemma_pa4_profiles_in_values`; (13*)
+  PD-5, an account without an entry is safe:
+  `lemma_pa5_settings_in_values`; (14*) PD-5, looser rooms alone are no
+  finding: the same; (15*) PD-2, the key pool on for one account is
+  enough: `lemma_pa2_key_pool_in_values`; (16*) PD-7, chats without
+  encryption in the public profile: the clauses of `section`; (17) PD-8,
+  a stricter value is looser too: the clauses of `is_looser`; (18*)
+  PD-9, the words before the user's own strings: the clauses of
+  `name_kind`, and `lemma_pa9_names_in_values`; (19) PD-9, the whole
+  name compared, or with its case: the same lemma; (20*) PD-10, the
+  default written over a value of the profile's own that is not looser:
+  the clauses of `undo` and both lemmas; (21*) PD-10, the application's
+  value read past that of a profile this one extends: the same; (22*)
+  PD-10, the profile's own looser value taken out where a looser one
+  then comes through: the same; (23*) PD-11, the number of shared rooms
+  kept: the clauses of `mark`, and
+  `lemma_pa12_what_brings_a_finding_back`; (24*) PD-12, the accounts
+  compared the wrong way round: the clauses of `covers`; (25*) PD-12,
+  the severity not compared: the same; (26*) PD-12, a device's reasons
+  not compared: the clauses of `covers`, and
+  `lemma_pa12_devices_and_settings_come_back`; (27*) PD-12, the accounts
+  with looser rooms not compared: the same; (28) PD-12, the number of
+  accounts compared, not which: the clauses of `covers`; (29) PD-12, two
+  dismissals that cover a part each are enough: the clause of
+  `is_dismissed`; (30*) PD-13, a line `dismissed` does not reach is
+  dismissed: the clauses of `open_high`; (40*) PD-1, other profiles
+  counted as one however many of their accounts have the value:
+  `lemma_pa1_in_common_in_values`; (41*) PD-3, one time of asking for
+  all devices: `lemma_pa3_devices_in_values`; (42*) PD-10, a value of
+  the profile's that is ignored hides the application's: the clauses of
+  `undo` and both lemmas; (43*) PD-10, a looser session toggle not told
+  of: the same; (44*) PD-11, the number of other profiles' accounts not
+  kept: the clauses of `mark`, and
+  `lemma_pa12_what_brings_a_finding_back`; (45*) PD-11, which address,
+  name or homeserver not kept: the same. Slips, the body alone: (31) the
+  last account, room, device or setting left out; (32) the sum of rooms
+  that wraps, or stops a step below the largest number; (33)
+  `asked - seen` taken without a look at a time in the future; (34)
+  `stale` and `unsigned`, or `places` and `others`, exchanged in a
+  finding or a mark; (35) a value's accounts listed again at the second
+  of them; (36) a room's list searched once for each account, with the
+  count of an account named twice taken twice; (37) `base` looser and
+  `application` read; (38) `room_accounts` of a mark filled from
+  `accounts`; (39) the last of the 48 words not looked for; (46)
+  `elsewhere` that wraps at the largest `u32` instead of stopping.
+
+- **Second check**: not built: an open item of [TODO.md](../TODO.md)
+  ("The property test of the privacy audit"), by neither Verus role
+  (D77); its row is in verification.md's *Property tests in the shell*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D590 to D593, D134,
+  configuration.md's safety orders and layer order, and the brief of the
+  session that builds the dashboard. In a scratch copy outside the tree
+  every lemma was proved once, and every literal clause of the nine
+  functions from the clause on its specification function, so no
+  statement contradicts another; `ensures false` does not follow from
+  what the lemmas in values require. Each stub fails its contract. A
+  script held the 48 words against the words `generate` puts together:
+  none stands in one. These are the specifier's own and no second check.
+  PD-10 is on the high-stakes list: it decides what is written over a
+  privacy setting. Not read by the owner.
+
+  The audit (D89), by the verus-auditor (Claude Fable 5.2, `high`) on
+  2026-12-23, of the spec first frozen. Its ten findings and the
+  answers:
+
+  1. *Wrong*: that the key pool is on could never be listed, since
+     `key_pool.enabled` is on by default with off as its safe end, so it
+     is never looser than its default. Changed: `Finding::KeyPool`, from
+     `AccountFacts::pool`, for two accounts of the profile or more
+     (D590); `SettingFacts::minor` is gone, and every `Relaxed` is
+     Medium.
+  2. *Weak*: a dismissed finding across profiles stayed dismissed when
+     another account of another profile joined it. Changed:
+     `Common::elsewhere` is the number of these accounts, and the mark
+     keeps it as its `count`.
+  3. *Weak*: `undo` could leave a looser value of a setting that no
+     profile may hold in force without a word, where the profile's file
+     held a safe one that is ignored. Changed: `held` is then true
+     whatever stands there, and `lemma_pa10_the_default_or_safer` no
+     longer requires these places to be empty.
+  4. *Doubt*: clearing a session toggle reaches other profiles. Decided
+     in D592: it is left and counts as held. `Undoing::session` is gone.
+  5. *Doubt*: the dismissal of a shared address or name covered another
+     one. Decided in D593: `subject` is kept for `Common` too.
+  6. *Doubt*: `undo` is modelled on the `replace` fold outside rooms.
+     Kept: section 126 states it as an assumption, with the auditor's
+     example of a `tighten-only` anchor, and why no registered setting
+     is concerned.
+  7. *Doubt*: shared rooms are one line for the profile. Kept: D590 says
+     so now.
+  8. *Doubt*: pictures were not in the records. Kept: D590's table has
+     them now, with the same severities.
+  9. *Doubt*: the 90 days were counted to now. Decided in D591: to the
+     time of the homeserver's answer. `DeviceFacts::asked` replaces
+     `Facts::now`.
+  10. *Doubt*: a device without device keys was neither signed nor not.
+      Decided in D590: not signed. The shell passes `Some(false)`; only
+      the caller's note changed.
+
+  The amended spec was checked again as the first was: every lemma
+  proved once and every literal clause derived in a scratch copy, with
+  31 misreadings run against it. It was not audited a second time.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 126 lists under *Not proved*.
+
+- **Notes**: for the prover. The proof in the scratch copy needed: that
+  `spec_places` lists exactly the places of which its predicate holds
+  (`spec_exactly`), ascending, and as many as `spec_number` counts; that
+  a list that is `spec_exactly` so is the only one; that `spec_collect`
+  holds a line exactly when some place gives it, in the order of
+  `spec_input_place`; and that two ordered runs with a smaller key
+  before a greater join into one. With these the order and the content
+  of the list follow run by run. To count rooms in linear time, one pass
+  over the rooms can keep, for each account, the number of its rooms
+  with another profile and whether it shares one. `spec_same` has a name
+  because two closures that compare a `u64` were not seen as equal
+  across functions.
+
+### 2026-12-23, The privacy audit, verified
+
+- **Component and properties**: PD-1 to PD-14 of
+  [126. The privacy audit](verification.md#126-the-privacy-audit), in
+  `kyubi-core::privacy_audit`, against the spec frozen again in
+  `625d616e`. Proved: all fourteen, that is the whole contract of the
+  nine public functions and the fourteen lemmas whose bodies were empty
+  and failed; the other four lemmas verify with empty bodies as before.
+  Not proved: none. The entry of the specification is
+  ["The privacy audit, not verified"](#2026-12-23-the-privacy-audit-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the dashboard (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `privacy_audit.rs` 2,618 lines without blank and comment
+  lines, where the frozen file had 2,013, and five private submodules:
+  `walk` (686: the lists gone through for `audit`), `names` (230: the
+  words and the search for them), and `found` (463), `order` (273) and
+  `places` (226), which hold lemmas alone. 28 private lemmas and 40
+  private exec functions.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI, on the module and its submodules (`cargo verus focus`,
+  about 70 s a run). The specifier's scratch proofs of the lemmas were
+  the start, and their structure stands: `found`, `order` and most of
+  `places` are those proofs, with names and layout of their own. The
+  runs that failed:
+  1. Contracts of `pub(super)` functions named a private specification
+     function: the walk has one function that its parent sees since.
+  2. 12 errors. Hints the solver needed: a lemma's equivalence is lost
+     in a loop (`stands_at`), the member that is missing is to be named
+     (`all_members`), an empty list of numbers is that of an empty list
+     of places (`mark`), and three facts of the scratch proofs that had
+     been left out (`lemma_pa8_looser_in_values`,
+     `lemma_pa9_names_in_values`). A trigger on a `let` variable was
+     refused. `==` of the enum `Kind` says nothing in a proof although
+     it is derived: `same_kind` matches the pairs. A loop did not know
+     that the argument `now` was `Some` (`is_dismissed`).
+  3. 139 verified, 1 error: the hint in `stands_at` again.
+  4. One run after a rewrite for clippy: a `Vec` cannot be moved out of
+     a borrowed `Value` in a proof block.
+
+  Then a trim: each of 361 one-statement hints was left out in turn, 118
+  were not needed alone and 115 together. Those in `order` were put
+  back, since the proof without them takes 9.3 million rlimit units
+  where it takes 2.6 with them. After the trim `assert(false)` was
+  planted in each function, exec functions at their beginning and lemmas
+  at their end: Verus refused all 95.
+  - The module at the end: 140 verified, 0 errors, 7.7 s of solver time
+    and 26.3 million rlimit units; the costliest is
+    `lemma_pa3_devices_in_values` with 2.8 million of the 30 allowed. No
+    limit was raised.
+  - The gate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    7,773 verified, 0 errors. `scripts/verus-api-check.py`: 0 findings
+    in 682 files. Clippy with warnings denied passed after three rounds
+    over the draft's style, as did rustdoc for this module and verusfmt
+    0.7.4.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the
+  [TODO.md](../TODO.md) item "The property test of the privacy audit"
+  stays open. `kyubi-core` holds no tests, so none were added there. A
+  scratch program outside the tree ran the bodies once on a dozen
+  literal cases, written by the prover, and found nothing.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature: of `privacy_audit.rs` as
+  frozen, only the stub bodies and one `use` are gone. It found no
+  statement false or unprovable, and noticed no slip that the spec would
+  let pass. The audit (D89) came before the proof and is told of in the
+  entry above. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 126 lists under *Not proved*.
+
+- **Notes**:
+  - *Time.* `audit` goes through the rooms once (`count_rooms`): each
+    room's list is read three times at most, and an account that a room
+    names twice is told by the number of the room it was last counted
+    for. Every other list is short, and gone through once for each
+    account at worst. In a release build with 20 accounts, 100 devices
+    and 60 settings, 20,000 rooms took 0.2 to 0.4 ms and 200,000 took
+    1.5 to 2.1. That the time is linear is seen in the code and
+    measured, not proved.
+  - *One loop for each kind of question.* `Run` names what is looked for
+    at each place of a list, and `Which` what is asked of an account, so
+    one loop collects findings (`add`) and one accounts
+    (`accounts_before`). A new row of the table is a case of `Run`.
+  - *The search in a name* (`stands_in`, `stands_at`, `fold`) does what
+    private functions of `device_name` do for `check_typed`. Those are
+    not visible here, and `check_typed` itself could not be used for the
+    words: nothing says outside `device_name` what `spec_texts` gives
+    for a list. The search is proved against `device_name`'s own
+    specification through its DN-6 lemmas. To share the code,
+    `contains_folded` would be made `pub(crate)`.
+  - *A child module sees the body of its parent's closed specification
+    functions*, which verus.md had left untried.
+
+### 2026-12-23, Reactions of one meaning, not verified
+
+- **Component and properties**:
+  [132. Reactions of one meaning](verification.md#132-reactions-of-one-meaning),
+  a new component, RX-1 to RX-7, in a new module,
+  `kyubi-core::reactions` (`merge_reactions`, `press`), for D513
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of merged
+  reactions"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D513 and D514
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `reactions.rs` 420 lines, 287 without blank and comment
+  lines: 19 specification functions, one of them the example's keys, two
+  `view`s, 3 lemmas with empty bodies and two exec functions, both
+  stubs. In `fmt.rs` 30 lines of `Debug`.
+
+- **Effort**: one session. The release's `verus` binary, already
+  unpacked in the container, took the module at its first run: well
+  formed, 7 verified and 5 errors, which are the two stubs and the three
+  empty lemmas, as expected; the same from the crate's root with
+  `--verify-only-module reactions`. That is not the gate, which is CI's
+  and has not run. `cargo check` and `cargo clippy` of `kyubi-core`,
+  `scripts/verus-api-check.py` and verusfmt 0.7.4 passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RX-1 to RX-4: `spec_merging` and
+  `spec_reaction_of`, with quantifiers over the keys, beside the walks
+  of `spec_merged`, and `lemma_rx1_to_rx4_by_example`. RX-5: the clauses
+  of `press` on `Send` and on `TakeBack`, by `spec_is_own_key`, beside
+  the walk of `spec_own_keys`, and `lemma_rx5_by_example`. RX-6: the
+  lemma of its name, a relation between the two functions. RX-7: the
+  signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs, which Verus refused at every clause. Misreadings,
+  applied to the specification function and the body together: (1) RX-1,
+  only keys that stand next to each other are merged: `spec_merging`,
+  and the example; (2) RX-2, a reaction stands at the last of its keys,
+  or by its meaning's number: `spec_merging`, and the example; (3) RX-2,
+  the reaction of most people first: `spec_merging`; (4) RX-3, everybody
+  counts once for each key: `no_duplicates`, and the example's count;
+  (5) RX-3, somebody met again moves to the end: `spec_first_met`, and
+  the example; (6) RX-3, people by their number: the same; (7) RX-4,
+  only the first key makes a reaction the account's own:
+  `spec_reaction_of`, the example and RX-6; (8) RX-5, a press sends
+  where the account has reacted under another key alone, as
+  `toggle_reaction` does: the clause on `Send`, the example and RX-6;
+  (9) RX-5, only the first of the account's keys is taken back: the
+  clause on `TakeBack`, and the example; (10) RX-5, all keys with the
+  meaning are named, the account's or not: the same; (11) RX-5, a press
+  takes back the account's reactions whatever they mean: the same, and
+  RX-6. Slips, the body alone: (12) the first or the last key not looked
+  at; (13) a repeat found by the place in the list and not by the
+  person; (14) the count of one key's people given for all; (15) an
+  empty `TakeBack` in place of `Send`; (16) `own` unknown read as user
+  0.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of merged reactions").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D513, D267 and the
+  brief of the session that wrote D513; against the code that is to call
+  it (`rows.rs`, `readers.rs`, `actor.rs`), read before the properties
+  were written down, for what it needs; and against `toggle_reaction`
+  and the aggregations of matrix-sdk-ui 0.20.1, which gave section 132
+  its points on the order and on taking back. A script outside the tree,
+  not committed, held a transcription of the walks against one of the
+  literal clauses: over 1,281 inputs of up to three keys, two meanings
+  and two people, with the account known and not, the literal clauses
+  leave exactly one answer to each function, and it is that of the
+  walks; RX-6 and the examples hold. The two examples also verified in a
+  scratch copy with hints in their bodies. Both are the specifier's own
+  and no second check. The audit (D89) is to come. Not on the
+  high-stakes list: a press sends only what the user asks for, in the
+  message they pressed. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 132 lists under *Not proved*.
+
+- **Notes**: for the prover. The mirror clauses are over the `View`
+  models, so that examples are literals; the literal ones are over the
+  exec types. The walks recurse from the end, so a loop from the start
+  carries them over `take(i)`. In the scratch copy the examples followed
+  from `reveal_with_fuel` of 5 for each walk, and from the values of
+  each list without its last entry, given with `=~=`.
+
+### 2026-12-23, Reactions of one meaning, verified
+
+- **Component and properties**:
+  [132. Reactions of one meaning](verification.md#132-reactions-of-one-meaning),
+  RX-1 to RX-7, in `kyubi-core::reactions`, against the spec frozen in
+  `4945207e`. Proved: the whole contracts of `merge_reactions` and
+  `press`, the lemma of RX-6 and the two lemmas by example. Not proved:
+  none. The entry of the specification is
+  ["Reactions of one meaning, not verified"](#2026-12-23-reactions-of-one-meaning-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the entry above. The audit
+    (D89): `claude-fable-5-2`, by the trailer of `765a2a34`.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds D513 and D514 (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `reactions.rs` grows from 421 to 1,044 lines, 874 of them
+  neither blank nor comment (287 before). New private items: two exec
+  functions (`join`, `is_among`), four specification functions
+  (`spec_stands_before`, `spec_one`, `spec_knows`, `spec_so_far`) and
+  eleven lemmas (`lemma_joined`, `lemma_meanings`,
+  `lemma_one_more_meaning`, `lemma_keys_of`, `lemma_own_keys`,
+  `lemma_one_more_key`, `lemma_people_of`, `lemma_reacted`,
+  `lemma_first_met`, `lemma_merging`, `lemma_unmet`). Exec and proof
+  lines were not counted apart.
+
+- **Effort**: one session. Verus ran in the cloud container, as the
+  launching session asked, and not on CI: the `verus` binary on the
+  module alone, about 5 s a run. The body of near linear cost was the
+  first one written; the simpler nested loop was not needed. The failed
+  runs:
+  - the first draft, 25 verified and 4 errors. `is_among`: its loop did
+    not carry that `user` is the account's. `merge_reactions`: the end
+    of a step lacked that the other reactions stay as they were.
+    `press`: the first key of a list was not named as one of the
+    account's. `lemma_joined`: a clause was not found by its trigger,
+    and a step lacked a hint;
+  - the second, 26 and 3: `is_among` still, the same clause of
+    `lemma_joined`, and that a meaning pushed is among the meanings;
+  - the third, 28 and 1: `lemma_joined`, whose clause got a quantifier
+    of its own;
+  - the fourth verified, 29 and 0. A trim with one run for each hint
+    took out 73, and a second one what the first had left without use.
+
+  The final text verified with six seeds of the solver, 29 verified and
+  0 errors each, the costliest function, `merge_reactions`, at 2.1 to
+  2.7 million of the 30 million rlimit units allowed, the module at 5.7
+  to 6.4 million. The gate on it, with the cargo-verus of the same
+  release,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,890 verified, 0 errors, 6 min 15 s. `scripts/verus-api-check.py`:
+  697 files, 0 findings. The plain build, clippy of `kyubi-core` with
+  warnings denied and verusfmt 0.7.4 pass. Clippy first refused a
+  `proof` block that ended a branch of `join`, and the proof moved ahead
+  of the push.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are as first
+  written.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: missing. The `TODO.md` item ("The property test of
+  merged reactions") stays open, for neither Verus role (D77).
+
+- **Human help**: none. The specifier's notes named the walk over
+  `take(i)` and held a scratch proof of the two examples, from which
+  their hints were trimmed.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit of `4945207e` came before the proof and was
+  answered in `765a2a34`, in documents and one doc comment; the contract
+  stands. The prover changed no specification function, `requires`,
+  `ensures` or public signature: against `765a2a34` the file loses only
+  the stubs' nine lines. It found no statement false or unprovable. Not
+  on the high-stakes list, and not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 132 lists under *Not proved*, and
+  the cost, which is read off the bodies.
+
+- **Notes**: `lemma_joined` says what the walk `spec_joined` gives, and
+  serves twice: for the meanings (RX-2) and for the people (RX-3).
+  `lemma_merging` leads from the walks to `spec_merging`, so the loop
+  carries the walks alone (`spec_so_far`). The property that costs most
+  text is `spec_first_met` (`lemma_first_met`).
+
+### 2026-12-23, Notification levels, decision and quiet (an account is muted by its level), verified
+
+- **Component and properties**: NL-1 of
+  [117. Notification levels](verification.md#117-notification-levels),
+  amended; NT-11 and NT-12 of
+  [10. Notification decision](verification.md#10-notification-decision),
+  amended, NT-30, new, and NT-20, withdrawn; QT-7 and QT-9 of
+  [101. Quiet and its reasons](verification.md#101-quiet-and-its-reasons)
+  and IB-1 of [110. The inbox](verification.md#110-the-inbox), each
+  without the setting that is gone. For
+  [D503 and D504](architecture.md#decision-records). Proved: all. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification and proof, `claude-opus-5-6`, in
+  the verus-specifier's and the verus-prover's roles, by the session
+  that built the levels, at a reasoning-effort setting of 8. The audit:
+  the verus-auditor, a subagent.
+
+- **Size**: `LevelFacts` gains a field and `room_level` a branch, three
+  literal clauses and two lemmas; `counts_as_encrypted` an argument.
+  Removed: `NotifySettings.muted`, `Silence::Muted`, `muted_as_read`,
+  `muted_for_badge` and `account_is_muted` with their specification
+  functions and lemmas.
+
+- **Effort**: part of one session. No proof needed a hint.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `room_level` and
+  `counts_as_encrypted`; `lemma_nl1_a_muted_account_is_silent`, in
+  values; and `lemma_nl1_muting_makes_nothing_louder`, a relation.
+
+- **Mutants**, run on the module `levels`: (1) in a muted account a
+  direct room keeps the level of direct rooms where its space is louder,
+  in the body and the specification function together; (2) a muted
+  account silences the rooms of a louder space too, in both; (3) `quiet`
+  taken for `mute`, in the body alone. Verus rejected all three, by
+  literal clauses and the lemma in values.
+
+- **Second check**: the levels' is missing, as in the entry
+  "Notification levels, verified". For NT-11 `kyubi-matrix`'s
+  `tests/notify.rs` has the table and a message decrypted in a room that
+  the homeserver calls unencrypted.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited after the first draft had been proved, not
+  before (D89): it found no contract that admits a wrong body, and three
+  doubts of the design. (1) Muting an account could make a room louder:
+  the first draft let what is set outside the room stand before the rule
+  of another client, so a room muted there under a space at `all` began
+  to notify. The rule was changed, and the relation that forbids it is
+  now a lemma. (2) A direct room in a louder space notified in a muted
+  account: it is silent now. (3) A condition block of the settings can
+  say something louder for a room of a muted account: kept, and stated
+  among the assumptions. The amended draft has not been audited again.
+  NT-30 came after the audit, from the review of the shell: the
+  specification let an empty text through (bug B502). Not reviewed by a
+  person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell asks for the account's level at
+  account scope, and what stands in for a level that cannot be read
+  (section 117, *Not proved*).
+
+- **Notes**: a relation between two calls found what the clauses of each
+  call by itself did not say.
 
 ### 2026-12-23, Encrypted databases, not verified
 
@@ -58062,19 +64332,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
 
-### 2026-12-23, Animated pictures, not verified
+### 2026-12-23, Key badges, not verified
 
 - **Component and properties**:
-  [145. Animated pictures](verification.md#145-animated-pictures), a new
-  component, AM-1 to AM-11, in a new module, `kyubi-core::animation`
-  (`motion`, `press`, `worth_trying`, `shows_badge`, `file_step`,
-  `shows_pause`, `frame_time`, `cost`, `admitted`, `animated_images`,
-  and the types they take), from
-  [D750 and D751](architecture.md#decision-records). Specified and
-  frozen with stub bodies as `6e0a9e62` (AM-1 to AM-9), audited, and
-  frozen again with the audit's findings in the commit that brings this
-  text, which replaces the first freeze: the proof is owed to the second
-  alone. Not proved.
+  [154. Key badges](verification.md#154-key-badges), a new component,
+  KB-1 to KB-9, in a new module, `kyubi-core::keys`'s `badges`
+  (`key_badge`, `badge_step`, `HeldModifiers`, `KeyBadge`, `BadgeState`,
+  `BadgeEvent`, `BadgeStep`), from
+  [D861](architecture.md#decision-records). Specified and frozen with
+  stub bodies, in the commit that adds this entry. Not audited, not
+  proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -58082,186 +64349,94 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
 
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, two subagents of the session that wrote D750 and D751
-  (Claude Code harness, cloud container), one for each freeze, each at a
-  reasoning-effort setting of 8; the agent definition names Opus 5.5 at
-  `high`. The audit between them: Claude Fable 5.2, `high`, as the
-  verus-auditor. No switch of model; no subagent was started. Prover:
-  not yet.
+  verus-specifier, a subagent of the session that wrote D861 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8;
+  the agent definition names Opus 5.5 at `high`. No switch of model; no
+  subagent was started. Prover: not yet.
 
-- **Size**: `animation.rs`, 1,033 lines, 733 without blank and comment
-  lines: five enums, three structs, fourteen closed specification
-  functions, twenty lemmas with empty bodies and ten exec functions,
-  each a stub.
+- **Size**: `keys/badges.rs`, 583 lines, 427 without blank and comment
+  lines (`grep`): two enums, three structs, 12 closed specification
+  functions, eight lemmas, two of them with a body, and two exec
+  functions, each a stub of one line. The types' `Debug` is in `fmt.rs`.
 
-- **Effort**: two sessions, one draft each; Verus ran in the container,
-  not on CI. The second freeze's module alone: 28 verified, 10 errors,
-  92 s. The gate on the frozen text (the whole crate, `--no-cheating`):
-  8,139 verified, 10 errors, the postconditions of the ten stubs, 7 min
-  41 s. The first freeze's gate gave 8,128 verified and 8 errors. The
-  twenty lemmas, which speak of the specification functions alone, went
-  through with their empty bodies. Clippy with all targets, rustdoc,
-  verusfmt and the API scan are clean.
+- **Effort**: one session. Verus ran in the container, not on CI: the
+  standalone binary on a copy of the module while it was written, then
+  the gate on the frozen text (the whole crate, `--no-cheating`): 8,140
+  verified, 2 errors, the postconditions of the two stubs. One fault of
+  the first draft was found by a lemma written for that in the copy,
+  that the literal clauses of `key_badge` allow one answer: under a dim
+  badge they let a later binding without shift pass, which should have
+  been shown brightly instead. The last clause was written anew, and the
+  lemma then went through. The first run of the lemmas that are in the
+  module found nothing. The format check and the API scan are clean;
+  clippy warns only of the stubs' unused arguments and of an import that
+  the bodies will use.
 
 - **Exec bugs a failed proof exposed**: none. The bodies are not
   written.
 
-- **Second statements**: AM-1: the last three clauses of `motion`,
-  `lemma_am1_the_viewer_asks_nothing_else` and
-  `lemma_am2_nothing_moves_unasked`. AM-2: the same clauses,
-  `lemma_am2_nothing_moves_unasked`, `lemma_am2_out_of_sight_it_stops`,
-  `lemma_am2_keys_and_pointer_alike` and `lemma_am2_hover_in_values`.
-  AM-3: the last four clauses of `press`, and
-  `lemma_am3_a_press_turns_it`. AM-4: the last five clauses of
-  `worth_trying`, and `lemma_am4_tried_in_values`. AM-5: the last four
-  clauses of `shows_badge`, `lemma_am5_a_badge_can_be_pressed` and
-  `lemma_am5_badges_in_values`. AM-6: the last five clauses of
-  `frame_time`, and `lemma_am6_frame_times_in_values`. AM-7: the last
-  two clauses of `cost`, the last three of `admitted`,
-  `lemma_am7_limits_in_values` and `lemma_am7_fewer_refuse_nothing`.
-  AM-8: the last four clauses of `animated_images`, and
-  `lemma_am8_an_unread_room_moves_nothing`. AM-9: the signatures. AM-10:
-  the last five clauses of `file_step`,
-  `lemma_am10_a_pointer_alone_brings_little`,
-  `lemma_am10_a_press_answers`, `lemma_am10_a_smaller_file_comes_too`
-  and `lemma_am10_fetches_in_values`. AM-11: the last clause of
-  `shows_pause`, `lemma_am11_the_button_is_on_what_goes_on`,
-  `lemma_am11_never_beside_the_badge` and
-  `lemma_am11_buttons_in_values`.
+- **Second statements**: KB-1: the clause of `key_badge` on `None`, and
+  `lemma_kb1_shift_brings_none`. KB-2: its clauses that compare what
+  shows with `held`, and `lemma_kb2_examples_in_values`. KB-3: its last
+  clause, and `lemma_kb3_shift_makes_it_bright`. KB-4: its last clause,
+  `lemma_kb4_one_badge`, and the examples. KB-5:
+  `lemma_kb5_digits_in_values`, and the examples. KB-6: the clauses of
+  `badge_step` on `start_delay`, `Shown` and `Waiting`, and
+  `lemma_kb6_a_start_in_values`. KB-7: its clause on `Spent`, and
+  `lemma_kb7_a_press_ends_them`. KB-8: its clauses by the state that is
+  left, and `lemma_kb8_where_they_end`. KB-9: the signatures.
 
 - **Mutants**: planned for the independent mutation pass (D84). The
-  specifier of the second freeze ran each once, in a copy of the module
-  outside the tree with bodies written for that and not kept, which
-  verified unchanged (43 verified): Verus refused all 80. Those of the
-  first freeze are among them, carried over to the new signatures.
-  Misreadings, applied to the body and to the specification function its
-  contract names together, with what refused them beside or instead of
-  the literal clauses:
-  - (1) AM-1, the viewer obeys `never`:
-    `lemma_am1_the_viewer_asks_nothing_else`;
-  - (2) AM-1, the viewer plays although the system asks for less motion:
-    `lemma_am2_nothing_moves_unasked`;
-  - (3) AM-1, the viewer stops in a window that is not active: the lemma
-    of (1), and `lemma_am3_a_press_turns_it`;
-  - (4) AM-1, AM-2, a pause leaves the still picture:
-    `lemma_am2_hover_in_values`, `lemma_am3_a_press_turns_it`;
-  - (5) AM-2, a picture the pointer left holds its frame:
-    `lemma_am2_hover_in_values`;
-  - (6) AM-2, out of sight a picture is its still picture:
-    `lemma_am2_out_of_sight_it_stops`;
-  - (7) AM-1, AM-2, the wish for less motion beats a press:
-    `lemma_am2_keys_and_pointer_alike`;
-  - (8) AM-2, `never` beats a press: the same;
-  - (9) AM-2, the selection does not count: the same;
-  - (10) AM-2, a press plays out of sight too:
-    `lemma_am2_out_of_sight_it_stops`;
-  - (11) AM-2, a pause ends when the pointer comes back:
-    `lemma_am2_keys_and_pointer_alike`;
-  - (12) AM-2, a window that is not active counts as in sight:
-    `lemma_am2_out_of_sight_it_stops`;
-  - (13) AM-3, AM-5, a picture at its end counts as moving:
-    `lemma_am3_a_press_turns_it`, `lemma_am5_badges_in_values`;
-  - (14) AM-3, AM-5, one that holds its frame counts as moving: the
-    same;
-  - (15) AM-4, what is said beats what was learned:
-    `lemma_am5_a_badge_can_be_pressed`;
-  - (16) AM-4, a JPEG said to move is tried:
-    `lemma_am4_tried_in_values`;
-  - (17) AM-4, a GIF is tried also when said to stand still: the same;
-  - (18) AM-4, a sticker is tried also when said to stand still: the
-    same;
-  - (19) AM-4, any PNG is tried: the same;
-  - (20) AM-4, a WebP is tried only when said to move: the same;
-  - (21) AM-5, a WebP nobody spoke of has a badge:
-    `lemma_am5_badges_in_values`;
-  - (22) AM-5, a GIF that proved to stand still keeps its badge: the
-    same;
-  - (23) AM-5, a JPEG said to move has a badge:
-    `lemma_am5_a_badge_can_be_pressed`;
-  - (24) AM-5, a GIF said to stand still has a badge: the same;
-  - (25) AM-6, less than 10 lasts 100, and 10 does not:
-    `lemma_am6_frame_times_in_values`;
-  - (26) AM-6, everything under 20 lasts 100: the same;
-  - (27) AM-6, 11 to 19 last what they say: the same;
-  - (28) AM-7, each side has its own limit:
-    `lemma_am7_limits_in_values`;
-  - (29) AM-7, a 65th plays: the same;
-  - (30) AM-7, the new one is not counted: the same;
-  - (31) AM-7, one picture is counted and not three: the same;
-  - (32) AM-7, three bytes a pixel: the same;
-  - (33) AM-7, 256 million bytes: the literal clause on a refusal alone;
-  - (34) AM-8, in a room the account's setting beats the room's:
-    `lemma_am8_an_unread_room_moves_nothing`;
-  - (35) AM-8, `never` wins wherever it is set: the same;
-  - (36) AM-8, the account's default is `always`: the literal clause on
-    it alone;
-  - (37) AM-8, an unread room follows its account: the lemma of (34);
-  - (38) AM-8, an unread room has the default: the same;
-  - (39) AM-2, a picture its list only lays out is in sight:
-    `lemma_am2_out_of_sight_it_stops`, `lemma_am2_hover_in_values`;
-  - (40) AM-1, the viewer hears `on_screen`: the lemma of (1);
-  - (41) AM-4, a press does not try what is said to stand still:
-    `lemma_am4_tried_in_values`;
-  - (42) AM-4, a press tries a JPEG: the same;
-  - (43) AM-4, a press tries what proved to stand still:
-    `lemma_am5_a_badge_can_be_pressed`;
-  - (44) AM-4, a sticker is tried as an image is:
-    `lemma_am4_tried_in_values`;
-  - (45) AM-5, a custom emoji that proved to move has a badge:
-    `lemma_am5_badges_in_values`;
-  - (46) AM-10, a pointer fetches what `media_loads` holds back:
-    `lemma_am10_a_pointer_alone_brings_little`,
-    `lemma_am10_fetches_in_values`;
-  - (47) AM-10, a press overrules `media_loads`:
-    `lemma_am10_a_press_answers`, `lemma_am10_fetches_in_values`;
-  - (48) AM-10, a refused press waits for a press: the same;
-  - (49) AM-10, an unknown size waits for a press:
-    `lemma_am10_a_smaller_file_comes_too`,
-    `lemma_am10_fetches_in_values`;
-  - (50) AM-10, a press lifts the limit of 64 MiB: the lemmas of (47);
-  - (51) AM-10, a press does not lift that of 8 MiB: the same;
-  - (52) AM-10, an upload has no limit: the same;
-  - (53) AM-10, an upload over 8 MiB waits for a press: the same;
-  - (54) AM-10, a passing pointer fetches: the lemmas of (46);
-  - (55) AM-10, a press waits for the 150 milliseconds too: the lemmas
-    of (47);
-  - (56) AM-10, a file is fetched for a picture out of sight: the lemmas
-    of (46);
-  - (57) AM-10, a file of 8 MiB waits: `lemma_am10_fetches_in_values`;
-  - (58) AM-11, the button is on whatever moves under the pointer:
-    `lemma_am11_the_button_is_on_what_goes_on`,
-    `lemma_am11_buttons_in_values`;
-  - (59) AM-11, it is on what the selection keeps going: the same;
-  - (60) AM-11, it is only on what was pressed: the same;
-  - (61) AM-11, it is there without the pointer:
-    `lemma_am11_buttons_in_values`;
-  - (62) AM-11, it is on a picture that ended:
-    `lemma_am11_never_beside_the_badge` and the lemmas of (58);
-  - (63) AM-11, it is in the viewer: `lemma_am11_buttons_in_values`;
-  - (64) AM-11, with `always` it is there whatever was pressed: the
-    lemmas of (58).
+  specifier ran each once, in a copy of the module outside the tree with
+  bodies written for that and not kept, which verified unchanged: Verus
+  refused all twenty. Misreadings, applied to the body and to the
+  specification function together, with a clause or lemma that failed:
+  - (1) KB-1, shift alone brings badges: the clause on `None`, and
+    `lemma_kb1_shift_brings_none`;
+  - (2) KB-1, an element shows its key also where the focus is not: the
+    clause on `None`, and the examples;
+  - (3) KB-3, with shift held a key without shift shows dimly: the
+    clause on `None`, and `lemma_kb3_shift_makes_it_bright`;
+  - (4) KB-2, the function key is not compared: the clause on what a
+    badge has in common with `held`;
+  - (5) KB-5, `alt-!` does not count as shift: the clauses on `Some`,
+    and the examples;
+  - (6) KB-5, the ninth character is `)`: `lemma_kb5_digits_in_values`
+    alone;
+  - (7) KB-4, the first of equals shows: the last clause, and the
+    examples;
+  - (8) KB-7, a further modifier after a press starts anew: the clauses
+    on `start_delay`, and `lemma_kb7_a_press_ends_them`;
+  - (9) KB-7, a press while badges are shown leaves them: the clause on
+    `Shown`, and the same lemma;
+  - (10) KB-7, a press ends in `Idle`: the clause on `Spent`, and the
+    same lemma;
+  - (11) KB-8, shift alone keeps badges that are shown: the clause on
+    `Shown`, and `lemma_kb6_a_start_in_values`;
+  - (12) KB-8, the setting only keeps new ones from coming: the clause
+    on `Shown`, and `lemma_kb8_where_they_end`;
+  - (13) KB-6, the end of the delay shows badges after a press too: the
+    clause on `Shown`, and `lemma_kb7_a_press_ends_them`;
+  - (14) KB-8, a window that goes inactive counts as a press: the clause
+    on `Spent`, and `lemma_kb8_where_they_end`;
+  - (15) KB-6, a delay of zero still waits: the clauses on `Shown` and
+    `Waiting`, and `lemma_kb6_a_start_in_values`.
 
   Slips, the body alone, each refused in its function:
-  - (65) `motion` forgets `covered`;
-  - (66) `motion` forgets `on_screen`;
-  - (67) `motion` asks for the pointer and the selection both;
-  - (68) `press` forgets `ended`;
-  - (69) `worth_trying` takes an APNG for a PNG;
-  - (70) `worth_trying` forgets the press;
-  - (71) `shows_badge` forgets what was learned;
-  - (72) `shows_badge` gives an emoji one;
-  - (73) `frame_time` lets 11 to 19 last what they say;
-  - (74) `cost` is 0 where a `u64` does not hold it;
-  - (75) `admitted` admits a picture without pixels;
-  - (76) `animated_images` forgets the account's;
-  - (77) `animated_images` reads the room's outside a room;
-  - (78) `file_step` forgets `tried`;
-  - (79) `file_step` takes 8 MiB for the limit of 64;
-  - (80) `shows_pause` forgets the wish for less motion.
+  - (16) the first dim binding in place of the last;
+  - (17) a bright badge called dim;
+  - (18) a dim badge without its digit;
+  - (19) `start_delay` whenever the state left is `Waiting`;
+  - (20) a mouse button that changes nothing.
 
-- **Second check**: the row "Animated pictures" of
-  *Property tests in the shell*: not built. It is part of the `TODO.md`
-  item "Animated pictures, component 145", for neither Verus role.
+  One more was no mutant: leaving out that shift is not held where
+  `spec_badge` speaks of a dim key changes no answer, since the held
+  modifiers with shift are then the held ones.
+
+- **Second check**: missing. The row "Key badges" of verification.md's
+  *Property tests in the shell* describes the test, and it is part of
+  the `TODO.md` item "Key badges, component 154", for neither Verus role
+  (D77).
 
 - **Human help**: none.
 
@@ -58269,72 +64444,35 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none, and none is needed.
 
-- **Spec review**: the first freeze was checked by its specifier against
-  D750 and D751, sentence by sentence; the shape of the functions and
-  most of the rules are the session's that wrote them. The readings are
-  listed in section 145. Three things differed from that session's plan,
-  each because the decisions ask for it: `shows_badge` is told `ended`,
-  since a picture at its last frame does not play; `ImageKind` has a
-  `Jpeg`, which D751 never tries, and an `Apng`, so that the shell does
-  not have to turn a type into a statement of the event. Read for the
-  assumptions: Matrix 1.18 on `is_animated`, and how `image` 0.25.10
-  gives a frame's delay. The shell held nothing that decides any of this
-  yet, so there was no code to compare with.
-
-  The verus-auditor (D89; Claude Fable 5.2, `high`) read the first
-  freeze, `6e0a9e62`, before any proof. The specifier of the second had
-  its findings and what was decided on each from the session that
-  started both, not the auditor's report. All were accepted, those that
-  change the design in D750 and D751: (1) no function said when a file
-  is fetched, so the shell would have decided what is asked of the
-  homeserver: `file_step`, AM-10; (2) a room whose settings were not
-  read fell back to the account's or to `hover`, where the room may say
-  `never`: `in_room`, and both answers are the resolver's (AM-8); (3) a
-  picture that its list only lays out counted as in sight: `on_screen`
-  (AM-2); (4) nothing said whose width and height the limits count: the
-  file's own; (5) nor what `playing` and `held` count once a picture
-  left the screen, or for the viewer: D751 amended, and the caller's
-  list; (6) nor who says that a picture `ended`: the decoder; (7)
-  `shows_badge` was "not to be asked" of a custom emoji, and could not
-  tell: `PicturePart` in place of `small`, and an emoji has none (AM-5);
-  (8) a press on a picture wrongly said to stand still did nothing,
-  though the specification of Matrix has receivers not trust the flag:
-  `worth_trying` hears the press (AM-4), and the comment that a badge
-  never promises what a press cannot do was wrong, since a size limit
-  can refuse it; (9) with `always`, or after a press, nothing told the
-  mouse how to pause: `shows_pause`, AM-11.
-
-  The second specifier's own: `shows_pause` is not the plan's "pressed,
-  or `always`" but "would still be wanted without the pointer and the
-  selection", D750's words, which differ for the frame in which a paused
-  picture, or one the system just asked to stand still, still moves;
-  `shows_pause` cannot tell a custom emoji, so the caller must not ask;
-  the size after a download is asked about once more. Of `media_loads`
-  it read that a click loads every item (EG-24), so the refusal of a
-  press cannot occur today. The second freeze has not been audited. The
-  component is on the high-stakes list since then, for AM-10; the owner
-  has not read its clauses.
+- **Spec review**: checked by the specifier against D861 and
+  ui-and-keyboard.md's *Key badges*, sentence by sentence; which two
+  functions there are and what they take is the session's that wrote
+  D861. The caller is not written yet. How GPUI 0.3.0 delivers what the
+  functions take was read in its source: the order of
+  `bindings_for_action`, `KeybindingKeystroke`'s modifiers on Windows,
+  `dispatch_key_event`, and where each platform but macOS sends a change
+  of modifiers. The readings are listed in section 154. Not yet audited
+  (D89). Not on the high-stakes list: nothing here leaves the machine,
+  is shown in clear or is kept secret. Not reviewed by a person.
 
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: the bodies, the verus-prover's; what the shell
-  does with the answers (section 145, *The caller* and *Not proved*).
+  passes and draws (section 154, *Not proved*).
 
-- **Notes**: until the bodies are written no picture moves, none is
-  tried or fetched and none has a badge or a button. Bodies with one
-  `nonlinear_arith` fact each in `cost` and `admitted` were enough in
-  the specifier's copy.
+- **Notes**: until the bodies are written no badge is shown and no timer
+  starts.
 
-### 2026-12-23, Animated pictures, verified
+### 2026-12-23, Key badges, verified
 
 - **Component and properties**:
-  [145. Animated pictures](verification.md#145-animated-pictures), AM-1
-  to AM-11, in `kyubi-core::animation`, against the spec frozen for the
-  second time in `c9cbcc33`. Proved: all eleven, that is the whole
-  contracts of the ten exec functions, whose bodies were stubs. The
-  twenty lemmas verified before with their empty bodies and are
-  unchanged. Not proved: none. The entry of the specification is
-  ["Animated pictures, not verified"](#2026-12-23-animated-pictures-not-verified).
+  [154. Key badges](verification.md#154-key-badges), KB-1 to KB-9, in
+  `kyubi-core::keys`'s `badges`, against the spec frozen in `19dab283`.
+  Proved: all nine, that is the whole contracts of `key_badge` and
+  `badge_step`, whose bodies were stubs. The eight lemmas verified
+  before and are unchanged. Not proved: none. The entry of the
+  specification is
+  ["Key badges, not verified"](#2026-12-23-key-badges-not-verified).
 
 - **Kind**: core (`kyubi-core`).
 
@@ -58342,44 +64480,2611 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
 
 - **Model and effort**:
-  - Specification and audit: as in the entry above.
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8; the agent definition
+    names Opus 5.5 at `high`. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `keys/badges.rs` has 514 lines without blank and comment
+  lines (`grep`), 87 more than the frozen spec: 89 lines in place of the
+  stubs' 2, of which 18 are the contracts of five private helpers and
+  the invariant of the one loop.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  proof went through at the first run, and no run of Verus failed.
+  - The standalone binary on a copy of `keys/chords.rs` and
+    `keys/badges.rs`: 22 verified, 0 errors, 2 s, of which 0.3 s in the
+    solver, with 0.7 million rlimit units.
+  - The module in the crate
+    (`cargo verus focus -p kyubi-core -- --verify-module keys::badges`):
+    22 verified, 0 errors.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,148 verified, 0 errors, twice, the second time in 8 min on the
+    text as committed. The tree held the shell session's uncommitted
+    work too, none of it in `kyubi-core`.
+  - `cargo clippy --locked -p kyubi-core --all-targets` with warnings
+    denied failed once, after the first gate: `if_not_else`, on
+    `if !on { .. } else { .. }` in `badge_step`. The branches were
+    swapped, it passed, and the gate ran again.
+  - `verusfmt` 0.7.4 on the module; `scripts/verus-api-check.py`: 0
+    findings in 733 files.
+
+  There was no hint to trim: beside the helpers' contracts there is only
+  the loop's invariant.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above; the `TODO.md` item
+  "Key badges, component 154" stays open for it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `?` on an `Option` inside a match
+  arm, a guard after `None`, and `matches!` after `&&` as the whole body
+  of a function verify, and verusfmt leaves that `matches!` alone.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: an independent audit (D89) read the frozen text
+  before the proof and found nothing wrong in it; the prover had its
+  outcome from the session that started both, not the report. Its one
+  finding is about the caller: a modifier's release that the window
+  never hears. When a modifier pressed alone is let go GPUI makes up a
+  keystroke, and where a keymap binds that one the listeners do not hear
+  that the modifiers changed (confirmed by the prover in
+  `dispatch_key_event`, gpui 0.3.0). Passed as `KeyPressed`, it would
+  leave the state at `Spent` with nothing held. It is answered in
+  `kyubi-ui`: for this keystroke the shell passes the window's present
+  modifiers instead of `KeyPressed`. Section 154's bullets on the caller
+  now say so, and say what a turn of the wheel and a window that becomes
+  active pass. The prover changed no specification function, `requires`,
+  `ensures` or public signature, and found no statement false or
+  unprovable. Not on the high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and draws (section 154,
+  *Not proved*). One case the prover read in GPUI's source and did not
+  try: on Wayland a window hears that it is active before it hears which
+  modifiers are held, so the `KeyPressed` the shell passes then finds
+  the state at `Idle`, and a modifier that is still held starts the
+  delay.
+
+- **Notes**: at this commit nothing calls the two functions yet; the
+  shell's change follows.
+
+### 2026-12-23, Folders, moves of the keys, log files and the lock, not verified
+
+- **Component and properties**: three pieces of the at-rest plan, in one
+  freeze (`4fdc750f`), audited, and frozen again the same day in the
+  commit that holds this line.
+  [20. Storage decisions](verification.md#20-storage-decisions), the new
+  ST-23 to ST-30 ([D633, D634](architecture.md#decision-records));
+  [136. The lock](verification.md#136-the-lock), LK-1 to LK-6, in the
+  new module `kyubi-core::lock`
+  ([D636](architecture.md#decision-records)); and
+  [137. Log files](verification.md#137-log-files), LE-1 to LE-10, in the
+  new module `kyubi-core::log_file`
+  ([D74, D635](architecture.md#decision-records)). Specified and frozen;
+  the new exec functions have stub bodies, but `LogReader::start` and
+  `FrameTicket::bytes`, whose bodies are the value they promise. ST-1 to
+  ST-22 are not touched. Not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The change after the audit was made by the same model in the
+  same role at the same setting, in another subagent. The audit:
+  `claude-fable-5-2` as the verus-auditor. No switch of model.
+
+- **Size**: counted without blank and comment lines, after the audit.
+  `storage.rs` 1605 lines (940 before the first freeze): eight new exec
+  functions, nine specification functions and twelve lemmas.
+  `log_file.rs` 553 lines: eight exec functions, seventeen specification
+  functions, two of them type invariants, and nine lemmas. `lock.rs` 196
+  lines: two exec functions, three specification functions and three
+  lemmas.
+
+- **Effort**: two sessions, one for each freeze. Verus ran in the
+  container on the three modules (`cargo verus focus -p kyubi-core` with
+  `--verify-module` for each). The first freeze: well formed, 134
+  verified and 20 errors. The second: well formed, 143 verified and 23
+  errors. These are the sixteen stubs, each failing its contract, and
+  seven lemmas whose proofs are the prover's:
+  `lemma_st23_folders_in_values`, `lemma_st26_the_wait_never_falls`,
+  `lemma_st27_modes_in_values`, the two of ST-28,
+  `lemma_le5_a_run_is_in_order_and_ends_once` and
+  `lemma_le10_first_bytes_in_values`. The whole crate's gate was not
+  run. Clippy, rustdoc and `scripts/verus-api-check.py` passed on
+  `kyubi-core`, clippy once the fourth flag of `log_file_step` had its
+  `expect`, and the three files are formatted with verusfmt.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: ST-23: the six literal clauses of
+  `folder_step`, `lemma_st23_at_most_one_mend` and
+  `lemma_st23_folders_in_values`. ST-24: the two of
+  `key_storage_at_start` and `lemma_st24_no_setting_shuts_anyone_out`.
+  ST-25: the clause of `forget_in_keyring` on when a key is kept,
+  `lemma_st25_nothing_in_use_is_forgotten` and
+  `lemma_st25_a_move_back_forgets_nothing`. ST-26: the seven values in
+  `passphrase_wait_secs`, and `lemma_st26_the_wait_never_falls`. ST-27:
+  the three clauses of `mode_others`, and `lemma_st27_modes_in_values`.
+  ST-28: the two clauses of `acl_others`, `lemma_st28_lists_in_values`
+  and `lemma_st28_an_entry_never_closes_a_folder`. ST-29: the five
+  clauses of `key_move_admitted`, and `lemma_st29_there_and_back`.
+  ST-30: the three of `old_keys_file_step`,
+  `lemma_st30_an_old_file_keeps_the_accounts` and
+  `lemma_st30_starts_in_values`. LE-1: the clauses of `frame` on the
+  end, and `lemma_le1_a_file_in_values`. LE-2: the clauses on `Take`,
+  and the same lemma. LE-3: the clauses for each reason, and
+  `lemma_le3_wrong_heads_in_values`, which alone fixes the order and
+  that a head is judged before the cut. LE-4: the clause on `CutShort`,
+  and `lemma_le4_a_cut_is_never_refused`. LE-5: the clauses of `start`
+  and `opened`, and itself a relation,
+  `lemma_le5_a_run_is_in_order_and_ends_once`. LE-6: the five clauses of
+  `log_file_step`, `lemma_le6_each_step_in_values`,
+  `lemma_le6_asking_again_comes_to_rest` and
+  `lemma_le6_an_ending_run_begins_nothing`. LE-7 and LE-8: the clauses,
+  and `lemma_le8_limits_in_values`. LE-10: the two clauses of
+  `log_file_kind`, byte by byte, and `lemma_le10_first_bytes_in_values`.
+  LK-1 to LK-3: the clauses of `lock_answer`, and
+  `lemma_lk3_answers_in_values`. LK-4: the clauses, and
+  `lemma_lk4_each_cause_reads_its_own_setting`. LK-5: the clauses of
+  `idle_wait_ms`, and `lemma_lk5_the_wait_ends_when_it_locks`. LE-9 and
+  LK-6 are the signatures, which have no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. ST-23: (1) another user's folder is mended first (caught by
+  the literal clauses alone); (2) one that others can write to is
+  refused before it is mended; (3) one that they can still read is
+  refused after; (4) the system's own is refused. ST-24: (5) the keyring
+  wherever there is a registry, a `keys.enc` or not; (6) the setting
+  everywhere; (7) the keyring for a new installation too. ST-25: (8) a
+  key is deleted while the keyring is in use; (9) a key that differs is;
+  (10) the file on the disk is not asked about; (11) fell away with the
+  root. ST-26: (12) the third wrong try waits (the literal clauses
+  alone); (13) the limit is 32. ST-27: (14) only the group's write bit
+  counts, or only everyone's; (15) search alone is nothing. ST-28: (16)
+  an entry of an unknown type lets nobody write; (17) a deny entry does;
+  (18) no list is `Read`; (19) `passes_on` is not looked at. ST-29: (20)
+  the same state key is refused; (21) another is written over; (22) a
+  move to a passphrase needs a keyring that opens; (23) `AnothersKeys`
+  before `NoKeyring`. LE-1: (24) an empty file is `Closed`; (25) bytes
+  after the last frame are passed over. LE-2: (26) the length is without
+  the tag; (27) the head is not counted in `left`; (28) the longest
+  length counts the head too; (29) a length below the tag's is taken.
+  LE-3: (30) a gap in the numbers is let through; (31) the cut is judged
+  before the head, and (32) the number before the kind (each by
+  `lemma_le3_wrong_heads_in_values` alone); (33) the greatest number is
+  taken. LE-5: (34) every frame closes the file; (35) numbers begin at
+  one. LE-6: (36) an open file is written to without the key; (37) or
+  without the setting; (38) nothing is held without a key. LE-7: (39) 8
+  MiB is 8,000,000; (40) only above it. LE-8: (41) ten beside the one
+  just begun. LK-1: (42) the fixture store locks. LK-2: (43) the lack of
+  a passphrase is told for whatever would lock; (44) asking locks only
+  with a setting on. LK-3: (45) 0 minutes lock at once; (46) only after
+  the minutes, not at them; (47) the setting is in seconds. LK-4: (48)
+  sleep always locks; (49) the system's lock reads the setting for
+  sleep. LK-5: (50) the whole time again instead of what is left; (51) a
+  wait for every store. Slips, the body alone: (52) `mended` inverted;
+  (53) the last entry not looked at; (54) `keys_file` of ST-25 inverted;
+  (55) one value of the wait; (56) `keys_file` inverted; (57) `Same` for
+  `Different`; (58) a wrong bit of the mode; (59) the last frame's kind;
+  (60) the number not raised; (61) the two ends swapped; (62) `Write`
+  and `Begin` swapped; (63) the number kept for the number deleted; (64)
+  a full file inverted; (65) `None` when the time is over; (66) the two
+  settings crossed. Added after the audit, misreadings. ST-23: (67) the
+  owner is judged before the volume; (68) a folder that looks closed is
+  `Open` on a volume that keeps no rights; (69) such a volume is used
+  only after mending was tried. ST-30: (70) a keyring that cannot be
+  read leaves the old file; (71) it is put back without accounts too;
+  (72) a week deletes it whatever the keyring says; (73) it stays beside
+  a `keys.enc`; (74) it goes only after the seventh day, not on it; (75)
+  it goes as soon as the keyring holds the key; (76) it is put back over
+  a `keys.enc`. LE-6: (77) a run that is ending still writes into its
+  open file; (78) it begins one for what comes in late; (79) it holds
+  records; (80) it closes its file only where the setting or the key is
+  gone. LE-10: (81) the first eight bytes are enough for `Known`; (82)
+  fewer than four bytes are text; (83) so is another version; (84) an
+  empty file is `Unknown`; (85) the mode is not looked at. Slips: (86)
+  `keeps_rights` inverted; (87) `Some(false)` for `Some(true)`; (88)
+  `ending` inverted; (89) 41 bytes for 40. The specifier tried each on a
+  copy outside the tree with bodies and proofs thrown away since: Verus
+  rejected every one. Before the audit that was (1) to (66) as they
+  stood then, each misreading but (1) and (12) by a lemma as well as by
+  the clauses, or by a lemma alone where that is said. After it, it was
+  those whose functions had changed, (1) to (4), (8) to (10), (36),
+  (54), (57) and (67) to (89), several in a run, each in a function of
+  its own. The misreadings among them failed a clause of the contract
+  and, but for (1), a lemma; those of LE-10, (81) to (85), failed the
+  clauses alone, since the copy's lemma in values rested on them. That
+  is the specifier's own check and no independent one.
+
+- **Second check**: none yet: the rows "Folders and moves of the keys",
+  "The lock" and "Log files" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  for neither Verus role, are one open item of [TODO.md](../TODO.md)
+  ("The tests of folders, moves of the keys, the lock and log files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D74, D392, D633 to
+  D636, [the plan](plans/on-device-data-security.md), sections 3 and 6,
+  Q159 and Q921, and against `read_acl` and `set_owner_only` of
+  `kyubi-platform` for what the shell can say of an entry. No caller is
+  written yet. In the copy outside the tree all of it verified with
+  straightforward bodies (177 verified, 0 errors; after the audit the
+  two modules that changed, 137 and 33 verified, 0 errors), so the spec
+  can be met. Where it differs from what the session that builds the
+  shell asked for: an entry of an unknown type counts as one that lets
+  others write, since D633 speaks of any entry that does;
+  `LogReader::frame` takes the reader by value and its ticket gives it
+  back, so that nothing can be read after a frame that did not open; and
+  the reader begins with `start`. The first freeze was audited by the
+  verus-auditor (D89; Claude Fable 5.2). What follows is taken from the
+  session that started it and from D633 to D635 as changed, not from the
+  auditor's report. Its findings, and the answers: a FAT drive, which
+  seems to be another user's, would have been refused: `folder_step`
+  takes whether the volume keeps rights, and uses one that keeps none. A
+  key could be deleted from the keyring after a move back had taken the
+  `keys.enc` away, and the state key was shared by two installations:
+  `forget_in_keyring` takes whether the file holds the key at that
+  moment, and neither the root nor which key it is, since each
+  installation has its own entry now. A keyring that forgets what was
+  moved into it would have had the registry set aside: the file is kept
+  for a week, and ST-30 decides over it. A late record would have begun
+  a second log file while kyubi ended: `log_file_step` takes whether the
+  run is ending. The shell judged a log file's header by itself:
+  `log_file_kind`, LE-10. The lock had no finding. The second freeze has
+  not been audited. Found while changing it, and listed in section 20
+  under *Not proved*: an account added in the week after a move to the
+  keyring has its key in the keyring alone, so it is locked where the
+  old file is put back; and ST-30 deletes an old file beside a
+  `keys.enc` without being told whether that one opens. D634 still does
+  not say what becomes of the sessions in the keyring. Components 136
+  and 137 are on the high-stakes list, for LK-1 and LE-1 to LE-6, as is
+  20; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the seven lemmas, the
+  verus-prover's; reading and mending the folders, moving the keys, the
+  files, the seals, the clock and the lock itself, which are the
+  shell's; what the three sections list under *Not proved*.
+
+- **Notes**: until the proof lands every folder is refused, no key moves
+  and none is deleted, no log file is written or read, and nothing
+  locks. Every old key file stays where it is, and every log file is of
+  a kind kyubi does not know. The new types have their `Debug` in
+  `fmt.rs` (D30) since the second freeze.
+
+### 2026-12-23, Storage decisions (folders and moves of the keys), verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-23
+  to ST-30, in `kyubi-core::storage`, against the spec frozen for the
+  second time in `dc63b072`. Proved: all eight, that is the contracts of
+  `mode_others`, `acl_others`, `folder_step`, `key_storage_at_start`,
+  `key_move_admitted`, `forget_in_keyring`, `old_keys_file_step` and
+  `passphrase_wait_secs`, whose bodies were stubs, and the five lemmas
+  that failed with empty bodies: `lemma_st23_folders_in_values`,
+  `lemma_st26_the_wait_never_falls`, `lemma_st27_modes_in_values` and
+  the two of ST-28. The other lemmas verified before and are unchanged.
+  Not proved: none. The entry of the specification is
+  ["Folders, moves of the keys, log files and the lock, not verified"](#2026-12-23-folders-moves-of-the-keys-log-files-and-the-lock-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the specification.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, in one session for
+    the three components of that freeze. No switch of model; no subagent
+    was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines, `storage.rs` has
+  1792 lines, 187 more than the frozen spec: 97 lines of bodies in place
+  of the stubs' 16, and 106 of proof, by hand count.
+
+- **Effort**: all runs in the container, on the module
+  (`cargo verus focus -p kyubi-core -- --verify-module storage`).
+  - First run: Verus refused a match arm of `folder_step`, so nothing
+    was checked, in any of the three components.
+  - Second: 122 verified, 7 functions failed, each for a missing hint:
+    `mode_others` and `lemma_st27_modes_in_values` for facts over single
+    bits, which `lemma_write_bits` and `by (bit_vector)` give, and with
+    them `lemma_st23_folders_in_values`; `acl_others` and the two lemmas
+    of ST-28 for the step from the list of what each entry names to the
+    entries, which is `lemma_acl_by_entry`;
+    `lemma_st26_the_wait_never_falls` for the values of the wait, which
+    are `lemma_waits_in_values`.
+  - Third: 146 verified, 0 errors.
+  - A trim: of five hints taken out together two were needed and were
+    put back; 146 verified, 0 errors.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,206 verified, 0 errors, in 6 min 38 s, with the three components
+    in it. The tree held the shell session's uncommitted work too, none
+    of it in `kyubi-core`.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`, rustdoc
+    with warnings as errors, verusfmt and `scripts/verus-api-check.py`
+    (0 findings) passed. Nothing ran on CI.
+
+- **Exec bugs a failed proof exposed**: none. Each body stands as it was
+  first written, but for the match arm of `folder_step` named above.
+
+- **Second statements**: as in the entry of the specification; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet: the row "Folders and moves of the keys
+  (ST-23 to ST-30)" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  is part of an open item of [TODO.md](../TODO.md) ("The tests of
+  folders, moves of the keys, the lock and log files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: a match arm with both an or-pattern and
+  a guard, which is gotcha 11 of the companion; one arm for each pattern
+  instead.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none by the prover beyond what the proof needed. The
+  second freeze has not been audited. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable. The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: reading and mending the folders, moving the keys,
+  and what section 20 lists under *Not proved*.
+
+- **Notes**: `passphrase_wait_secs` is a table of the values, not the
+  doubling, so its contract with the recursive specification is what
+  ties the two.
+
+### 2026-12-23, The old key file (ST-30), changed again and verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-30
+  in `kyubi-core::storage`: `old_keys_file_step`, its specification
+  function, its three literal clauses,
+  `lemma_st30_an_old_file_keeps_the_accounts`,
+  `lemma_st30_starts_in_values`, and new
+  `lemma_st30_beside_an_opened_file`. Everything else of the component
+  stands as it was.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Effort**: two changes of the specification on one day, both written
+  by the session that wrote the shell (Claude Opus 5.6), with body and
+  proof.
+  - The first answered a second audit of the spec frozen in `dc63b072`:
+    `all_keys` was added, nothing was deleted before the week was over,
+    and the question was asked again once a `keys.enc` had opened. 146
+    verified, 0 errors on the module, at the first run.
+  - The second answered the audit of that change and the shell-reviewer:
+    `None` changes nothing, and beside an opened `keys.enc` the old file
+    goes on any day. First run on the module: 146 verified, 1 error,
+    `lemma_st30_an_old_file_keeps_the_accounts`, whose clause on the
+    keyring's key failed although it holds: the solver did not see that
+    an `Option<bool>` that is `Some` is `Some(true)` or `Some(false)`.
+    With that one assertion: 147 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none. Both faults were in the
+  specification, which the body met.
+
+- **Second statements**: the three literal clauses over the arguments;
+  the lemma over every start, composed with ST-3, ST-4, ST-8, ST-19,
+  ST-20 and ST-24, which now says both what holds where the keyring
+  answers and what holds where it does not; the new lemma for the second
+  question, which the first left out; and D634's starts in values.
+
+- **Mutants**: planned, not run by an independent pass (D84). Of the
+  plan in the entry of the specification (70) and (73) are the rule now,
+  (74) stands for the keyring alone. New: (90) `None` puts the file
+  back; (91) `Delete` with `all_keys` false; (92) `Delete` beside a
+  `keys.enc` that nobody has opened, which is `None`; (93) the week
+  counts beside an opened `keys.enc` too; (94) no week at all.
+
+- **Second check**: the shell's own tests by the implementer, in
+  `key_move/tests.rs`, on a real disk against a keyring in memory that
+  fails, forgets or does not answer. The independent one is the row
+  "Folders and moves of the keys (ST-23 to ST-30)" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  still open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89; Claude Fable 5.2) read the
+  first change against D634 and found the function right against its
+  properties, and the prose beside it wrong: it said that the old file
+  goes at once beside a `keys.enc`, which neither the function nor the
+  shell did. It named two more: a registry that opens but is of another
+  version, or cannot be read, was told to the function as "the key is
+  not there"; and `all_keys` is not what D634 said, "every key the file
+  has". The shell tells the cases apart now, and D634 and the readings
+  say what `all_keys` is. A second audit by the same agent read the
+  second change: the function says what D634 says, also where nothing is
+  known, and the callers give it what it asks for. It found two
+  sequences around it that could cost a key, both closed in the shell: a
+  second move to the keyring wrote over an old file that was kept for a
+  key the keyring had lost, and a keyring that opens and fails to answer
+  once was asked again by the start, whose second answer could have had
+  the registry set aside. The lemma does not cover that case, and the
+  prose says so now. Three sentences of the row of property tests
+  promised too much and were corrected.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the section lists under *Not proved*.
+
+- **Notes**: the first change had no entry of its own, which the audit
+  found too.
+
+### 2026-12-23, The decoding process, not verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  DC-1 to DC-10, in the new module `kyubi-core::decoding`, for
+  [D841 and D850](architecture.md#decision-records). Specified. The
+  first freeze is `a4b2b19d`, the commit that added this entry, with
+  DC-1 to DC-9; the second, after the audit, is the commit that added
+  the lines on it, with DC-10. The seven decision functions have stub
+  bodies, which hand over nothing. Not proved: all ten, though five of
+  the twelve lemmas verify as they stand.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, for both freezes. The audit between them, `claude-fable-5-2` as
+  the verus-auditor, at `high`. No switch of model; the specifier
+  started no subagent.
+
+- **Size**: counted without blank and comment lines, `decoding.rs` has
+  694 lines in the second freeze (512 in the first): nine types, three
+  of them tokens with a type invariant and one a count with private
+  fields, and one ghost type; eight constants; seven decision functions
+  with stub bodies; five small ones that read or make a value and are
+  written out; 26 specification functions, three of them the invariants;
+  and twelve lemmas with empty bodies.
+
+- **Effort**: two sessions. The second freeze took two runs of
+  `on-ci.yml` with `setup=verus`. It is well formed: 27 verified and 14
+  errors, the seven stubs and the seven lemmas that need a proof
+  (`lemma_dc4_a_smaller_answer_fits`,
+  `lemma_dc5_the_most_is_out_of_the_way`,
+  `lemma_dc6_a_file_is_asked_at_most_twice`,
+  `lemma_dc10_who_is_given_up_was_alone`, `lemma_dc10_runs_in_values`,
+  `lemma_dc7_the_waits_never_shrink` and
+  `lemma_dc8_only_failures_in_a_row_count`). The same in the crate.
+  Clippy, rustdoc and `scripts/verus-api-check.py` passed on
+  `kyubi-core`; verusfmt 0.7.4 laid the file out. The whole crate's gate
+  was not run.
+
+  The first freeze took two runs, and was well formed: 23 verified and
+  11 errors, the six stubs, each failing a literal clause, and the five
+  lemmas that need a proof (`lemma_dc4_a_smaller_answer_fits`,
+  `lemma_dc5_the_most_is_out_of_the_way`,
+  `lemma_dc6_a_file_is_asked_at_most_twice`,
+  `lemma_dc7_the_waits_never_shrink` and
+  `lemma_dc8_only_failures_in_a_row_count`); the same in the crate
+  (`cargo verus focus -p kyubi-core -- --verify-module decoding`).
+  Clippy, rustdoc and `scripts/verus-api-check.py` passed on
+  `kyubi-core`; verusfmt 0.7.4 laid the file out. The whole crate's gate
+  was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DC-1: the clause of `started` on `Ok`, the last
+  clause of `request` and of `request_again`, and
+  `lemma_dc1_each_report_in_values`. DC-2: the three clauses of
+  `started` on its reasons and the same lemma. DC-3: the literal clauses
+  of `request`, `Request::bound` and `Request::bytes`, and
+  `lemma_dc5_the_most_in_values`. DC-4: the clause of
+  `Request::answer_bytes` on `Some`, `lemma_dc4_answers_in_values` and
+  `lemma_dc4_a_smaller_answer_fits`. DC-5: the clauses of
+  `Request::answer_bytes` on `Some` and on the number,
+  `lemma_dc5_the_most_in_values` and
+  `lemma_dc5_the_most_is_out_of_the_way`. DC-6: the clauses of
+  `after_unanswered` on each step, those of `request` and
+  `request_again` on the mark, and
+  `lemma_dc6_a_file_is_asked_at_most_twice`. DC-7: the literal clauses
+  of `wait_ms`, `lemma_dc7_the_waits_in_values`,
+  `lemma_dc7_the_waits_never_shrink` and
+  `lemma_dc7_the_wait_is_enough_and_needed`. DC-8: the literal clauses
+  of `started` and `lemma_dc8_only_failures_in_a_row_count`. DC-9 is the
+  signatures, which have no `requires`. DC-10: the literal clauses of
+  `may_hand_over`, `lemma_dc10_runs_in_values` and
+  `lemma_dc10_who_is_given_up_was_alone`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. DC-1: (1) reaching the parent does not matter; (2) a newer
+  version will do. DC-2: (3) what is not confined is named before
+  another version. DC-3: (4) the limit is 512,000,000 bytes, in the
+  constant. DC-4: (5) the longer side is not limited where the shorter
+  one is; (6) it may be eight times the answer's own shorter side; (7) a
+  side must stay under the bound; (8) one empty side is let through; (9)
+  a bound of 0 lets nothing through. DC-5: (10) three bytes for a pixel;
+  (11) the limit counts pixels. DC-6: (12) a refused file is asked for
+  once more; (13) a process that took too long is not tried again; (14)
+  whether it is the second request does not matter. DC-7: (15) the
+  second is doubled `n` times; (16) the longest wait is a minute; (17) a
+  second more after each failure; (18) the first failure costs nothing;
+  (19) a time before the last failure counts as long past. DC-8: (20) a
+  permit leaves the count. Slips, the body alone: (21) the network
+  looked at nowhere; (22) all six must work to refuse; (23) the number
+  of bytes cut to fewer bits; (24) the width taken for both sides; (25)
+  the two kinds of bound swapped; (26) the time of a failure not kept;
+  (27) the count overflows; (28) the mark of the second request
+  inverted; (29) a request with another bound than asked for; (30) no
+  limit on the file; (31) the time passed given for the time left.
+
+  Added with the second freeze. Misreadings. DC-2: (32) silence is
+  reported as not confined. DC-3: (33) the shorter side has no limit;
+  (34) it has that of the longer one, in the constant; (35) a side must
+  stay under its limit. DC-10: (36) a second request may go beside first
+  ones; (37) first ones may go beside a second; (38) four in hand; (39)
+  two, in the constant; (40) a second request never goes. Slips: (41)
+  the second request not marked; (42) the first one marked; (43) the
+  second one with another length; (44) a start without a report not
+  counted; (45) `again_in_hand` not looked at. The specifier tried each
+  on a copy outside the tree, with bodies and proofs thrown away since:
+  Verus rejected each slip in the function it changed, and each
+  misreading by a literal clause or a lemma. All 45 were tried on the
+  second freeze. In that run the proof tried for
+  `lemma_dc10_runs_in_values` failed by itself, so a failure of that
+  lemma is not counted: each mutant failed elsewhere too. That is the
+  specifier's own check and no independent one.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of the
+  decoding process's decisions", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D841 (read on the
+  branch that brings it), D850, `kyubi_platform::Reach`, and `fit` and
+  `inside` of `kyubi-media`, whose tests' sizes are among the values of
+  DC-4. In the copy outside the tree all of it verified with
+  straightforward bodies and short proofs (40 verified, 0 errors; the
+  second freeze 48 verified, 0 errors), so the spec can be met. Each
+  stub fails its contract. DC-1, DC-3, DC-4 and DC-5 are the clauses for
+  the owner to read, who has not.
+
+  The verus-auditor (D89; Claude Fable 5.2, `high`) read the first
+  freeze before any proof. It found no wrong rule and three weak places,
+  (1) to (3) below. The specifier had its findings and what was decided
+  on each from the session that started both, not the auditor's report.
+  The answers, in the second freeze: (1) nothing said how many files are
+  in hand together, so that a hostile file asked for the second time
+  could take innocent ones with it for good: accepted, `may_hand_over`
+  and DC-10; (2) "never a third time" rested on a flag that the shell
+  kept: accepted, `Again`, and `after_unanswered` takes the request; (3)
+  nothing tied a start's count to its permit, nor a permit to its
+  process: accepted in part, `started` gives both and `Unfit` gains
+  `NoReport`, while permits stay without a number, since the shell keeps
+  each in the same value as the process's pipes; (4) a process that got
+  its permit and ended later is no failed start: kept, and D850 now says
+  why; (5) a bound could be asked for whose honest answer DC-5 refuses:
+  accepted, `request` refuses a side over 8192, or 2896 for the shorter
+  one, and `answer_bytes` is a method of the request, which had been
+  judged by any bound the shell passed; (6) the memory limit is no part
+  of the report: kept, since macOS enforces none; (7) two links lead to
+  text that is on another branch, which lands first: left as they are.
+  Writing DC-10 showed what it leaves open: the process that ends with a
+  file alone in hand may have been taken over by one that it decoded
+  before. It is under *Not proved*. The second freeze was not audited
+  again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the seven proofs, the
+  verus-prover's; the process, its confinement and its pipes, which are
+  `kyubi-platform`'s, `kyubi-decoder`'s and `kyubi-media`'s; what
+  section 153 lists under *Not proved*.
+
+- **Notes**: until the proof lands no file is handed to a decoding
+  process. For the prover: `after_unanswered` takes its request by value
+  so that it is spent, which clippy's `needless_pass_by_value` refused
+  in the body that the specifier tried; `request_again` shows the
+  `expect`.
+
+### 2026-12-25, The decoding process, third freeze, not verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  DC-1 to DC-10, in `kyubi-core::decoding`, for
+  [D850](architecture.md#decision-records) as changed on the same day:
+  every file gets a new process, because one was measured to start in
+  3.7 ms on Windows and 0.9 ms on Linux. The entry of 2026-12-23 has the
+  first two freezes (`a4b2b19d`, `3a538d45`). This one, the commit that
+  adds the entry, replaces them. Specified, not proved.
+
+  What changed: `request` and `request_again` take the `DecodePermit` by
+  value, so it is good for one file. `may_hand_over`, its model and its
+  two lemmas are gone, since no two files share a process. DC-10 is now
+  "a process is handed one file". The second request stays, no longer
+  alone. Starts may overlap, which changes no clause of DC-7 or DC-8 but
+  what they mean: "in a row" is the order in which starts are counted.
+  Every other clause and lemma is as it was.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model and no subagent.
+
+- **Size**: `decoding.rs` has 678 lines without blank and comment lines:
+  nine types, eight constants, six decision functions, five small ones
+  that read or make a value, 24 specification functions and ten lemmas.
+  The bodies are real ones since `69f350af`, written by the session that
+  builds the shell, and carry no proofs.
+
+- **Effort**: one session. Verus, run in the container on the module
+  (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module decoding`,
+  about 100 s), finds the spec well formed: 27 verified and 10 errors.
+  Those are five functions whose bodies need a proof
+  (`Request::answer_bytes`, `request`, `request_again`,
+  `after_unanswered`, `wait_ms`) and five lemmas
+  (`lemma_dc4_a_smaller_answer_fits`,
+  `lemma_dc5_the_most_is_out_of_the_way`,
+  `lemma_dc6_a_file_is_asked_at_most_twice`,
+  `lemma_dc7_the_waits_never_shrink`,
+  `lemma_dc8_only_failures_in_a_row_count`). Clippy, rustdoc and the
+  doctests passed on `kyubi-core`, and so did
+  `scripts/verus-api-check.py`. The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: DC-1 to DC-9 as in the entry of 2026-12-23.
+  DC-10: the four doctests on `DecodePermit`. No lemma: the Rust
+  compiler holds it, and a lemma over a model would say nothing of the
+  code.
+
+- **Mutants**: planned as in the entry of 2026-12-23, without (36) to
+  (40) and (45), whose function is gone. The others were not tried
+  again, as no clause they are caught by has changed. Added for DC-10,
+  each a slip that Verus accepts: (46) `DecodePermit` is `Copy`; (47) it
+  is `Clone`; (48) `request` borrows the permit; (49) `request_again`
+  does. The specifier tried each on a copy outside the tree. The
+  doctests catch all four. The first draft of them let (49) through,
+  since a `compile_fail` test passes on any error, and the test that
+  must compile now calls both functions.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of the
+  decoding process's decisions", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D850. On a copy
+  outside the tree the whole module verified with these bodies and short
+  proofs (45 verified, 0 errors), so the spec can be met. Those proofs
+  are not in the tree. The owner has not read the clauses of DC-1, DC-3,
+  DC-4 and DC-5, which are unchanged. The verus-auditor has read the
+  first freeze only, not this one.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies and the five lemmas, the
+  verus-prover's; the processes, their confinement and their pipes,
+  which are `kyubi-platform`'s and `kyubi-decoder`'s; what section 153
+  lists under *Not proved*.
+
+- **Notes**: until the proof lands no received file is handed to a
+  decoding process.
+
+### 2026-12-25, The decoding process, verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  in `kyubi-core::decoding`, against the spec frozen the third time, in
+  `eb7bbd3c`. Proved: DC-1 to DC-9, that is the whole contract of the
+  six decision functions and the five small ones, the three type
+  invariants and the ten lemmas. DC-10 is held by the types: its four
+  doctests pass, and nothing of it is proved by Verus. Not proved: none.
+  The entry of the specification is
+  ["The decoding process, third freeze, not verified"](#2026-12-25-the-decoding-process-third-freeze-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Bodies: written before the proof by the session that builds the
+    shell (`69f350af`), and not changed by it.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of that
+    session (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. It began from the scratch proofs with
+    which the verus-specifier had shown that the spec can be met, so the
+    proof is not independent of the specifier. No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: `decoding.rs` has 736 lines without blank and comment lines,
+  counted by a script (not committed): 120 of exec bodies, of which 33
+  are proof steps, 145 of signatures and contracts of exec functions,
+  148 of specification functions, 189 of the lemmas' statements, 52 of
+  their proofs, and 82 of types and the rest. The proof added 58 lines
+  and removed none. No new function and no new lemma.
+
+- **Effort**: one session of about half an hour, all runs in the
+  container.
+  - Before it, the module gave 27 verified and 10 errors (the entry
+    above).
+  - The specifier's scratch proofs were applied and rewritten in a
+    shorter form. On the module alone with the release's `verus` binary,
+    2 s a run, the first run gave 41 verified and 1 error:
+    `lemma_dc7_the_waits_never_shrink` had lost the value of the seventh
+    wait, a missing hint. It calls `lemma_dc7_the_waits_in_values`
+    since: 42 verified, 0 errors.
+  - The trim left each hint out in turn. The three assertions that
+    `lemma_dc8_only_failures_in_a_row_count` had beside its recursive
+    call were not needed. Every assertion, lemma call and use of a type
+    invariant that is left is. The fuel in
+    `lemma_dc7_the_waits_in_values` is 7, one for each wait, where 2
+    would do.
+  - The module in the crate
+    (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module decoding`):
+    42 verified, 0 errors, in 2 minutes 12 s with the build.
+  - The gate
+    (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`):
+    8,887 verified, 0 errors, in 8 minutes 33 s.
+  - Clippy with warnings denied, the plain build, the doctests of
+    `decoding`, `verusfmt --check` and `scripts/verus-api-check.py` (813
+    files, 0 findings) passed.
+  - The solver takes 0.3 s on the module. The heaviest item is
+    `Request::answer_bytes`, with 0.26 million rlimit units.
+
+- **Exec bugs a failed proof exposed**: none. No failed run was due to a
+  body.
+
+- **Second statements**: as in the entry above; those of DC-1 to DC-9
+  are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures`, type or public signature: against `eb7bbd3c`
+  the file has only added lines, and of these only two `decreases`
+  clauses of lemmas stand outside a body. It found no clause false or
+  unprovable. It found one gap, for the specifier: DC-6 rests on
+  `Request` and `Again` having no copy, and on `after_unanswered` and
+  `request_again` taking them by value, and no check holds that. On a
+  copy outside the tree Verus accepted the module with either type
+  `Copy`, and with either argument borrowed, and the doctests are on
+  `DecodePermit` alone. The code is right as it stands; only a later
+  slip would pass. (Doctests for `Request` and `Again` stand in the
+  module since the same day.) The third freeze was not audited before
+  the proof. The verus-auditor read it afterwards, on 2026-12-25 and
+  without a run of Verus: no clause is wrong, and each wrong body it
+  tried by hand fails one. It named what the core leaves to the shell:
+  which bound a kind of picture has, that an unknown bit of the report
+  counts as a reach, that a file of 512 MiB fits in no process, and the
+  counts of processes. `TODO.md` has the item; a test holds that three
+  work at once. The owner has not read the clauses of DC-1, DC-3, DC-4
+  and DC-5; the component is on the high-stakes list since this entry.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 153 lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-23, The lock, verified
+
+- **Component and properties**:
+  [136. The lock](verification.md#136-the-lock), LK-1 to LK-6, in
+  `kyubi-core::lock`, against the spec of `dc63b072`, which is that of
+  the first freeze here. Proved: all six, that is the contracts of
+  `lock_answer` and `idle_wait_ms`, whose bodies were stubs. The three
+  lemmas verified before with their empty bodies and are unchanged. Not
+  proved: none. The entry of the specification is
+  ["Folders, moves of the keys, log files and the lock, not verified"](#2026-12-23-folders-moves-of-the-keys-log-files-and-the-lock-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the specification.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, in one session for
+    the three components of that freeze. No switch of model; no subagent
+    was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines, `lock.rs` has 224
+  lines, 28 more than the frozen spec: 30 lines of bodies in place of
+  the stubs' 4, and 2 of proof, the contract of the helper
+  `idle_limit_ms`.
+
+- **Effort**: all runs in the container, on the module
+  (`cargo verus focus -p kyubi-core -- --verify-module lock`). It
+  verified the first time that Verus looked at it: 9 verified, 0 errors.
+  The run before stopped at `storage.rs`, as the entry above says.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,206 verified, 0 errors, in 6 min 38 s, with the three components
+    in it. The tree held the shell session's uncommitted work too, none
+    of it in `kyubi-core`.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`, rustdoc
+    with warnings as errors, verusfmt and `scripts/verus-api-check.py`
+    (0 findings) passed. Nothing ran on CI.
+
+- **Exec bugs a failed proof exposed**: none. Each body stands as it was
+  first written, but for its layout.
+
+- **Second statements**: as in the entry of the specification; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet: the row "The lock" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  is part of an open item of [TODO.md](../TODO.md) ("The tests of
+  folders, moves of the keys, the lock and log files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none by the prover beyond what the proof needed. The
+  audit of the first freeze had no finding here. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable. The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the timer, the clock, the system's messages and
+  all that a lock does then, which are the shell's; what section 136
+  lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-23, Log files, verified
+
+- **Component and properties**:
+  [137. Log files](verification.md#137-log-files), LE-1 to LE-10, in
+  `kyubi-core::log_file`, against the spec frozen for the second time in
+  `dc63b072`. Proved: all ten, that is the contracts of
+  `LogReader::frame`, `FrameTicket::opened`, `log_file_step`,
+  `log_file_kind`, `file_is_full` and `files_to_delete`, whose bodies
+  were stubs, and the two lemmas that failed with empty bodies,
+  `lemma_le5_a_run_is_in_order_and_ends_once` and
+  `lemma_le10_first_bytes_in_values`. The other lemmas verified before
+  and are unchanged. Not proved: none. The entry of the specification is
+  ["Folders, moves of the keys, log files and the lock, not verified"](#2026-12-23-folders-moves-of-the-keys-log-files-and-the-lock-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the specification.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, in one session for
+    the three components of that freeze. No switch of model; no subagent
+    was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines, `log_file.rs` has
+  696 lines, 143 more than the frozen spec: 58 lines of bodies in place
+  of the stubs' 12, and 97 of proof, by hand count.
+
+- **Effort**: all runs in the container, on the module
+  (`cargo verus focus -p kyubi-core -- --verify-module log_file`).
+  - The first run stopped at `storage.rs`, as that entry says.
+  - Second: 31 verified, 2 errors, the two lemmas. The one of LE-5 is an
+    induction whose own statement is too weak to carry it: it does not
+    say that a frame is of one of the two kinds. `lemma_run_by_frame`
+    says that too, and what the reader's flag means.
+  - Third: no result, a cache hit after a run on another module; it says
+    nothing.
+  - Fourth: 34 verified, 1 error, `lemma_kind_by_byte`, which states
+    LE-10 byte by byte for the values and needed the prefixes spelled
+    out.
+  - Fifth: 35 verified, 0 errors.
+  - A trim: of the hints taken out together two were needed and were put
+    back; 35 verified, 0 errors.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,206 verified, 0 errors, in 6 min 38 s, with the three components
+    in it. The tree held the shell session's uncommitted work too, none
+    of it in `kyubi-core`.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`, rustdoc
+    with warnings as errors, verusfmt and `scripts/verus-api-check.py`
+    (0 findings) passed. Nothing ran on CI.
+
+- **Exec bugs a failed proof exposed**: none. Each body stands as it was
+  first written, but for its layout.
+
+- **Second statements**: as in the entry of the specification; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet: the row "Log files" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  is part of an open item of [TODO.md](../TODO.md) ("The tests of
+  folders, moves of the keys, the lock and log files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none by the prover beyond what the proof needed. The
+  second freeze has not been audited. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable. The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: reading and writing the files, the seals and the
+  header's random bytes, which are the shell's; what section 137 lists
+  under *Not proved*.
+
+- **Notes**: `log_file_kind` needed no proof but the loop's invariant
+  and what holds after it. The loop compares with the whole mark and
+  counts how many bytes agree, so one count answers for the mark and for
+  the letters.
+
+### 2026-12-23, Reading a room (the fourth freeze), verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13, in `kyubi-core::reading`, against the spec frozen a fourth time
+  in `848ed6ce` for bug B527 (the entry "Reading a room (frozen a fourth
+  time, after its property test), not verified" of this date). Proved:
+  all of it, the ten functions that entry left open among them. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry named above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. It started from the
+    specifier's scratch proof (`claude-opus-5-6`). No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `git diff --numstat` gives 89 lines added to `reading.rs`
+  and 5 removed: about 12 in the bodies of `mark_of`, `start` and
+  `buttons`, the rest proof, 31 of them a new private lemma. The whole
+  module was not counted again (2.5 proof lines to one of code in the
+  entry "Reading a room, verified").
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The scratch proof verified as it was (110 verified). Two
+  focused runs then failed, with two and three functions, each because a
+  hint had been taken out that the proof needs: in `read_again`, that
+  `Mark::Row(key)` and `Mark::Before` make the same rows unread where
+  the row is not loaded, with both terms as triggers; in
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`, the place of
+  the key among the early rows and which rows are on screen; in
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`, the first new
+  row after `Mark::Before`. Seven other hints went. The module: 111
+  verified, 0 errors, about 2 minutes a run. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,223 verified, 0 errors. `scripts/verus-api-check.py`: 0 findings.
+  `verusfmt` 0.7.4 changes nothing. The plain build, clippy, rustdoc and
+  the shell's tests were not run for this entry.
+
+- **Exec bugs a failed proof exposed**: none. The bodies of `mark_of`
+  and `buttons` followed the third freeze, and had to change with the
+  spec; the bug (B527) was found by a test.
+
+- **Second statements**: as section 119 lists them; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  entries above stand as the specifier wrote them.
+
+- **Second check**: exists: `kyubi-ui`'s `reading_tests`, as the entry
+  named above says. Not run against this body here.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited after the fourth freeze (D89) with nothing to
+  change, as the session that gave this task reports. The prover changed
+  no specification function, `requires`, `ensures`, lemma statement or
+  signature, found none false or unprovable, and noticed no slip or
+  misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 119 lists under *Not proved*.
+
+- **Notes**:
+  - `start` reads from what `first_new` found whether the receipt's row
+    is loaded, and does not look it up again. So `opened` and `look`
+    make two passes and `read_again` three, within the table under
+    *Cost*.
+  - The auditor noted that a line is only ever held together with an
+    event. `lemma_a_line_has_an_event` proves it, over the specification
+    functions: it holds of every reader who opens, and `look`,
+    `read_again`, `drawn`, `jumped` and `carried` keep it. `acted`,
+    `went_to_first` and `back` change neither field, by their contracts.
+    No contract states it, and the type invariant does not: `place_mark`
+    would need a `requires` for that.
+
+### 2026-12-23, Asking to join, not verified
+
+- **Component and properties**:
+  [144. Asking to join](verification.md#144-asking-to-join), KN-1 to
+  KN-14, in `kyubi-core::knocking`, for
+  [D740, D741 and D742](architecture.md#decision-records). Specified,
+  frozen, audited and frozen again with the changes the audit led to;
+  not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D740 to D742 and
+  its shell code (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8, and the same again for the second
+  freeze. No switch of model; no subagent was started. The audit:
+  `claude-fable-5-2`, as the verus-auditor, at effort `high`.
+
+- **Size**: as frozen again, `knocking.rs` has 1,836 lines: 31
+  specification functions, eight of them open and for the second
+  statements, the views and the permit's two apart, 29 lemmas with empty
+  bodies, and twelve exec stubs. Exec and proof lines were not counted
+  apart.
+
+- **Effort**: two sessions, with Verus in the session's own container
+  and not on CI. The first froze 1,406 lines. The module alone
+  (`verus crates/kyubi-core/src/lib.rs --verify-only-module knocking`),
+  98 s for the second, nearly all of it reading the crate: the text was
+  well formed at the first run, 23 verified and 34 errors, each a
+  postcondition of one of the twelve stubs or of 22 lemmas. Seven lemmas
+  hold as they stand: the two of KN-1, KN-2's, KN-3's on confirming,
+  KN-5's and the two of KN-14. The whole crate was run for the first
+  freeze only, the same way with `--no-cheating`, in 7 min 9 s beside
+  another build: besides the errors of this module, three resource
+  limits in `announce::failed`, `attachment::saved` and
+  `layout::relocate`, which fail the same way in a copy of the commit
+  before. No other module reads this one. CI's gate, which runs through
+  cargo, has not been compared. Clippy with warnings denied, rustdoc and
+  the API scan passed both times. Not run: `just`, and verusfmt, which
+  is not installed there, so the layout is by hand and may change once.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: KN-1: the seven clauses of `way_in`,
+  `lemma_kn1_what_a_refused_join_changes`,
+  `lemma_kn1_the_ways_in_values`. KN-2: the five clauses on refusals,
+  with `spec_too_long`, and
+  `lemma_kn2_the_question_opens_only_where_one_may_ask`. KN-3: the
+  clauses on `Confirm`, `Send` and the permit,
+  `lemma_kn3_confirming_only_answers_the_question`,
+  `lemma_kn3_what_a_permit_stands_for`. KN-4: the clause with
+  `spec_stands_at`, `lemma_kn4_blanks_at_the_ends_change_nothing`,
+  `lemma_kn4_the_reason_in_values`. KN-5: the seven clauses of
+  `outcome`, `lemma_kn5_a_request_is_answered_once`. KN-6: the three
+  clauses in numbers, with `spec_may_let_in` and `spec_may_turn_down`,
+  `lemma_kn6_a_listed_request_can_be_answered`,
+  `lemma_kn6_who_is_told_in_values`. KN-7: the clause of `heard` on
+  `notify`, `lemma_kn7_at_most_one_between_two_looks`,
+  `lemma_kn7_at_most_one_for_each_person`,
+  `lemma_kn7_told_exactly_when_somebody_new_came`,
+  `lemma_kn7_quiet_does_not_use_it_up`, `lemma_kn7_a_day_by_example`.
+  KN-8: `spec_takes_in` in the contracts of `heard` and `looked`,
+  `lemma_kn8_who_was_seen_stays_seen`,
+  `lemma_kn8_coming_back_is_not_new`,
+  `lemma_kn8_who_came_in_quiet_is_not_told_of_later`,
+  `lemma_kn8_the_watch_stays_small`, `lemma_kn8_the_limit_in_values`.
+  KN-9: the clauses of `new`, `looked` and `heard` on `start`,
+  `lemma_kn9_what_a_start_finds_is_not_told_of`,
+  `lemma_kn9_a_look_starts_over`. KN-10: the clauses of `shown_reason`
+  by code point, `lemma_kn10_character_by_character`,
+  `lemma_kn10_what_is_drawn_in_values`. KN-11: the clauses over
+  `spec_plain_line`, the same values. KN-12 (totality) has no clause of
+  its own: no public function has a `requires`. KN-13: the clauses of
+  `newest` that compare times,
+  `lemma_kn13_only_a_newer_request_goes_before`,
+  `lemma_kn13_each_request_has_its_own_place`,
+  `lemma_kn13_the_places_in_values`. KN-14: the clauses of `read_wait`,
+  `lemma_kn14_the_wait_ends_when_the_gap_is_over`,
+  `lemma_kn14_the_wait_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs, each of which fails. Misreadings, applied to the
+  specification function and the body together: (1) KN-1,
+  `knock_restricted` asked at once, without a join first: the clauses on
+  `Ask` and `Join`; (2) KN-1, an unknown rule closed before a join was
+  tried: the same, the values; (3) KN-1, the rule before the membership,
+  so that a banned account is offered the question: the clause on
+  `Barred`; (4) KN-2, a room that was left refused like a ban: the
+  clause on `Banned`; (5) KN-2, the length counted with the blanks at
+  the ends: the clause on `ReasonTooLong`; (6) KN-2, 500 refused too
+  (`>=`): the same, the values; (7) KN-3, no question for a request
+  without a reason: the clause on `Confirm`; (8) KN-4, only the space a
+  blank, or every blank dropped, inside too: the clause on the permit's
+  reason, the values; (9) KN-4, an empty reason sent as an empty text:
+  the same; (10) KN-5, `by_self` read for a ban or an invitation too, or
+  turned round: the clauses, KN-5's lemma; (11) KN-5, an outcome for a
+  room the client no longer has: the clause on `None`; (12) KN-6, told
+  wherever the account may invite, or listed only where all three are
+  allowed: the clauses in numbers, the values; (13) KN-6, a member at
+  equal power who may remove others told: the same; (14) KN-7, a start's
+  list told of: the clause on `notify`, KN-9's first lemma; (15) KN-7,
+  told while somebody seen is not on the list (any change of it): the
+  clause; (16) KN-7, quiet uses the notification up (the stage becomes
+  `Told`): the clause on `Told`, `lemma_kn7_quiet_does_not_use_it_up`;
+  (17) KN-8, who came in quiet not taken as seen: `spec_takes_in`,
+  `lemma_kn8_who_came_in_quiet_is_not_told_of_later`; (18) KN-8, a list
+  takes the place of the one before, as in the first freeze:
+  `spec_takes_in`, `lemma_kn8_who_was_seen_stays_seen`; (19) KN-8, never
+  forgetting, or a limit of 500: `spec_takes_in`, the limit in values;
+  (20) KN-9, a start's list ends the wait for a look, or begins it: the
+  clause of `heard` on `start`; (21) KN-9, a look forgets who was seen
+  before: `spec_takes_in` for `looked`; (22) KN-10, what reorders text
+  replaced by a space, or a control character left out:
+  `lemma_kn10_character_by_character`; (23) KN-10, U+200E, U+200F or
+  U+061C not among them, or the joiner U+200D among them: the literal
+  clauses, the values; (24) KN-11, the cut before the cleaning or before
+  the blanks go: the values with 40 blanks and marks; (25) KN-11, `cut`
+  said of exactly 500: the clauses over `spec_plain_line`; (35) KN-5, a
+  request ended by nobody knows whom said to be turned down, as before
+  the audit: the clauses on `Ended` and `TurnedDown`; (36) KN-6,
+  read-only ignored, or hiding only the notification: the clauses, the
+  values; (37) KN-7, the list that brought the notification not taken as
+  seen: `spec_takes_in`, `lemma_kn7_at_most_one_for_each_person`, the
+  day; (38) KN-8, the length of the list counted towards the limit in
+  place of its new people: the limit in values (1,999 and a list of 500
+  with one new), `lemma_kn8_who_was_seen_stays_seen`; (39) KN-8, the
+  limit reached at 2000 and not above it: the same; (40) KN-13, the
+  oldest first, or of two at one time the later position first: the
+  clauses, the values; (41) KN-13, the first 500 as they are handed in,
+  put in order after that: the clause on what is left out; (42) KN-14,
+  no wait where the clock went back: the clause, the values; (43) KN-14,
+  a wait of nothing only once more than ten seconds are over (`>`): the
+  clause on 0, or the values. Slips, the body alone: (26) the permit
+  holds the reason as typed; (27) the room and the facts of the permit
+  swapped for another room; (28) `heard` compares with the first of who
+  was seen only; (29) the loop over the list stops one short; (30)
+  `heard` adds the list while the user is still to look; (31) `looked`
+  keeps `Told`; (32) `shown_reason` drops the blanks before the cleaning
+  only, or not after the cut; (33) the cut one character short; (34)
+  `reason` answers `Some("")`; (44) `newest` lists one position twice,
+  or 499; (45) `read_wait` adds the gap to `last` with an overflow near
+  the largest time.
+
+- **Second check**: missing, a `TODO.md` item ("The tests of asking to
+  join"), for neither Verus role (D77).
+
+- **Human help**: none. The launching session's briefs gave the
+  signatures and most of the readings, among them the rules of the
+  watch, but for two: that the list which brings the notification is
+  taken as seen, and that a list without anybody new changes nothing.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D740 to D742 and the
+  briefs. For the first freeze, two throwaway checks, neither committed
+  nor handed on: a Python model of the watch, the reasons and the texts
+  held the specification functions against every literal clause and
+  lemma on 346,200 runs of up to three calls and 131,111 short texts,
+  which agreed; and bodies for the watch, `answerable` and the permit's
+  two readers, in a copy of the tree, verified. For the second, another
+  such model: 120,000 random runs of up to eleven calls with limits of
+  2, 4 and 6 people in place of 2000, the limit in values and the day at
+  the real one, 20,000 lists of times against a stable sort, and
+  `listing` over 25,600 inputs against moderation's rules written out.
+  All agreed. No bodies were written for the changed functions, and
+  `outcome` and `read_wait` were not in the model; their lemmas hold in
+  Verus as they stand. The checks are the specifier's own and are no
+  second check.
+
+  **The audit** (D89, `claude-fable-5-2`, effort `high`, 2026-12-23) of
+  the first freeze. `way_in`, `knock_step`, the reason that is sent and
+  `shown_reason` stand. Its findings, as the launching session handed
+  them on, and that session's answers, for which it changed D742:
+
+  1. Somebody seen who withdrew and asked again after a look, or after a
+     quiet list, was told of again. *Changed*: who was seen is
+     remembered across looks, up to 2000 people (KN-8). The specifier
+     added that the list which brings the notification counts as seen,
+     since the same could be done by withdrawing before the look.
+  2. The first list a watch hears is not always what a start found.
+     *Changed*: `heard` is told which list is a start's, and the stage
+     `First` is gone (KN-9).
+  3. A watch that told of requests somebody else then answered waited
+     for a look at a room that is no longer shown. *Answered* by a duty
+     of the shell, in "What the shell supplies": `looked` with an empty
+     list for each room without requests when the user opens the view.
+  4. `confirmed` is a bare `bool`, which ties the answer to no room and
+     no reason. *Kept*, as in component 95: the shell reads both from
+     the one question that was answered and hands them over in the same
+     call, listed among its duties.
+  5. Rules of D742 without a property: the newest 500, and one read in
+     ten seconds. *Changed*: `newest` (KN-13) and `read_wait` (KN-14).
+     That a stranger's homeserver gives the times, and can so fill the
+     list, stays and is said there.
+  6. Read-only rooms were not spoken of, and where everyone may invite
+     every member was told. *Changed*: `listing` in place of
+     `answerable` (KN-6).
+  7. A profile may have two accounts in one room, and the watch was one
+     for each account. *Changed*: one watch for each profile and room,
+     which hears the lists of both, so a start's list may come after
+     others (KN-9).
+  8. `by_self` as `false` where the event could not be read claimed an
+     answer nobody gave. *Changed*: `Option<bool>` and `Outcome::Ended`
+     (KN-5).
+
+  The changed clauses have not been audited again. `knock_step` decides
+  what leaves the machine, so the component is on the high-stakes list
+  (D77); the owner has not read its clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 144 lists under *Not proved*.
+
+- **Notes**: for the prover: `moderation`'s specification functions are
+  closed here and its helper that refuses an act is private.
+  `lemma_mo5_the_authorization_rules` says when each of the three acts
+  is allowed, and `lemma_mo8_what_asks_first` that an allowed one is not
+  refused by `act_step`. The induction for
+  `lemma_kn7_at_most_one_between_two_looks` needs the stage at the end
+  in its statement: the notifications, and one if the run began `Told`,
+  are at most the looks, and one if it ended `Told`. The one for
+  `lemma_kn7_at_most_one_for_each_person` needs that the notifications
+  are at most the people remembered, who are all different and all among
+  `people`. `keys::highest_first` lists positions highest first with
+  ties by the lower one, but takes time by the number of times each
+  different time: too long for a room with thousands of requests, whose
+  number a stranger chooses.
+
+### 2026-12-23, Asking to join, partly verified
+
+- **Component and properties**:
+  [144. Asking to join](verification.md#144-asking-to-join), KN-1 to
+  KN-14, in `kyubi-core::knocking`, against the spec frozen for the
+  second time in `089dc5f`. Proved: KN-1 to KN-5 and KN-7 to KN-14, that
+  is the whole contracts of the twelve functions, whose bodies were
+  stubs, and 28 of the 29 lemmas; and of KN-6 the contract of `listing`
+  and `lemma_kn6_who_is_told_in_values`. Not proved:
+  `lemma_kn6_a_listed_request_can_be_answered`, which stays failing with
+  its full `ensures` (see *Left unverified*). The entry of the
+  specification is
+  ["Asking to join, not verified"](#2026-12-23-asking-to-join-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D740 to D742 and its shell code (Claude Code
+    harness, cloud container), at a reasoning-effort setting of 8. No
+    switch of model; no subagent was started. One escalation, by way of
+    the launching session: the lemma of KN-6 that is left.
+
+- **Size**: `knocking.rs` has 2,587 lines without blank and comment
+  lines, 1,286 more than the frozen spec. About 200 of them are lines of
+  bodies, in place of the stubs' 24; the rest, about 1,100, is proof:
+  the contracts and invariants of seven private functions, the bodies of
+  the public lemmas, and 773 lines of 39 private lemmas and three
+  private specification functions. About 5 lines of proof for one of
+  exec, the 1,300 lines of the frozen spec not counted. Counted by a
+  script that leaves out blank and comment lines; exec and proof were
+  told apart by rule and not by `line_count`.
+
+- **Effort**: one session, all runs in the container, none on CI.
+  Iterated in a copy outside the repository, a root file with
+  `moderation`, `knocking` and the two enums they import, at 7 s a run.
+  The proof stood at the fourth run, but for the lemma that is left. The
+  runs that failed, each with its cause:
+  1. Two public lemmas called themselves without a `decreases`. The
+     inductions moved to private lemmas, so that the frozen signatures
+     stay as they are.
+  2. Six lemmas. An empty stretch of a text was not seen to equal the
+     empty text (three of them); the two lemmas over literal lists, of
+     the limit and of the day; and the one that is left.
+  3. Four lemmas: the same two and the one that is left, and a resource
+     limit in `lemma_kn10_what_is_drawn_in_values`. `seq!` with two
+     elements or more is the view of an array, not a chain of pushes, so
+     a lemma over `push` says nothing of it until the two are asserted
+     equal. The short texts of KN-10 went to a lemma of their own.
+
+  No contract of a function failed in any run. A pass that took out each
+  hint by itself, and then all those together that could go, dropped 128
+  assertions and lemma calls of 345, and three private lemmas with them.
+  Runs on the final text:
+  - The module in the crate
+    (`verus crates/kyubi-core/src/lib.rs --verify-only-module knocking`),
+    111 verified, 1 error, in 1 min 42 s, nearly all of it reading the
+    crate. The solver used 25.6 million rlimit units for the module; the
+    largest function, `lemma_kn7_a_day_by_example`, 5.0 million.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,222 verified, 1 error, in 7 min 9 s. The error is the lemma that
+    is left. The three resource limits which the entry above reports of
+    runs without cargo did not come up.
+  - The same gate on a copy of the tree with the lemma that
+    *Left unverified* gives and three calls of it: 8,224 verified, 0
+    errors, in 7 min 31 s.
+  - `cargo clippy -p kyubi-core --all-targets -- -D warnings` passed,
+    after `read_wait` took `saturating_sub`, which
+    `implicit_saturating_sub` asks for. `scripts/verus-api-check.py`: 0
+    findings in 728 files.
+  - Not run: `just`, and verusfmt, which is not installed there, so the
+    layout is by hand and may change once.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved but the lemma
+  of KN-6 that ties it to `act_step`.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet; the `TODO.md` item "The tests of asking to
+  join" stays open.
+
+- **Human help**: none. The launching session's brief asked for a
+  bounded insertion in `newest`, whose time does not grow with the
+  number of requests times that of their different times. The
+  specifier's notes gave the induction hypotheses of
+  `lemma_kn7_at_most_one_between_two_looks` and
+  `lemma_kn7_at_most_one_for_each_person`; both held as given.
+
+- **Unsupported features met**: none. Matches over the enums stand in
+  for `==`, as elsewhere in the crate.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the second freeze was not audited again before the
+  proof. The prover changed no specification function, `requires`,
+  `ensures` or public signature, and found no statement false. One
+  cannot be proved where it stands (below). The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `lemma_kn6_a_listed_request_can_be_answered`. It
+  needs that `moderation::spec_act_step` answers `Refuse` where
+  `spec_act_refusal` is `Some`. Both are closed there, and what
+  `moderation` proves of them says it of no act but by example:
+  `lemma_mo8_what_asks_first` is about allowed acts, and only the
+  contract of `act_step`, an exec function, ties the two for refused
+  ones. That it does not follow was checked in a copy: with a
+  `spec_act_step` that lets refused acts through (but for removing
+  somebody who has left, MO-9's example), every lemma of `moderation`
+  still verifies and only `act_step` fails, while KN-6's lemma would be
+  false. The half about allowed acts is written. What closes it, for the
+  specifier or whoever may edit `moderation`, is this lemma beside
+  MO-9's, which verifies with an empty body:
+
+  ```rust
+  /// MO-9. A refused act leads to that refusal, however the user asks and
+  /// whatever they agreed to.
+  pub proof fn lemma_mo9_a_refused_act_stays_refused(
+      room: u64, user: u64, act: Act, own: Own, needs: Needs, person: Person, asked: Asked,
+  )
+      ensures
+          spec_act_refusal(act, own, needs, person) matches Some(refusal) ==>
+              spec_act_step(room, user, act, own, needs, person, asked)
+                  == ActStepModel::Refuse(refusal),
+  {
+  }
+  ```
+
+  and a call of it for each of `Remove`, `Ban` and `Invite`, with the
+  lemma's own `asked`, at the start of KN-6's. Also left: what section
+  144 lists under *Not proved*.
+
+- **Notes**: `newest` keeps the requests listed so far in order and puts
+  each further one in its place, looking from the end, so a request
+  older than all of 500 listed costs one comparison and any other at
+  most 500. The proof needs one fact of `spec_ahead`: of two requests
+  the one that goes before the other has the lower place. `remember`,
+  which `heard` and `looked` share, adds the new people first and
+  replaces them by the list alone afterwards, so the memory holds both
+  for a moment.
+
+### 2026-12-23, Asking to join, verified
+
+- **Component and properties**:
+  [144. Asking to join](verification.md#144-asking-to-join), KN-6: the
+  lemma the entry above left,
+  `lemma_kn6_a_listed_request_can_be_answered`. With it KN-1 to KN-14
+  are proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the lemma of the prover's (`claude-opus-5-6`),
+  put in by the session that wrote D740 to D742, `claude-opus-5-6` too.
+
+- **What changed**: `moderation` has the public lemma
+  `lemma_mo9_a_refused_act_stays_refused`, with an empty body, and
+  KN-6's lemma calls it for `Remove`, `Ban` and `Invite`. It is a new
+  statement about unchanged specification functions: no `requires`,
+  `ensures` or specification function changed. Bodies did not change.
+
+- **Runs**: one, the gate on the whole crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  in the cloud container: 8,224 verified, 0 errors, in 6 min 48 s.
+
+- **Spec review**: the clauses the second freeze changed were audited
+  after the proof began, by the verus-auditor (Claude Fable 5.2), which
+  found that they determine their results. Its findings are answered
+  outside the specification. *Supplies*: `asking` holds those told who
+  are not listed too, or somebody a start found could come onto the list
+  later and be taken for new; and the view of requests counts as looked
+  at for as long as it is seen, not only when it opens. *D742*: who
+  could ban is told too. *Shell*: a redacted request still waits and is
+  listed, and a room that takes requests no more is followed only while
+  somebody waits. Kept as they are: a list that others emptied does not
+  make the watch listen again before a look, which would let a flood
+  ring once an account; and `Outcome::Ended`, which the window words as
+  neither a refusal nor a withdrawal.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 144 lists under *Not proved*. The
+  mutants and the independent tests are open items of `TODO.md`.
+
+### 2026-12-23, Room order (a latest message's sender named in every room), not verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-9, changed for the
+  changed [D452](architecture.md#decision-records): `latest_names` in
+  `kyubi-core::room_order`. Specified and frozen again; not audited; not
+  proved. It follows the entries "Room order (whom a latest message
+  names)", whose rule and proof it replaces. RO-1 to RO-8 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: one specification function, one exec function of four
+  clauses whose stub is two lines, and one lemma of four cases. The two
+  enums are as they were.
+
+- **Effort**: one session. **Verus has not run on this specification**:
+  it is not installed in the container, and no CI run was started for
+  the stub. `cargo check` and clippy pass on `kyubi-core`, which check
+  the macro's syntax and the erased code only. verusfmt has not run
+  either.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RO-9: three clauses of `latest_names` that say,
+  without the specification function, exactly when each answer is given,
+  and `lemma_ro9_names_in_values`, all four cases in values.
+
+- **Mutants**: planned for the independent mutation pass (D84); they
+  replace those of the earlier entry. Misreadings, applied to
+  `spec_latest_names` and the body together: (1) a message names nobody,
+  the old rule of a direct room taken for every room: the clauses on
+  `Before` and `Nobody`, the lemma; (2) an emote, or (3) a happening,
+  named before and not at its beginning: the clauses on `Before` and
+  `Begins`, the lemma; (4) an invitation named as a message is: the
+  clauses on `Before` and `Nobody`, the lemma; (5) an invitation taken
+  for a happening: the clauses on `Begins` and `Nobody`, the lemma.
+  Slip, the body alone: (6) `Before` and `Begins` swapped. None has been
+  run.
+
+- **Second check**: the test of the old rule exists and is being
+  rewritten to the new one; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+
+- **Human help**: the owner changed the rule: the other person of a
+  direct room is named like anyone else. No help with the specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the changed D452.
+  `own`, `direct` and `members` are gone from the specification
+  function, the contract and the lemma, since no rule reads them. The
+  reason is the changed rule and no difficulty of a proof. With them go
+  the readings on who a direct room is with and on the count of members,
+  and what the first audit found about `direct`. The contract gives each
+  answer exactly when, for all four kinds, so no constant answer meets
+  it; the stub, which names nobody, fails it for all but an invitation.
+  Not audited (D89). Not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; and what the shell
+  passes and draws, listed under the section's *Not proved*.
+
+- **Notes**: the caller in `kyubi-matrix` is being changed to the new
+  signature in the same change, and does not compile until it is. That
+  an invitation names nobody is still a choice D452 lists as proposed.
+
+### 2026-12-23, Room order (a latest message's sender named in every room), the proof, verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-9, for the changed
+  [D452](architecture.md#decision-records): `latest_names` in
+  `kyubi-core::room_order`, as frozen in `0d045caa9`. Proved: RO-9, that
+  is the contract's four clauses and `lemma_ro9_names_in_values`. Not
+  proved: none. It closes the entry "Room order (a latest message's
+  sender named in every room), not verified" of the same day. No
+  specification function, clause or lemma has changed since the freeze.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6` as the
+  verus-specifier (the earlier entry). The audit, `claude-fable-5-2` as
+  the verus-auditor. The body, `claude-opus-5-6` as the verus-prover, a
+  subagent (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8. Nothing went back to the specifier from the proof. No
+  switch of model.
+
+- **Size**: the body is one `match` of three arms: 5 lines added and the
+  stub's 2 removed (`git diff --numstat`). No proof line was added: no
+  assert, no hint, and the lemma's body is empty as it was frozen.
+
+- **Effort**: one session. The proof went through at the first run. The
+  runs are on CI, on commit `9d3cfb099`:
+  - `check-verus` run 771 (51394396897), the gate: `cargo verus verify`
+    on `kyubi-core`, unfocused, with `--no-cheating` and
+    `--check-toolchain`: 8115 verified, 0 errors. `kyubi-settings` and
+    `kyubi-media`, whose islands are empty, had 0 verified and 0 errors,
+    and the erasure build of `kyubi-core` passed. The step for
+    `kyubi-core` took 4 min 48 s with its build; the function was not
+    timed alone.
+  - `check` run 916 (51394396964): the lint job passed, with
+    `verusfmt --check` on `room_order.rs`. The clippy job **failed**,
+    and not by the proof: `kyubi-matrix` still called `latest_names`
+    with its four old arguments, as expected at this commit.
+
+  In the container, `cargo fmt --all --check` and clippy on `kyubi-core`
+  with `-D warnings` passed, and `scripts/verus-api-check.py` read 725
+  files with 0 findings. No function has a resource limit of its own.
+
+- **Exec bugs a failed proof exposed**: none. No proof failed.
+
+- **Second statements**: as in the earlier entry: the three `<==>`
+  clauses of `latest_names` and `lemma_ro9_names_in_values`, all four
+  cases. All are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  earlier entry.
+
+- **Second check**: the test of the old rule is being rewritten to the
+  new one; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited on 2026-12-23, before the proof, by
+  `claude-fable-5-2` as the verus-auditor (D89), which passed it for
+  proof. One finding, low, which does not block: the mapping of an
+  event's kind to the four classes of `LatestSays` is shell code, so a
+  wrong mapping would pass the proof. The section's *Not proved* already
+  says so, and nothing was changed for it. Not on the high-stakes list.
+  Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and draws, listed under the
+  section's *Not proved*, the mapping of event kinds among it.
+
+- **Notes**: the shell crates call the old signature at this commit and
+  do not compile until the commit that follows it. That an invitation
+  names nobody is still a choice D452 lists as proposed.
+
+### 2026-12-23, What a file gives away, not verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  a new component, MX-1 to MX-11, in a new module,
+  `kyubi-core::exposure` (`value_shown`, `look`, `warns`, `marks`,
+  `may_tell`, `tally`, since the second freeze `exif_kind`, `Checks`
+  with `want`, `next` and `ended`, and `check_wait_ms`, and since the
+  third `track_kind`), for
+  [D580, D581 and D582](architecture.md#decision-records). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of what a file
+  gives away" (`3fb1e4b`), after its audit a second time in "Freeze the
+  spec of what a file gives away again after its audit" (`333aca6`), and
+  after that one's audit a third time in "Freeze the spec of what a file
+  gives away a third time, after its second audit"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8; the second and the third freeze by the same model at the same
+  setting, each in another run. No switch of model; no subagent was
+  started.
+
+- **Size**: `exposure.rs` 1,476 lines, 1,044 without blank and comment
+  lines: twenty-eight specification functions, nineteen lemmas with
+  empty bodies and twelve exec functions and `Checks::new`, all stubs
+  but `new`. In `fmt.rs` 73 lines of `Debug`.
+
+- **Effort**: one session, with Verus on CI. The first run was well
+  formed (`on-ci` 51314735960): the module alone, 13 verified and 11
+  errors in 1.3 s, all of them postconditions of the six stubs and of
+  five of the ten lemmas; the other five lemmas verify with empty bodies
+  already. Each stub but that of `tally` fails both its clause on the
+  specification function and a literal one, and that of `tally` the one
+  on `looked` and the one on `places`. Clippy with warnings denied and
+  rustdoc passed in the same run. The API scan (677 files, 0 findings)
+  and verusfmt 0.7.4, which laid out two lemmas otherwise, ran in
+  51316307728. The second freeze was well formed at its first run
+  (`on-ci` 51323051489): the module alone, 22 verified and 20 errors,
+  all of them postconditions of the eleven stubs and of nine of the
+  eighteen lemmas. The other nine verify with empty bodies already,
+  those of MX-9 and MX-11 among them. Each new stub fails its clause on
+  the specification function and a literal one. `is_bidi` of component
+  17 verifies with its added clause, its body unchanged. Clippy with
+  warnings denied, rustdoc and the API scan passed in the same run, and
+  verusfmt ran in 51324163765. The third freeze was well formed at its
+  first run (`on-ci` 51329526758, and 51330427170 after a comment that
+  clippy refused): the module alone, 24 verified and 21 errors, all of
+  them postconditions of the twelve stubs and of nine of the nineteen
+  lemmas; the lemmas of MX-9 and MX-11 verify with empty bodies. Each
+  stub fails as before. Clippy with warnings denied, rustdoc, the API
+  scan and verusfmt passed in the second run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: MX-1: two literal clauses of `value_shown`, on
+  what is shown and on what is held back. MX-2: the literal clause of
+  `look` on `No`, and `lemma_mx2_no_file_is_looked_at_for_nothing`.
+  MX-3: the literal clause of `look` on `Fetch`,
+  `lemma_mx3_asking_downloads_nothing`,
+  `lemma_mx3_what_may_not_load_is_read_here` and
+  `lemma_mx3_looks_in_values`. MX-4: the literal clause of `warns`,
+  `lemma_mx4_warnings_in_values` and
+  `lemma_mx4_unread_is_as_downloaded`. MX-5: the literal clause of
+  `marks`, `lemma_mx5_a_mark_says_that_something_is_held_back` and
+  `lemma_mx5_marks_in_values`. MX-6: the literal clause of `may_tell`
+  and `lemma_mx6_a_friend_is_told_what_kyubi_would_warn_of`. MX-7: the
+  literal clauses of `tally` on `looked`, on the sum and on when a count
+  is none or all, `lemma_mx7_two_parts_add_up` and
+  `lemma_mx7_a_tally_in_values`. MX-8: the signatures. MX-9: ten literal
+  clauses of `exif_kind`, one for each kind but `Other` and one for
+  `None`, seven of `track_kind`, one for each kind it gives and one for
+  `None`, `lemma_mx9_only_listed_tags_are_shown`,
+  `lemma_mx9_a_video_is_named_as_a_picture` and
+  `lemma_mx9_tags_in_values`. MX-10: the literal clauses of `want`,
+  `next` and `ended`,
+  `lemma_mx10_first_in_first_out_and_nothing_is_lost`,
+  `lemma_mx10_never_asked_for_again`, `lemma_mx10_one_at_a_time` and
+  `lemma_mx10_a_queue_in_values`. MX-11: the two literal clauses of
+  `check_wait_ms` and `lemma_mx11_every_wait_is_reached`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus but the stubs. Misreadings, applied to the specification
+  function and the body together: (1) MX-1, the software counts as
+  harmless, or the serial number as part of the camera: the clauses of
+  `value_shown`; (2) MX-1, the exposure is held back: the same; (3)
+  MX-2, a `check_own` that cannot be read counts as `never`: the clauses
+  of `look` on `No` and of `warns`, and
+  `lemma_mx4_unread_is_as_downloaded`; (4) MX-2, the mark's setting or
+  the power to delete is enough: the clause on `No`, and
+  `lemma_mx2_no_file_is_looked_at_for_nothing`; (5) MX-2, a `mark` that
+  cannot be read counts as on: the clauses on `No` and of `marks`; (6)
+  MX-2, an own file is looked at under `never` where marks are on: the
+  clause on `No`; (7) MX-3, a picture of undeclared size is downloaded:
+  the clause on `Fetch`; (8) MX-3, the limit excludes 8 MiB, or is
+  8,000,000 bytes: the clause on `Fetch`, and the values; (9) MX-3, a
+  video is downloaded too: the clause on `Fetch`; (10) MX-3, a file the
+  user asks about is downloaded, an own one or anybody's: the clause on
+  `Fetch`, and `lemma_mx3_asking_downloads_nothing`; (11) MX-3,
+  `downloaded` read as "download it": the clause on `Fetch`; (12) MX-4,
+  the camera, the lens and the exposure alone give no warning: the
+  clause of `warns`; (13) MX-5, they do give a mark: the clause of
+  `marks`; (14) MX-5, an own message is marked too: the clause of
+  `marks`; (15) MX-5, a file is marked only when all it holds is held
+  back: the clause of `marks`; (16) MX-6, the user is offered to write
+  to themselves: the clause of `may_tell`; (17) MX-7, a file with a
+  place and something else counts in both: the clauses of `tally`, and
+  the values; (18) MX-7, kinds are counted and not files: the clauses on
+  `places` and `looked`, and the values; (19) MX-7, `looked` leaves out
+  the files with nothing: the clause on `looked`. Slips, the body alone:
+  (20) `marks` looks at the first kind only; (21) `value_shown` with
+  `own` turned round; (22) `Here` and `Fetch` exchanged; (23) `tally`
+  leaves out the last file; (24) `tally` counts under `places` only a
+  file whose first kind is a place; (25) `warns` ignores `hidden`. Added
+  with the second freeze, misreadings: (26) MX-3, media that waits for a
+  click, or a message still being sent, is downloaded: the clause on
+  `Fetch`, and `lemma_mx3_what_may_not_load_is_read_here`; (27) MX-3,
+  such a file is not looked at at all: the clause on `No`; (28) MX-6,
+  the draft is offered while the details are closed: the clause of
+  `may_tell`, and its lemma; (29) MX-9, a tag in no list says nothing of
+  anybody, or is the exposure: the clauses on `None` and on `Exposure`;
+  (30) MX-9, a range one too long or too short, as 0x9201 to 0x920b,
+  0xa402 to 0xa40c or 0xa432 to 0xa435: the clause of that kind; (31)
+  MX-9, the directories exchanged, so that the GPS 0x2 is none: the
+  clause on `Place`; (32) MX-9, the altitude is a place: the same; (33)
+  MX-9, the thumbnail's own make is a camera: the clause on `Camera`;
+  (34) MX-10, the server may be asked for a file again, so that `ended`
+  records nothing: the clause of `ended` on `asked`; (35) MX-10, a file
+  the rules refused after the wait is known for good: the same; (36)
+  MX-10, a file is forgotten while it is under way, so that `want`
+  queues it again: the clause of `want` on `queued`; (37) MX-10, last
+  in, first out: the clause of `next` on the order, and its lemma; (38)
+  MX-11, the wait goes up to 299,999, or starts at 0: the clauses of
+  `check_wait_ms`, and its lemma. Slips: (39) `next` gives a second file
+  while one is under way; (40) `next` leaves the file it gives in the
+  queue; (41) `ended` empties the queue; (42) `want` puts a file at the
+  front. Added with the third freeze, misreadings: (43) MX-9, every tag
+  of a later directory is the small copy, whatever its number: the
+  clauses on `Thumbnail` and `None`; (44) MX-9, a later directory is
+  read as the first one, so that its maker is a camera: the clause on
+  `Camera`, and `lemma_mx9_only_listed_tags_are_shown`; (45) MX-9, the
+  first directory's 0x201, or its strips, say nothing: the clauses on
+  `Thumbnail` and `None`, and the values; (46) MX-9, a video's author is
+  the software, or an entry kyubi does not know says nothing: the
+  clauses of `track_kind`, and
+  `lemma_mx9_a_video_is_named_as_a_picture`; (47) MX-10, `ended` ends
+  whatever is under way: its clause for another file, the values, and
+  `lemma_mx10_one_at_a_time`; (48) MX-10, `ended` of a file that is not
+  under way still records it as downloaded: the same clause, and the
+  values. Slips: (49) `ended` records the file when no download was
+  started, and not when one was; (50) `track_kind` with `Place` and
+  `Author` exchanged.
+
+- **Second check**: none yet: an item of [TODO.md](../TODO.md), "The
+  property test of what a file gives away", for neither Verus role
+  (D77); its row is in verification.md's *Property tests in the shell*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D580 to D582, Q870,
+  D147 and the brief of the session that builds the shell. A script
+  outside the tree, not committed, held a transcription of the
+  specification functions against the literal clauses and the relations,
+  over every combination of the facts with six sizes, every set of the
+  ten kinds, and every list of up to four files of six shapes (34,150
+  inputs): they agree on each, and each of fourteen misreadings tried in
+  it, among them (1) to (5), (7) to (10), (12), (14), (16) and (17),
+  breaks at least one. It is the specifier's own and no second check.
+  The verus-auditor audited the first freeze, `3fb1e4b`, before any
+  proof (D89); its findings reached the specifier as instructions of the
+  session that builds the shell, not as its report. It ran by the same
+  agent definition as the second audit, below. *Answered*, after D580
+  and D581 were made plainer in `b8facd8`: (1) the table from a tag to a
+  kind carries MX-1 and stood outside the core: MX-9; (2) `may_tell` did
+  not ask whether the details are open: it does; (3) `look` could say
+  `Fetch` where media waits for a click or the message is still being
+  sent: `loads` and `pending`; (4) "once, one at a time, after a wait"
+  was the shell's to decide: MX-10 and MX-11; (5) what the shell
+  supplies was too loosely named: section 125 names a file that cannot
+  be read, one of a type not covered, who computes `own`, whose cache
+  counts, both levels behind `may_delete`, that marks follow the room,
+  the limit on the body that arrives, and shown text. *Kept*: marks
+  never on own messages (D582); an undeclared size is not fetched
+  (D581); a `check_own` that cannot be read counts as `downloaded`. A
+  second script outside the tree, not committed, held the specification
+  functions of MX-9 against the literal clauses and against the brief's
+  own lists for all 65,536 numbers in the five directories, the 58
+  values against both, and a transcription of MX-10 against its three
+  relations over the 335,923 runs of up to seven calls with three files:
+  no difference. The numbers were read in kamadak-exif 0.6.2 and
+  ExifTool's `Exif.pm` 4.68 and `GPS.pm`. On the high-stakes list (MX-1
+  to MX-3, and MX-9). The verus-auditor, on Claude Fable 5.2
+  (`claude-fable-5-2`), audited the second freeze, `333aca6`, too; its
+  findings came the same way. *Answered* in the third: (1) the kind of a
+  video's entry carries MX-1 as a tag's does and was left to the shell:
+  `TrackTag` and `track_kind`; (2) `ended` ended whatever was under way:
+  it names its file; (3) what `asked_server` means when no server was
+  reached: a download was started, whatever came of it; (4) every tag of
+  the second directory was the small copy, so that a block without one
+  was said to hold one: four tags name it, and the group is every
+  directory after the first; (5) the first directory left tags unnamed
+  that point to data: 0x201 and 0x202 are the small copy, 0x111, 0x117,
+  0x144, 0x145 and 0xa005 other data; (6) the comment of
+  `lemma_mx9_only_listed_tags_are_shown` said that a shown tag names no
+  camera and holds no free text, which is false of the maker and the
+  model; (7) what a picture is for the download: the types kyubi reads,
+  in `LookFacts::image` and D581; (8) duties of the shell that section
+  125 did not name: a file already known, `loads` while the details are
+  open, the directional marks and line separators, and one `Checks` for
+  each actor. *Kept*: `loads` stays a truth value; the references and
+  the datum of a GPS directory stay unnamed; `Checks` tells nobody which
+  files it knows. A third script outside the tree, not committed, read
+  the specification functions and the literal clauses of MX-9 out of the
+  file itself and held one against the other for all 65,536 numbers in
+  the five directories, with the relations and the 78 values, and a
+  transcription of MX-10 against its three relations over 78,432 runs of
+  up to five calls from four states, with the sixteen calls: no
+  difference. It is the specifier's own. The third freeze is not audited
+  by itself. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 125 lists under *Not proved*.
+
+- **Notes**: for the prover. `marks` needs a loop with "no kind held
+  back among the first `i`", and one lemma that ties the `exists` of
+  `spec_marks` to the seven `contains`. The lemma of MX-2 needs a
+  witness, a list of one place. `lemma_mx7_two_parts_add_up` goes by
+  induction on the second part, whose `drop_last` meets that of the sum
+  with `=~=`; the ends of each count follow by induction from the end of
+  the list. The lemmas of MX-10 go by induction on the last call. That
+  of one at a time needs the stronger statement that the count is 1 only
+  if a file is under way, and that of the values needs
+  `reveal_with_fuel` or a step for each call.
+  `lemma_mx10_never_asked_for_again` asks nothing of the file under way.
+  In that of one at a time, the case with a file under way needs that it
+  stays the one under way. In `next`, the clause that a file is no
+  longer queued comes from the type invariant.
+
+### 2026-12-23, What a file gives away, verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  in `kyubi-core::exposure`, against the spec frozen the third time, in
+  `84d10962`. Proved: MX-1 to MX-11, that is the whole contract of the
+  twelve functions, the type invariant of `Checks` and the nineteen
+  lemmas. Not proved: none. The entry of the specification is
+  ["What a file gives away, not verified"](#2026-12-23-what-a-file-gives-away-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
   - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
     session that builds the shell (Claude Code harness, cloud
     container), at a reasoning-effort setting of 8. No switch of model;
     no subagent was started; no escalation to the specifier.
 
-- **Size**: `animation.rs` grows from 1,033 to 1,156 lines, 857 of them
-  neither blank nor comment, 124 more than the frozen spec. New private
-  items: three exec functions (`wanted`, `moving`, `over`), each with
-  the specification function it answers as its `ensures`, and one lemma,
-  `lemma_pixels_fit`. Exec and proof lines were not counted apart.
+- **Size**: `exposure.rs` has 1,548 lines without blank and comment
+  lines, counted by a script: 256 of exec bodies and private helpers'
+  bodies, 49 of invariants and proof steps in them, 232 of signatures
+  and contracts of exec functions, 300 of specification functions, 448
+  of the lemmas' statements, 165 of their proofs, and 98 of types and
+  the rest. Of the nineteen lemmas ten have empty bodies, as in the
+  frozen spec. New are fourteen private exec functions, seven private
+  lemmas, and no specification function.
 
-- **Effort**: one session, all runs in the container, none on CI.
-  - The bodies went through on the module at the first run.
-  - One run failed, 42 verified and 1 error: in trimming, the lemma had
-    lost the fact that a picture with both sides has a pixel, and
-    `admitted` could not show `1 <= width * height`. A missing hint, not
-    a wrong answer; it was put back.
-  - The module
-    (`cargo verus focus -p kyubi-core --fwd-verus-args-to roots -- --verify-module animation`),
-    44 verified, 0 errors, 122 s.
-  - The gate on the whole crate,
-    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
-    8,155 verified, 0 errors, in 6 min 41 s. The tree held the shell
-    session's uncommitted work too, none of it in `kyubi-core`.
-  - Clippy with all targets, rustdoc, the plain build and verusfmt are
-    clean, and `scripts/verus-api-check.py` has 0 findings in 727 files.
+- **Effort**: one session, all runs on CI.
+  - `on-ci` 51335200941, on the first draft: refused before any proof
+    was tried. Verus takes no `push` on a field of a type with an
+    invariant. The three methods of `Checks` swap the list out since.
+  - `on-ci` 51335792023: the module alone, 72 verified, 0 errors, at the
+    first run that reached the solver. No proof obligation ever failed.
+  - `b2d5912e`: the gate of `check-verus` 51337132812, 7,705 verified, 0
+    errors, and the erasure build.
+  - The trim, `on-ci` 51336531898, each hint left out in turn with the
+    release's `verus` binary on the module alone: of 123 assertions and
+    lemma calls 68 were not needed, and two private lemmas went with
+    them.
+  - `676de657`, trimmed: the gate `check-verus` 51339648658
+    (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+    7,703 verified, 0 errors, with the erasure build. The module takes
+    2.0 s, 1.8 s of it in the solver; the heaviest item is
+    `lemma_mx10_a_queue_in_values` with 3.7 million rlimit units, and
+    every other is under half a million (`on-ci` 51338048327). In the
+    same run clippy with warnings denied, rustdoc, verusfmt and
+    `scripts/verus-api-check.py` (677 files, 0 findings) passed.
 
-- **Exec bugs a failed proof exposed**: none.
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
 
 - **Second statements**: as in the entry above; all proved.
 
 - **Mutants**: planned, not run by the prover (D84). The plan stands as
-  the specifier wrote it; the entry above says what its own runs, on
-  other bodies, gave.
+  the specifier wrote it.
 
-- **Second check**: none yet, as in the entry above; it stays open in
-  the `TODO.md` item "Animated pictures, component 145".
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a mutable borrow of a field of a type
+  with an invariant, for a call that may unwind: the list is swapped
+  out, changed and put back. verusfmt 0.7.4 cannot parse a range beside
+  another pattern in a match arm: the numbers are written out.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures`, type or public signature: against `84d10962`
+  the file loses only the lines of the stubs' bodies. It found no
+  statement false or unprovable. The third freeze was not audited by
+  itself, as the entry above says. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 125 lists under *Not proved*.
+
+- **Notes**: `want` and `ended` look through the lists from the start,
+  and the list of files a download was started for only grows while the
+  actor lives, so a call costs a pass over the account's own pictures
+  seen since kyubi started. The exposure's tags are tested after the
+  other tags of a directory, not before them as in the specification
+  function: the lists have no tag in common, which the proof of
+  `exif_kind` shows.
+
+### 2026-12-23, What a file gives away, the independent property test (D77), not verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  MX-1 to MX-11, as proved in `676de657`. Nothing was attempted to
+  prove, so the outcome word is "not verified"; this is the second check
+  that the entry before left open.
+
+- **Kind**: core (`kyubi-core`), tested from `kyubi-matrix`.
+
+- **Versions**: `proptest` 1.12.0, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, a subagent of the session
+  that builds the shell (Claude Code harness, cloud container). It is
+  neither the specifier nor the prover, and worked from D580 to D582 and
+  the prose of section 125. One early search ran over `exposure.rs` with
+  its output thrown away, so it saw nothing of it.
+
+- **Size**: `tests/exposure_properties.rs`, 973 lines, 15 tests, all as
+  the plan in verification.md lists them.
+
+- **Exec bugs a failed proof exposed**: none; the tests found no
+  disagreement either.
+
+- **Second check**: this entry. It reported three places where the text
+  leaves a question, now answered there: a colour profile inside the
+  EXIF block counts as other data (D580); `want` for a file that already
+  waits or is under way changes nothing (MX-10); and of the wait only
+  its range, that all of it is reached and that it is spread evenly are
+  stated (MX-11).
+
+- **Mutants**: still planned (D84).
+
+- **Human help**: none.
+
+### 2026-12-23, What a file gives away (a check the user starts), not verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  MX-12 to MX-15, four new properties for
+  [D584](architecture.md#decision-records), in `kyubi-core::exposure`
+  (`check_own_counted`, `older_wait_ms`, `may_fetch`, `kept_after`,
+  `Checks::left`). Specified with stub bodies; not proved. Frozen three
+  times: MX-12 and MX-13 in `29a23e7d`, all four after the first audit
+  in `7a3046e7`, and MX-14 with `kept_after` after the second, in the
+  commit that holds this text. MX-1 to MX-11 are as they were: no
+  specification function, signature, clause or body of theirs was
+  touched, only the documentation of `Checks`, of `Checks::next` and of
+  `LookFacts::loads`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, in all three sessions. No switch of model; no subagent was
+  started.
+
+- **Size**: eight specification functions, five exec functions with stub
+  bodies, five lemmas with empty bodies, and three exec and two ghost
+  types; `exposure.rs` grew by 310 lines without blank and comment
+  lines, counted by a script.
+
+- **Effort**: three sessions, the second and the third after an audit
+  each. **Verus has not run on it**: its own check that the
+  specification is well formed is still to come, on CI, and so is
+  verusfmt. `cargo check -p kyubi-core`, `cargo fmt --all` and
+  `scripts/verus-api-check.py` (736 files, 0 findings) passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: MX-12: the two literal clauses of
+  `check_own_counted`, and `lemma_mx12_what_a_started_check_changes`,
+  the relation to `look` and `warns`, with the click that the press is.
+  MX-13: the two literal clauses of `older_wait_ms`, and
+  `lemma_mx13_every_wait_is_reached`, with the relation to MX-11. MX-14:
+  the three literal clauses of `may_fetch`, by what is kept of the file,
+  where `spec_may_fetch` goes by who asks; the four literal clauses of
+  `kept_after`, by asker and end;
+  `lemma_mx14_a_second_download_needs_a_failure_and_a_later_check`, over
+  every run of calls for one file, each end kept by `kept_after`'s
+  specification function; and `lemma_mx14_a_picture_in_values`. MX-15:
+  the three literal clauses of `left`, and
+  `lemma_mx15_what_each_call_changes`, the relation to MX-10.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus. Misreadings, applied to the specification function and
+  the body together: (1) MX-12, the press overrides `never`; (2) MX-12,
+  a setting that cannot be read counts as `fetch` during a check; (3)
+  MX-12, `downloaded` counts as `fetch` for every picture while a check
+  runs, covered or not, so that `covered` is not asked; (4) MX-12, every
+  setting counts as the next one, `never` as `downloaded`; (5) MX-12,
+  `fetch` counts as `downloaded` meanwhile, so that only the check
+  downloads: for each the clause on when the answer is not the setting,
+  and the lemma of MX-12; (6) MX-13, the wait goes up to 9,999, or
+  starts at 0, or is MX-11's: the clauses of `older_wait_ms`, and its
+  lemma. A misreading in `look`: (7) MX-3, an own file is asked for
+  before whose it is, so that `fetch` downloads anybody's: the clause of
+  `look` on `Fetch`, and the lemma of MX-12. Slips, the body alone: (8)
+  `check_own_counted` with `covered` turned round; (9) it answers
+  `fetch` for `fetch` and `downloaded` alike and `None` for the rest;
+  (10) `older_wait_ms` with the remainder by 8,000, so that ten seconds
+  are never reached. Added with the second freeze, misreadings: (11)
+  MX-14, a press takes the failed files out of the record, so that a
+  drawn message fetches one that failed for a drawn message; (12) MX-14,
+  a failed download is tried again for a drawn message; (13) MX-14, a
+  check tries again what failed for itself, `<=` in place of `<`; (14)
+  MX-14, a check that was stopped still starts what a room's own `fetch`
+  allows; (15) MX-14, a later check downloads again what arrived, or
+  what is under way; (16) MX-14, `busy` counts only for a drawn message,
+  so that a check downloads beside it; (17) MX-14, `Here` is enough for
+  a check: for each a literal clause of `may_fetch` and the lemma in
+  values, and for (11) to (15) the lemma over runs too; (18) MX-3,
+  `fetch` downloads also where media waits for a click, so that the
+  press changes nothing there: the clause of `look` on `Fetch`, and the
+  lemma of MX-12; (19) MX-15, the one under way is not counted, or those
+  that ended are: the clauses of `left`, and its lemma. Slips: (20)
+  `may_fetch` compares the numbers the other way round; (21) it does not
+  ask `runs` where the file was never tried; (22) `left` adds one where
+  none is under way; (23) `left` is 0 while one is under way and none
+  waits. Added with the third freeze, misreadings: (24) MX-14, a failure
+  for a drawn message is kept under 0 whatever `newest` is, so that a
+  check tries again what failed while it ran; (25) MX-14, a file that is
+  too large is kept as failed, so that the next check downloads it
+  again: for each a clause of `kept_after` and both lemmas of MX-14.
+  Slips: (26) `kept_after` keeps `Done` for every end; (27) it keeps
+  `No` for a file that arrived.
+
+- **Second check**: partial: `tests/exposure_properties.rs` covers MX-1
+  to MX-11 and not these four; an item of [TODO.md](../TODO.md) asks for
+  them, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none known; Verus has not run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D584, D581, Q870,
+  EG-24 for what a click loads, and the shell's `file_facts.rs`, which
+  will call all five. The stubs, the setting unchanged, a wait of 0, a
+  refusal, `No` and a count of 0, fail their literal clauses by reading.
+  Scripts outside the tree, not committed, held a transcription of the
+  contracts and of the lemmas: MX-12 over every setting and every
+  combination of the other facts with five sizes; MX-14 over every
+  argument with check numbers up to 3, and over all 59,049 runs of five
+  calls for one file; and MX-15 over queues of up to three files. They
+  agree, (1) to (5), (8) and the stub of `check_own_counted` each break
+  its clauses and its lemma, and (11) to (17), the last two for every
+  asker, and the stub of `may_fetch` each break its clauses and the
+  lemma in values. For the third freeze the lemma over runs held over
+  all 759,375 runs of five calls for one file, with numbers up to 3 and
+  the three ends, and so did the lemma in values; (13), (24) and (25)
+  each break both. They are the specifier's own and no second check.
+
+  Audited on 2026-12-23 by the verus-auditor (D89), `claude-fable-5-2`,
+  effort high, against `29a23e7d`: seven findings, none in the clauses
+  of `check_own_counted` and `older_wait_ms`. The specifier had them as
+  the changes to make, not in the auditor's words, and made each:
+
+  - Whether a download may start, over the record of what was tried, the
+    stop, and one at a time over two lists, was left to the shell: it is
+    MX-14 now, with `busy` among the arguments.
+  - A press that takes the failed files out of the record would let a
+    drawn message, after a stop, fetch one that had failed (finding 2):
+    a press no longer changes the record, and a failure keeps the number
+    of its check.
+  - The count of what is left was the shell's: MX-15.
+  - The lemma of MX-12 left out that the press is also the click:
+    `loads_clicked`.
+  - That a check covers what it found at the press, and what a second
+    press, a picture that is here, the number before a press and the
+    actor's end mean, was not said: it is in D584 and section 125.
+  - D584 left out a room whose setting cannot be read, where only its
+    downloads are, and said that a hundred pictures take most of a day,
+    where D581's waits come to about four and a half hours: corrected.
+  - The summary's "never twice", the one `Checks` of an account and the
+    documentation of `next` were stale: corrected.
+
+  Audited a second time on 2026-12-23 by the verus-auditor,
+  `claude-fable-5-2`, effort high, against `7a3046e7`: seven findings,
+  two in the clauses or the model of MX-14 and the rest in the prose.
+  `check_own_counted`, `older_wait_ms`, `Checks::left` and their lemmas
+  were found right and are unchanged. The specifier had the findings as
+  six changes to make, not in the auditor's words, and made each:
+
+  - A failure for a drawn message was kept under 0, so a check tried
+    again what had failed while it ran, against D584: `Asker::Drawn`
+    holds the number of the newest check, the failure is kept under it,
+    and the reading that allowed the retry is gone.
+  - What is kept when a download ends was only in the lemma's model and
+    the shell's prose: it is `kept_after` now, which the model uses. A
+    file that is too large is done with, where a reading had it fail and
+    be downloaded again by each later check.
+  - `covered` and `clicked` could be read as true for a drawn message
+    that a check covers: only the check's own list asks so, and only
+    while the check runs.
+  - A picture that is here was read whatever `look` said, and D584 put a
+    room under `never` and one whose setting cannot be read together:
+    corrected.
+  - Files whose metadata is known were not left out of a check's list
+    and of the count, nor asked for again before a download: section 125
+    says so.
+  - D584 had the dashboard say how many pictures are not here, which is
+    not what a press downloads: it says how many a check would download,
+    and never that the rest are clean.
+
+  The third freeze was not audited by itself. On the high-stakes list
+  (MX-12 and MX-14); not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 125 lists under *Not proved*, above all that `may_fetch`
+  is asked right before every download and is told what is true, and
+  that what `kept_after` says is kept.
+
+- **Notes**: `left` answers the largest number where a list and the file
+  under way are more than a `usize` holds: vstd does not say that no
+  list is that long, so a plain sum could not be proved free of
+  overflow. The shell keeps the record of what was tried, one `Tried`
+  for each file; the core says only what follows from it.
+
+### 2026-12-23, What a file gives away (a check the user starts), verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  MX-12 to MX-15, against the third freeze: `check_own_counted`,
+  `older_wait_ms`, `may_fetch`, `kept_after`, `Checks::left` and their
+  five lemmas. No statement was changed. One comment was: a body counts
+  as too large above `OWN_FETCH_BYTES`, and not above what its event
+  declares, since one that has come is as well read.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, reasoning effort 8, in the
+  session that builds the shell, not a verus-prover of its own: the
+  bodies are matches over plain values. It had passed the findings of
+  both audits on to the specifier and wrote no statement.
+
+- **Size**: five bodies, one helper lemma (`lemma_kept_since_a_start`,
+  an induction over the calls since a download started) and one
+  assertion in `left`, that a sequence of length 0 is the empty one.
+
+- **Effort**: three runs of Verus on the module, 100 seconds each, and
+  one of the whole crate. The first, on the stubs, was the
+  specification's well-formedness check: it passed, the five stubs and
+  the lemma over runs failed, and the other four lemmas held as they
+  stood.
+
+- **Checked with**: `cargo verus verify -p kyubi-core` with
+  `--no-cheating` in the cloud container, with the release whose
+  checksum CI pins: 8,211 verified, 0 errors. verusfmt 0.7.4.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: open, as the entry above lists them.
+
+- **Second check**: open, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as above. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 125 lists under *Not proved*.
+
+### 2026-12-23, Where a closed panel goes, not verified
+
+- **Component and properties**:
+  [148. Where a closed panel goes](verification.md#148-where-a-closed-panel-goes),
+  in `kyubi-core::layout`'s `homes` module, a new module and a new
+  component. Attempted: HM-1 to HM-6 (only what would close goes back,
+  the home, outside its home, the exceptions, the edit still runs,
+  totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that writes the shell's side (Claude Code harness, in a cloud
+  container), at a reasoning-effort setting of 8, not by a separate
+  verus-specifier. The auditor and the prover are separate agents.
+- **Size**: one file, `homes.rs`: four types, one public function with a
+  stub body, three specification functions and three lemmas with empty
+  bodies.
+- **Effort**: one session, the wall-clock time not measured. The module
+  type-checked on its first run, in the container: 5 verified and 3
+  errors, the stub of `close_plan`, `lemma_hm3_the_log_in_values` and
+  `lemma_hm2_the_first_entry_counts`, all expected.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: HM-1 the clauses on the group's tabs and on a
+  single panel; HM-2 `lemma_hm2_the_first_entry_counts` and the clause
+  for no entries; HM-3 the literal clause on each panel that goes back
+  and `lemma_hm3_the_log_in_values`; HM-4 the same clause and
+  `lemma_hm4_a_second_panel_closes`; HM-5 the clause for a single panel;
+  HM-6 the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips in the body: (1) nothing ever goes back; (2) `closes` is
+  always true; (3) the last entry for a view counts; (4) the active tab
+  is taken among a group's other tabs. Misreadings, each applied to the
+  specification function and the body together: (5) HM-3, only a panel
+  in the centre goes back: the lemma in values, for the side docks; (6)
+  HM-3, a panel in its home goes back to it, so it can never be closed:
+  the literal clause; (7) HM-4, a second panel goes back too: the
+  literal clause and the lemma; (8) HM-4, only another panel in the home
+  counts: the same; (9) HM-5, the edit never runs once a panel went
+  back, so a group's other tabs stay open: no second statement holds
+  this for a group, only the `closes` clause itself; (10) HM-1, the
+  other groups of every region are taken: the clause on the region.
+- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
+  ("The property test of where a closed panel goes"), for neither Verus
+  role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's audit (D89) is due before the
+  proof. Not reviewed by a person. The component is not on the
+  high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemmas, the prover's; and what
+  section 148 lists under "Not proved".
+
+### 2026-12-23, Where a closed panel goes, verified
+
+- **Component and properties**:
+  [148. Where a closed panel goes](verification.md#148-where-a-closed-panel-goes),
+  against the spec frozen in the commit before this one. Proved: HM-1 to
+  HM-6. Not proved: none. The entry of the specification is the one
+  above.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the proof, `claude-opus-5-6`, as the
+  verus-prover, at a reasoning-effort setting of 8; the audit,
+  `claude-fable-5-2`, as the verus-auditor. Claude Code harness, in a
+  cloud container.
+- **Size**: `homes.rs` went from 235 to 436 lines: the body of
+  `close_plan` and four helpers with their own `ensures` (`home_of`,
+  `Layout::takes`, `Layout::shown_twice`, `Layout::goes_back`).
+- **Effort**: nine focused runs of the module, 1 min 24 s to 2 min 7 s
+  each where measured: 12 verified and 3 errors, 13 and 2, 14 and 1,
+  then 15 and 0; the other five trimmed hints, each showing that the
+  hint taken out was needed. One more attempt did not start, for a
+  missing `PATH`. The whole crate with `--no-cheating` and
+  `--check-toolchain`: 8,126 verified, 0 errors, in 8 min 35 s. Clippy
+  with warnings denied, `verusfmt` and `scripts/verus-api-check.py` were
+  clean.
+- **Exec bugs a failed proof exposed**: none; every failure was a
+  missing hint or trigger.
+- **Hints kept**: `homes@.skip(0) =~= homes@`, `all@.contains(p)`,
+  `all@.take(i) =~= all@`, the instance for no homes, and `lemma_tab`
+  for the other groups. The lemmas of HM-2 and HM-3 unfold `spec_home`
+  three times; that of HM-4 has an empty body.
+- **Second statements**: as in the specification's entry; proved.
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specification's entry has it.
+- **Second check**: missing; the `TODO.md` item "The property test of
+  where a closed panel goes" stays open.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's audit before the proof (D89)
+  found nothing wrong, one weakness and one doubt. The weakness: no
+  single edit of component 1 sends a panel home and leaves the focus,
+  the dock and the zoom alone, so the shell takes several, which leave
+  traces in the undo list and the focus history. Accepted: view tests
+  hold what the user sees, and `TODO.md` asks for one edit. The doubt:
+  two panels of one view closed by one edit both close (reading 3).
+  Kept: it takes a second log opened on purpose. No clause was changed.
+  Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 148 lists under *Not proved*.
+- **Notes**: none.
+
+### 2026-12-23, text files beside the inbox's new component, verified
+
+- **Component and properties**:
+  [124. Text files](verification.md#124-text-files), TF-18 alone, by its
+  private lemma `lemma_card_beside_rows`. Nothing else was open.
+- **Kind**: core.
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  0.0.0-2026-11-22-0344, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, in Claude Code, no role: the
+  proof had to hold for a merge.
+- **Size**: eight proof lines added. No statement and no exec code
+  changed.
+- **Outcome**: verified. The lemma held where it was written and failed
+  each time in the same crate with component 110 as D433 to D437 change
+  it, though neither uses the other: with other declarations around it
+  the solver searches in another order.
+- **What was hard**: finding that the failure was not in the change at
+  hand. The module alone, verified in both trees, told it in three
+  minutes.
+- **Fix**: the lemma says the length of the rows, and its case without a
+  row, in asserts of their own.
+- **Human help**: none.
+
+### 2026-12-23, Network decisions (dotted onion hosts, revocation under IPv4 only), not verified
+
+- **Component and properties**: a change to
+  [13. Network decisions](verification.md#13-network-decisions). New:
+  NP-10 (`policy_check`) and EG-28 (`redirect_hop`), for
+  [D822](architecture.md#decision-records), and EG-29 (`route`), for
+  [Q386](open-questions.md#for-the-user). They supersede parts of NP-1,
+  EG-9 and EG-15, and narrow the hops EG-25 keeps followed. Specified
+  and frozen; the three bodies are left as they were, which the change
+  makes wrong, with each new flag `false`, and the new private helper
+  `is_dotted_onion` is a stub that answers `false`. Not proved: the
+  contracts of these four functions. Every other property of the section
+  keeps its statement.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: 475 lines added to `network.rs`, `egress.rs` and
+  `egress/redirect.rs` and 80 removed, comments included: two
+  specification functions, one flag in each of three refusal types, the
+  clauses, and eight lemmas, of which two replace lemmas the change made
+  false.
+
+- **Effort**: one session. Verus ran on ten modules: `network`, `egress`
+  with its `redirect`, `slots`, `link`, `open`, `media` and `preview`,
+  `dirs` and `add_account`: 355 verified, 4 errors, the four functions
+  above. Every lemma is proved, the new ones with a few hints. With the
+  bodies written in a copy, not kept: 359 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none; both gaps were found by
+  reading, the dot on 2026-12-13 (`TODO.md`, "Network decisions not yet
+  made") and the fetch on 2026-12-19 (HS13-2 of the
+  [second look](audits/2026-12-19-fable-second-look/HS-13.md)).
+
+- **Second statements**: NP-10, `policy_check`'s clauses on the last
+  byte of an onion host,
+  `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver`,
+  `lemma_np1_trailing_dot_changes_no_other_answer` and
+  `lemma_np10_dotted_onion_cases`. EG-28, `redirect_hop`'s clause for
+  the flag, `lemma_eg28_no_hop_touches_a_dotted_onion` and
+  `lemma_eg28_a_dot_moves_no_other_onion_rule`. EG-29, `route`'s clause
+  for the flag and the one for a revocation permit,
+  `lemma_eg29_ipv4_only_denies_the_revocation_fetch` and
+  `lemma_eg15_family_changes_no_other_answer`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  - NP-10 and EG-28: (1) exactly one trailing dot refused, two let
+    through: the clauses and the case `<name>.onion..`; (2) every host
+    with a trailing dot refused, `example.org.` too:
+    `lemma_np1_trailing_dot_changes_no_other_answer` and the case
+    `<name>.org.`; (3) refused under `tor-external` alone, choice (c) of
+    Q310, (4) for `http` alone, and (5) not when a harness entry names
+    it: each by `policy_check`'s clause for the flag and
+    `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver`; (6)
+    `onion_host` reading the host with its dots, so that `name.onion.`
+    is an ordinary host again and allowed `direct`:
+    `lemma_np1_onion_host_ends_in_dot_onion` and the cases;
+  - EG-28: (7) the next host alone, (8) the Tor routes alone, (9) a hop
+    to `http` alone: `redirect_hop`'s clause and
+    `lemma_eg28_no_hop_touches_a_dotted_onion`;
+  - EG-29: (10) `proxy` or a Tor policy reading the setting:
+    `lemma_eg15_family_changes_no_other_answer` and the clause; (11) the
+    browser denied too: `lemma_eg9_browser_is_allowed_off_tor` and
+    `lemma_eg29_ipv4_only_denies_the_revocation_fetch`; (12) the setting
+    the wrong way round: the same lemma and the clause for a revocation
+    permit.
+
+  Slips, the body alone: (13) `homeserver_accepted` true for a dotted
+  onion host; (14) `may_start` or `follow` without the new flag; (15)
+  `is_dotted_onion` without its test for an onion host; (16) `route`
+  setting the flag and issuing the permit.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of a dotted
+  onion host and of revocation under IPv4 only", for neither Verus role.
+  The existing tests use no such host and no setting `true` with a
+  revocation permit, so they check what they did.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D822, Q310, Q386,
+  HS13-2, privacy-and-security.md and the shell that asks (`account.rs`
+  and `advice.rs` of `kyubi-matrix`; `lib.rs` and `redirect.rs` of
+  `kyubi-net`). What each contract refused before it still refuses, and
+  it now refuses more. Clauses that said that a request *is* accepted or
+  followed are narrowed by the new cases and by nothing else. A stub
+  that never sets the new flags fails, as the run above shows. Not yet
+  audited by the verus-auditor (D89). Not read by the owner: the
+  component is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the four bodies, the verus-prover's; what a Tor
+  or the operating system does with a name or a certificate, and what
+  section 13 lists under *Not proved*.
+
+- **Notes**: in the copy, `redirect_hop` needed `lemma_dotted_onion` for
+  each host, since the module does not see `dotted_onion`'s body. The
+  record that answers Q386 did not exist when this was written; the code
+  depends on it.
+
+### 2026-12-23, Network decisions (dotted onion hosts, revocation under IPv4 only), verified
+
+- **Component and properties**: NP-10, EG-28 and EG-29 of
+  [13. Network decisions](verification.md#13-network-decisions), with
+  NP-1, EG-9, EG-15 and EG-25 as they amend them, against the spec
+  frozen in `020dea71` (the entry of this day with the same name).
+  Proved: the contracts of `is_dotted_onion`, `policy_check`,
+  `redirect_hop` and `route`, the four functions that were open. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the frozen spec.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, cloud container), at a reasoning-effort setting of 8.
+    No switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: a small change of three bodies and one new body of one line;
+  `git diff --stat` gives 28 lines added and 16 removed in `network.rs`,
+  `egress.rs` and `egress/redirect.rs`. Of the added ones 4 are proof,
+  two calls of `lemma_dotted_onion` in `redirect_hop`.
+
+- **Effort**: one session. Verus ran in the session's own container, as
+  the launching session asked, and not on CI. The proof went through at
+  the first run; no run failed. The two calls of the lemma were taken
+  from the specifier's note and not tried without. The modules
+  `network`, `egress` and `egress::redirect`: 285 verified, 0 errors.
+  The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,133 verified, 0 errors, 6 min. Clippy of `kyubi-core` with all
+  targets and warnings denied, rustdoc with warnings denied and
+  `scripts/verus-api-check.py` (730 files, 0 findings) pass.
+  `cargo test -p kyubi-core` passes and holds no test. The crates that
+  depend on the core were not compiled; none of them builds a value of
+  the changed types by its fields.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry of the frozen spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry of the frozen spec; the
+  `TODO.md` item stays open.
 
 - **Human help**: none.
 
@@ -58389,16 +67094,3224 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Spec review**: the prover changed no specification function,
   `requires`, `ensures` or public signature, and found no statement
-  false or unprovable, and no gap. The second freeze was not audited
-  again before the proof: AM-10, AM-11 and the changes to AM-2, AM-4,
-  AM-5 and AM-8 answer the audit of the first, and no auditor has read
-  them. The component is on the high-stakes list for AM-10; the owner
-  has not read its clauses.
+  false or unprovable. The verus-auditor (Claude Fable 5.2) read the
+  frozen spec beside the proof (D89), checked its rules on values, and
+  had no finding against it. The component is on the high-stakes list;
+  the owner has not read the clauses.
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: what the shell does with the answers (section
-  145, *The caller* and *Not proved*).
+- **Left unverified**: as in the entry of the frozen spec, without the
+  four bodies.
 
-- **Notes**: the only facts Z3 needed are two about `width * height`, by
-  `nonlinear_arith`, in the one lemma that `cost` and `admitted` share.
+- **Notes**: the shell asks all three functions already and follows
+  their answers (`kyubi_matrix::account`, `kyubi_net::redirect`), read
+  in the source, so the three rules hold in a build from this commit on.
+  `kyubi_net::HopRefused` does not name the new flag, so a hop refused
+  by it alone is reported without a reason (`TODO.md`).
+
+### 2026-12-23, What an invitation shows of its sender, verified
+
+- **Component and properties**:
+  [95. Joining and leaving a room](verification.md#95-joining-and-leaving-a-room),
+  JL-8 to JL-10, added to `kyubi-core::membership`: `words_cut` and
+  `common` with their types. Frozen in the commit "Freeze the spec of
+  what an invitation shows of its sender" (`1986d1d6`), audited, and
+  frozen again as "Freeze the revised spec of what an invitation shows
+  of its sender"; proved the same day. JL-1 to JL-7 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8), in the session that wrote D282 and the shell. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, body and proof.
+
+- **Size**: 511 lines added to `membership.rs`, 236 of them with the
+  frozen specification.
+
+- **Effort**: one proof attempt. CI run 51371987454 (`check-verus`)
+  verified the crate at the first try: 8,130 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: JL-8, the limits as numbers and what they mean
+  for the characters shown, clauses of `words_cut`. JL-9, the literal
+  clauses of `common`, `lemma_jl9_which_rooms_are_guarded` and
+  `lemma_jl9_the_list_by_example`. JL-10, its literal clause.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. (1) JL-8, a reason in a list cut like a reason; (2) JL-8, the
+  body cuts one character later; (3) JL-9, a restricted room counts as
+  guarded; (4) JL-9, the two kinds change places; (5) JL-9, a room the
+  sender is not in is listed; (6) JL-9, the list keeps the last five;
+  (7) JL-10, `all` counts the listed rooms only.
+
+- **Second check**: missing. `TODO.md`'s "The tests of joining and
+  leaving a room, and of an invitation to a space" holds it, for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-23, on
+  `1986d1d6`. It found no clause wrong. Its remarks, and what became of
+  each: which join rules count as guarded was the shell's choice, and is
+  now the core's (`Met::rule`); a restricted room counted as guarded,
+  though the room it takes members from may take anybody, and no longer
+  does; line breaks other than `\n` are not the specification's, so
+  section 95 now says that the shell turns them into `\n` first; the
+  five was an argument, and is a constant of the core; and that a user
+  ID and an address are never cut is now said, as a duty of the shell.
+  The revised specification was not audited again. The owner has not
+  read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell gives `common` the rooms the
+  account has joined and in the order of their names, that what it knows
+  of who is in them is what its store holds, and that every text of a
+  stranger goes through `words_cut`; tested in `kyubi-matrix`'s
+  `membership` tests.
+
+- **Notes**: none.
+
+### 2026-12-23, Background tasks, not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), a new
+  component, BT-1 to BT-15, for
+  [D680, D681 and D682](architecture.md#decision-records), in a new
+  module, `kyubi-core::tasks` (`Work`, `gate`, `on_list`, `order`,
+  `turns_in`, `outlived`, `summary` and `spoken`). Specified and frozen;
+  audited since; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. The agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. The names, the
+  types and the order of the arguments were given by that session.
+
+- **Size**: `tasks.rs` 1,882 lines: twenty public exec functions, all
+  stubs, the specification functions, and sixteen public lemmas in
+  values or over runs with their helpers, all proved. And the `Debug`
+  impls in `fmt.rs`: a task prints its phase and its counts.
+
+- **Effort**: one session. The frozen module: 41 verified and 20 errors,
+  each a stub; with the change to `broadcast` below, the whole crate
+  gives 8,073 verified and 22 errors, all stubs, in seven minutes. The
+  heaviest lemma takes 3.9 million of the 30 million resource units.
+  Failed runs on the way were a `nat` where an `int` was meant (two).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md:
+  the literal clauses of each function, and the lemmas.
+
+- **Mutants**: the specifier wrote throw-away bodies outside the tree,
+  on which every contract verified but those of `order`, `turns_in` and
+  `outlived`, whose bodies were not written; for these three a proof
+  showed that the literal clauses follow from the first ones. The
+  misreadings were then applied to the specification function and, where
+  there was one, the body together, and Verus refused each. For the
+  independent mutation pass (D84) to run again on the proved bodies:
+  - BT-1: (1) a step that is on its way cannot wait again; (2) a failed
+    step can be heard of again.
+  - BT-2: (3) a refused step counts as done; (4) a cancelled task is
+    always `Stopped`; (5) a paused task is `Held` at once, with a
+    request on its way.
+  - BT-3: (6) a pause is offered on the last step; (7) a paused task
+    cannot be cancelled; (8) trying again is offered for what failed
+    only.
+  - BT-4: (9) a cancel marks what waits as never sent.
+  - BT-5: (10) a cut makes a step on its way failed; (11) `cut_off`
+    counts as cut only what waited or was on its way when it was kept.
+  - BT-7: (12) what was refused is left too; (13) `left` answers while
+    the task goes on. Only `left`'s own clause refuses (13).
+  - BT-8: (14) the homeserver's pause is asked before the user's; (15)
+    `wish` of a task that was cut is what it was before. Only `wish`'s
+    own clause refuses (15).
+  - BT-9: (16) the two seconds count from the end; (17) a quiet task
+    that ended within five seconds is shown.
+  - BT-10: (18) of those that go on, the newest first; (19) of the
+    ended, the oldest first; (20) ties by the higher place.
+  - BT-12: (21) fifty-one are kept; (22) quiet tasks, or those that go
+    on, count among the fifty.
+  - BT-13: (23) a quiet task counts as missed (only `summary`'s own
+    clause refuses it); (24) `active` counts a task that is not listed.
+  - BT-14: (25) the end of a quiet task that is done is said; (26) a
+    change from one end to another is said.
+  - Slips, the body alone, not run: (27) `hear` moves the step and
+    answers `false`; (28) `cut_off` keeps what was on its way as it is;
+    (29) `gate` answers `Wait(0)` at the very moment the pause ends;
+    (30) `turns_in` answers 0, or the last moment and not the first;
+    (31) `outlived` forgets a task that goes on when there are more than
+    fifty; (32) `left` starts at 1; (33) sums of times that overflow
+    near the end of a `u64`.
+
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, and `TODO.md`, "The
+  tests of background tasks and of a broadcast that is held", is open
+  for an agent of neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D680 to D682, D132,
+  D231, D233, D234 and D470, and then against the code whose requests it
+  will stand for (`kyubi-matrix`, `account/moderation.rs` and the room
+  commands). What was found there, all in the section's text: a task
+  that was cut off is kept as steps never sent or unclear, so `cut_off`
+  takes these for cut too, or a second restart would call it missed; a
+  worker can outlive a cut by the time its account takes to stop, so
+  `wish` says `End` of a task that is over; and for a broadcast `left`
+  names a message that may still go out, which D231 forbids to offer
+  again, so a broadcast keeps its own "Try again". The stubs, which take
+  nothing and list nothing, fail the contracts. D680's "the end of a
+  listed task is said once" is read as leaving out a quiet task that is
+  done ([Q970](open-questions.md#for-the-user)). Audited since (D89),
+  and revised: the two entries on that are at the end of 2026-12-23. On
+  the high-stakes list, so its top-level statements are for the owner to
+  read. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; and what the
+  shell supplies and does, listed in the section.
+
+- **Notes**: for the prover. `Work` has a type invariant, under which
+  Verus refuses a mutable call on a field (`self.items.set(..)`): take
+  the vector out or build a new one, and assign the field whole. The
+  sums of times are over `int` in the specification; a body needs
+  checked additions, and a sum that does not fit is a moment that never
+  comes. `order` can be an insertion by `spec_before`;
+  `lemma_bt10_the_order_is_the_only_one` says no other list will do.
+
+### 2026-12-23, Sending to several rooms (a run that is held), not verified
+
+- **Component and properties**:
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  an extension for [D681](architecture.md#decision-records): BR-16 to
+  BR-18, new, and the words and clauses of BR-9 to BR-11 that a hold
+  changes. `Heard::Hold`, `Run::go_on` and `Run::held`, in
+  `kyubi-core::broadcast`. Specified and frozen; audited since. Not
+  proved: `Run::step`, whose arm for a hold is a stub, and `Run::go_on`.
+  The earlier entry is "Sending to several rooms, verified"
+  (2026-12-22).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: as in the entry above, the same session.
+
+- **Size**: 1 field, 1 variant, 2 public exec functions, of which `held`
+  reads a field and is whole, 3 specification functions and 2 public
+  lemmas with their helpers.
+
+- **Effort**: part of the session above. The frozen module: 207 verified
+  and 2 errors, the stubs `step` and `go_on`. Failed runs: with the new
+  definitions `lemma_br2_a_parent_in_values`, which had nothing to do
+  with them, went over its resource limit, and
+  `lemma_br17_a_held_run_in_values` came near it. Both are split into
+  private lemmas; the first keeps its statement word for word, and now
+  takes 2.6 million units and the second 3.7 million.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: BR-16 and BR-18: the clauses of `step` on
+  `held`, `Send` and `Done`; BR-17: the clauses of `go_on` in the run's
+  own states, `lemma_br17_a_hold_leaves_no_trace`; and for all three
+  `lemma_br17_a_held_run_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, for the specification function and the body
+  together: (1) BR-16, when a send ends in a held run the account's next
+  target is asked for: the clause that a held run never answers `Send`,
+  and the values; (2) BR-16, a hold after a stop holds the run: the type
+  invariant and the values; (3) BR-16, a stop leaves the run held: the
+  same; (4) BR-17, going on asks for a target of an account whose send
+  is still under way: the clause that no account has two, and the values
+  (`early`); (5) BR-17, it asks for one target of all, and not one of
+  each account: the clause that no account idles, and the values; (6)
+  BR-17, it asks for every target that waits: the clause that no account
+  has two; (7) BR-18, a held run is done once nothing is under way: the
+  clause on `Done`. Slips, the body alone: (8) `go_on` marks the targets
+  and answers none; (9) it answers them and leaves them waiting; (10) it
+  leaves the run held; (11) a stop of a held run answers `Wait` though
+  nothing is under way.
+
+- **Second check**: partial. `broadcast_rules_tests` tests BR-1 to BR-14
+  and knows no hold. The same `TODO.md` item as above has the rest.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D681, D132 and D231,
+  and against the caller, `kyubi-ui`'s `workspace/broadcast.rs`, which
+  builds `Heard` and matches on `Next` and so needs no change. A stub
+  that ignores a hold, or goes on with nothing, fails the contract. With
+  throw-away bodies outside the tree the clauses of `step` verified, but
+  for the invariant on the way through a stop (*Notes*), and a proof
+  showed that the literal clauses of `go_on` follow from its first ones.
+  Audited since, with component 138 (D89): one reading in the section,
+  on when `held` answers no, was wrong and is corrected; no clause
+  changed. On the high-stakes list, so `step` and `go_on` are for the
+  owner to read. Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: `step` and `go_on` until the proof. Until then a
+  hold is ignored: the run goes on as before.
+
+- **Notes**: for the prover. A stop of a held run changes two fields,
+  and neither order of assigning them keeps the type invariant: stopped
+  and held is excluded, and neither stopped nor held says that no
+  account idles. `*self` is assigned whole there, for example after a
+  swap with an empty run, whose invariant needs `spec_run_holds`
+  revealed.
+
+### 2026-12-23, The audit of background tasks and of a run that is held, not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-1 to
+  BT-15, and the extension of
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  BR-16 to BR-18, both as frozen in `5ed37e3e`, before any proof
+  ([D89](architecture.md#decision-records)). Nothing was written or
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: Claude Fable 5.2, as the verus-auditor, a
+  subagent of the session that writes the shell. Its effort setting is
+  not known here. This entry was written by the specifier of the
+  revision, who had the findings and what was decided on each from that
+  session, and the auditor's probes, but not its report.
+
+- **Size**: seven probe lemmas in a copy of the tree, none in the
+  repository.
+
+- **Effort**: the module in that copy: 48 verified and 20 errors, each a
+  stub, so every probe was proved: each shows something the frozen spec
+  allowed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: none written.
+
+- **Mutants**: none run by the auditor as far as is known here.
+
+- **Second check**: none; it is for the open item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: fourteen findings. The words are the specifier's.
+  - F1: for a broadcast `left` and `again` offered a message that may
+    still go out by itself, against D231, and the shell had to know
+    better.
+  - F2: that two commands of an account take turns was nowhere stated as
+    a duty with a check.
+  - F3: how long a pause of the homeserver's is waited for, and when a
+    step is given up, was the shell's choice, a minute at most.
+  - F4: `Out` covered a request that only reads, so a task held between
+    its read and its act was said to be waiting for an answer.
+  - F5: a step on its way could be reported as never sent, or as
+    refused.
+  - F6 and F9: what a kind of task can do, whether it is quiet, whether
+    it is kept over a restart and which ends count as missed were flags
+    the shell set.
+  - F7: a task that was cut off and that nobody had seen was forgotten
+    after fifty others.
+  - F8: `spoken` heard from the shell whether the task was listed, and
+    the answer differs before and after the end is entered.
+  - F10: nothing said how a step ends that turns out to need a question
+    of its own.
+  - F11: D680's sentence on what is said and the spec differed, with
+    only Q970 to say so.
+  - F12: nothing said what becomes of a broadcast when one of its
+    accounts stops.
+  - F13: D681 did not say that a paused broadcast is still the profile's
+    one.
+  - F14: a reading in section 49 on when `held` answers no was wrong.
+
+  D680 to D682 were amended on what they had left open (`9762b8cd`). The
+  answers in the spec are in the next entry.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: everything, as before the audit.
+
+- **Notes**: none.
+
+### 2026-12-23, Background tasks (amended after its audit), not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-1 to
+  BT-18, in `kyubi-core::tasks`: BT-1, BT-3, BT-5, BT-7 and BT-12 to
+  BT-14 changed, BT-16 to BT-18 new, for
+  [D680, D681 and D682](architecture.md#decision-records) as amended.
+  New are `Kind`, `can`, `quiet`, `kept`, `Work::kind`, `PutOff` and
+  `put_off`; `Work::begin` and `Work::cut_off` take a kind, `Entry`
+  holds how the task ended, and `spoken` takes the entry. Specified and
+  frozen again. This freeze is not audited, and nothing is proved but
+  the lemmas. The entry of the first freeze is "Background tasks, not
+  verified".
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. The agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. The names, the
+  types, the numbers of BT-18 and the order of the arguments were given
+  by that session.
+
+- **Size**: `tasks.rs` 2,473 lines: twenty-five public exec functions,
+  of which `Work::kind` reads a field and is whole and twenty-four are
+  stubs, the specification functions, and twenty-eight public lemmas
+  with their helpers, all proved.
+
+- **Effort**: one session. The frozen module, with
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  61 verified and 24 errors, each a stub. The heaviest lemma takes 5.2
+  million of the 30 million resource units. The whole crate gives 8,182
+  verified and 26 errors with `--no-cheating`, all stubs, two of them of
+  `broadcast`, in nine minutes. clippy warns of the stubs alone, and
+  verusfmt and the API scan pass. Failed runs on the way: `->0.1`, which
+  Verus reads as a number with a point, and a `nat` for an `int`.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  New: the clauses of `can`, `quiet`, `kept` and `put_off`, those of
+  `left` and `offers` kind by kind, and
+  `lemma_bt1_what_is_on_its_way_was_sent`,
+  `lemma_bt2_the_end_is_for_good`, `lemma_bt4_a_read_is_not_a_request`,
+  `lemma_bt7_what_is_offered_again_by_kind`,
+  `lemma_bt12_a_cut_off_task_outlives_the_others`,
+  `lemma_bt13_which_ends_count`, and the lemmas of BT-16 to BT-18.
+
+- **Mutants**: the list of the first entry still holds, with these
+  changes: in (8) trying again is offered for what failed only, of a
+  command too; (23) and (25) are of the new `Entry`. New misreadings,
+  for the specification function and the body together:
+  - BT-1: (34) a request on its way can be refused; (35) it can be never
+    sent.
+  - BT-7: (36) of a broadcast what is unclear is left too; (37) or what
+    was never sent; (38) a file that failed is left.
+  - BT-16: (39) a file can be paused; (40) a command on two is quiet;
+    (41) several files are not quiet.
+  - BT-17: (42) settings are kept; (43) a paused command is not; (44) a
+    cancelled one is.
+  - BT-18: (45) a step is sent again a sixth time; (46) an hour itself
+    is too long; (47) a new pause replaces a longer one that lasts; (48)
+    the new pause begins when the old one ends; (49) one that is too
+    long is not waited for by the next step.
+  - BT-12: (50) a task that was cut off is forgotten as others are; (51)
+    it takes a place among the fifty.
+  - BT-13: (52) a task that was cut off is not counted; (53) a cancelled
+    one is.
+  - BT-14: (54) whether it is listed is asked of the entry with its end;
+    (55) an end is said again; (56) the end of a listed command that is
+    done is not said.
+  - Slips, the body alone, not run: (57) `put_off` overflows near the
+    end of the clock; (58) it answers `own` where `before` is later;
+    (59) `kept` is answered for `Ending` as for an end; (60) `cut_off`
+    forgets the kind.
+
+  The specifier wrote throw-away bodies outside the tree, on which every
+  contract verified but those of `order`, `turns_in` and `outlived`,
+  whose bodies were not written; for these three a proof showed that the
+  literal clauses follow from the first ones. On these bodies (1), (2),
+  (3), (8), (10), (12), (21), (23), (25) and (34) to (56) were applied,
+  and Verus refused each: all by a public lemma, (51) through the
+  private one it rests on, and all but (21) and (51) also by a literal
+  clause of the function. That is the specifier's own check and no
+  independent one (D84).
+
+- **Second check**: missing, as in the first entry; the row in
+  verification.md's *Property tests in the shell* and the item of
+  `TODO.md` name what is new.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D680 to D682 as
+  amended, D132 and D231, the findings of the audit (the entry above)
+  and `kyubi-matrix`'s `account/moderation.rs`, whose pauses BT-18 takes
+  over but for the longest, an hour now and a minute there. All fourteen
+  findings are accepted. In the spec: F1, F6 and F9 (`Kind`, `can`,
+  `quiet`, `kept`, `Entry::over`), F3 (`put_off`), F4 and F5 (BT-1), F7
+  (BT-12), F8 (`spoken`). In the assumptions and under *Not proved*: F2,
+  F4, F10 and F12. In the records alone: F11, F13 and F14. The section
+  names each under *What the audit changed*. Left for the owner:
+  [Q970](open-questions.md#for-the-user). Two readings to look at, both
+  in the section: the sixth and not the fifth answer in a row that asks
+  for a pause ends a step (17), and an act on one person that was cut
+  off is written to the session file and dropped at the next start (16).
+  The stubs fail their contracts. Not audited again. On the high-stakes
+  list, so its top-level statements are for the owner to read. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; and what the
+  shell supplies and does, listed in the section.
+
+- **Notes**: for the prover, beside those of the first entry: a tuple in
+  an `Option` is read as `(entry.over->0).1`. `offers` needs that `left`
+  is not empty exactly when some step may be asked about again, which
+  `lemma_left_some` gives.
+
+### 2026-12-23, Background tasks and a run that is held, verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-1 to
+  BT-18, in `kyubi-core::tasks`, and
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  BR-9 to BR-11 as amended and BR-16 to BR-18, in
+  `kyubi-core::broadcast`, both against the specs as frozen in
+  `4da3417`. Proved: all of them, that is the whole contracts of the
+  twenty-four functions of `tasks` that were stubs and of `Run::step`
+  and `Run::go_on`. Not proved: none. The entries of the specification
+  are "Background tasks, not verified", "Sending to several rooms (a run
+  that is held), not verified" and "Background tasks (amended after its
+  audit), not verified", above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, a cloud
+    container, Verus run there), at a reasoning-effort setting of 8. The
+    agent definition names Opus 5.5 at `high`. No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: added to `tasks.rs` 378 exec lines and 386 proof lines, one
+  to one; to `broadcast.rs` 61 and 134, one to 2.2. Counted by a script
+  over the lines that `4da3417` lacks, without blank and comment lines:
+  proof is contracts of private functions, invariants, `proof` blocks,
+  assertions, private specification functions and lemmas.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  first text of all bodies gave 326 verified and 6 failed obligations
+  over both modules, none of them a wrong answer:
+  - `offers` and `phase`: the literal clauses speak of `exists` over the
+    steps, and the hint gave the counts alone. `lemma_tallied` now says
+    for each count when it is 0. The bound on the number of steps that
+    `lemma_something_left` asks for needed `self.items.len()` named.
+  - `outlived`: the clause that no task goes before one that ended
+    sooner needs the comparison with the fiftieth for both.
+  - `go_on`: a lemma was called for a target that does not wait.
+  - `turns_in`, which took three runs: the invariant said when the first
+    turn comes and not that the clock reaches it.
+
+  The trim removed 28 hints and two lemmas, one at a time and each by a
+  run of its module alone under a small crate root (7 s for `tasks`, 24
+  s for `broadcast`). The trimmed modules verify with other solver
+  seeds, four for `tasks` and three for `broadcast`. The heaviest
+  function of `tasks` is `lemma_ahead_is_a_place`, up to 3.6 million of
+  the 30 million resource units; `Run::step` takes 7.1 million, against
+  5.6 before the hold.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,243 verified, 0 errors, in 7 min 48 s.
+  - `cargo clippy -p kyubi-core --all-targets --locked` with warnings
+    denied, `cargo test -p kyubi-core --locked` (the crate holds no
+    tests), `cargo fmt --all --check` and verusfmt pass.
+    `scripts/verus-api-check.py`: 0 findings in 726 files.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entries above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans stand as
+  the specifier wrote them.
+
+- **Second check**: missing for `tasks` and partial for `broadcast`, as
+  in the entries above; the `TODO.md` item "The tests of background
+  tasks and of a broadcast that is held" stays open. The prover ran a
+  throw-away program over 3,000 random lists of up to 159 entries
+  against the standard library's stable sort (`order`, `outlived`) and
+  against `on_list` asked for each millisecond (`turns_in`); it found no
+  difference. That is the prover's own check and no independent one.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. A field of a type with an
+  invariant cannot be lent, so `hear` and a stop swap the whole value
+  with an empty one, change it and put it back, which copies no step.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a script compared each specification function, type,
+  constant, lemma statement and contract of the two frozen files with
+  the proved ones: one differs, that of the private `Run::rest`, whose
+  `ensures` had to say what `Done` means in a held run (BR-18). The
+  revised clauses of section 138 were not audited before the proof; a
+  second, narrow audit ran beside it, and what it asks for is not in
+  this entry. No clause was found false. On the high-stakes list; the
+  owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and does, listed in the
+  two sections.
+
+- **Notes**:
+  - `order` and `outlived` share `put_in`, which finds a place by halves
+    and inserts there. `outlived` sorts the ended loud tasks once and
+    compares each with the fiftieth in place of counting for each how
+    many stand before it; `lemma_ahead_is_a_place` ties the two: as many
+    stand before an entry as its place in the sorted list says.
+  - `go_on` keeps the accounts that are busy in a list, which holds
+    those with a send under way and those it has just asked for, so it
+    walks the targets twice and not once for each target.
+  - `lemma_run_facts` in the arm for a hold is not needed for the proof,
+    but without it `Run::step` takes 10.7 million units and not 7.1.
+  - The trim script lost its last minutes to a comparison of texts it
+    made for each line. It should make that once for each accepted
+    change.
+
+### 2026-12-23, Background tasks (what is kept, after a second audit), not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-17
+  alone, in `kyubi-core::tasks`: `kept` takes the number of steps too,
+  and an act on one person or room is not written to the session file
+  ([D682](architecture.md#decision-records)). Specified and frozen
+  again. Not proved: the contract of `kept`. Every other function and
+  every lemma of the module is as proved in the entry above. BT-5 and
+  what the shell supplies are worded anew, with no change of the spec.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. The agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. No proof role
+  yet.
+
+- **Size**: one line in the specification function, one clause in the
+  contract, and the two lemmas of BT-17 restated. The body of `kept` is
+  the prover's of before and leaves the number of steps out, so the
+  plain build warns of an argument that is not used.
+
+- **Effort**: one session. The frozen module, with
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  111 verified and 1 error, that of `kept`, in 2 min 29 s with the
+  build. Two of its clauses fail: the equality with the specification
+  function, and the one on fewer than two steps. The whole crate was not
+  run.
+
+- **Exec bugs a failed proof exposed**: none by a proof. The audit found
+  that `kept` kept an act on one person, which the contract of before
+  asked for.
+
+- **Second statements**: the clauses of `kept` by the kinds, by the
+  number of steps and by the ends, none of which names `quiet`;
+  `lemma_bt17_kept_in_values`, with an act on one person and on one room
+  that waits, is on its way or was cut off; and
+  `lemma_bt17_what_is_kept_can_be_gone_on_with`. Both lemmas are proved.
+
+- **Mutants**: (42) to (44) and (59) of the entry "Background tasks
+  (amended after its audit)" still hold. New misreadings, for the
+  specification function and the body together: (61) `kept` does not ask
+  for the number of steps; (62) a command on two is not kept. New slip:
+  (63) the body leaves out one step and not none. The specifier ran the
+  three on a copy outside the tree, with a throw-away body on which the
+  whole module verified (112 and 0). Verus refused each: (61) and (62)
+  by a literal clause and by the lemma in values, (63) by two clauses. A
+  body that always answers no is refused too. That is no independent
+  check (D84).
+
+- **Second check**: missing, as in the entries above. The row
+  "Background tasks" in verification.md's *Property tests in the shell*
+  asks for `kept` over every kind, every phase and up to three steps,
+  which covers the change; the item of `TODO.md` stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: this entry answers the second audit, of the freeze
+  `4da3417`, made on the same day after the proof. The specifier had its
+  points from the session that writes the shell and not its report; the
+  auditor's model is not known here. Accepted: `kept` and D682 (BT-17);
+  what a step is read back as; what is told of a broadcast whose account
+  stopped; when a task that was cut off goes; and a pause or a cancel
+  that crosses the gate's `Go`. In that last one the section says more
+  than the point did: a paused task says `Held`, not `Holding`, until
+  the worker's `Out` is heard, since the step still waits. Checked
+  against D680 to D682 and against the shell: `kyubi-matrix`'s
+  `account/steer.rs`, and `kyubi-ui`'s `tasks.rs`, `broadcast.rs` and
+  `acting.rs` in `workspace`. `kept` has no caller yet; it is planned in
+  `kyubi-ui`, for the session file. This freeze is not audited. On the
+  high-stakes list, BT-17 included; the owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `kept`, the verus-prover's; and what
+  the shell supplies and does, listed in the section.
+
+- **Notes**: `quiet` has the clause that the body of `kept` needs.
+
+### 2026-12-23, Background tasks (what is kept), verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-17:
+  the contract of `kept` that the entry above left open. With it all of
+  the component is proved again.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entry above.
+- **Model and effort**: `claude-opus-5-6`, the session that writes the
+  shell, at a reasoning-effort setting of 8, and not the verus-prover:
+  the body took one more condition, `!quiet(kind, steps)`, and no proof.
+  The specifier's report had named that line. The frozen spec is
+  unchanged.
+- **Effort**: one attempt.
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  112 verified, 0 errors. The whole crate was not run again since the
+  merge of D436 and D620.
+- **Exec bugs a failed proof exposed**: none.
+- **Second check**: missing, as in the entry above.
+
+### 2026-12-25, Sending to several rooms (whom a message notifies), not verified
+
+- **Component and properties**: an addition to
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  BR-15 (`calls_unseen`), in `kyubi-core::broadcast`, for
+  [D236](architecture.md#decision-records). Specified and frozen with a
+  stub body; not proved. BR-1 to BR-14 keep every clause; only the prose
+  of BR-6 and of `plan`'s `quiet` changes.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: one type, one specification function, one public function
+  with a stub body and one lemma with an empty body in `broadcast.rs`,
+  and a `Debug` impl in `fmt.rs`.
+
+- **Effort**: one session, the wall-clock time not measured. Verus and
+  verusfmt are not installed in the container, so neither ran on the
+  frozen spec; `cargo check` and clippy of `kyubi-core` pass. A script
+  outside the tree found the two clauses and the lemma's values to agree
+  on all 20 cases.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BR-15, the second clause of `calls_unseen`,
+  which says when nothing is unseen, and
+  `lemma_br15_whom_a_message_notifies_in_values`, all 20 cases.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreading, applied to the specification function and the body
+  together: (1) a target that a list or question named counts as shown,
+  whatever was said of it, so that `Some(_)` gives `false`: the second
+  clause, and the values where the room was said to stay quiet. Slip,
+  the body alone: (2) `now.everyone` compared with `seen.people`: both
+  clauses.
+
+- **Second check**: missing for BR-15. The row "Sending to several
+  rooms" of verification.md's *Property tests in the shell* says so, and
+  a `TODO.md` item holds the test, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D236, D132, D230 and
+  BR-6. By the clauses, the stub, which answers `true`, is wrong exactly
+  where nothing is unseen, and one that answers `false` exactly where
+  something is. The caller, `plan_broadcast` in `kyubi-ui`, was read as
+  it was before the change that calls the function. The verus-auditor's
+  audit (D89) is due before the proof. The component is on the
+  high-stakes list; the owner has not read the clauses, which the
+  specifier's report quotes.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the lemma, the prover's; what
+  section 49 says the shell supplies.
+
+- **Notes**: none.
+
+### 2026-12-25, Sending to several rooms (whom a message notifies), verified
+
+- **Component and properties**:
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  BR-15 (`calls_unseen`), against the spec frozen in `a15fc90a8` (the
+  entry above). Proved: the contract of `calls_unseen`, BR-12 for it,
+  and `lemma_br15_whom_a_message_notifies_in_values`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: the stub's two lines became a `match` of four. No proof line
+  was added: the contract and the lemma, whose body stays empty, go
+  through as they are. Against `a15fc90a8` the file changes in that
+  body, in one sentence of the doc of `Calls::everyone`, and in the
+  layout of three of the lemma's clauses.
+
+- **Effort**: one session. The proof went through at the first run,
+  `on-ci.yml` 51842041168 on `b15e503fe`,
+  `cargo verus focus -p kyubi-core -- --verify-only-module broadcast`:
+  200 verified, 0 errors. The run itself ended as failed, for verusfmt's
+  layout of the lemma (check-ledger.md, same day) and for Verus's
+  warnings, which `on-ci.yml` denies unless the command sets
+  `CARGO_BUILD_WARNINGS=warn`; so did 51842952429 and 51843591065, for
+  the warnings and their scripts. With it set, 51844030452 on
+  `7ed84df3a`, the layout corrected, passed: 200 verified, 0 errors, and
+  `verusfmt --check` clean. As a control, 51842952429 also took the
+  frozen file, whose one other body is the stub: 199 verified, 1 error.
+
+  The gate, on `7ed84df3a`: `check-verus` 51842953542,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  8,848 verified, 0 errors, and the crate built with its proofs erased.
+  `check` 51842953476: clippy, verusfmt and the API scan clean, 800
+  files with 0 findings. The gate had passed on `b15e503fe` too
+  (51842043489), with the same count.
+
+- **Exec bugs a failed proof exposed**: none; no run failed on the body.
+
+- **Second statements**: as in the entry above; both proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: missing, as in the entry above; the test is the open
+  item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited before the proof by the verus-auditor (D89),
+  Fable 5.2, which found nothing `WRONG`.
+  - One `WEAK`: no contract makes a confirmation ask again when
+    `calls_unseen` is true of a target, since `Question::confirm` takes
+    no such fact. Kept as the assumption that verification.md states
+    under *What the shell supplies*. A view test of `kyubi-ui` is to
+    hold the shell to it,
+    `a_room_that_would_now_be_notified_is_asked_about`, which comes with
+    the shell's change and was not in the tree when this was written.
+  - One `DOUBT`, low: the doc of `Calls::everyone` did not say that a
+    level which is not known counts as true. The sentence is added; no
+    clause changes.
+
+  The owner has not read the clauses of this component, which is on the
+  high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 49 says the shell supplies.
+
+- **Notes**: none.
+
+### 2026-12-25, The message index, not verified
+
+- **Component and properties**:
+  [157. The message index](verification.md#157-the-message-index), a new
+  component, MI-1 to MI-8, in a new module, `kyubi-core::message_index`;
+  and MS-12 to MS-14 of
+  [103. Message search](verification.md#103-message-search), `lookups`
+  and `reads_senders`, in a new submodule, `message_search::lookups`.
+  MS-1 to MS-11 are unchanged. Frozen here with a stub for each body.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container, at a reasoning-effort setting of 8), in the session that
+  wrote D890, D891 and the shell; no verus-specifier took part. The
+  proof was tried before the freeze, so the text here is known to be
+  provable.
+
+- **Effort**: the two modules alone gave 8 verified and 13 errors, which
+  are the nine stubs and the four lemmas with empty bodies: each stub
+  fails its contract.
+
+- **Spec review**: audited before the freeze; what it found is in the
+  entry "The message index, verified".
+
+- **Left unverified**: everything, until that entry.
+
+### 2026-12-25, The message index, verified
+
+- **Component and properties**:
+  [157. The message index](verification.md#157-the-message-index), a new
+  component, MI-1 to MI-8, in a new module, `kyubi-core::message_index`
+  (`event_step`, `edit_may_change`, `write_begins`, `writes_applied`,
+  `room_marked`, `reads_again`, `starts_over`); and MS-12 to MS-14 of
+  [103. Message search](verification.md#103-message-search), `lookups`
+  and `reads_senders`, in a new submodule, `message_search::lookups`.
+  MS-1 to MS-11 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proofs,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D890, D891
+  and the shell. No verus-specifier and no verus-prover took part, so
+  one author wrote design, specification, bodies and proofs, and the
+  specification was frozen (its commit lands first) only after a proof
+  of it had gone through.
+
+- **Size**: `message_index.rs`, 462 lines by `wc -l`, and `lookups.rs`,
+  627.
+
+- **Effort**: `lookups` took several attempts, for a loop invariant that
+  did not say where a word begins; `message_index` one. The two
+  functions of component 103 first stood in `message_search.rs` itself,
+  where they pushed `hit_put`, which they do not touch, over its
+  resource limit (known since 2026-12-22,
+  [check ledger](check-ledger.md)), hence the submodule. By module: 16
+  verified and 21 verified, 0 errors. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 8,882 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: listed for each property in sections 157 and
+  103. MI-2 has a lemma over any two lists of sights and one that says
+  the outcome in words; MI-5 two clauses against a count without a
+  limit; MS-12 a clause against `message_found`'s own rule.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) MI-1, a copy that arrives after the deletion is read
+  again: the clause on `Gone`, `lemma_mi2_in_values`; (2) MI-1, an
+  undecrypted copy takes back what was read: the clause on `Read`; (3)
+  MI-3, an edit in clear of an encrypted message counts: its clause; (4)
+  MI-3, an encrypted edit of a message in clear does not count: the
+  clause that nothing else is asked; (5) MI-3, anybody edits: its
+  clause; (6) MI-4, the count starts again at 0 after the greatest
+  number: the clause on `u64::MAX`; (7) MI-5, the mark goes with the
+  first write applied: the first clause of `room_marked`; (8) MI-6, a
+  room read whole is left alone though marked: its clause; (9) MI-7, a
+  newer index is read: the last clause; (10) MS-12, three code points
+  across a space: the clause that none stands between words; (11) MS-12,
+  a filter's code points are looked up: the clause on what a found
+  message holds; (12) MS-14, `has:` reads senders: the clause on the
+  query's code points. Slips, the body alone: (13) `writes_applied`
+  subtracts without the check; (14) `lookups` answers every third place;
+  (15) `lookups` stops at the first word; (16) `reads_senders` reads
+  only the first word.
+
+- **Second check**: the property test of the shell's
+  `account/message_index_tests.rs`, by the same author, so only partly
+  independent (D77); described in verification.md's
+  *Property tests in the shell*, "Message index".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`'s instructions, followed by a
+  subagent on `claude-opus-5-6`, on 2026-12-25, before the freeze and
+  after a first proof. It found no clause wrong, and six things about
+  what the shell gives the rules: (1) a message that was deleted before
+  it could be read was told as unreadable; (2) a deletion that the event
+  cache cannot apply, since it had forgotten the message, was not told
+  at all; (3) a mark that could not be written was not tried again and
+  left no trace; (4) damage beyond the version is not an input of
+  `starts_over`; (5) MI-2 speaks of the kinds of sight and not of two
+  contents under one ID; (6) a sticker's edit is indexed as a sticker of
+  its own. The first four were mended in the shell, with a test each,
+  and the last two are readings of section 157 now. The comments of
+  `Gone` and `room_marked` say more since; no clause changed. The owner
+  has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 157 lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-25, The row a selection keeps and the open room, verified
+
+- **Component and properties**:
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves),
+  NV-8 to NV-13, new, for
+  [D453 and D824](architecture.md#decision-records): `row_of`,
+  `kept_row` and `follow` in `kyubi-core::navigator`, with their types.
+  Proved: all six. Not proved: none. NV-1 to NV-7 are unchanged. Frozen
+  in the commit "Freeze the spec of the row a selection keeps and of the
+  open room", audited, and frozen again in "Revise the frozen spec of
+  the open room after its audit".
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, the bodies and the proof,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D453 and the
+  shell. No verus-specifier and no verus-prover took part, so one author
+  wrote design, specification, body and proof. The audit,
+  `claude-fable-5-2` as the verus-auditor.
+
+- **Size**: 213 lines added to the frozen file and 3 removed, bodies,
+  loop invariants and proof together (`git diff --numstat`).
+
+- **Effort**: one proof attempt. CI run 51842896298 (`check-verus`)
+  verified the crate at the first try: 8,859 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of the three functions,
+  `lemma_nv9_worked_examples` and `lemma_nv10_to_nv13_worked_examples`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. (1) NV-8, the lower of two rows as near; (2) NV-8, the first row
+  and not the nearest; (3) NV-9, a room under another subspace counts as
+  gone; (4) NV-9, a list that became shorter gives row 0; (5) NV-10, the
+  room shown is forgotten while a panel has it; (6) NV-11, a room opened
+  while the navigator is not free counts as shown; (7) NV-12, a row out
+  of sight is scrolled to; (8) NV-13, `Browse` though the tree has a
+  row.
+
+- **Second check**: missing. `TODO.md`'s "The tests of the row a
+  selection keeps and of the open room" holds it, for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-25, on
+  the first freeze. No finding on `row_of` and `kept_row`. On `follow`:
+  a view without a room, opened in front of the room shown and closed
+  again, took the navigator back to that room, so `held` was added; a
+  room its account does not list was browsed to in vain, and is now
+  waited for; whether the selection was there and in sight was the
+  shell's to join, and is now two fields the core reads. That a fold can
+  hide the selected room is recorded as a reading. The revised
+  specification was not audited again. The owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 22 lists for NV-8 to NV-13.
+
+- **Notes**: a view test of the shell then showed that the shell passed
+  the room last looked at while the settings had the focus, which drew
+  the navigator to a second room beside them. The shell now passes the
+  focused panel's room; no clause changed.
+
+### 2026-12-23, When an account is connected, not verified
+
+- **Component and properties**:
+  [146. When an account is connected](verification.md#146-when-an-account-is-connected),
+  a new component, CW-1 to CW-18, in a new module,
+  `kyubi-core::connect_when` (`begin`, `Begin::state`, `connects`,
+  `after_act`, `after_restart`, `idle`) with its submodule `apart`
+  (`apart`, `wait_ms` and `Connections` with ten steps and reads), for
+  [D594 to D596](architecture.md#decision-records); and
+  [126. The privacy audit](verification.md#126-the-privacy-audit), the
+  new properties PD-15 and PD-16, in `privacy_audit::devices`
+  (`renewed`). Specified and frozen with stub bodies in the commit
+  "Freeze the spec of when an account is connected (component 146)",
+  audited, and frozen again in "Re-freeze the spec of when an account is
+  connected after its audit (component 146)", the same day; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its amendment,
+  `claude-opus-5-6`, as the verus-specifier, two subagents of the
+  session that builds the dashboard (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8. The audit between the
+  two, `claude-fable-5-2`, as the verus-auditor, another subagent of
+  that session. No switch of model within one of them.
+
+- **Size**: `connect_when.rs` 679 lines without blank and comment lines,
+  `apart.rs` 930 and `devices.rs` 227: 59 specification functions, 31
+  lemmas with empty bodies and nineteen exec functions, of which
+  seventeen are stubs; `Connections::new` and `table` have their bodies.
+  In `fmt.rs` about 170 lines of `Debug`. `account_state` exports four
+  lemmas and five specification functions of its edges to
+  specifications; none of their text changed.
+
+- **Effort**: one session for each freeze, with Verus in the session's
+  own container and not on CI. The gate on the whole crate with
+  `--no-cheating` at the second freeze: 8,277 verified and 46 errors.
+  All errors are postconditions of this component's own stubs and empty
+  lemmas, one for each of the 17 stubs, 28 of the 31 lemmas and
+  `Connections::new`; `table` and the lemmas
+  `lemma_cw6_the_next_look_is_on_time`,
+  `lemma_cw6_never_early_never_late` and `lemma_cw7_groups_in_values`
+  verify as they stand. Clippy on all targets with warnings denied,
+  `cargo doc`, a plain build and `scripts/verus-api-check.py` pass. The
+  first gate of the first freeze had one error more, in a component that
+  no change here touched: `Profiles::active` of component 92 (PF-7). Its
+  proof had left out that the list it built is the reverse of the active
+  ones, which the solver had found by itself and, with this change in
+  the crate, did not. It verifies at the commit before with the same
+  tools, and with one `assert` added it does here. No clause of
+  component 92 changed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: CW-1: the clauses of `begin`,
+  `lemma_cw1_auto_starts_as_an_entry_does`. CW-2: the clauses of
+  `Begin::state`. CW-3: the clauses of `connects`,
+  `lemma_cw3_connecting_is_a_resume`. CW-4: the clauses of `after_act`,
+  `lemma_cw4_signed_out_in_values`. CW-5: its six lemmas over events and
+  runs of them. CW-6: the clauses of `idle`, `lemma_cw6_idle_in_values`,
+  `lemma_cw6_never_early_never_late`,
+  `lemma_cw6_the_next_look_is_on_time`. CW-7: the clauses of `apart` by
+  places, `lemma_cw7_groups_in_values`. CW-8: the clauses of `wait_ms`,
+  `lemma_cw8_waits_in_values`. CW-9: the clauses of `ask` below the
+  first, `lemma_cw9_a_change_of_profile_in_values`,
+  `lemma_cw9_seeds_in_values`. CW-10: the clauses of `connect_now`, the
+  lemma of CW-9. CW-11: the clauses on who waits and which endings there
+  are, `lemma_cw11_every_step_keeps_it_sound`. CW-12: the clauses of
+  `held` and `connect_due`, `lemma_cw12_time_left_in_values`. CW-13,
+  CW-14 and CW-15: six lemmas over steps and runs of steps, and the
+  clauses that no profile apart from the connected one runs. CW-16: the
+  signatures. CW-17: its three lemmas, the clauses of `ask` on `ends`,
+  and that of `connect_due` that none waits after it. CW-18: the clauses
+  of `after_restart`, `lemma_cw18_a_restart_is_no_connect`. PD-15: the
+  clause of `renewed` on which devices there are, and three lemmas.
+  PD-16: the clauses on each line, `lemma_pd16_devices_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); the
+  specifier ran every one of them in a scratch copy that holds bodies
+  and proofs, those of the properties the audit changed again after the
+  amendment, and Verus rejected each. The misreadings were made in the
+  body and the specification function together, but for the second of
+  CW-7 and those of CW-14 and CW-15, made in the specification functions
+  alone. Where the first thing to fail was a helper lemma of the scratch
+  proof, the statement named here is the frozen one that rests on it.
+  *Misreadings*: CW-1, the mode is asked before the user's own pause,
+  and a mode that cannot be read counts as `auto`: the clauses of
+  `begin`; CW-2, a mode that cannot be read locks: the clauses of
+  `state`; CW-3, turning to an account connects it under `paused`, or
+  after a pause by hand, a notification counts as turning to it, and the
+  profile's phase is not asked: the clauses of `connects`; CW-4, a pause
+  by hand leaves `enabled` where the account is signed out, or had
+  paused by itself, one by itself clears it, and a login leaves it: the
+  clauses of `after_act`, `lemma_cw4_signed_out_in_values` and
+  `lemma_cw5_a_day_in_values`; CW-5, a look leaves a locked account as
+  it is: `lemma_cw5_a_day_in_values` and the clauses of `idle`; a look
+  pauses an account of any mode, or one that rests: the clauses of
+  `idle`; CW-6, a limit of 0 pauses at once, a clock put back counts as
+  time, the focus or what is under way is not asked: the same; no random
+  time, one in whole minutes, one that may be as long as the limit, one
+  that comes off the limit too, and one drawn again at each look:
+  `lemma_cw6_idle_in_values` and `lemma_cw6_never_early_never_late`;
+  CW-7, a profile is apart from itself, and any two that stand in groups
+  are apart: `lemma_cw7_groups_in_values`; CW-8, bounds the wrong way
+  round give the first, and the wait is drawn in whole minutes:
+  `lemma_cw8_waits_in_values`; CW-9, a profile that stops runs no more:
+  the clauses of `ask`; one that stops is not asked about, any yes will
+  do, every ending counts, and asking again draws again:
+  `lemma_cw9_a_change_of_profile_in_values`; only one of those in the
+  way is named: the clause on `Ask`; of two seeds the last counts:
+  `lemma_cw9_seeds_in_values`; CW-10, *Connect now* connects beside a
+  profile that runs: the clauses of `connect_now`; CW-11, an ending is
+  kept only for a profile in a group: the clauses of `stopped`; a
+  disconnect ends the wait: the clauses of `unload`; every start ends
+  the wish of the one that waits, or not even that of one apart: the
+  clauses of `ask`, `lemma_cw17_one_waits_in_values` and
+  `lemma_cw9_a_change_of_profile_in_values`; to take back one wish ends
+  another's: the clauses of `leave`; CW-12, the one that waited comes to
+  the front, and another than the one that waits is connected: the
+  clauses of `connect_due`; the first ending counts alone:
+  `lemma_cw12_time_left_in_values`; CW-13, only an active profile is in
+  the way, and a yes connects at once:
+  `lemma_cw13_no_step_brings_two_together` and the clauses of `ask`;
+  CW-14, the yes or a change of the groups disconnects by itself:
+  `lemma_cw14_only_unload_disconnects`; CW-15, a clock put back counts
+  as time, and the rest is over after the first ending:
+  `lemma_cw15_a_gap_between_two`; CW-17, the first wish counts and not
+  the later, and the end of one wait begins another's:
+  `lemma_cw17_one_waits_in_values`, the clauses of `ask` and
+  `connect_due`; CW-18, a restart connects what rests, unlocks what is
+  locked, leaves what had stopped, and does not ask whether the profile
+  runs: the clauses of `after_restart` and
+  `lemma_cw18_a_restart_is_no_connect`; PD-15, every new entry of the
+  store is listed, a device without keys is gone, and one the store lost
+  stays: the clause on which devices there are; PD-16, the name is
+  always the store's, or is where it differs from the homeserver's: the
+  clauses on each line. *Slips* in the body: CW-1, the keys forgotten;
+  CW-2, `Locked` starts; CW-3, an opened panel forgotten; CW-4, a
+  connect leaves `enabled`; CW-6, `<=` for `<`, and the whole quarter
+  never drawn; CW-7, the first group alone; CW-8, the greatest wait
+  never drawn; CW-9, the profiles to disconnect all at one instant, all
+  with one seed, or with one that only stops among them; CW-10,
+  `Started` without connecting; CW-11, an ending not kept, new groups
+  that end the wait, and the first groups dropped; CW-12, `For(p, 0)`
+  for one that is held, and a time that is one longer; CW-14, a wait
+  taken back that goes on; CW-17, the wish that ended not named, at a
+  wait or at a start, or the profile asked for named as ended; CW-18,
+  the keys forgotten; PD-15, a new device twice; PD-16, the signature
+  only with the name. One survived at first, before the first freeze:
+  that the wait of a profile apart from the later wish goes on. `ask`
+  said of the waits only what its specification function says, and got
+  the clause.
+
+- **Second check**: none yet. The two rows in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  name the `TODO.md` item "The tests of when an account is connected".
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `&mut` to a field of a type with an
+  invariant is refused, so `Connections` cannot step its table in place;
+  see *Notes*.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D594 to D596, D134,
+  D233, D240 to D242 and D541, the edges AS-9 to AS-15 of component 18,
+  component 92 and the two shell files that will call it. In scratch
+  copies outside the tree every contract and lemma of the amended spec
+  verified with plain bodies, so the spec can be met: the account's half
+  33 verified, 0 errors; `apart` 77 and 0, helper lemmas counted;
+  `devices`, whose clauses the amendment left, 21 and 0 at the first
+  freeze. Each stub fails its contract.
+
+  *Audited* on 2026-12-23 before its proof (D89), by the verus-auditor.
+  Its findings, and the answers, which the launching session decided and
+  D594 to D596 hold: (1) several profiles that wait could be connected
+  at one moment, after a sleep through both waits, with equal bounds or
+  a late timer: *changed*, one waits at a time (CW-17), `due` and `held`
+  are one read, and two starts take two acts of the user over any run.
+  (2) One yes disconnected several profiles at one instant: *changed*,
+  each has its time by PF-10's rule (CW-9). (3) An account that rests
+  was started by a restart in its place: *changed*, `after_restart`
+  (CW-18). (4) `enabled_after` knew no state, and the prose had an
+  account that is signed out not paused at all: *changed*, `after_act`
+  answers for both (CW-4). (5) A locked `on-demand` account that the
+  user had left was started by a later unlock: *changed*, the look
+  pauses it (CW-6), and the runs of CW-5 hold every edge that component
+  18 has. (6) Accounts looked at in one moment after a sleep: left out
+  of the core, which sees one account; the rule is in the section, and
+  under *Not proved*. (7) The pause fell a whole number of minutes after
+  the user left: *changed*, a random time comes on top (CW-6). (8)
+  `held` is exact where D596 said "at most": the record *changed*. (9)
+  PD-16 leaves a name that the store learned after the list: *kept*, and
+  a chosen reading now. Also adopted: the groups are an argument of
+  `Connections::new`; and the section says what the shell does with a
+  profile that waits and is removed or renamed, one that falls due
+  during a move, and a failed write. The amended text was not audited
+  again.
+
+  The component is on the high-stakes list, for CW-1, CW-3 to CW-5, CW-9
+  to CW-15, CW-17 and CW-18; the owner has not read the clauses. Two
+  questions for the owner:
+  [Q880 and Q881](open-questions.md#for-the-user).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body and lemma, the verus-prover's; what
+  the sections list under *Not proved*. `exposure::renewed` stays in the
+  shell until the proof, since a stub in its place would empty the
+  dashboard's list of devices.
+
+- **Notes**: for the prover, from the scratch proofs, which are thrown
+  away. A step takes the value apart: swap `*self` with a new one, take
+  the four fields, step the table, and assign the whole at the end. The
+  specification functions of `profiles` are closed, so `apart` needs a
+  few public lemmas there, on the sets `spec_show`, `spec_unload` and
+  `spec_stopped` give and on `spec_phase`. The account's half needs one
+  in `account_state` that says which states sync or send, which are
+  signed out and what a stop gives, and one in its `edges` that no edge
+  but a pause, a resume and a login leads from a state that rests to one
+  that runs, an unlock of a locked one apart, nor from one that runs to
+  `Paused` or `Locked`; CW-5 is then one lemma on what any event does.
+  The runs of CW-13 to CW-15 and CW-17 are inductions on the last step
+  over one lemma that says what any step does to who runs, who waits and
+  which endings there are. Until the proof lands every account rests, no
+  two profiles are apart and every wish to see one is refused: the shell
+  must not call the module before.
+
+### 2026-12-23, When an account is connected, verified
+
+- **Component and properties**:
+  [146. When an account is connected](verification.md#146-when-an-account-is-connected),
+  CW-1 to CW-18, in `kyubi-core::connect_when` and
+  `connect_when::apart`, and
+  [126. The privacy audit](verification.md#126-the-privacy-audit), PD-15
+  and PD-16, in `privacy_audit::devices`, against the spec frozen for
+  the second time in `2f666bde`. Proved: all of them, that is the
+  contracts of the seventeen functions that were stubs, that of
+  `Connections::new`, and all 31 lemmas. Not proved: none. The entry of
+  the specification is
+  ["When an account is connected, not verified"](#2026-12-23-when-an-account-is-connected-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the dashboard (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**, in lines without blank and comment lines: `connect_when.rs`
+  983 (679 at the freeze), `apart.rs` 2,101 (930), `devices.rs` 519
+  (227), and helper lemmas elsewhere: 73 lines in `profiles.rs`, 21 in
+  `account_state/edges.rs`, 9 in `account_state.rs`. Of what was added,
+  707 lines stand in exec functions, their contracts, invariants and
+  hints counted, 1,134 in proof functions and 24 in private
+  specification functions. Counted by the function a line stands in.
+
+- **Effort**: one session of an hour and a quarter, all runs in the
+  container, none on CI. The specifier's notes on where helpers are
+  needed held. The scratch proofs of the specification were not read.
+  - The account's half and `devices` verified at their first run, 107
+    functions with `account_state`.
+  - `apart` ran in a small crate outside the tree, with `profiles` and
+    stubs of the two modules it imports, 12 to 40 s a run against two to
+    three minutes in the crate. Its first complete run left 13 errors in
+    8 functions: two loops whose invariants did not name what a push
+    holds (`in_the_way`, `disconnects`), four clauses over
+    `spec_apart(.., p, q)` whose trigger the proof never named (two in
+    `connect_now`, one each in `connect_due` and `ask`), waits in values
+    that needed `by (compute)`, and the two long lemmas in values, which
+    had no proof yet. All the inductions over runs of steps, CW-13 to
+    CW-15 and CW-17, went through in that run. The second run left two:
+    a `compute` over a name bound by `let`, which does not unfold it,
+    and the clause of `ask` on which profiles are disconnected, which
+    took four more runs (see *Notes*). Before the first run, two stopped
+    at a parse error and at a stub that was missing.
+  - Clippy refused the first bodies for two nested `if`s, two proof
+    blocks that end a branch and a destructuring of a struct inside
+    `verus!`; `cargo doc` refused a link that an import had made
+    redundant. All while the proof was being written.
+  - A trim took each `assert` out of `apart` and `devices` in turn: 31
+    went, 156 are needed. Of ten hints tried in the account's half, five
+    went.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,381 verified, 0 errors, in 6 min 36 s on four shared cores. The
+    solver spends 2.4 s on `apart`, 1.2 s on `connect_when` and 0.6 s on
+    `devices`. The dearest function is `lemma_cw5_a_day_in_values`, 3.3
+    million rlimit units of about 30 million; no function has a limit of
+    its own.
+  - `cargo clippy -p kyubi-core --all-targets`, a plain build and
+    `cargo doc` pass with warnings denied. `scripts/verus-api-check.py`:
+    0 findings in 741 files.
+
+- **Exec bugs a failed proof exposed**: none; no run showed a wrong
+  answer.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet. The `TODO.md` item "The tests of when an
+  account is connected" stays open, for both parts.
+
+- **Human help**: none.
+
+- **Unsupported features met**: as the specifier found, `Connections`
+  cannot step its table in place. A private method swaps the value with
+  a new one and gives its four parts; each step puts them back whole.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit was before the second freeze, and the
+  amended text was not audited again, as the entry above says. The
+  prover changed no specification function, `requires`, `ensures` or
+  property, and found no clause false or unprovable. Three remarks for
+  the specifier, none of which touches what is proved. (1) The model of
+  CW-5 says that only the user's pause and the profile's own connecting
+  reach an account whose profile does not run, but its `Looked` does not
+  ask whether the profile runs: a locked account of a profile that was
+  disconnected is `Paused` after a look. It never starts by that, and
+  the profile's next connecting begins it anew. (2) In
+  `lemma_cw15_a_gap_between_two` the requirement `!start.waits(q)`
+  follows from the two before it, since a profile that is stopping runs
+  and one that runs does not wait. (3) The steps of `disconnect` say
+  nothing of their order, as section 146 has it. The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the two sections list under *Not proved*.
+  The shell calls neither module yet:
+  `kyubi_matrix::account::exposure::renewed` still decides PD-15 and
+  PD-16 there.
+
+- **Notes**: the runs of steps rest on one lemma, `lemma_a_step`, that
+  says of any step and one profile what starts it, what makes it wait
+  and which endings are kept; those of events on
+  `lemma_what_an_event_does`. A `forall` whose body is
+  `a && b <==> exists|i| ..` does not prove itself: a caller that got it
+  from a contract could not assert it again word for word, though each
+  direction followed for a profile at hand. Two implications over a
+  named specification function (`spec_names`) do. `profiles`,
+  `account_state` and its `edges` gained five lemmas that say in terms
+  of sets and states what their closed specification functions give.
+
+### 2026-12-25, Received files, the permit for their bytes, not verified
+
+- **Component and properties**:
+  [97. Received files](verification.md#97-received-files), RF-12 to
+  RF-17, added to `kyubi-core::received`: `file_permit` and
+  `FilePermit::allows`, with `HashCheck`, `ReceivedFacts`, `FileUse`,
+  `FilePurpose`, `FileRefusal` and `FilePermit`, for rules 3 and 4 of
+  [Received media](privacy-and-security.md#received-media)
+  ([D841, D637, D300](architecture.md#decision-records)). RF-1 to RF-11
+  are unchanged. Not proved: all six, whose exec bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification: `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model. Proof: none yet.
+
+- **Size**: 447 lines added to `received.rs`, 307 without blank and
+  comment lines: two specification functions, a type invariant, two exec
+  functions with stubs of one line each, and four lemmas with empty
+  bodies.
+
+- **Effort**: one session. The first focused run of the module took 1
+  min 54 s and failed only in the two stubs; the clauses on `Incomplete`
+  and `NotChecked` were added after it, and the second run gave the
+  same: 35 verified, 2 errors. The four lemmas verified with empty
+  bodies.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: RF-12: the clause on `Altered`, and
+  `lemma_rf12_an_altered_file_is_refused_for_that`. RF-13: the clauses
+  on a permit, on `Incomplete` and on `NotChecked`, the last three
+  clauses of `allows`, and `lemma_rf13_whole_and_checked_in_values`.
+  RF-14: the clauses on a permit, on `StoreNotEncrypted` and on
+  `NotAsked`, and `lemma_rf14_each_use_needs_its_own_fact`. RF-15: the
+  five clauses on the reasons, and `lemma_rf15_what_waiting_cures`.
+  RF-16: the four clauses of `allows` on the purposes. RF-17: the
+  signatures.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84). Misreadings, each applied to the specification function
+  and the body together, with what is meant to catch it: (1) RF-12, a
+  mismatch counts only for an encrypted file that is not the account's
+  own pending one: the clause on `Altered` and RF-12's lemma; (2) RF-12,
+  `Incomplete` is said before `Altered`: the same; (3) RF-13, a pending
+  file need not be whole: the clause on a permit and RF-13's lemma; (4)
+  RF-13, a pending file needs a matching hash: the same; (5) RF-13, a
+  file that is not encrypted needs `Matched`: the same; (6) RF-14, a
+  file that came unencrypted may be kept in an unencrypted store: the
+  clause on `StoreNotEncrypted` and RF-14's lemma; (7) RF-15,
+  `Incomplete` is said before `NotAsked` and `StoreNotEncrypted`: their
+  clauses and RF-15's lemma; (8) RF-15, an unencrypted store is refused
+  as `NotAsked`: both clauses and RF-14's lemma; (9) RF-13, a hash that
+  was not compared refuses nothing: the clause on `NotChecked` and
+  RF-13's lemma; (10) RF-15, `NotChecked` is said before `Incomplete`:
+  their clauses and RF-13's lemma; (11) RF-16, a permit to open a file
+  is one to save it: the clauses of `allows` on `Save` and `Open`.
+  Slips, each in a body alone: (12) RF-16, `allows` does not compare the
+  file; (13) RF-16, it asks for the file or the purpose; (14) RF-16, the
+  permit names another file; (15) RF-12, an altered file is answered
+  `NotChecked`; (16) RF-13, the test of `whole` is left out; (17)
+  `file_permit` always refuses. The specifier ran all 17 against bodies
+  written for the check, in a copy outside the tree with the release's
+  `verus` binary: Verus rejected each, the misreadings at the statements
+  named here among others. That is no substitute for the independent
+  pass.
+
+- **Second check**: missing. The row "Received files" in
+  *Property tests in the shell* says what is owed, by neither Verus role
+  (D77). Its `TODO.md` item is left to the session that launched this
+  one.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Audit** (D89): once, by the verus-auditor (`claude-fable-5-2`), on
+  2026-12-25, before any body. It found the contract sound and what the
+  shell was told to supply wrong in one point: bytes at the place
+  `kept_as` names were said to be `Matched`, while an event could name
+  that place itself and have a server fill it (B889). The bullet now
+  says `NotChecked` until compared. Also after it: the permit names the
+  account beside the file, since two accounts can give two files one
+  key; a reading says that `SendOn` does not ask about the sending
+  account's store; and avatars are to be kept under a permit. Left as
+  they are: that a mismatch is final for the bytes and not for the file,
+  and that showing is no use here.
+
+- **Spec review**: not read by a person. The specifier checked it
+  against rules 3 and 4, D841, D637 and D300, and against the callers in
+  `kyubi-matrix` and `kyubi-ui`, which were read before the contract was
+  written, since the task named them. With the bodies of the check every
+  clause and lemma was proved, so the contract can be met, and a body
+  that always refuses fails. What a permit allows is what is written in
+  clear or leaves the account, so the component belongs on the
+  high-stakes list for RF-12 to RF-16; the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell's facts are true, and that every
+  function which writes or hands on received bytes takes a permit and
+  asks it first. matrix-sdk puts avatars into the media store by itself,
+  under no permit.
+
+- **Notes**: where bytes came from was proposed as an input of three
+  values and is one flag, `pending`: a file from the server and one from
+  the account's store are answered alike, and a read from the store is
+  no proof of the hash. `Debug` for the new types belongs in `fmt.rs`
+  and is not written yet; the tests will need it.
+
+### 2026-12-25, Received files, the permit for their bytes, verified
+
+- **Component and properties**:
+  [97. Received files](verification.md#97-received-files), RF-12 to
+  RF-17, in `kyubi-core::received`, against the spec frozen in the
+  commit "Freeze the spec of the permit for a received file's bytes
+  (RF-12 to RF-17)". Proved: the whole contracts of `file_permit` and
+  `FilePermit::allows`; the four lemmas verified with their empty bodies
+  and are unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audit, as in the entry
+  above. The proof: `claude-opus-5-6`, as the verus-prover, a subagent
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No escalation to the specifier and no switch of model.
+
+- **Size**: two bodies, of 12 and 20 lines, in place of the stubs. The
+  only proof is one `use_type_invariant` in `allows`; no lemma, assert
+  or helper was added.
+
+- **Effort**: one session, and no failed run. The module verified at its
+  first focused run, in 2 min 2 s: 37 verified, 0 errors; and again
+  after the comparison of the purposes was given a name and the file was
+  formatted. The gate, `cargo verus verify -p kyubi-core` with
+  `--no-cheating` on the final text, gave 9092 verified, 0 errors in 7
+  min 33 s; the API scan found nothing, and clippy is clean in the plain
+  build. Not trimmed, since there is one hint.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry of the spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of 17
+  stands as the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: missing, as in the entry of the spec.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires` or `ensures`, and found no statement false or unprovable.
+  `verusfmt` broke the long lines of the contract of `allows` anew, and
+  a comparison without white space shows nothing else changed there. One
+  thing the contract does not say was noticed and left to the specifier:
+  a permit to save does not name the file the user chose, nor one to
+  send on the room, so nothing in it stops a caller that asked about one
+  path from writing to another.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: as in the entry of the spec.
+
+- **Notes**: none.
+
+### 2026-12-23, The taskbar's icon, not verified
+
+- **Component and properties**:
+  [152. The taskbar's icon](verification.md#152-the-taskbars-icon), a
+  new component, TB-1 to TB-7, in a new module, `kyubi-core::taskbar`
+  (`profile_total`, `taskbar_total`, `badge`, `overlay`,
+  `Attention::unasked`, `attention_step`), for
+  [D830 and D831](architecture.md#decision-records). Specified and
+  frozen with stub bodies; not proved. `levels` gains one lemma,
+  `lemma_nl6_what_notifies`, which says NL-6 in literal terms, since
+  `spec_notifying` is closed to other modules and the contract of
+  `notifying` gives the count at `all` only where the messages are not
+  fewer than the mentions.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the badge
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: fourteen specification functions, eight lemmas, one more in
+  `levels`, and six exec functions, five of them stubs (`unasked` has
+  its body, which is the start state).
+
+- **Effort**: one session, with Verus in its own container. The modules
+  `taskbar` and `levels` together: 41 verified, 12 errors, all
+  postconditions, of the five stubs and of seven lemmas whose bodies are
+  empty. Each stub fails the clause on its specification function and a
+  literal one, so a function that answers 0 or nothing always does not
+  pass. `lemma_tb4_the_badge_in_values` and `lemma_nl6_what_notifies`
+  verify with empty bodies. Before the freeze the statements were tried
+  against a throwaway implementation and proof outside the repository,
+  with the standalone `verus`: all of it verified, so every clause and
+  lemma is provable. That run changed one statement: TB-7 as first
+  written ran out of resources, for quantifiers that set each other off,
+  and now goes through `spec_pending`, with another trigger. The
+  throwaway text is not in the repository.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: TB-1: the last three clauses of
+  `profile_total`, `lemma_tb1_a_profile_in_values`,
+  `lemma_tb1_two_entries`, `lemma_tb1_one_room_counts_once` and
+  `lemma_tb1_what_counts_nothing_adds_nothing`. TB-2: the last two
+  clauses of `taskbar_total` and `lemma_tb2_two_profiles_in_values`.
+  TB-3: the clauses of `badge` and `lemma_tb4_the_badge_in_values`.
+  TB-4: the clauses of `overlay` and the same lemma. TB-5: the clauses
+  of `attention_step` for `Brief` and `UntilOpened`, and
+  `lemma_tb6_flashes_in_values`. TB-6: its clauses for `Stop` and for
+  the state, and the same lemma. TB-7: the clauses of `attention_step`.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - TB-1. Misreadings: every entry added, a room of two accounts twice;
+    the first account's count in place of the largest; a mute by one
+    account that silences the room for all; mentions alone, as the
+    room's number (D501). Slip: a sum that wraps.
+  - TB-2. Misreadings: `Shown` and `Active` exchanged; the largest
+    profile in place of the sum. Slip: the first profile left out.
+  - TB-3. Misreading: `off` shows a dot. Slip: a dot at 0.
+  - TB-4. Misreading: 9 as "9+". Slip: the digit one too low.
+  - TB-5. Misreadings: a joined notification flashes; one shown in an
+    active window flashes; none while attention is asked for already.
+    Slip: the two styles exchanged.
+  - TB-6. Misreadings: any total of 0 stops, also one that was 0; a
+    total that falls at all stops. Slip: the total not remembered.
+  - TB-7. Misreading: a stop by the total leaves attention asked for.
+    Slip: a window that becomes active answers `Stop` always.
+
+  Ten misreadings were tried on the throwaway text, to see whether the
+  statements suffice: those of TB-3 to TB-5 and TB-7, the first of TB-6,
+  a mute that is left out altogether, mentions alone, and `Shown` and
+  `Active` exchanged. Verus rejected each by a literal clause. Of every
+  entry added it was proved that two accounts with three messages then
+  make six, where `lemma_tb1_a_profile_in_values` says three. The others
+  were not run. The independent pass (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the taskbar's icon").
+
+- **Human help**: the owner's words behind D830 and D831; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D830 to D832 by its author, with the planned
+  callers in `kyubi-ui`'s notifier and inbox read, and GPUI 0.3.0's
+  source for the activation of a window. Audited (D89) on 2026-12-23 by
+  `claude-fable-5-2` at high effort, as the verus-auditor, which found
+  no wrong contract, four doubts and two weak places. (1) At `all` the
+  count holds messages that do not notify, such as notices: kept, as it
+  is the inbox's count (NL-6), and D830 says so now. (2) Before an
+  account has told its levels, section 152 and D504 disagreed: the
+  caller gives `mentions` now. (3) With `badge_profiles` at `shown` a
+  flash would have ended by a count without the profile that flashed:
+  `Total` is always the one over the active profiles. (4) An automation
+  session is not an input: left to the shell, as in NT-19, with a test.
+  (5) What a Linux desktop is told while the badge is off: 0, said in
+  section 152, with a test. (6) A brief flash while one goes on until
+  opened: cannot arise, since the setting is one for all profiles. No
+  contract changed. The readings are in section 152. The component is
+  not on the high-stakes list: the number that leaves for the desktop
+  names no account or room.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 152's *Not proved*
+  lists.
+
+- **Notes**: for the prover: it helps to look at `spec_profile_total` of
+  a list with one entry pushed. It grows by what that entry has more
+  than the most its room had before, and by nothing else; that is an
+  induction over the places, and the loop and three of the lemmas of
+  TB-1 follow from it. Look for a room's earlier entries only where an
+  entry counts something, as the function's comment asks.
+
+### 2026-12-23, The taskbar's icon, verified
+
+- **Component and properties**:
+  [152. The taskbar's icon](verification.md#152-the-taskbars-icon), TB-1
+  to TB-7, in `kyubi-core::taskbar`, against the spec frozen in
+  `08750e27`. Proved: all seven, that is the whole contracts of
+  `profile_total`, `taskbar_total`, `badge`, `overlay` and
+  `attention_step`, whose bodies were stubs, and the seven lemmas that
+  failed with their empty bodies. `Attention::unasked`,
+  `lemma_tb4_the_badge_in_values` and, in `levels`,
+  `lemma_nl6_what_notifies` verified before and are unchanged. Not
+  proved: none. The entry of the specification is
+  ["The taskbar's icon, not verified"](#2026-12-23-the-taskbars-icon-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the badge (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `taskbar.rs` has 811 lines without blank and comment lines,
+  402 more than the frozen spec: the five bodies, two private exec
+  functions (`counted`, `most_before`), two private specification
+  functions (`spec_gain`, `as_told`), twelve private lemmas and the
+  bodies of the seven.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  proof was found with the release's `verus` binary on a crate root of
+  `taskbar.rs` and what it takes from `levels`, 2 to 3 s a run, against
+  2 min for the module in the crate.
+  - The module there, after the trim: 45 verified, 0 errors, no resource
+    limit of its own. Before the trim it took 0.8 s in the solver, with
+    2.6 million rlimit units.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,177 verified, 0 errors, in 8 min 54 s.
+  - `cargo clippy -p kyubi-core --all-targets --all-features`,
+    `cargo build -p kyubi-core` and its `cargo doc` passed.
+    `scripts/verus-api-check.py`: 0 findings in 730 files.
+  - Not run: `just`, and verusfmt, which are not installed there, so the
+    layout is by hand and may change once.
+
+  Two runs failed, by cause; the five exec bodies verified in the first.
+  - Missing hints: that an entry pushed behind the others changes no
+    answer of `spec_first_of_room` (now `lemma_first_of_room_pushed`),
+    on which the step of the induction and `lemma_push` failed.
+  - `seq![a, b]` is the view of an array in this `vstd`, and only a list
+    of one entry is a `push`: two lemmas in values needed the two set
+    equal by `=~=`. It took the second run to see it.
+
+  A scripted trim then took out 14 of the hints, one at a time, without
+  which the module still verified.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The property test of the taskbar's icon" stays open.
+
+- **Human help**: none. The skeleton of the induction is the specifier's
+  note in the entry above.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable, and no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 152 lists under *Not proved*, and
+  the cost of `profile_total`, which its contract cannot state.
+
+- **Notes**: `lemma_push` is the one fact about `profile_total`: a list
+  with one entry more counts what that entry has beyond its room's most
+  before it. It rests on `lemma_rooms_pushed`, an induction over the
+  places, in which the gain comes in at the first place of the entry's
+  room. The loop, `lemma_one_room` (TB-1, one room counts once) and
+  `lemma_without` (what counts nothing adds nothing) use it an entry at
+  a time.
+
+### 2026-12-26, The badge of the log's button, not verified
+
+- **Component and properties**:
+  [151. The badge of the log's button](verification.md#151-the-badge-of-the-logs-button),
+  a new component, LU-1 to LU-5, in a new module,
+  `kyubi-core::log_badge` (`LogCounts::none`, `LogCounts::counted`,
+  `log_badge`, `seen_after`), for
+  [D814](architecture.md#decision-records). Specified and frozen with
+  stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the badge
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model. The audit (D89), the verus-auditor, another
+  subagent of that session. The amendment after it, `claude-opus-5-6`,
+  as the verus-specifier, at the same setting.
+
+- **Size**: six specification functions, three lemmas and four exec
+  functions, three of them stubs (`none` has its body, which is the
+  start value).
+
+- **Effort**: one session, with Verus in its own container. The module
+  in the crate: 7 verified, 4 errors, all postconditions, of the three
+  stubs and of `lemma_lu5_the_badge_counts_what_came_since`, whose body
+  is empty. Each stub fails the clause on its specification function and
+  a literal one, so a function that never counts, never shows a badge or
+  never sees anything does not pass. The other two lemmas verify with
+  empty bodies. Before the freeze the statements were tried against a
+  throwaway implementation and proof outside the repository, with the
+  standalone `verus`: all of it verified on the first run (13 verified),
+  so every clause and lemma is provable. The throwaway text is not in
+  the repository.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: LU-1: the last five clauses of `counted` and
+  `lemma_lu4_a_look_clears_the_badge`. LU-2: the clause of `log_badge`
+  on `None` and `lemma_lu3_badges_in_values`. LU-3: the other clauses of
+  `log_badge` and the same lemma. LU-4: the last two clauses of
+  `seen_after` and `lemma_lu4_a_look_clears_the_badge`. LU-5: the
+  literal clauses of the three functions.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - LU-1. Misreadings: `info` counts as a warning; an error counts as a
+    warning too, for "warnings and above". Slips: a count that wraps;
+    the two levels exchanged.
+  - LU-2. Misreadings: a badge also while the log is on screen; one for
+    errors alone. Slip: none as soon as one of the two is 0.
+  - LU-3. Misreadings: loud for any error of the run, also a seen one;
+    the errors alone as the number of a loud badge; the warnings of the
+    whole run. Slip: loud from the second error on.
+  - LU-4. Misreadings: a log that is not on screen clears too; a look
+    clears the errors alone. Slip: the two cases exchanged.
+  - LU-5. The misreadings of the others: it, or the induction behind it,
+    has to fail under each.
+
+  All fourteen were tried on the throwaway text, to see whether the
+  statements suffice. Verus rejected each slip in its function, and each
+  misreading by a literal clause and by a lemma. The independent pass
+  (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the log button's badge").
+
+- **Human help**: the owner's request behind D814; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D814 by its author, with the log's ring and
+  the status bar's section of ui-and-keyboard.md read for the planned
+  callers. The readings are in section 151. The component is not on the
+  high-stakes list: it leaves nothing off the machine and holds two
+  numbers.
+
+  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor,
+  whose definition names Claude Fable 5.2 at `high`, on `1a94f2302`. The
+  session that started it passed the findings on; this entry's author
+  has not seen the report itself. No clause was to change. The findings,
+  and the answers:
+
+  1. A record the full ring dropped still counts, against D814's words
+     "that the log keeps". *Kept*: D814 was made clearer in `9d61c4173`
+     and says so now (proposed there). It is no reading of section 151
+     any more.
+  2. `seen_after` marks as seen whatever `all` it is given, and nothing
+     said which one that is. *Kept*, now an assumption: the `all` read
+     before the panels read the ring, in the same frame on the UI
+     thread, which is never behind the `seen` it replaces.
+  3. `on_screen` was described as "in any window", but a window knows
+     only its own layout. The prose *changed*, in the module and the
+     section: it is the calling window's, another's look comes through
+     `seen`, and a window that is not drawn clears nothing. The reading
+     on what is in front of the user has a word on minimized windows.
+  4. Nothing said how a change reaches a window that is at rest. The
+     section *changed*: the callers and the watch they wait on, and the
+     wakes under *Not proved*.
+
+  The amendment was held against the callers in `kyubi-ui` as they stood
+  in the working tree, not committed yet. It changes comments and prose
+  alone: no specification function, `requires`, `ensures`, lemma or
+  signature, so Verus was not run again. It was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 151's *Not proved*
+  lists.
+
+- **Notes**: for the prover: LU-5 follows from one induction over the
+  run, by which each count of `all` is that of `seen` and what
+  `spec_stored_since` says of the level, and both counts of `all`
+  together are at most the run's length.
+
+### 2026-12-26, The badge of the log's button, verified
+
+- **Component and properties**:
+  [151. The badge of the log's button](verification.md#151-the-badge-of-the-logs-button),
+  LU-1 to LU-5, in `kyubi-core::log_badge`, against the spec frozen in
+  `1a94f2302`, whose prose `5b89fb5a1` amended after the audit. Proved:
+  all five, that is the whole contracts of `LogCounts::counted`,
+  `log_badge` and `seen_after`, whose bodies were stubs, and
+  `lemma_lu5_the_badge_counts_what_came_since`, which failed with its
+  empty body. `LogCounts::none`, `lemma_lu3_badges_in_values` and
+  `lemma_lu4_a_look_clears_the_badge` verified before and are unchanged.
+  Not proved: none. The entry of the specification is
+  ["The badge of the log's button, not verified"](#2026-12-26-the-badge-of-the-logs-button-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the badge (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `log_badge.rs` has 225 lines without blank and comment
+  lines, 30 more than the frozen spec: the three bodies, one private
+  lemma and the call of it.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  bodies and the proof went through on the first run, so no run failed.
+  - The release's `verus` binary on a crate root of `log_badge.rs` and a
+    copy of `log_filter`'s `Level`: 13 verified, 0 errors, in 1.4 s.
+  - The module in the crate,
+    `cargo verus focus -p kyubi-core --locked -- --verify-module log_badge`:
+    12 verified, 0 errors, in 2 min 50 s, nearly all of it the build.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    9,472 verified, 0 errors, in 9 min 50 s.
+  - `scripts/verus-api-check.py`: 0 findings in 863 files.
+    `cargo fmt --all --check` passed.
+  - Not run: clippy and the plain build, for want of disk space, so CI
+    is the first to run them on these bodies; and `just` and verusfmt,
+    which are not installed there, so the layout is by hand and may
+    change once.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The property test of the log button's badge" stays open. It is to be
+  written by neither Verus role (D77), so not by the prover.
+
+- **Human help**: none. The induction is the specifier's note in the
+  entry above.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no statement false or unprovable, and no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 151 lists under *Not proved*.
+
+- **Notes**: `lemma_run_counts_since_the_last_look` is the induction.
+  Its third clause, that both counts together are at most the run's
+  length, is what keeps the saturating sums from ever being held within
+  the lemma's bound. The solver needs nothing but the step to the run
+  without its last moment.
+
+### 2026-12-26, The inbox, removed and banned, not verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-26 to IB-29, new,
+  in `kyubi-core::inbox::removal`, for
+  [D438](architecture.md#decision-records). Specified and frozen with
+  stub bodies: `step`, `seen`, `notice`, `rejoins`, `to_ask` and
+  `check_due`. Not proved: these six, and the five lemmas that fail with
+  an empty body, `lemma_ib27_in_values`,
+  `lemma_ib27_a_change_is_told_once`,
+  `lemma_ib28_what_was_told_is_said`, `lemma_ib28_in_values` and
+  `lemma_ib29_in_values`. `lemma_ib26_in_values` verifies as it stands.
+  Nothing else of the component is touched.
+
+  Changed the same day, before the audit: the user's own leaving, and
+  what another account of the profile did, takes the room's entry out
+  (`spec_voids`, two clauses of `step`, two values of
+  `lemma_ib27_in_values`). The specifier had named the gap: an entry
+  outlived what ended it, and a panel then said that somebody had
+  removed the user who had left. Written by the session that builds
+  D438. One mutant more: (36) the user's own leaving keeps the entry.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D438 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model. The proof: not made yet.
+
+- **Size**: `removal.rs` has 675 lines, by `wc`, documentation included.
+  With the bodies and proofs of the trial it has some 1,430.
+
+- **Effort**: one session, cut once by a restart of its container. The
+  frozen text, `cargo verus focus` on `inbox::removal` without
+  `--no-cheating`: 13 verified and 11 errors, the six stubs and the five
+  lemmas. The same with a trial's bodies and proofs, outside the
+  repository, over `inbox` and `inbox::removal`: 166 verified, 0 errors.
+  The trial's first run failed at two clauses of `notice`, whose loop
+  did not carry what it knew of the membership. The API scan: 0
+  findings. The gate over the whole crate has not been run on this text.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-26, the clause of `step` on what is told, in
+  one sentence, those on `notifies` and on how, and
+  `lemma_ib26_in_values`; IB-27, the clauses of `step` on the first
+  entry, the others, their order, what may be missing, and what is not
+  told, those of `seen`, `lemma_ib27_a_change_is_told_once` and
+  `lemma_ib27_in_values`; IB-28, the clauses of `notice` and `rejoins`,
+  `lemma_ib28_what_was_told_is_said` and `lemma_ib28_in_values`; IB-29,
+  the clauses of `to_ask` and `check_due` and `lemma_ib29_in_values`.
+
+- **Mutants**: planned, for the independent pass (D84). Misreadings,
+  applied to the body and to its specification function together:
+  - (1) IB-26, a ban in a room not known is always told; (2) never;
+  - (3) what another account of the profile did is told;
+  - (4) an invitation taken back is a removal;
+  - (5) out without a word is `Removed`;
+  - (6) a ban said again is told; (7) a ban is told only of a room the
+    account was in;
+  - (8) the end of a ban marks a removal too; (9) only where somebody
+    else lifted it; (10) and makes the entry seen;
+  - (11) IB-27, of a full list the last entry goes, seen or not;
+  - (12) the limit is 101; (13) it is 99;
+  - (14) an event of another room counts as heard; (15) a room that has
+    an entry is not told again;
+  - (16) IB-28, an invited account is told the entry; (17) a room not
+    known has none;
+  - (18) `Ended` does not offer to join; (19) nor does a lifted ban;
+  - (20) IB-29, not due at exactly a minute; (21) nor with a clock set
+    back;
+  - (22) a room held twice is asked twice; (23) the rooms named are
+    asked; (24) 51 are.
+
+  Slips, the body alone: (25) every told change notifies; (26) the
+  room's old entry stays; (27) of a full list the first entry goes where
+  one is seen; (28) joining lifts a ban; (29) what the list has is
+  answered as told; (30) `seen` marks every entry; (31) `notice` answers
+  the last place; (32) `rejoins` does not ask `lifted`; (33) the gap is
+  60; (34) `to_ask` does not read `named`; (35) the new entry has the
+  time 0.
+
+  The specifier ran all 35 on the trial's bodies, the module alone in a
+  small crate, and Verus refused each in the end. (1) to (7): the
+  literal clause of `step` and `lemma_ib26_in_values`; (8) to (10): the
+  clause on what is not told, and `lemma_ib27_in_values` or
+  `lemma_ib28_what_was_told_is_said`; (11) to (13): the lemmas from
+  which the clauses with the number 100 are proved; (14): the literal
+  clause of `step` alone; (15): that and `lemma_ib27_in_values`; (16) to
+  (21): the literal clauses and a lemma of IB-28 or IB-29; (22), (23):
+  the lemma behind the clauses of `to_ask`, and `lemma_ib29_in_values`;
+  (24): the clauses of `to_ask`; (25) to (35): in the function that was
+  changed. (14) survived one version of the text, in which the literal
+  clause named `spec_has`; it says the rule in full again. They are to
+  be run again on the prover's bodies.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with IB-26 to IB-29: not built. Its
+  `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D438, the rules the
+  session gave with the task, and `matrix-sdk-base` 0.20.1 for what a
+  room that is not known looks like. Not read by the owner. Then audited
+  by the verus-auditor (Fable 5.2), which read it and ran nothing: one
+  rule was wrong, a ban lifted together with an invitation or a join
+  left the entry a ban that holds, and is repaired in `spec_lifts`, its
+  literal clause and `lemma_ib27_in_values`. A recent ban in a room not
+  known was told, which a ban list of a moderation bot would turn into a
+  flood, and is told no more. The conversions now say what `recent` is,
+  what a refusal is, when `seen` is asked and how an entry becomes a
+  mention, and "Not proved" names what rests on that. The component is
+  not on the high-stakes list; IB-29 decides two requests to the
+  account's own homeserver, which D438 names.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over (section 110,
+  *Not proved*), and until the proof is made the eleven items named
+  above.
+
+- **Notes**: the planned caller is the shell change for D438, written at
+  the same time against this interface; the specifier has not read it.
+  `notice` and `to_ask` take slices where the task named `&Vec`, which
+  clippy refuses; a caller passes the same. The stubs must not land
+  without the proof: nothing would be told, and the homeserver asked
+  after each connection. In the trial the lemma that says what the
+  places of `to_ask` are stood near its resource limit, and ran out in
+  one of the mutants' runs.
+
+### 2026-12-26, The inbox, removed and banned, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-26 to IB-29, in
+  `kyubi-core::inbox::removal`, against the spec frozen in the entry
+  "The inbox, removed and banned, not verified" of the same day. No
+  clause was changed for the proof.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`. The specifier's trial, made
+  to test the text, was taken over by the session that builds D438 and
+  adapted to the changes before and after the audit, at a
+  reasoning-effort setting of 8.
+
+- **Size**: `removal.rs` has 1,518 lines, some 750 of them the
+  specification with its documentation.
+
+- **Effort**: three runs of the module by itself, 8 to 15 s each: two
+  clauses of `step` failed, since a list made with `vec!` is not known
+  to be the sequence; then all 48 verified. The whole crate is under the
+  change that brings the shell.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 18, all refused: of the 36 planned, (1), (3), (4), (5),
+  (8), (12), (16), (20), (22) as "51 are asked", (25), (26), (30), (32),
+  (34) and (36), the last also in the body alone, joining that does not
+  see the entry, and a ban lifted only by leaving. (28) is the rule now
+  and no mutant.
+
+- **Second check**: as in the entry of the spec: not built.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry of the spec.
+
+### 2026-12-25, What an address says, verified
+
+- **Component and properties**:
+  [167. What an address says](verification.md#167-what-an-address-says),
+  a new component, AF-1 to AF-11, in a new module,
+  `kyubi-core::address_facts` (`plain`, `look_up`, `kind`, `sighting`
+  and `HomeNetworks` with `restored`, `numbers`, `mark` and `unmark`),
+  for [D980 to D982](architecture.md#decision-records); and
+  [126. The privacy audit](verification.md#126-the-privacy-audit), the
+  new properties PD-17 to PD-19, for the new finding `HomeNetwork`, with
+  `is_over` for the last. Specified and frozen with stub bodies in the
+  commit "Freeze the spec of what an address says (component 167)",
+  audited, and frozen again in "Amend the spec of what an address says
+  after its audit", which adds AF-11 and PD-19. AF-1 to AF-11 and PD-17
+  to PD-19 are proved since 2026-12-26, and PD-1 to PD-7 again, with the
+  new finding's row.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds this part of
+  the dashboard (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model. The amendment, the
+  same model, role and setting, a second subagent. The proof, the same
+  model as the verus-prover, a third subagent at the same setting. No
+  spec went back to the specifier.
+
+- **Size**: before the amendment, `address_facts.rs` 743 lines without
+  blank and comment lines: 28 specification functions, 15 lemmas with
+  empty bodies and ten exec functions, all stubs. In `privacy_audit.rs`
+  one specification function, two lemmas with empty bodies, a clause
+  each in `section` and `mark`, and the new finding's arm or run in ten
+  specification functions that were there. The amendment put `look_up`
+  in place of `is_public`, `place` and `find`, whose specification
+  functions stay, made `Table` and `Place` ghost types, and added to
+  `address_facts` two specification functions and a lemma with an empty
+  body, and to the audit the stub `is_over`, three specification
+  functions and two lemmas with empty bodies. The proof brought
+  `address_facts.rs` from 796 such lines to 1,812, with seven private
+  exec functions and 27 private lemmas, and added 306 lines to
+  `privacy_audit.rs` and 38 to its submodules `order`, `walk` and
+  `found`, blank and comment lines among them (`git diff --numstat`).
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The whole crate with the frozen text, by the `verus` binary
+  on `lib.rs`: 9,124 verified and 31 errors. Of these, 20 are in
+  `address_facts`, one for each of the ten stubs and for ten of the 15
+  lemmas; the other five lemmas verify as they stand. Nine are in the
+  audit: `section`, `mark`, `same_kind`, the two new lemmas,
+  `lemma_audit_holds_what_is_found`, `lemma_audit_holds_what_is_given`,
+  `lemma_audit_in_order` and `add_profile`, all for want of the new
+  finding's code and proof. Two are loops that no change here touched,
+  in `announce::failed` (`newly_failed`) and `room_order::sorting`
+  (`merged`): they exceed their rlimit under that binary at the commit
+  before too, and verify under `cargo verus focus`, as the gate runs.
+  That run, over the two loops' modules, `address_facts` and
+  `privacy_audit` alone, has one error that the other has not:
+  `lemma_pa4_profiles_in_values` (PD-4 to PD-7) exceeds its rlimit with
+  the new run in `spec_profile`. Clippy refused the first stubs for
+  parameters they did not use. Clippy with warnings denied,
+  `cargo check -p kyubi-ui --tests`, `cargo doc` and
+  `scripts/verus-api-check.py` pass. The amendment took a second
+  session: `cargo verus focus` over `address_facts` and `privacy_audit`
+  with its submodules has 170 verified and 30 errors, as before it:
+  `look_up`, `is_over` and the three new lemmas fail as stubs in place
+  of `find`, `place` and `is_public`, and two lemmas that exceeded their
+  rlimit there before, `lemma_af7_what_a_mark_does` and
+  `lemma_pa4_profiles_in_values`, stayed within it. Under the `verus`
+  binary the first of them exceeds it with and without the amendment.
+  The proof took one session in the same container. `address_facts` was
+  proved outside the crate with the `verus` binary, 4 to 9 s a run, and
+  the audit with `cargo verus focus`, about 100 s a run. The runs that
+  failed, by cause:
+
+  - A resource limit. `lemma_public_4` and `lemma_public_6`, that the
+    two ways to write AF-2 agree, given all groups of the address at
+    once; each block turned into a statement about one quotient took 1.1
+    million units for IPv6. `lemma_af9_off_again` and its helper on a
+    filter over a list without duplicates, which passed at 3 to 7
+    million units, by the seed, and then ran out after an edit
+    elsewhere; two lemmas by index, on a number that stands at one place
+    and on one that stands nowhere, replaced it.
+    `lemma_pa4_profiles_in_values` once more, see *Mutants*.
+  - A missing hint: that a digit of 0 counts nothing, that a product in
+    exec code is the one in the specification, two empty rests of a
+    table, and witnesses for `spec_among`.
+  - An unsupported conversion: `u32::from` of a `bool` has no
+    specification.
+  - Clippy, once the proofs held: arms with equal bodies, a `match` that
+    is a `map`, and two casts.
+
+  Two runs were killed because three of them shared the memory.
+  `just verify`'s command on the final text,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  9,207 verified and 0 errors. The modules verified with several seeds
+  of the solver: `address_facts` with seven and no function above 3.1
+  million rlimit units of 30, the audit with four and none above 9.1
+  (`mark`; 2.6 with a solver of its own). Clippy with warnings denied,
+  `cargo doc` and `scripts/verus-api-check.py` pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: AF-1: the clauses of `plain`,
+  `lemma_af1_wrapped_in_values`. AF-2: the clauses of `look_up` and
+  `kind` over `spec_public_by_parts`, `lemma_af2_ipv4_in_values`,
+  `lemma_af2_ipv6_in_values`. AF-3: the clauses of `look_up`,
+  `lemma_af3_places_in_values`. AF-4: `lemma_af4_ranges_in_order`,
+  `lemma_af4_read_back`, `lemma_af4_what_follows`,
+  `lemma_af4_broken_off`, `lemma_af4_faults_in_values`. AF-5: the
+  clauses of `look_up` over the ranges, `lemma_af5_a_table_in_values`.
+  AF-6: the clauses of `kind`, `lemma_af6_kinds_in_values`. AF-7: the
+  clauses of `sighting`, `lemma_af7_what_a_mark_does`. AF-8: the clauses
+  of `restored` and `numbers`, `lemma_af8_restored_in_values`. AF-9: the
+  clauses of `mark` and `unmark`, `lemma_af9_off_again`,
+  `lemma_af9_marks_in_values`. AF-10: the signatures. AF-11: the clauses
+  of `look_up`, `lemma_af11_the_right_table_in_values`. PD-17: the row
+  of `spec_is_found`, the clause of `section`,
+  `lemma_pd17_home_networks_in_values`. PD-18: the clauses of `mark`,
+  `lemma_pd18_another_network_comes_back`. PD-19: the clauses of
+  `is_over`, `lemma_pd19_what_keeps_a_dismissal`,
+  `lemma_pd19_seen_at_home_again`.
+
+- **Mutants**: run by the prover on 2026-12-26, since the session that
+  ordered the proof asked for it, so the independent mutation pass (D84)
+  is still to come. Each planned slip and each planned misreading was
+  made in the exec body alone, in a copy of the module or the crate: 18
+  slips and 22 misreadings of `address_facts`, one a run (two more
+  misreadings are the same change as a slip), and 15 mutants of the
+  audit, up to three a run in different functions. Verus rejected all
+  55, each in the function that was changed, and accepted the unchanged
+  text. What limits that: a changed body with a loop can also fail for
+  want of a hint; "the upper bits not cut off" (AF-1) is `bits as u32`,
+  which runs to the right answer and fails only because Verus does not
+  say what such a cast gives; for "an unexpected network is only
+  *Medium*" (PD-17) the whole run was made *Medium*; and that marking
+  the network later leaves the finding dismissed (PD-18) was made in
+  `covers`. The misreadings in body and specification together were not
+  run again. One run, with the two sightings exchanged, also failed
+  `lemma_pa4_profiles_in_values`, which the mutant does not touch: it
+  exceeded its rlimit there, at 1.4 million units in the plain run. It
+  and `lemma_pd17_home_networks_in_values` now go through lemmas on what
+  a walk over two and four places collects, and hold in that run too.
+  The plan, as the specifier wrote it: the specifier ran every
+  misreading below, made in the body and the specification function
+  together, in a scratch copy that holds bodies and proofs, and Verus
+  rejected each. The statement named is a frozen one that failed, or the
+  one that rests on the helper lemma that failed. The slips were not
+  run. Where one of before the amendment names a clause of `find` or
+  `place`, that clause now is one of `look_up`. *Misreadings*: AF-1,
+  `::/96` wraps an IPv4 address too: the clauses of `plain`,
+  `lemma_af1_wrapped_in_values`; AF-2, 100.64/10 is public, and
+  192.0.0.9 is not: `lemma_af2_ipv4_in_values`; every IPv6 address
+  outside the listed blocks is public: `lemma_af2_ipv6_in_values`; AF-3,
+  an IPv6 address is looked up by its last 64 bits: the clauses of
+  `place`, `lemma_af3_places_in_values`; AF-4, a record holds the count
+  itself, the addresses skipped count from the last address and not from
+  the one after it, or are the first address itself, the highest seven
+  bits come first, a value that is too large is cut, and a fault costs
+  one record: `lemma_af4_faults_in_values`, `lemma_af4_read_back` and
+  the clauses of `find`; AF-5, the last address is not of the range: the
+  clauses of `find`, `lemma_af5_a_table_in_values`; AF-6, the VPN's list
+  is asked before the user's marks, the hosting list before the VPN's,
+  and a marked network makes an address that is not public the home
+  network: the clauses of `kind`, `lemma_af6_kinds_in_values`; AF-7, the
+  home network is no finding over Tor, an unexpected network is one over
+  Tor, and an unknown one counts as unexpected: the clauses of
+  `sighting`, `lemma_af7_what_a_mark_does`; AF-8, a number that is saved
+  twice keeps its last place: the clauses of `restored`,
+  `lemma_af8_restored_in_values`; AF-9, a mark past the bound drops the
+  oldest, the bound is 15, and it is 32: the clauses of `mark`,
+  `lemma_af9_marks_in_values`; PD-17, an unexpected network is only
+  *Medium*, or no finding, and the two are exchanged:
+  `lemma_audit_holds_what_is_found`, which PD-1 rests on, and for the
+  last two `lemma_pd17_home_networks_in_values`; PD-18, the mark does
+  not hold the network, and marking the network later leaves the finding
+  dismissed: the clauses of `mark`,
+  `lemma_pd18_another_network_comes_back`; and, run with the amendment
+  in a scratch copy of its own: AF-3 again, the last 64 bits, against
+  `look_up`; AF-11, the table is chosen by how the address is written,
+  so that a wrapped one is asked of that of IPv6 addresses, and an
+  address that is not public is looked up like any other: the clauses of
+  `look_up`, `lemma_af11_the_right_table_in_values`; PD-19, a dismissal
+  is over whether or not its account was checked, and one of any kind
+  can be: the clauses of `is_over` and both lemmas; the finding listed
+  now has to be covered by the dismissal, so that marking the network
+  ends it, any network the account is seen from keeps it, and so does
+  the same network seen by another account: the clauses of `is_over`,
+  `lemma_pd19_what_keeps_a_dismissal`. *Slips* in the body: AF-1, the
+  upper bits not cut off; AF-2, `<` for `<=` at a block's end; AF-3, the
+  table of the other family; AF-4, an addition that wraps, `as u32` for
+  the value, and an eleventh byte of a number that shifts by 70; AF-5,
+  `<` for `<=` at a range's last address, and the search given up at the
+  first range that does not hold the address; AF-6, only the first entry
+  of a list compared, and `hosting` searched for a VPN; AF-7, `||` for
+  `&&` between the expected VPN and the route; AF-8, the first 16 taken
+  before the duplicates go; AF-9, no look for a duplicate before the
+  push, and a mark taken off by a swap with the last; PD-17, the run of
+  home networks put behind that of the less serious ones, and only the
+  first account's told of; PD-18, `count` left at 0; AF-11, the two
+  tables exchanged, and the address asked for without its wrapping taken
+  off; PD-19, only the first entry of `now` compared, and only the first
+  account looked for in `checked`.
+
+- **Second check**: none yet. The property tests are to be written by
+  neither Verus role (D77); `TODO.md` has the item "The tests of what an
+  address says". The rows in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  are missing until then.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `match` on an `int` with literal
+  patterns is refused; the groups of an IPv6 address are named by `let`
+  instead.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked against D980 to D982, D590 to D593, IANA's
+  three registries as read on 2026-12-25, and the published tables of
+  that day: they hold no network for 192.0.0.0/24, Teredo or 6to4. Each
+  stub fails its contract, so an answer that is always the same, or a
+  list that never changes, does not pass. In the scratch copy, thrown
+  away and not to be read by the prover, plain bodies met every clause:
+  73 functions of `address_facts` and 162 of the audit's four modules, 0
+  errors. No clause of PD-1 to PD-16 changed but for the arm that the
+  new finding needs. The readings are listed in the two sections. The
+  component is not on the high-stakes list; the session that ordered the
+  specification may put it there. The owner has not read it. The
+  verus-auditor (`claude-fable-5-2`, D89) read the frozen text the same
+  day and found no wrong clause and two gaps. (1) *Weak*: which table an
+  address is looked up in was left to the shell, so a wrapped IPv4
+  address asked of the IPv6 table met every contract and gave no
+  finding. Answered with `look_up` (AF-11), now the only way to ask a
+  table. (2) *Doubt*: a dismissal of the home network's finding covered
+  the same network after a VPN had been seen in between, so a VPN that
+  drops later raised nothing. The session that ordered the specification
+  decided that a dismissal must not outlive its sighting: PD-19 and
+  `is_over`. In a scratch copy, thrown away as well, plain bodies and
+  proofs met every new clause and lemma, `look_up` over private helpers
+  with the contracts that `place`, `find` and `is_public` had, which
+  were not proved again there. The amendment itself was not audited.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 167 lists under *Not proved*.
+
+- **Notes** for the prover: `by (compute)` over `spec_numbers` on
+  literal bytes did not end; the lemmas in values about tables go
+  through the encoder and `lemma_af4_read_back`. `order.rs` needs the
+  new run's key (section 3, High, row 12), `walk.rs` the run itself
+  between pictures with a place and those without, and `found.rs` the
+  new disjunct. With those three the scratch proof went through, and
+  `lemma_pa4_profiles_in_values` as well under the `verus` binary; under
+  `cargo verus` it is at the edge of its rlimit. So is
+  `lemma_af7_what_a_mark_does`, under both. `look_up` is plainest over
+  private helpers that say what `is_public`, `place` and `find` said;
+  the first freeze has their contracts. A build from before this one
+  leaves out a dismissal of the new kind that it reads, as `Dismissals`
+  does with any it does not know.
+
+  Of the proof: `look_up` is a check, a choice of the table and a walk
+  (`find`) that reads three numbers a record (`number`) and ends at the
+  first range that lies behind the address, so the end of a range never
+  passes the largest address where the walk goes on. That it reads each
+  byte once and allocates nothing is seen in the code and not proved. In
+  a debug build it took 46 ms to the end of a table of 450,000 records
+  and 2.8 MB. Of 300 random addresses it gave 128 a value, each the one
+  that a naive reader gives, and all 300 the same when wrapped.
+  `lemma_af7_what_a_mark_does` hides both ways to write AF-2 behind one
+  lemma that they agree, and takes 0.7 million units. It took 5 to 7
+  while `find` converted a value with `u32::try_from`, which no lemma
+  mentions: the conversion brings its axioms into every proof of the
+  module. A comparison and a cast do not. `lemma_pa4_profiles_in_values`
+  and the lemma of PD-17 rest on `lemma_only_the_profiles`, that
+  accounts which have nothing in common and no rooms, devices or
+  settings leave the list to their profiles. A `z3` that a killed run
+  leaves behind goes on by itself, and some of them never end: kill them
+  too.
+
+### 2026-12-25, Member order and filter (a merge sort), verified
+
+- **Component and properties**:
+  [38. Member order and filter](verification.md#38-member-order-and-filter),
+  MB-1 to MB-7 of `member_order`, whose body is another: it sorts by
+  merging halves where it placed one member after the other (bug B1030).
+  The contract and every spec function are as they were frozen on
+  2026-12-07. The earlier entry is "2026-12-07, Member order and filter,
+  verified".
+- **Kind**: core, `kyubi-core::members`.
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the proof, `claude-opus-5-6` (Claude Code
+  harness, at a reasoning-effort setting of 8), in the session that
+  changed the shell. No specification was written, so no verus-specifier
+  and no verus-auditor took part.
+- **Size**: `merged` 124 lines, `sorted` 86, `member_order` 67 and
+  `lemma_stands_before_carries` 11, contracts and proofs with them; some
+  50 of these lines are exec. `placed` and `lemma_placed` are gone.
+- **Effort**: two runs of the module on CI. The first (51855356740)
+  proved 38 of 39: `merged` used that the relation carries over a place
+  in between for a place and itself. The second (51855842417) proved all
+  39. A run of the whole crate (51856576497, 8986 proved) followed,
+  after two statements had changed places for clippy.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the earlier entry; none is changed.
+- **Mutants**: none run on the new body.
+- **Second check**: `kyubi-ui`'s `member_order_tests`, written before
+  this body against a rule of their own, and since this change a list of
+  150,000 members, compared with the standard library's stable sort.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none needed; the specification is unchanged.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: how long the sort takes, which is tested.
+- **Notes**: the ledger's sketch of 2026-12-07 already allowed another
+  sort, since MB-5 fixes the answer.
+
+### 2026-12-26, Search in all accounts, specified
+
+- **Component and properties**: MS-15 to MS-21 of
+  [103. Message search](verification.md#103-message-search):
+  `narrowing`, `place_wanted` and `message_wanted` in a new submodule,
+  `message_search::narrowing`, and `joined`, `found_by` and
+  `found_together` in another, `message_search::joined`. MS-1 to MS-14
+  are unchanged. Frozen here with a stub for each body.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container, at a reasoning-effort setting of 8), in the session that
+  wrote D892; no verus-specifier took part. The proof was tried before
+  the freeze, so the text here is known to be provable.
+
+- **Effort**: the two modules alone gave 9 verified and 9 errors: each
+  stub fails its contract, and so do the lemmas with empty bodies.
+
+- **Spec review**: audited before the freeze; what it found is in the
+  entry "Search in all accounts, verified".
+
+- **Left unverified**: everything, until that entry.
+
+### 2026-12-26, Search in all accounts, verified
+
+- **Component and properties**: MS-15 to MS-21 of
+  [103. Message search](verification.md#103-message-search), as frozen
+  in the entry "Search in all accounts, specified". The specification is
+  unchanged since.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proofs,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D892. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, bodies and proofs.
+
+- **Size**: `narrowing.rs`, 1300 lines by `wc -l`, and `joined.rs`, 799.
+
+- **Effort**: `narrowing` went through at the first run that compiled.
+  `joined` took five: the lemma that a list with one hit more stays in
+  order ran out of its resource limit once an example was added beside
+  it, and is now four lemmas. By module: 35 verified and 25 verified, 0
+  errors. The whole crate with `--no-cheating` and `--check-toolchain`:
+  9399 verified, 0 errors.
+
+- **Trusted code**: none added.
+
+- **Second statements**: listed for each property in section 103. MS-18
+  has none: its clause is the rule itself.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) MS-17, `after:` a day keeps that day; (2) MS-17,
+  `before:` a month begins at its end; (3) MS-17, February always has 28
+  days; (4) MS-17, the earliest `after:` counts: each against
+  `lemma_ms17_words_in_values`, `lemma_ms17_dates_in_values` or the
+  clause on the days wanted; (5) MS-15, a date nobody can read narrows:
+  the clause on `narrows`; (6) MS-16, one of several words is enough:
+  the specification function alone; (7) MS-19, a message found twice
+  stands twice: the clause that hits differ; (8) MS-19, of one time the
+  later list first: the clause for one list; (9) MS-21, a cut list still
+  counts as exact: the clause for two accounts.
+
+- **Spec review**: the verus-auditor (Fable 5.2), once, before the
+  freeze: 7 findings. Mended: the limit of 200 is now part of `joined`,
+  since past it the list would leave out newer messages without a sign;
+  a count is exact when only one account found anything; `account:` and
+  `in:` with nothing after them narrow nothing; and what the shell has
+  to do for all of it is listed in section 103, where nothing stood,
+  with the readings a user could trip over. After the audit the property
+  test in `kyubi-matrix` found an eighth (check ledger, 2026-12-26):
+  `in:` alone left out rooms without a name. MS-16 was mended and gained
+  a literal clause for such a word, and was frozen and proved again; the
+  auditor has not seen that change. Not taken up: that `joined` compares
+  times itself, since the shell gives messages that differ in anything
+  two numbers.
+
+- **Left unverified**: what section 103 names under "Not proved".
+
+### 2026-12-25, Workspace and layout tree (threads open in the split that is there), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-16, LT-20, LT-30 and LT-35 as amended for
+  [D615](architecture.md#decision-records). Proved: all four, and every
+  other property of the component again. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification, bodies and proof,
+  `claude-opus-5-6` at a reasoning-effort setting of 8, in the session
+  that wrote D615; the audit, `claude-fable-5-2`, as the verus-auditor.
+  Claude Code harness, in a cloud container. No verus-specifier and no
+  verus-prover took part, so one author wrote design, specification,
+  body and proof.
+- **Size**: 1,182 lines added and 272 taken out in `open.rs` and
+  `props.rs`, about half of them the proofs of the second statements.
+- **Effort**: about fifteen focused runs of `layout::open` or
+  `layout::props`, 1 to 3 min each. The first of `layout::open` failed
+  with one error in `lemma_settle_ready`, which lacked that the plan
+  fits the arrangement before the open, and the first of `layout::props`
+  with three. The thread place that the next room takes over:
+  `layout::open` verified at the first run, `layout::props` failed with
+  three errors, in the lemmas on jumps and on links, whose statements
+  still said that no preview makes a link. The two statements added
+  after the audit: one error, a clause on the start panel that spoke of
+  the active tab where the rule reads the first. The whole crate with
+  `--no-cheating` and `--check-toolchain`, with those two: 8,862
+  verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: in `layout::props`, listed in
+  [verification.md](verification.md#1-workspace-and-layout-tree), "The
+  split that is there". Three lemmas of D330's rule went with it: that
+  the first thread covers no other conversation, when it gets its own
+  group, and what happens without room.
+- **Mutants**: four, each a misreading put in the specification alone
+  and run against the second statements, all caught: a first thread goes
+  to the most recent other group whatever holds threads
+  (`..threads_gather_in_one_group`); a view that is no timeline takes a
+  thread place over
+  (`..a_thread_place_comes_from_the_timeline_replaced`); the next room
+  takes over the link and not the thread's mark, and the mark and not
+  the link (`..the_next_room_goes_on_with_the_thread_place`, each). The
+  independent mutation pass (D84) is not run.
+- **Second check**: the hand-drawn workspaces of
+  `crates/kyubi-ui/tests/layout/thread_places.rs`, with the expected
+  answers written from ui-and-keyboard.md, by the author of the
+  specification, so not an independent one (D77).
+- **Human help**: none; the owner asked for the rule.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's audit of the proved
+  specification. Wrong, once: the design said "room" where the
+  specification says "timeline", so a thread that back leads to in the
+  room's place takes the thread place over; kept, and the design now
+  says so. Weak, twice: the statement on who takes a thread place over
+  repeated the plan function, and is replaced by one that reads it back
+  from the arrangement; which group is taken without a thread in one was
+  not stated, and is. Weak, not changed: the statement on undo speaks of
+  the undo stack, and what `undo` makes of it is LT-36's. Two doubts,
+  kept as D615 has them and now in its text: two rooms side by side have
+  their threads in each other's group, and a kept thread does not mark
+  its group as the threads' one. Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell calls `open` with the panel the
+  thread was asked from, and that the split it finds keeps its widths;
+  tested in `view_tests/room_sidebar.rs`.
+- **Notes**: none.
+
+### 2026-12-23, Person panel (blocking one device), not verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), for
+  [D444](architecture.md#decision-records), in `kyubi-core::person`:
+  PV-9 and PV-16 changed, for `device_reads`, and PV-30 to PV-38 new
+  (`block_button`, `block_covers` and `block_step`, with their input and
+  answer types). Specified, frozen, audited and amended, not proved. The
+  new bodies are stubs. `device_reads` and its helpers keep the bodies
+  proved in
+  ["Person panel, verified"](#2026-12-22-person-panel-verified), two of
+  which (`given_when_sent`, `given_when_asked`) no longer meet their
+  contracts. PV-1 to PV-8, PV-10 to PV-15 and PV-17 to PV-29 are
+  unchanged and verify.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that wrote D444 and
+  the patch (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8, not the definition's. No switch of
+  model; no subagent was started. Auditor and prover: not yet.
+
+- **Size**: 788 lines added and 59 removed in `person.rs`, by
+  `git diff --numstat`: eight new specification functions, 12 new lemmas
+  (one in place of `lemma_pv9_a_block_is_passed_over`) and four changed
+  ones, four types and three exec functions, stubs. `Debug` impls for
+  the four types in `fmt.rs`.
+
+- **Effort**: one session, the wall-clock time not measured. The module
+  was run alone with the release's `verus` binary in the container
+  (`--cfg verus_only`, 15 s a run): well formed on its first run, 113
+  verified and 10 errors, each a postcondition, in the three stubs, in
+  `given_when_sent` and `given_when_asked`, and in five of the new
+  lemmas (the four on `block_covers` and its values). The other seven,
+  and the four changed ones, verify with their empty bodies. On a copy
+  that was thrown away, bodies for the three stubs and the two helpers,
+  and proofs of the five lemmas, went through on the fourth run, at the
+  default limit, 130 verified, 0 errors: the three failed runs before it
+  wanted only hints in `block_covers` (a witness of a `contains`, a
+  trigger). So every contract can be met. The prover was not given the
+  copy (D71).
+  `cargo verus focus -p kyubi-core -- --verify-only-module person` in
+  the container gives the same 113 and 10, in 4 min 28 s with the build.
+  Not run: the crate whole with `--no-cheating`, and verusfmt, which is
+  not installed there, so the layout is by hand.
+  `cargo clippy -p kyubi-core --all-targets` and `cargo check` of
+  `kyubi-core`, `kyubi-matrix` and `kyubi-ui` with all targets pass, and
+  `scripts/verus-api-check.py` has 0 findings.
+
+- **Exec bugs a failed proof exposed**: none in new code. The old bodies
+  fail the new PV-9 and PV-16 where they should: for a blocked device
+  its owner signed under `cross-signed-devices`, and for a blocked one
+  of the account's own user that is verified by cross-signing.
+
+- **Second statements**: named under each property in verification.md.
+  PV-9: the literal clauses of `device_reads` on `cross-signed-devices`,
+  on `Blocked` and on the promise of a block,
+  `lemma_pv9_a_block_holds_under_every_value`,
+  `lemma_pv9_no_other_trust_counts` and `lemma_pv_devices_in_values`.
+  PV-16: the clause on `OnRequest`, the one on the four refusals,
+  `lemma_pv16_only_a_refusal_of_an_own_device_gives_way` and
+  `lemma_pv16_own_devices_in_values`. PV-30: the literal clauses of
+  `block_button`, `lemma_pv30_a_button_does_what_it_says` and
+  `lemma_pv30_buttons_in_values`. PV-31: the two clauses of
+  `block_covers` on `Set`, `lemma_pv32_a_lift_reaches_what_was_set` and
+  `lemma_pv31_to_pv33_in_values`. PV-32: the two clauses on `Lift`,
+  `lemma_pv32_a_lift_asks_for_no_shared_room`,
+  `lemma_pv32_a_lift_reaches_what_was_set`,
+  `lemma_pv32_a_lift_leaves_no_block` and the values. PV-33: the clauses
+  on the empty answer, on the panel's account, on the order and on when
+  there is more than one place,
+  `lemma_pv33_an_account_that_leaves_takes_what_it_told` and the values.
+  PV-34: the clauses of `block_step` on `Lift`,
+  `lemma_pv35_a_finished_act_holds` and `lemma_pv34_to_pv36_in_values`.
+  PV-35: the clauses on `SetBlocked` and `Done`, the same two lemmas.
+  PV-36: the clauses on `AskDevices` and on each reason,
+  `lemma_pv36_an_act_ends` and the values. PV-37: the signatures. PV-38:
+  the clause on `Dropped`, and `current` in every other clause of
+  `block_step`.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran those marked * with Verus on the copy named under
+  *Effort*, each alone, with every lemma and clause left as it is; Verus
+  rejected each, in the functions named. Mutants of "Person panel, not
+  verified" that rest on a block being passed over under
+  `cross-signed-devices` are the wrong way round now. Misreadings, each
+  applied to the specification function and the body together:
+  - (97)* PV-9, a block is passed over under `cross-signed-devices`, as
+    upstream has it: `device_reads`, the lemma on every value, the
+    values, and the lemmas of PV-30 and PV-35;
+  - (98)* PV-9, a missing signature is told before a block: the same but
+    for the values of PV-16;
+  - (99)* PV-9, a block is told before what keeps the message back:
+    `device_reads`, the lemma on every value and the values;
+  - (100)* PV-9 and PV-12, the device the account runs on can be
+    blocked: `device_reads` and the lemma on every value;
+  - (101)* PV-16, a blocked own device gets the keys by asking:
+    `device_reads`, the lemma on every value and both of PV-16;
+  - (102)* PV-30, an own device can be blocked, (103)* a dehydrated one
+    cannot, or (104)* the button goes by whether the device reads:
+    `block_button` and its values, and its relation for the last;
+  - (105) PV-31, only an entry of the account's own that says the person
+    is there counts, or (106)* every account of the profile is covered:
+    `block_covers` and the values;
+  - (107)* PV-31, one that blocks already is covered: the same, and
+    `lemma_pv32_a_lift_reaches_what_was_set`;
+  - (108)* PV-32, only accounts that share a room are covered to lift:
+    `block_covers`, the values and the three lemmas of PV-32;
+  - (109)* PV-33, the panel's account only where it has something to do:
+    `block_covers` and the values;
+  - (110)* PV-33, a panel whose account is gone, or is the person,
+    covers the others: `block_covers`, the values and the lemma on an
+    account that leaves;
+  - (111)* PV-31, the person's own account is covered, or (112)* PV-32,
+    every account is covered to lift: `block_covers` and the values;
+  - (113)* PV-33, a place without a word on it counts as blocking: the
+    same, and `lemma_pv32_a_lift_leaves_no_block`;
+  - (114)* PV-34, a lift sets any known device to `Unset`: `block_step`
+    and its three lemmas;
+  - (115)* PV-34, a lift asks for a device the account does not know:
+    `block_step` and the values;
+  - (116)* PV-35, one marked as verified is left alone, or (117)* an
+    account that is offline sets nothing: `block_step`, the values and
+    `lemma_pv35_a_finished_act_holds`;
+  - (118)* PV-36, a failed request is made again: `block_step`, the
+    values and `lemma_pv36_an_act_ends`;
+  - (119)* PV-36, offline is told before how the request went, or (120)*
+    an account that is offline asks: `block_step` and the values;
+  - (121)* PV-36, a device that was not listed is done with: the same,
+    and `lemma_pv36_an_act_ends`.
+
+  Slips, the body alone, each caught in its own function:
+  - (122)* `blocks` read at its length: Verus's own check of the index;
+  - (123)* the block looked at only where the person has an identity;
+  - (124) the reasons `RequestFailed` and `NotListed` changed about;
+  - (125)* the list of blocks read the wrong way round to lift;
+  - (126)* only the first entry of an account looked at;
+  - (127)* `this` not looked at by the button;
+  - (128)* the last account of the profile not looked at.
+
+  Added with the amendments, not run: (129) PV-30, only the panel
+  account's own user counts as the user; (130) PV-30, an account that is
+  gone counts too; (131) PV-38, an act that no longer counts sets its
+  block all the same, or (132) is told as `Done`; (133) PV-36, a store
+  that cannot be read is told as one without the device.
+
+- **Second check**: missing. The row "Person panel" of verification.md's
+  *Property tests in the shell* says what is owed; the `TODO.md` item is
+  "The person panel's property test", for neither Verus role (D77). One
+  test of `kyubi-matrix`, `a_signed_device_reads_until_it_is_blocked`,
+  expects upstream's answer under `cross-signed-devices` and is to
+  change with the body.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D444, D440 to D443,
+  D11, D134, D332 and the brief of the session that wrote D444, which
+  gave the rules and the shape of the three functions. `device_reads`
+  was held to a transcription of the patched `share_strategy.rs` and
+  `should_share_key` over 1,296 inputs, and its literal clauses leave
+  one answer for each of 3,456 (section 111). `set_local_trust`,
+  `request_user_identity` and what a key query does with a server that
+  fails were read in matrix-sdk 0.20.1 and the copy. The shell that will
+  call the three functions is not written; its duties are under "What
+  the shell supplies". It is not the second check: its author wrote the
+  specification. That session then settled that an account in a room of
+  the person's without knowing it is covered to set a block (section
+  111, *Readings chosen*), and changed `spec_shares`, the three clauses
+  on it, the values and mutant (105) itself; the counts under *Effort*
+  and the runs of the mutants are of the text before that. On the
+  high-stakes list; the owner has not read the top-level statements.
+
+- **Audit**: `claude-fable-5-2` as the verus-auditor (D89), a subagent
+  of the same session, on the text with the change of `spec_shares`. It
+  reported eight findings:
+  1. *Wrong*: `lemma_pv33_an_account_that_leaves_takes_only_itself` was
+     false to set a block, once an account could share a room by another
+     one's word alone. It showed so with Verus, on a copy. Restated as
+     `lemma_pv33_an_account_that_leaves_takes_what_it_told`.
+  2. *Weak*: an account that still waited for its turn set its block
+     after the user had lifted it, or after it had left the profile. New
+     input `current`, new answer `Dropped`, PV-38.
+  3. *Doubt*: where only another account blocks, the panel had no way to
+     lift that block. D444 now gives the question a third answer; the
+     core already answers for it (`block_covers` of the other act).
+  4. *Doubt*: a person who is another account of the profile had devices
+     that could be blocked. PV-30 now refuses them.
+  5. *Doubt*: a device kept in the store because it is blocked stays
+     listed once the block is lifted, until the next key query. Written
+     down in D444; nothing can read by it.
+  6. *Weak*: a store that cannot be read had no answer of its own and
+     would have led to a request. New type `Held`, new reason `Store`.
+  7. *Weak*: one clause of PV-31 used the function it was to check.
+     Written out.
+  8. *Doubt*: D444 was amended in the commit that changed `spec_shares`.
+     Left: the record had not landed yet.
+
+  It also found by enumeration that the clauses of `block_covers` leave
+  one answer on 2.7 million inputs, and those of `device_reads` one on
+  3,456. The amended text is well formed: 114 verified, 10 errors, all
+  in stubs, in the two old bodies and in lemmas without a proof.
+
+- **Upgrade breakage**: none yet. A new copy of matrix-sdk-crypto needs
+  PV-9 and PV-16 read against it again.
+
+### 2026-12-23, Person panel (blocking one device), verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-9 and PV-16
+  as amended for [D444](architecture.md#decision-records) and PV-30 to
+  PV-38, all proved: `block_button`, `block_covers` and `block_step`
+  with every `ensures`, `device_reads` on the new contracts of
+  `given_when_sent` and `given_when_asked`, and the lemmas, against the
+  spec frozen at `115928065`, unchanged. The rest of the module verifies
+  as it did. The specification's entry is
+  ["Person panel (blocking one device), not verified"](#2026-12-23-person-panel-blocking-one-device-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the specification's entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D444 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8, not the definition's. No switch of
+    model, no subagent, no escalation to the specifier. It did not open
+    the specifier's scratch files, which stood beside the module's root
+    file and may have held the bodies written for the check that the
+    contracts can be met.
+
+- **Size**: `person.rs` grew from 4,090 to 4,573 lines, from 3,210 to
+  3,663 neither blank nor comment, counted by a script. Four private
+  exec functions (`is_us`, `sharing`, `told_rooms`, `among`), four
+  private lemmas and two private specification functions, the profile
+  and the entries of `lemma_pv31_to_pv33_in_values` by name. Exec and
+  proof lines were not counted apart.
+
+- **Effort**: one session, about 35 minutes. All runs with the pinned
+  release in the container, the module alone about 34 s on a shared
+  machine:
+  - the first whole text: 137 verified, 1 error, in `block_covers`: two
+    hints, that nothing is covered where the panel looks through nobody,
+    and that two places covered mean one beside the panel's;
+  - the second: 138 verified, 0 errors.
+
+  A script then took out each of 67 hints in turn: 26 were removable
+  alone, and most went. Three rounds of trimming failed on the way,
+  where hints that each could go alone could not go together; in one of
+  them `lemma_pv18_to_pv20_in_values`, proved on the same day and not
+  touched, ran out of its resource limit. It took 3.4 million rlimit
+  units on the frozen text, 7.6 million by its own entry and 9.8 million
+  on the text of the next round, of the default's 30: it unfolded the
+  best source nine deep, for lists of up to eight. Its proof now calls
+  `lemma_best_source` once for each list, and takes 1.5 million; its
+  statement is unchanged. The final text: 138 verified, 0 errors, also
+  under five other seeds; the dearest functions `lemma_example_through`,
+  1.8 million units, and `block_covers`, 1.7 million.
+
+  The crate whole, `just verus`'s command with `--no-cheating` and two
+  jobs, on the final text: 8,218 verified, 0 errors, 13 min 16 s with
+  the build. `cargo check` and clippy with warnings denied pass on
+  `kyubi-core` with its test targets, and `scripts/verus-api-check.py`
+  has 0 findings. Not run: verusfmt, which is not installed there, so
+  the layout is by hand; CI; and the tests of `kyubi-matrix`.
+
+- **Exec bugs a failed proof exposed**: none in new code. The old bodies
+  of `given_when_sent` and `given_when_asked`, replaced here, answered
+  as upstream's library, as the specification's entry says.
+
+- **Second statements**: as in the specification's entry; all proved.
+
+- **Mutants**: the prover ran, at the request of the session that
+  started it, the six the specifier had not, each alone on a copy of the
+  proved text; Verus rejected each. The rest of the pass stays with
+  someone else (D84), these six too if it wants them.
+  - (124) the reasons `RequestFailed` and `NotListed` changed about, in
+    the body alone: `block_step`, by its mirror clause and the clauses
+    on both reasons;
+  - (129) PV-30, only the panel account's own user counts as the user,
+    and (130) an account that is gone counts too: `block_button`, by the
+    clause that says whose device has no button, and
+    `lemma_pv30_buttons_in_values`;
+  - (131) PV-38, an act that no longer counts sets its block all the
+    same: `block_step`, by the clauses on `Dropped` and `SetBlocked`,
+    and `lemma_pv34_to_pv36_in_values`;
+  - (132) such an act is told as `Done`: the same, by the clauses on
+    `Dropped` and `Done`;
+  - (133) PV-36, a store that cannot be read is told as one without the
+    device: `block_step`, by six clauses, those on `Store`, `Done` and
+    `AskDevices` among them, and the values.
+
+- **Second check**: missing, as in the specification's entry. The test
+  `a_signed_device_reads_until_it_is_blocked` of `kyubi-matrix` expects
+  upstream's answer for a blocked device under `cross-signed-devices`,
+  and will fail on the new body until it is changed; it was left alone
+  (`TODO.md`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specification's entry; the owner has not
+  read the top-level statements. The prover found no gap.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved".
+
+- **Notes**: to set a block, `block_covers` reads the entries twice:
+  `told_rooms` lists the rooms that an account that stays says the
+  person is in, and `sharing` marks the accounts with an entry of one of
+  those. An entry's room is looked up only where its account is not
+  marked yet. `lemma_covers` carries PV-31 to PV-33 everywhere, as
+  `lemma_others` does PV-18, and `lemma_covers_agree` turns two
+  questions that cover the same places into one answer.
+
+### 2026-12-23, Person panel (a block on a device of the user's own), not verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-30 amended
+  and frozen again: `spec_block_button`, two clauses of `block_button`
+  in place of three, and both lemmas of PV-30. A device of a person who
+  is the user of an account that stands in the profile had no button at
+  all; now it has the one that lifts, where the panel's account blocks
+  it ([B388](bug-ledger.md#entries),
+  [D444](architecture.md#decision-records) as amended in `4d4bd540b`).
+  PV-31 to PV-38 and the rest of the module are unchanged and verify.
+  `block_button` keeps the body proved in
+  ["Person panel (blocking one device), verified"](#2026-12-23-person-panel-blocking-one-device-verified),
+  which no longer meets its contract.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that wrote D444
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, not the definition's. No switch of model; no subagent was
+  started. Auditor and prover: not yet.
+
+- **Size**: 54 lines added and 22 removed in `person.rs`, by
+  `git diff --numstat`: one specification function, the contract of one
+  exec function and two lemmas, one of which has one parameter more. No
+  exec line changed.
+
+- **Effort**: one session, the wall-clock time not measured. The module
+  was run alone with the release's `verus` binary in the container
+  (`--cfg verus_only`, 15 s a run): well formed on its first run, 137
+  verified and 1 error, `block_button`, by its mirror clause and the
+  clause on `Lift`. Both lemmas verify with their empty bodies. On a
+  copy that was thrown away a body that asks for the trust before the
+  profile's accounts goes through: 138 verified, 0 errors, with no hint.
+  So the contract can be met. Not run: the crate whole with
+  `--no-cheating`, CI, clippy, and verusfmt, which is not installed
+  there, so the layout is by hand.
+
+- **Exec bugs a failed proof exposed**: none by a proof. The old body
+  and the old text said the same, so Verus accepted both: B388 was a
+  misreading of what can happen, and the shell-reviewer found it. The
+  old body fails the new contract for a blocked device of another
+  account's user.
+
+- **Second statements**: PV-30: the literal clauses of `block_button`,
+  one for `Lift` and one for `Set`, both "exactly when";
+  `lemma_pv30_a_button_does_what_it_says`, a relation of a device before
+  and after its button was pressed, which says for any later profile
+  that a block the button set can be lifted; and
+  `lemma_pv30_buttons_in_values`, with a blocked device of another
+  account's user.
+
+- **Mutants**: the specifier ran each with Verus on the copy named under
+  *Effort*, on the body in the new order, each alone, with every lemma
+  and clause left as it is. Verus rejected each. The independent pass
+  (D84) is still to come. Misreadings, applied to `spec_block_button`
+  (130: `spec_is_us`) and the body together, each rejected by a literal
+  clause of `block_button` and by both lemmas:
+  - (134) a device of the user's own has no button, not even one that
+    lifts, which is the text before: the clause on `Lift`;
+  - (135) one of the panel account's own user has a button that lifts:
+    the clause on `Lift`;
+  - (136) one of another account's user has a button that lifts though
+    it is not blocked: the clause on `Lift`;
+  - (102), (103), (129) and (130) of "Person panel (blocking one
+    device), not verified", run again since the clauses changed: 102 and
+    103 by both clauses, 129 and 130 by the one on `Set`.
+
+  Slips, the body alone, each caught in `block_button`:
+  - (137) a device marked as verified by hand gets the button that
+    lifts;
+  - (138) the profile's accounts are not looked at;
+  - (127) `this` is not looked at, run again.
+
+- **Second check**: missing. The row "Person panel" of verification.md's
+  *Property tests in the shell* now names the profiles `block_button` is
+  to be tried in; the `TODO.md` item is "The person panel's property
+  test", for neither Verus role (D77).
+  `an_answer_is_held_to_what_is_known_by_then` of `kyubi-ui` expects the
+  new answer for one device, through the window.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D444 as amended,
+  B388, the brief of the session that wrote both, which gave the rule,
+  and the window's code (`workspace/device_blocks.rs`), which asks the
+  function with the trust `Unset` to learn whether a block may be set.
+  That it may do so follows from the clause on `Set`, which reads of the
+  trust only whether it is `Blocked`. The amendment has not been audited
+  (D89). On the high-stakes list; the owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the body of `block_button`, for the prover; and
+  what section 111 lists under "Not proved".
+
+- **Notes**: that a device of the account's own user is never left
+  blocked without a button rests on the shell: the panel's account
+  always knows its own user, so kyubi cannot have set such a block. The
+  core does not prove it.
+
+### 2026-12-23, Person panel (a block on a device of the user's own), verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-30 as
+  amended and frozen at `6cbb082c3`, unchanged: `block_button` meets
+  every clause. The specification's entry is the one before this.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit, `claude-fable-5-2`, as the
+  verus-auditor (D89); the body, `claude-opus-5-6`, by the session that
+  wrote D444 (Claude Code harness, cloud container), not by the
+  verus-prover, since it is three lines in another order and needs no
+  proof.
+
+- **Size**: the body of one exec function. No proof line.
+
+- **Effort**: verified on the first run, the module alone with the
+  release's `verus` binary: 138 verified, 0 errors. The crate whole with
+  `--no-cheating` runs on CI.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Spec review**: the auditor found the amendment to settle B388's case
+  and to leave nothing open, and named two things. (1) Where only
+  another account of the profile blocks a device of the user's own, the
+  panel's account has no button, though D444 said that no block is out
+  of reach. D444 now says that the panel of the account that set the
+  block has the button, and the other panels name that account, which
+  they did not. (2) That no block is set for an account on a device of
+  its own user rests on the shell, which was written nowhere. It is now
+  among what the shell supplies. The frozen text stayed as it was.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved", and
+  the independent mutation pass (D84).
+
+### 2026-12-23, Moderation, Joining and leaving a room, Identity reset, the independent tests (D77), not verified
+
+- **Component and properties**:
+  [115. Moderation](verification.md#115-moderation), MO-1 to MO-23;
+  [95. Joining and leaving a room](verification.md#95-joining-and-leaving-a-room),
+  JL-1 to JL-5 and JL-7, with RL-24;
+  [106. Identity reset](verification.md#106-identity-reset), IR-1 to
+  IR-11 and IR-13 to IR-26. No specification, proof or body changes.
+
+- **Who wrote them**: three `claude-opus-5-6` agents, one a component,
+  that had the design's records, the exported names, types and doc
+  comments, and neither the specification functions nor verification.md.
+
+- **Result**: 46 tests, all passing on the proved bodies. No body does
+  other than its record says. 178 mistakes were planted in the
+  functions' answers; two were not caught, both on a case the design
+  left open.
+
+- **What the agents found in the texts**: MO-18 said that a fault is an
+  entry "no server's name" can match, where the proof takes names of any
+  length, so that `[1]` is no fault; it says so now. MO-2 did not say
+  which reason refuses the invitation of a creator who is in the room.
+  IR-21's "no other reading begins a wait again" could be read as if a
+  wait that lapsed went on. ui-and-keyboard.md did not say on which tab
+  an invitation to a space stands that `m.direct` names. Each is settled
+  as built.
+
+- **Expectations changed after a first run**: the length of names
+  (MO-18), the reason for a creator who is in the room (MO-2), and the
+  wait that lapsed (IR-21). For these three the test agrees with the
+  body because the body was seen first, so it is no second opinion.
+
+- **Human help**: none.
+
+### 2026-12-23, The passphrase, the independent test (D77), not verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-3,
+  ST-4, ST-8, ST-9 and ST-18 to ST-22. No specification, proof or body
+  changes.
+
+- **Who wrote it**: a `claude-opus-5-6` agent that had D392, the older
+  records and the exported names, types and doc comments, and neither
+  the specification functions nor section 20.
+
+- **Result**: 19 tests, all passing on the proved bodies at the first
+  run. 57 mistakes were planted and 56 caught; the other changes only
+  which of two reasons an entry gets that is both short and unlike.
+
+- **What it noticed**: a data directory whose `harness.json` is taken
+  away has its accounts set aside, as D32 has it, since the keyring that
+  opens then has no key for them; and with both a harness file and a
+  `keys.enc` the harness wins, which D392 does not say.
+
+- **Human help**: none.

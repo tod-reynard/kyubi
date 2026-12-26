@@ -40,7 +40,7 @@ use kyubi_feature_api::gate::{
     TransportNeeds,
 };
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_settings::SettingGroup;
 
@@ -60,7 +60,7 @@ pub struct Pins;
 feature_flag! {
     pub static PINS_FLAG: pins {
         title: "Pinned messages",
-        description: "Pin and unpin messages where you may, and list a room's pinned messages.",
+        description: "Pin and unpin messages where you may, and list a room's pinned messages. When off, nothing says which messages are pinned.",
         default: true,
         merge: Replace,
         restricted: false,
@@ -157,16 +157,24 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
     );
 }
 
-/// The default bindings (ui-and-keyboard.md, `TimelineEvent`): `space p p`
-/// pins and `space p u` unpins. No bare letter: `p` and `shift-p` are
+/// The default bindings (ui-and-keyboard.md, `TimelineEvent`): with Vim's
+/// keys `space p p` pins and `space p u` unpins. Otherwise the message's
+/// menu and the palette do (D119, D564). No bare letter: `p` and `shift-p` are
 /// taken or planned in the timeline and the thread panel around it.
 static BINDINGS: [KeyBindingSpec; 2] = [
     bind("space p p", "pins::Pin"),
     bind("space p u", "pins::Unpin"),
 ];
 
+/// Their lead, for the which-key overlay.
+static KEY_GROUPS: [KeyGroupSpec; 1] = [KeyGroupSpec {
+    keystrokes: "space p",
+    name: "Pins",
+}];
+
 const fn bind(keystrokes: &'static str, action: &'static str) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Vim,
         context: "Timeline && !Input",
         keystrokes,
         action,
@@ -198,6 +206,10 @@ impl FeatureModule for Pins {
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {
         &BINDINGS
+    }
+
+    fn key_groups(&self) -> &'static [KeyGroupSpec] {
+        &KEY_GROUPS
     }
 
     fn settings(&self) -> &'static [&'static SettingGroup] {

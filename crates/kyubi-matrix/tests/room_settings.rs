@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use kyubi_matrix::account::actor::{self, AccountEvent, AccountHandle, Command, Options};
 use kyubi_matrix::account::room_settings::{
-    Discarded, RoomChange, RoomEditKind, RoomRequest, RoomSettingsError, RoomSettingsLookups,
-    SpaceSetting,
+    Discarded, OwnPlace, RoomChange, RoomEditKind, RoomRequest, RoomSettingsError,
+    RoomSettingsLookups, SpaceSetting,
 };
 use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
 use kyubi_matrix::storage::rooms::{self, RoomsRead};
@@ -51,6 +51,14 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
     tokio::spawn(async move {
         while let Some(request) = requests.recv().await {
             match request {
+                // The levels are asked for in a lookup of their own.
+                RoomRequest::Lookup(lookup) if lookup.room_id.is_none() => {
+                    let _gone = lookup.reply.send(vec![None; lookup.keys.len()]);
+                }
+                RoomRequest::Rooms(lookup) => {
+                    assert!(lookup.rooms.iter().all(|(id, _)| id == ROOM));
+                    let _gone = lookup.reply.send(vec![None; lookup.rooms.len()]);
+                }
                 RoomRequest::Lookup(lookup) => {
                     log.lock().expect("the log").push(None);
                     let _gone = lookup.reply.send(vec![None; lookup.keys.len()]);
@@ -330,6 +338,32 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
     .await
     .expect("reset");
     assert_eq!(given(), Some(text("space cleared")));
+
+    // One setting is taken out of several places by their IDs. What cannot
+    // be one, and what the store refuses, keeps the others from nothing.
+    let restore = async |key: &str| {
+        let place = |id: &str, space| OwnPlace {
+            id: id.to_owned(),
+            space,
+        };
+        let rooms = vec![
+            place("no ID", false),
+            place(ROOM, false),
+            place(SPACE, true),
+        ];
+        let (done, answer) = oneshot::channel();
+        let key = key.to_owned();
+        handle
+            .command(Command::RestoreRoomSetting { key, rooms, done })
+            .expect("the actor runs");
+        let answer = tokio::time::timeout(STEP, answer).await;
+        answer.expect("in time").expect("the actor answers")
+    };
+    assert_eq!(restore("taken out").await, 2);
+    assert_eq!(rooms::read(&data, acct, &key), text("taken out"));
+    assert_eq!(given(), Some(text("taken out")));
+    assert_eq!(restore("refused").await, 0);
+    assert_eq!(given(), Some(text("taken out")));
 
     assert_eq!(discard(&handle).await, Discarded::SetAside);
     assert_eq!(rooms::read(&data, acct, &key), RoomsRead::Missing);

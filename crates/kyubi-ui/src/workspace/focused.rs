@@ -85,7 +85,7 @@ use super::timeline_list::{Ask, OnScreen, Record, RowMove, screen_of, waits};
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, row_actions};
 use crate::accounts::Reader;
-use crate::scroll::list_scroll_bar;
+use crate::scroll::{list_scroll_bar, past_inset};
 use crate::snapshot::{ModelSnap, RowSnap};
 
 /// The view name of the event panel, for its accessibility IDs and key
@@ -168,6 +168,35 @@ impl FocusedPanel {
     fn at_place(&self) -> Option<usize> {
         let at = self.at?;
         self.rows.iter().position(|r| r.key == at)
+    }
+
+    /// The message at the top of the view, where the list's own place is a
+    /// row above it that is no message: how many of those there are, and
+    /// its key.
+    fn first_shown(&self) -> Option<(usize, RowKey)> {
+        let top = self.list.logical_scroll_top().item_ix;
+        let mut rows = self.rows.iter().skip(top).enumerate();
+        rows.find(|(_, row)| !matches!(row.content, RowContent::Virtual(_)))
+            .filter(|(above, _)| *above > 0)
+            .map(|(above, row)| (above, row.key))
+    }
+
+    /// Keeps the message `held`, as [`Self::first_shown`] gave it, at the
+    /// top once older rows came between it and the divider the list holds
+    /// its place by. The view would show the oldest of them otherwise, and
+    /// so ask for more and more until the room's first (B521).
+    fn keep_first(&self, held: Option<(usize, RowKey)>) {
+        let Some((above, key)) = held else {
+            return;
+        };
+        let top = self.list.logical_scroll_top().item_ix;
+        let place = self.rows.iter().position(|row| row.key == key);
+        if let Some(place) = place.filter(|place| *place > top + above) {
+            self.list.scroll_to(ListOffset {
+                item_ix: place,
+                offset_in_item: px(0.),
+            });
+        }
     }
 
     /// What the list's latest layout says of the rows on screen.
@@ -338,6 +367,7 @@ impl FocusedUi {
                     && panel.account == index
                     && !panel.unfit
                 {
+                    let held = panel.first_shown();
                     let mut len = panel.rows.len();
                     let mut kinds = Vec::with_capacity(diffs.len());
                     for diff in diffs {
@@ -362,6 +392,7 @@ impl FocusedUi {
                     if !panel.unfit {
                         panel.at = target;
                     }
+                    panel.keep_first(held);
                 }
             }
             FocusEvent::Failed { focus } => {
@@ -527,6 +558,21 @@ impl Workspace {
             .retain(|_, (account, ..)| *account != index);
     }
 
+    /// Asks account `index`'s actor, which is another than before, for every
+    /// event panel of it. The rows shown stay until the new ones come.
+    pub(super) fn focused_again(&mut self, index: usize) {
+        let of_it: Vec<(u64, RoomKey, FocusTarget)> = self
+            .focused
+            .contexts
+            .iter()
+            .filter(|(_, f)| f.account == index)
+            .map(|(key, f)| (*key, f.room, f.target))
+            .collect();
+        for (key, room, target) in of_it {
+            self.ask_focused(key, index, room, target);
+        }
+    }
+
     /// Makes the state of event panel `key`, which has no rows yet.
     /// A scroll needs no handler: the layout that follows it steps the
     /// watch (`laid_out`).
@@ -571,7 +617,7 @@ impl Workspace {
             focus: key,
         }));
         if sent.is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
         }
     }
 
@@ -747,7 +793,7 @@ impl Workspace {
             Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
             Loading::Shown => None,
         };
-        let runs = runs::runs(&focused.rows, |_, row| {
+        let runs = runs::runs(&focused.rows, None, |_, row| {
             row_text(self, panel.raw(), Reader::Eye, row).is_some()
         });
         focused.runs.settle(&focused.list, &focused.rows, &runs);
@@ -780,7 +826,7 @@ impl Workspace {
                 )
             })
             .child(
-                div()
+                past_inset(div())
                     .id(SharedString::from(format!("event-{p}-rows")))
                     .role(Role::List)
                     .aria_label("The message and those around it")
@@ -795,7 +841,7 @@ impl Workspace {
                     // A selection stays in its list (D207).
                     .contain_text_selection("text"),
             )
-            .children(self.render_link_ask(p))
+            .children(self.render_link_ask(p, false))
             .into_any_element()
     }
 
@@ -874,6 +920,7 @@ impl Workspace {
     pub(super) fn focused_model(&self, panel: u64, focus: u64, cx: &App) -> Option<ModelSnap> {
         let focused = self.focused.contexts.get(&focus)?;
         let model = self.accounts.get(focused.account)?;
+        let pins = self.pins_shown(focused.account, focused.room);
         let rows = focused
             .rows
             .iter()
@@ -899,7 +946,7 @@ impl Workspace {
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
-                pinned: r.pinned,
+                pinned: r.pinned && pins,
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
                 rich: Some(self.rich_snap(panel, (focused.account, focused.room), r, cx)),
@@ -990,7 +1037,7 @@ impl Workspace {
         let screen = screen_of(panel.on_screen());
         if let Some(to) = step.to(&rows, panel.chosen().map(|k| k.0), screen) {
             panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
-            panel.list.scroll_to_reveal_item(to.place);
+            super::timeline_list::reveal_row(&panel.list, to.place);
         }
         let ask = self.step_focused_paging(focus);
         self.data_revision += 1;

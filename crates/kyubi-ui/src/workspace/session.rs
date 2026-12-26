@@ -34,7 +34,8 @@
 //! shown again, and each account's navigator, its folds and the space it
 //! browsed, named by room ID through the same `Name` and `Find` questions
 //! and restored when the account answers. What the file names that the
-//! account no longer has is dropped then.
+//! account no longer has is dropped then. The commands that had not ended are
+//! kept in it too, and written at each of their steps (`tasks/kept.rs`, D682).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -61,10 +62,12 @@ use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
 use super::layouts::{Preset, TimelineState};
+use super::privacy::account_number;
 use super::saved_layouts::{Load, Previous};
 use super::session_file::{
-    self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile, PanelPath,
-    RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile, unavailable_facts,
+    self, Contexts, Dismissals, Extra, GeometryFile, Homes, Id, Loaded, NavFile, NodeFile,
+    PanelFile, PanelPath, RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile,
+    unavailable_facts,
 };
 use super::session_plan::{
     self, AccountIs, Held, PanelIn, Plan, ROOM_SETTINGS_VIEW, Revive, RoomView, SPACE_BROWSER_VIEW,
@@ -201,6 +204,26 @@ impl SessionUi {
         ProfileRef::new(u32::try_from(at + 1).unwrap_or(u32::MAX))
     }
 
+    /// The ID of account `account`'s room, where it is known.
+    pub(super) fn room_name(&self, account: usize, room: RoomKey) -> Option<&SavedId> {
+        self.rooms.get(&(account, room))
+    }
+
+    /// The user ID of somebody account `account` sees, where it is known.
+    pub(super) fn person_name(&self, account: usize, user: UserKey) -> Option<&SavedId> {
+        self.people.get(&(account, user))
+    }
+
+    /// Notes the ID of a room, as the file named it.
+    pub(super) fn room_is(&mut self, account: usize, room: RoomKey, id: SavedId) {
+        self.rooms.insert((account, room), id);
+    }
+
+    /// Notes the user ID of somebody, as the file named them.
+    pub(super) fn person_is(&mut self, account: usize, user: UserKey, id: SavedId) {
+        self.people.insert((account, user), id);
+    }
+
     /// Takes an actor's names for account `account`'s `rooms`, `threads`
     /// and `people`, in the order asked.
     pub(super) fn named(
@@ -210,7 +233,11 @@ impl SessionUi {
         threads: &[ThreadKey],
         people: &[UserKey],
         names: Names,
-    ) {
+    ) -> bool {
+        let named = |names: &[Option<SavedId>]| names.iter().any(Option::is_some);
+        let any = named(&names.rooms)
+            || named(&names.people)
+            || names.threads.iter().any(Option::is_some);
         for (room, name) in rooms.iter().zip(names.rooms) {
             if let Some(name) = name {
                 self.rooms.insert((account, *room), name);
@@ -226,6 +253,7 @@ impl SessionUi {
                 self.people.insert((account, *user), name);
             }
         }
+        any
     }
 }
 
@@ -257,6 +285,13 @@ pub(super) struct NameAsk {
     rooms: Vec<RoomKey>,
     threads: Vec<ThreadKey>,
     people: Vec<UserKey>,
+}
+
+impl NameAsk {
+    /// The account that is asked.
+    pub(super) const fn account(&self) -> usize {
+        self.account
+    }
 }
 
 /// The answers to the questions sent, each as it comes; an actor gone
@@ -322,7 +357,7 @@ fn case_name(case: SessionCase) -> &'static str {
     }
 }
 
-fn manager(cx: &App) -> Option<Arc<Manager>> {
+pub(super) fn manager(cx: &App) -> Option<Arc<Manager>> {
     cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0))
 }
 
@@ -401,10 +436,6 @@ impl Naming<'_> {
             PanelKind::Settings(SettingsOf::Room(a, room)) => {
                 self.with_room(ROOM_SETTINGS_VIEW, a, room)
             }
-            PanelKind::Settings(SettingsOf::Account(a)) => PanelFile {
-                account: self.account(a),
-                ..view(ViewKind::Settings.name())
-            },
             PanelKind::Verification(a) => PanelFile {
                 account: self.account(a),
                 ..view(verification::VERIFICATION_VIEW)
@@ -498,6 +529,9 @@ impl Contexts for Naming<'_> {
 /// interning each context, as [`session_plan::classify`] says.
 struct Loading<'a> {
     ws: &'a mut Workspace,
+    /// Whether a panel with the window's settings was made, and then
+    /// whether it was an account's when it was saved.
+    settings: Option<bool>,
 }
 
 impl Contexts for Loading<'_> {
@@ -522,6 +556,16 @@ impl Contexts for Loading<'_> {
             written: panel.role.map(RoleFile::role),
             used_as,
         });
+        // Accounts' settings, saved before there was one editor for the
+        // window (D660), come back as that one.
+        let settings = plan == Plan::View(ViewKind::Settings);
+        let account = panel.account.is_some();
+        if settings && self.settings.is_some_and(|first| first || account) {
+            return Loaded::Unavailable(unavailable_facts(PanelRole::Other, false));
+        }
+        if settings {
+            self.settings = Some(account);
+        }
         let loaded = self.ws.load_plan(plan, panel);
         // A panel made as it is keeps the fields this build does not read
         // for its save; a placeholder keeps them in its entry.
@@ -649,10 +693,6 @@ impl Workspace {
             // `workspace::NewTab` makes one (D112).
             Plan::View(ViewKind::NewTab) => Loaded::Shown(self.new_tab_facts()),
             Plan::View(kind) => Loaded::Shown(kind.facts()),
-            Plan::Settings(a) => match self.settings_facts(SettingsOf::Account(a)) {
-                Some(facts) => Loaded::Shown(facts),
-                None => not_rebuilt(self, Some(a)),
-            },
             Plan::Verification(a) => match self.verification_facts(a) {
                 Some(facts) => Loaded::Shown(facts),
                 None => not_rebuilt(self, Some(a)),
@@ -765,7 +805,10 @@ impl Workspace {
     /// cannot show listed for the core to drop; the panels it keeps as
     /// written are interned.
     pub(super) fn load_desc(&mut self, file: &WindowFile) -> (LayoutDesc, Vec<PanelRef>) {
-        let mut loading = Loading { ws: self };
+        let mut loading = Loading {
+            ws: self,
+            settings: None,
+        };
         session_file::to_desc(file, &mut loading)
     }
 
@@ -865,9 +908,42 @@ impl Workspace {
                 }
             }
         }
+        for own in self.unnamed_in_tasks() {
+            let ask = name_ask(&mut asks, own.account);
+            for room in own.rooms {
+                if !ask.rooms.contains(&room) {
+                    ask.rooms.push(room);
+                }
+            }
+            for user in own.people {
+                if !ask.people.contains(&user) {
+                    ask.people.push(user);
+                }
+            }
+        }
         let mut asks: Vec<NameAsk> = asks.into_values().collect();
         asks.sort_by_key(|a| a.account);
         asks
+    }
+
+    /// The rooms and the people of the commands that are kept (D682) which no
+    /// save has named yet, by account.
+    pub(super) fn unnamed_in_tasks(&self) -> Vec<NameAsk> {
+        let mut asks: HashMap<usize, NameAsk> = HashMap::new();
+        for (a, mut in_rooms, mut whom) in self.tasks.keys() {
+            in_rooms.retain(|room| self.session.room_name(a, *room).is_none());
+            whom.retain(|user| self.session.person_name(a, *user).is_none());
+            if in_rooms.is_empty() && whom.is_empty() {
+                continue;
+            }
+            let ask = name_ask(&mut asks, a);
+            // Two commands can be about the same ones.
+            in_rooms.retain(|room| !ask.rooms.contains(room));
+            whom.retain(|user| !ask.people.contains(user));
+            ask.rooms.extend(in_rooms);
+            ask.people.extend(whom);
+        }
+        asks.into_values().collect()
     }
 
     /// The rooms each account is asked to name for a save, by account.
@@ -1044,8 +1120,11 @@ impl Workspace {
         let (mut window, panels, unnamed) = self.window_file(&self.layout)?;
         Self::mark_sidebars(&mut window, &self.sidebar_lists());
         window.navigator = self.nav_files();
+        window.tasks = self.kept_tasks();
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
+        window.dismissed = Dismissals::of(&self.privacy.dismissed);
+        window.homes = Homes::of(&self.privacy.homes.0);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -1058,7 +1137,7 @@ impl Workspace {
     /// none, logged, when the core refuses to describe it.
     pub(super) fn window_file(&self, layout: &Layout) -> Option<(WindowFile, usize, usize)> {
         let Ok(desc) = layout.describe() else {
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
             return None;
         };
         self.file_of(&desc)
@@ -1074,7 +1153,7 @@ impl Workspace {
         };
         let Ok(window) = session_file::to_file(desc, self.session.profile.clone(), &mut naming)
         else {
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
             return None;
         };
         Some((window, naming.panels, naming.unnamed))
@@ -1085,7 +1164,7 @@ impl Workspace {
     /// or last saved (D118).
     pub(super) fn session_bytes(&self) -> Option<Vec<u8>> {
         let (file, panels, unnamed) = self.session_file()?;
-        tracing::info!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
+        tracing::debug!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
         let window = file.windows.first()?;
         let mut windows = self.session.windows.borrow_mut();
         windows.put(window).ok()?;
@@ -1116,7 +1195,11 @@ impl Workspace {
     /// Asks each actor for the names a save lacks, and answers the
     /// questions sent.
     pub(super) fn ask_names(&self) -> Vec<(NameAsk, oneshot::Receiver<Names>)> {
-        let asks = self.unnamed();
+        self.send_asks(self.unnamed())
+    }
+
+    /// Sends `asks` to their actors, and answers those that were taken.
+    pub(super) fn send_asks(&self, asks: Vec<NameAsk>) -> Vec<(NameAsk, oneshot::Receiver<Names>)> {
         let mut pending = Vec::with_capacity(asks.len());
         for ask in asks {
             let Some(model) = self.accounts.get(ask.account) else {
@@ -1136,12 +1219,15 @@ impl Workspace {
         pending
     }
 
-    /// Takes the names the actors gave.
-    pub(super) fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) {
+    /// Takes the names the actors gave. Whether there was one.
+    pub(super) fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) -> bool {
+        let mut any = false;
         for (ask, names) in answers {
-            self.session
+            any |= self
+                .session
                 .named(ask.account, &ask.rooms, &ask.threads, &ask.people, names);
         }
+        any
     }
 
     /// Writes the layout as it is now, with the names at hand.
@@ -1168,6 +1254,7 @@ impl Workspace {
     /// the accounts write. The workspace is gone before kyubi quits, so the
     /// app waits for the drafts itself.
     pub(crate) fn save_at_close(&mut self, cx: &mut Context<'_, Self>) {
+        self.cut_tasks(cx);
         drop(self.save_now(cx));
         let mut drafts = Some(self.save_drafts_now(cx));
         App::on_app_quit(cx, move |_| super::drafts::all_written(drafts.take())).detach();
@@ -1182,6 +1269,7 @@ impl Workspace {
     ) -> impl Future<Output = ()> + use<> {
         self.see_window_from_app(cx);
         self.media.abandon();
+        self.cut_tasks(cx);
         let written = self.save_now(cx);
         let drafts = self.save_drafts_now(cx);
         async move {
@@ -1217,12 +1305,20 @@ impl Workspace {
                 let own = self.session.profile.as_deref();
                 let layouts = self.session.windows.borrow().layouts(own);
                 self.session.layouts = layouts;
+                self.privacy.dismissed = self.session.windows.borrow().dismissed(own);
+                self.privacy.homes.0 = self.session.windows.borrow().homes(own);
                 // An account can have left while no window of the profile was
                 // open (D480).
                 let here = self.nav_accounts().into_iter();
                 let here: HashSet<String> = here.filter_map(|a| self.acct_name(a)).collect();
                 let gone = |text: &str| AcctId::parse(text).is_ok() && !here.contains(text);
                 self.drop_from_layouts(&gone);
+                let here: HashSet<u64> = here.iter().map(|acct| account_number(acct)).collect();
+                self.privacy.drop_dismissals(&|id| !here.contains(&id));
+                self.privacy_changed(cx);
+                let own = self.session.profile.as_deref();
+                let tasks = self.session.windows.borrow().tasks(own);
+                self.tasks_read(tasks, cx);
                 match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
                     // The other profiles' entries are written back around
                     // the entry the save makes (D118).
@@ -1244,7 +1340,7 @@ impl Workspace {
             }
         };
         self.saving_event(event, cx);
-        if restored.is_some() {
+        if restored.is_some() || self.tasks.waits_for_rooms() {
             self.ask_finds(None, cx);
         }
         restored
@@ -1261,7 +1357,7 @@ impl Workspace {
                 SavingEvent::SetAsideFailed => "set_aside_failed",
                 _ => "not_read",
             };
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason);
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason);
         }
         if let Some(SavingAction::SetAsideThenSave(reason)) = action {
             self.set_aside_then_save(reason, cx);
@@ -1408,7 +1504,7 @@ impl Workspace {
     }
 
     /// The `acct-id` of the account at `a`.
-    fn acct_name(&self, a: usize) -> Option<String> {
+    pub(super) fn acct_name(&self, a: usize) -> Option<String> {
         self.accounts.get(a).map(|m| m.acct.to_string())
     }
 
@@ -1503,6 +1599,29 @@ impl Workspace {
                 let room = SavedId::new(id.0.clone());
                 if !ask.rooms.contains(&room) {
                     ask.rooms.push(room);
+                }
+            }
+        }
+        // The rooms and the people of the commands that were cut off (D682).
+        for (account, rooms, people) in self.tasks.finds() {
+            let at = asks
+                .iter()
+                .position(|a| a.account == account)
+                .unwrap_or_else(|| {
+                    asks.push(FindAsk::of(account));
+                    asks.len() - 1
+                });
+            let Some(ask) = asks.get_mut(at) else {
+                continue;
+            };
+            for room in rooms {
+                if !ask.rooms.contains(&room) {
+                    ask.rooms.push(room);
+                }
+            }
+            for user in people {
+                if !ask.people.contains(&user) {
+                    ask.people.push(user);
                 }
             }
         }
@@ -1658,6 +1777,12 @@ impl Workspace {
         if tab != self.nav.tab {
             self.browse_tab(tab, cx);
         }
+    }
+
+    /// Drops a browsing of the last run that still waits for its space: the
+    /// navigator has gone elsewhere since.
+    pub(super) fn forget_browsing(&mut self) {
+        self.session.browse = None;
     }
 
     /// Asks each account with a waiting panel, or account `only`, which of
@@ -1819,6 +1944,7 @@ impl Workspace {
         }
         counts.revived = self.show_contexts(show, cx);
         self.navigator_found(a, &rooms, cx);
+        self.tasks_found(a, &rooms, &people);
         let focused = self.layout.focused_panel();
         for panel in close {
             if self.layout.close(panel).is_ok() {
@@ -1831,7 +1957,7 @@ impl Workspace {
         if self.layout.focused_panel() != focused {
             self.sync_focus(window, cx);
         }
-        tracing::info!(
+        tracing::debug!(
             name: log_events::LAYOUT_ACCOUNT_FOUND,
             revived = counts.revived,
             closed = counts.closed,
@@ -1974,7 +2100,7 @@ impl Workspace {
             .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
             .filter(|context| {
                 self.session.kept.get(context).is_some_and(|k| {
-                    matches!(k.why, Held::ThreadsOff | Held::SpacesOff)
+                    matches!(k.why, Held::ThreadsOff | Held::NoHierarchy)
                         && k.account == Some(a)
                         && k.room.and_then(RoomView::needs).is_some_and(|module| {
                             self.features.account_active(a, module) == Some(true)
@@ -1986,7 +2112,7 @@ impl Workspace {
         waiting.dedup();
         let shown = self.show_contexts(waiting, cx);
         if shown > 0 {
-            tracing::info!(
+            tracing::debug!(
                 name: log_events::LAYOUT_ACCOUNT_FOUND,
                 revived = shown,
                 closed = 0usize,

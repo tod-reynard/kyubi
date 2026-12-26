@@ -3,8 +3,9 @@
 
 //! The media viewer (D301;
 //! [ui-and-keyboard.md, Media viewer](../../../../docs/ui-and-keyboard.md#media-viewer)):
-//! one image of a panel's messages, or the picture of a person view, over
-//! the whole window, with the keys until it closes.
+//! one image or text file of a panel's messages, or the picture of a person
+//! view, over the whole window, with the keys until it closes. What a text
+//! file is drawn as is in `text_page.rs`.
 //!
 //! Under the image are the ways to answer its message (D303): they and the
 //! timeline's keys for them run the timeline's own actions, on the message
@@ -12,7 +13,8 @@
 //!
 //! It asks the panel's own account for the image whole
 //! (`Command::ViewImage`) when it shows it and for no other, and the row's
-//! preview stands in until the pixels are there. It keeps the message it
+//! preview stands in until the pixels are there; a text file it asks for with
+//! `Command::ViewText`. It keeps the message it
 //! shows by the interned key of its row, and finds it again among the
 //! panel's rows whenever it steps, since a sync may have moved it. Which
 //! image is next is the core's `move_selection`, and which scale a step or a
@@ -33,19 +35,25 @@ use image::RgbaImage;
 use kyubi_core::layout::PanelId;
 use kyubi_core::navigator::{Step, move_selection};
 use kyubi_core::received::{ViewZoom, zoom_clicked, zoom_stepped};
+use kyubi_core::text_file::TextClaim;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::FileKey;
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewPixels};
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey, TimelineRow};
+use kyubi_matrix::account::texts::{NoText, WholeText};
 use tokio::sync::oneshot;
 
 use super::Workspace;
+use super::badges::Badged as _;
 use super::emoji_picker::For;
 use super::key_tip::Words;
 use super::media::file_of;
 use super::messages_at::MessagesAt;
 use super::motions::{Motions, Scene, Source, Spot, UNSAID, facts_of};
+use super::rich_rows::document;
 use super::row_actions::Act;
+use super::text_page::{self, Go, Page, Width};
+use super::texts::claims_text;
 use super::view_place::{Pair, drawn, expected, fit, kept, on_image, zoomed};
 use crate::a11y::Pressable as _;
 use crate::accounts;
@@ -64,17 +72,37 @@ const SCROLL: f32 = 50.;
 const PAN: f32 = 0.15;
 /// The room left on each side of an image fitted to the window.
 const MARGIN: f32 = 12.;
+/// The width of each side of the viewer, which steps to the next file.
+pub(super) const SIDE: f32 = 44.;
 
 pub mod actions {
     //! The media viewer's actions.
-    use gpui::actions;
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument struct holds an integer"
+    )]
+
+    use gpui::{Action, actions};
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// Open a link of the document in the media viewer, as the core says for
+    /// the network policy of the viewer's account.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = media_viewer)]
+    pub struct OpenLink {
+        /// The link's place among the document's, from 0.
+        #[serde(default)]
+        pub link: usize,
+    }
 
     actions!(
         media_viewer,
         [
-            /// Show the image before this one in the media viewer.
+            /// Show the image or text file before this one in the media
+            /// viewer.
             Previous,
-            /// Show the image after this one in the media viewer.
+            /// Show the image or text file after this one in the media viewer.
             Next,
             /// Show the media viewer's image a step larger.
             ZoomIn,
@@ -91,13 +119,35 @@ pub mod actions {
             PanLeft,
             /// Look further right in an image larger than the media viewer.
             PanRight,
-            /// Look further up in an image larger than the media viewer.
+            /// Look further up in what is larger than the media viewer: an
+            /// image, or a text file by a few lines.
             PanUp,
-            /// Look further down in an image larger than the media viewer.
+            /// Look further down in what is larger than the media viewer: an
+            /// image, or a text file by a few lines.
             PanDown,
-            /// Save the file of the media viewer's image.
+            /// Go a page up in the media viewer's text file.
+            PageUp,
+            /// Go a page down in the media viewer's text file.
+            PageDown,
+            /// Go half a page up in the media viewer's text file.
+            HalfPageUp,
+            /// Go half a page down in the media viewer's text file.
+            HalfPageDown,
+            /// Go to the beginning of the media viewer's text file.
+            Top,
+            /// Go to the end of the media viewer's text file.
+            Bottom,
+            /// Copy the text of the media viewer's file, all of it.
+            CopyText,
+            /// Show the source of the media viewer's Markdown file, or the
+            /// document again.
+            ToggleSource,
+            /// Save the file the media viewer shows.
             Save,
-            /// Ask once more for an image the media viewer could not load.
+            /// Close the media viewer and show what the image's file gives
+            /// away.
+            ShowDetails,
+            /// Ask once more for what the media viewer could not load.
             Retry,
             /// Play the media viewer's animated image, or pause it.
             PlayPause,
@@ -110,16 +160,28 @@ pub mod actions {
 /// The key context of the open viewer.
 pub(super) const CONTEXT: &str = "MediaViewer";
 
-/// What there is of the image.
-enum Shown {
+/// Whether the element whose `accessibility_id` is `id` is one of the viewer
+/// or of the question it draws over itself.
+pub(super) fn holds(id: &str) -> bool {
+    // A link of a message is one of its row's.
+    let asks = id.starts_with("kyubi.panel.") && id.contains(".link.") && !id.contains(".row.");
+    asks || id.starts_with("kyubi.media_viewer.")
+}
+
+/// What there is of the image or the file.
+pub(super) enum Shown {
     /// Asked for, and not answered yet.
     Loading,
     /// The image.
     Picture(Rc<Picture>),
+    /// The text of a file.
+    Text(Box<Page>),
     /// It is larger than the viewer shows.
     TooLarge,
     /// The media rules of the room hold it back.
     Held,
+    /// It claims to be text, and is not.
+    NotText,
     /// It could not be fetched or decoded.
     Failed,
 }
@@ -129,31 +191,71 @@ impl Shown {
     const fn name(&self) -> &'static str {
         match self {
             Self::Loading => "loading",
-            Self::Picture(_) => "shown",
+            Self::Picture(_) | Self::Text(_) => "shown",
             Self::TooLarge => "too_large",
             Self::Held => "held",
+            Self::NotText => "not_text",
             Self::Failed => "failed",
         }
     }
 
-    /// What stands in the image's place.
-    const fn words(&self) -> &'static str {
+    /// What stands in the place of an image, or of a `text` file.
+    const fn words(&self, text: bool) -> &'static str {
+        match (self, text) {
+            (Self::Picture(_) | Self::Text(_), _) => "",
+            (Self::Loading, false) => "Loading image",
+            (Self::Loading, true) => "Loading file",
+            (Self::TooLarge, false) => "This image is too large to show here. It can be saved.",
+            (Self::TooLarge, true) => "This file is too large to show here. It can be saved.",
+            (Self::Held, false) => "The settings hold this image back",
+            (Self::Held, true) => "The settings hold this file back",
+            (Self::NotText, _) => "This file is not text that can be shown. It can be saved.",
+            (Self::Failed, false) => "The image could not be loaded",
+            (Self::Failed, true) => "The file could not be loaded",
+        }
+    }
+
+    /// The page of a text file, where one is shown.
+    /// The window's pictures that move, the one shown here among them.
+    motions: Rc<Motions>,
+    pub(super) fn page(&self) -> Option<&Page> {
         match self {
-            Self::Loading => "Loading image",
-            Self::Picture(_) => "",
-            Self::TooLarge => "This image is too large to show here. It can be saved.",
-            Self::Held => "The settings hold this image back",
-            Self::Failed => "The image could not be loaded",
+            Self::Text(page) => Some(page),
+            _ => None,
+        }
+    }
+
+    /// The same, to change.
+    pub(super) fn page_mut(&mut self) -> Option<&mut Page> {
+        match self {
+            Self::Text(page) => Some(page),
+            _ => None,
         }
     }
 }
 
-/// An image among a panel's messages, or a person view's one picture, which
-/// is no message's.
+/// What the account was asked for, and will answer; none where it was not
+/// there to ask.
+enum Asked {
+    Image(Option<oneshot::Receiver<PreviewAnswer>>),
+    Text(Option<oneshot::Receiver<Result<WholeText, NoText>>>),
+}
+
+/// An image or a text file among a panel's messages, or a person view's one
+/// picture, which is no message's.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct At {
-    row: Option<RowKey>,
+pub(super) struct At {
+    pub(super) row: Option<RowKey>,
     file: FileKey,
+    /// Whether it is a text file, and one of Markdown, by what its sender
+    /// says; nothing for an image.
+    text: TextClaim,
+}
+
+impl At {
+    fn is_text(self) -> bool {
+        self.text != TextClaim::Nothing
+    }
 }
 
 /// A press on the image: where it began, and the offset it began at.
@@ -165,14 +267,12 @@ struct Press {
 
 /// The open media viewer.
 pub(crate) struct MediaViewer {
-    workspace: WeakEntity<Workspace>,
-    /// The window's pictures that move, the one shown here among them.
-    motions: Rc<Motions>,
+    pub(super) workspace: WeakEntity<Workspace>,
     /// The panel whose messages it shows, and its account and room.
-    panel: PanelId,
-    place: (usize, RoomKey),
-    at: At,
-    shown: Shown,
+    pub(super) panel: PanelId,
+    pub(super) place: (usize, RoomKey),
+    pub(super) at: At,
+    pub(super) shown: Shown,
     zoom: ViewZoom,
     /// How far the middle of the image is from the middle of the stage.
     offset: Pair,
@@ -187,7 +287,7 @@ pub(crate) struct MediaViewer {
     reacted: bool,
     /// What a touchpad has scrolled since the last step of the zoom.
     scrolled: f32,
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
     /// What had the focus when the viewer opened, and gets it back.
     back: Option<FocusHandle>,
     /// Waits for the image. Dropped, it ends the fetch.
@@ -211,28 +311,35 @@ struct Viewed {
     /// What it plays as, if it may move.
     scene: Option<Scene>,
     /// The message, where it can be answered from here.
-    answered: Option<Answered>,
+    answered: Option<TimelineRow>,
 }
 
-/// A message that can be answered from the viewer.
-struct Answered {
-    row: TimelineRow,
-    /// Whether it takes reactions here too: a thread panel's messages take
-    /// none anywhere.
-    reacts: bool,
-}
-
-/// The image of a row that has one the viewer can show.
-fn image_at(row: &TimelineRow) -> Option<At> {
-    let file = file_of(row).filter(|file| file.kind == FileKind::Image)?;
+/// The image or the text file of a row that has one the viewer can show.
+fn viewed_at(row: &TimelineRow) -> Option<At> {
+    let file = file_of(row)?;
+    let text = match file.kind {
+        FileKind::Image => TextClaim::Nothing,
+        _ if claims_text(file) => file.text,
+        _ => return None,
+    };
     Some(At {
         row: Some(row.key),
         file: file.file,
+        text,
     })
 }
 
+/// The picture of a person view.
+const fn picture_at(file: FileKey) -> At {
+    At {
+        row: None,
+        file,
+        text: TextClaim::Nothing,
+    }
+}
+
 impl Workspace {
-    /// Opens the media viewer on the image of `row` in `panel`, over one that
+    /// Opens the media viewer on the image or the text file of `row` in `panel`, over one that
     /// is open already.
     pub(super) fn open_viewer(
         &mut self,
@@ -243,7 +350,7 @@ impl Workspace {
     ) {
         let found = self.message_rows(panel).and_then(|(account, room, rows)| {
             let row = rows.iter().find(|r| r.key == row)?;
-            Some(((account, room), image_at(row)?))
+            Some(((account, room), viewed_at(row)?))
         });
         self.open_viewer_at(panel, found, window, cx);
     }
@@ -259,7 +366,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if let Some(panel) = self.panel_numbered(panel) {
-            let at = At { row: None, file };
+            let at = picture_at(file);
             self.open_viewer_at(panel, Some((place, at)), window, cx);
         }
     }
@@ -279,7 +386,7 @@ impl Workspace {
             return;
         };
         self.menu = None;
-        let answer = self.ask_image(place, at.file);
+        let answer = self.ask_whole(place, at);
         let workspace = cx.entity();
         let motions = Rc::clone(&self.motions);
         let viewer = cx.new(|cx| {
@@ -316,28 +423,32 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Asks the account at `place` for `file` whole; nothing where it has
-    /// stopped.
-    fn ask_image(
-        &self,
-        (account, room): (usize, RoomKey),
-        file: FileKey,
-    ) -> Option<oneshot::Receiver<PreviewAnswer>> {
-        let (done, answer) = oneshot::channel();
-        let model = self.accounts.get(account).filter(|m| !m.removed)?;
-        let view = Command::ViewImage { file, room, done };
-        model.handle.command(view).ok().map(|()| answer)
+    /// Asks the account at `place` for the file at `at` whole.
+    fn ask_whole(&self, (account, room): (usize, RoomKey), at: At) -> Asked {
+        let file = at.file;
+        let ask = |view| {
+            let model = self.accounts.get(account).filter(|m| !m.removed)?;
+            model.handle.command(view).ok()
+        };
+        if at.is_text() {
+            let (done, answer) = oneshot::channel();
+            Asked::Text(ask(Command::ViewText { file, room, done }).map(|()| answer))
+        } else {
+            let (done, answer) = oneshot::channel();
+            Asked::Image(ask(Command::ViewImage { file, room, done }).map(|()| answer))
+        }
     }
 
-    /// The images `panel` has loaded, in the order it shows them.
+    /// The images and text files `panel` has loaded, in the order it shows
+    /// them.
     fn images(&self, panel: PanelId) -> Vec<At> {
         if let Some((_, details)) = self.person_picture(panel) {
-            let whole = details.whole.map(|file| At { row: None, file });
+            let whole = details.whole.map(picture_at);
             return whole.into_iter().collect();
         }
         self.message_rows(panel)
             .into_iter()
-            .flat_map(|(_, _, rows)| rows.iter().filter_map(image_at))
+            .flat_map(|(_, _, rows)| rows.iter().filter_map(viewed_at))
             .collect()
     }
 
@@ -390,10 +501,7 @@ impl Workspace {
             answered: self
                 .messages_at(panel)
                 .filter(|_| !self.reads_only(panel))
-                .map(|at| Answered {
-                    row: row.clone(),
-                    reacts: at.thread.is_none(),
-                }),
+                .map(|_| row.clone()),
         })
     }
 
@@ -436,6 +544,8 @@ impl Workspace {
             row: viewer.at.row.map(|row| row.0),
             image: viewer.shown.name(),
             motion: self.motions.state(&Spot::Viewer),
+            text: viewer.shown.page().map(Page::name),
+            line: viewer.shown.page().and_then(Page::top_line),
             scale: match viewer.zoom {
                 ViewZoom::Fit => None,
                 ViewZoom::Scale(scale) => Some(scale),
@@ -492,16 +602,17 @@ impl Workspace {
             return;
         };
         let (panel, reacted) = (viewer.read(cx).panel, viewer.read(cx).reacted);
-        let asks = self
-            .timeline_ui
-            .get(&panel.raw())
-            .is_some_and(|ui| ui.confirm.is_some() || ui.send_confirm.is_some());
+        let asks = self.threads.waits(panel.raw())
+            || self
+                .timeline_ui
+                .get(&panel.raw())
+                .is_some_and(|ui| ui.confirm.is_some() || ui.send_confirm.is_some());
         if reacted && asks {
             // The question must be seen to be answered.
             cx.defer_in(window, Self::close_viewer);
             return;
         }
-        if self.emoji_picker.is_some() {
+        if self.emoji_picker.is_some() || self.hints.running() {
             // It lies over the viewer, and is not drawn there yet when it has
             // just opened.
             return;
@@ -557,13 +668,9 @@ impl Workspace {
         }
     }
 
-    /// The same of a message that takes reactions here.
+    /// The same, to react to it.
     fn viewed_to_react(&mut self, cx: &mut Context<'_, Self>) -> Option<(MessagesAt, TimelineRow)> {
         let found = self.viewed_message(cx)?;
-        if found.0.thread.is_some() {
-            self.refuse("Refused: a thread's messages take no reactions here", cx);
-            return None;
-        }
         if let Some(viewer) = &self.viewer {
             viewer.update(cx, |viewer, _| viewer.reacted = true);
         }
@@ -574,8 +681,20 @@ impl Workspace {
     /// of its image, or takes it back.
     fn react_to_viewed(&mut self, key: String, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some((at, row)) = self.viewed_to_react(cx) {
-            let here = (at.panel.raw(), at.account, at.room);
-            self.act_on(here, Act::React(key), &row, window, cx);
+            self.react_at(at, key, &row, window, cx);
+        }
+    }
+
+    /// `timeline::QuickReact` in the viewer: the same with the `nth` of the
+    /// user's quick reactions.
+    fn quick_react_to_viewed(
+        &mut self,
+        nth: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some((at, row)) = self.viewed_to_react(cx) {
+            self.quick_react_to(at, nth, &row, window, cx);
         }
     }
 
@@ -614,15 +733,8 @@ impl Workspace {
 }
 
 impl MediaViewer {
-    /// Shows the image at `at`, which `answer` brings; none where the account
-    /// was not there to ask.
-    fn show(
-        &mut self,
-        at: At,
-        answer: Option<oneshot::Receiver<PreviewAnswer>>,
-        window: &Window,
-        cx: &mut Context<'_, Self>,
-    ) {
+    /// Shows the file at `at`, which `answer` brings.
+    fn show(&mut self, at: At, answer: Asked, window: &Window, cx: &mut Context<'_, Self>) {
         self.at = at;
         self.shown = Shown::Loading;
         self.motions.forget(&Spot::Viewer);
@@ -630,6 +742,13 @@ impl MediaViewer {
         self.offset = (0., 0.);
         self.press = None;
         self.scrolled = 0.;
+        let answer = match answer {
+            Asked::Image(answer) => answer,
+            Asked::Text(answer) => {
+                self.show_text(at, answer, window, cx);
+                return;
+            }
+        };
         self.loading = cx.spawn_in(window, async move |this, cx| {
             let answer = match answer {
                 Some(answer) => answer.await.unwrap_or(PreviewAnswer::Failed),
@@ -659,11 +778,86 @@ impl MediaViewer {
                 PreviewAnswer::Failed | PreviewAnswer::Refused => Shown::Failed,
             };
             let _closed = this.update(cx, |this, cx| {
+                // The account keeps the file it fetched for this.
+                let here = matches!(shown, Shown::Picture(_));
+                let place = (this.place.0, this.place.1, at.file);
+                if here {
+                    let _gone = this.workspace.update(cx, |ws, _| ws.file_came(place));
+                }
                 this.shown = shown;
                 this.tell(cx);
             });
         });
         cx.notify();
+    }
+
+    /// Shows the text file at `at`, which `answer` brings, once it has been
+    /// read whole: its lines cut, coloured, and drawn up as the document it
+    /// is.
+    fn show_text(
+        &mut self,
+        at: At,
+        answer: Option<oneshot::Receiver<Result<WholeText, NoText>>>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.loading = cx.spawn_in(window, async move |this, cx| {
+            let answer = match answer {
+                Some(answer) => answer.await.unwrap_or(Err(NoText::Failed)),
+                None => Err(NoText::Failed),
+            };
+            let read = match answer {
+                Ok(WholeText(text)) => {
+                    let Ok((name, width, theme)) =
+                        this.update_in(cx, |this, window, cx| this.to_read(at, window, cx))
+                    else {
+                        return;
+                    };
+                    let read = async move { text_page::read(text, &name, width, theme) };
+                    Ok(cx.background_executor().spawn(read).await)
+                }
+                Err(NoText::TooLarge) => Err(Shown::TooLarge),
+                Err(NoText::NotText) => Err(Shown::NotText),
+                Err(NoText::Held | NoText::NotLoaded) => Err(Shown::Held),
+                Err(NoText::Failed) => Err(Shown::Failed),
+            };
+            let _closed = this.update_in(cx, |this, window, cx| {
+                if read.is_ok() {
+                    let panel = this.panel;
+                    let _gone = this.workspace.update(cx, |ws, cx| {
+                        if let Some((account, room, _)) = ws.message_rows(panel) {
+                            ws.texts.opened((account, room, at.file));
+                            cx.notify();
+                        }
+                    });
+                }
+                this.shown = match read {
+                    Ok(read) => Shown::Text(Box::new(Page::new(read, window))),
+                    Err(shown) => shown,
+                };
+                this.tell(cx);
+            });
+        });
+        cx.notify();
+    }
+
+    /// What the text file at `at` is read with: its name, the width there is
+    /// for it, and for Markdown the theme.
+    fn to_read(
+        &self,
+        at: At,
+        window: &Window,
+        cx: &gpui::App,
+    ) -> (String, Width, Option<kyubi_core::rich_text::Theme>) {
+        let ws = self.workspace.upgrade();
+        let ws = ws.as_ref().map(|ws| ws.read(cx));
+        let viewed = ws.and_then(|ws| ws.viewed(self.panel, at));
+        let markdown = ws.filter(|_| at.text == TextClaim::Markdown);
+        (
+            viewed.map_or_default(|viewed| viewed.name),
+            Width::of(window),
+            markdown.map(|ws| document::theme(&ws.tokens)),
+        )
     }
 
     /// Has the workspace remember whether the image at hand moves.
@@ -706,7 +900,7 @@ impl MediaViewer {
     }
 
     /// Draws again, and moves the revision a waiting script looks at.
-    fn tell(&self, cx: &mut Context<'_, Self>) {
+    pub(super) fn tell(&self, cx: &mut Context<'_, Self>) {
         let _closed = self.workspace.update(cx, |ws, cx| {
             ws.data_revision += 1;
             cx.notify();
@@ -728,7 +922,7 @@ impl MediaViewer {
         };
         let row = rows.iter().find(|r| r.key == row);
         ws.accounts.get(account).is_none_or(|m| m.removed)
-            || row.is_some_and(|row| image_at(row) != Some(self.at))
+            || row.is_some_and(|row| viewed_at(row) != Some(self.at))
     }
 
     fn close(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -736,7 +930,7 @@ impl MediaViewer {
     }
 
     /// Has the workspace do `what`, once it can read this viewer again.
-    fn ask(
+    pub(super) fn ask(
         &self,
         what: impl FnOnce(&mut Workspace, &mut Window, &mut Context<'_, Workspace>) + 'static,
         window: &mut Window,
@@ -752,7 +946,7 @@ impl MediaViewer {
         let (panel, place, at) = (self.panel, self.place, self.at);
         let next = self.workspace.update(cx, |ws, _| {
             let next = ws.image_beside(panel, at, step)?;
-            Some((next, ws.ask_image(place, next.file)))
+            Some((next, ws.ask_whole(place, next)))
         });
         if let Ok(Some((next, answer))) = next {
             self.show(next, answer, window, cx);
@@ -776,15 +970,27 @@ impl MediaViewer {
         window.dispatch_action(Box::new(save), cx);
     }
 
+    /// `media_viewer::ShowDetails`: the details stand under the message, so
+    /// the viewer goes.
+    fn show_details(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (panel, row) = (self.panel.raw(), self.at.row);
+        let show =
+            move |ws: &mut Workspace, window: &mut Window, cx: &mut Context<'_, Workspace>| {
+                let Some(row) = row else {
+                    return ws.say("Refused: this picture is no message's", cx);
+                };
+                ws.close_viewer(window, cx);
+                ws.open_details_of(panel, row, cx);
+            };
+        self.ask(show, window, cx);
+    }
+
     fn retry(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         if !matches!(self.shown, Shown::Failed) {
             return;
         }
         let (place, at) = (self.place, self.at);
-        if let Ok(answer) = self
-            .workspace
-            .update(cx, |ws, _| ws.ask_image(place, at.file))
-        {
+        if let Ok(answer) = self.workspace.update(cx, |ws, _| ws.ask_whole(place, at)) {
             self.show(at, answer, window, cx);
             self.tell(cx);
         }
@@ -879,8 +1085,23 @@ impl MediaViewer {
         cx.notify();
     }
 
-    /// Looks further by a part of the stage: `across` to the right and `down`.
+    /// Moves the text file that is shown.
+    fn go(&self, go: Go, window: &Window, cx: &mut Context<'_, Self>) {
+        if let Some(page) = self.shown.page() {
+            page.go(go, window);
+            self.tell(cx);
+        }
+    }
+
+    /// Looks further by a part of the stage: `across` to the right and `down`;
+    /// in a text file by a few lines.
     fn pan(&mut self, across: f32, down: f32, window: &Window, cx: &mut Context<'_, Self>) {
+        if self.shown.page().is_some() {
+            if down != 0. {
+                self.go(Go::Lines(down > 0.), window, cx);
+            }
+            return;
+        }
         let stage = self.stage.get().size;
         let offset = (
             f32::from(stage.width).mul_add(-across * PAN, self.offset.0),
@@ -971,6 +1192,10 @@ impl MediaViewer {
         t: &Tokens,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
+        if self.shown.page().is_some() {
+            return self.render_page(t, cx);
+        }
+        let text = self.at.is_text();
         // The image, or what stands in, and the size it is drawn as.
         let (standing, picture) = match &self.shown {
             Shown::Picture(picture) => (false, Some((Rc::clone(picture), picture.dimensions()))),
@@ -984,7 +1209,7 @@ impl MediaViewer {
             }
             _ => (false, None),
         };
-        let words = picture.is_none().then(|| self.shown.words());
+        let words = picture.is_none().then(|| self.shown.words(text));
         let failed = matches!(self.shown, Shown::Failed);
         let stage = Rc::clone(&self.stage);
         let (zoom, offset) = (self.zoom, self.offset);
@@ -997,7 +1222,7 @@ impl MediaViewer {
             .aria_label(match &self.shown {
                 Shown::Picture(_) if moves.badge || moves.moving => "Animated image",
                 Shown::Picture(_) => "Image",
-                other => other.words(),
+                other => other.words(text),
             })
             .accessibility_id("kyubi.media_viewer.image")
             .relative()
@@ -1067,20 +1292,21 @@ impl MediaViewer {
     /// A button of the viewer, drawn by the caller.
     fn button(
         id: &str,
-        label: &'static str,
+        label: impl Into<SharedString>,
         action: Box<dyn gpui::Action>,
         ws: &Workspace,
         focus: &FocusHandle,
     ) -> gpui::Stateful<Div> {
         let selector = format!("media-viewer-{id}");
+        let label = label.into();
         let tipped = action.boxed_clone();
         div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector)
             .role(Role::Button)
-            .aria_label(label)
-            .tooltip(
-                ws.key_tip_in(Words::say(label), vec![focus.clone()], move |_| {
+            .aria_label(label.clone())
+            .key_tipped(
+                ws.badge_tip_in(Words::say(label), vec![focus.clone()], move |_| {
                     vec![tipped.boxed_clone()]
                 }),
             )
@@ -1091,7 +1317,7 @@ impl MediaViewer {
     }
 
     /// A side of the viewer: a button as high as the window that goes to the
-    /// next image that way, or nothing where there is none.
+    /// next file that way, or nothing where there is none.
     fn render_side(
         &self,
         there: bool,
@@ -1100,14 +1326,19 @@ impl MediaViewer {
         ws: &Workspace,
         t: &Tokens,
     ) -> AnyElement {
-        let side = |d: Div| d.flex_none().w(scaled(44.)).h_full();
+        // Beside a text there is nothing to keep in the middle, and its
+        // scroll bar stands at the window's edge where nothing else does.
+        if !there && id == "next" && self.at.is_text() {
+            return div().into_any_element();
+        }
+        let side = |d: Div| d.flex_none().w(scaled(SIDE)).h_full();
         if !there {
             return side(div()).into_any_element();
         }
         let hover = t.hover;
         Self::button(id, label, action, ws, &self.focus)
             .flex_none()
-            .w(scaled(44.))
+            .w(scaled(SIDE))
             .h_full()
             .flex()
             .items_center()
@@ -1119,8 +1350,13 @@ impl MediaViewer {
 
     /// What answers the message under its image: a reply, the reactions it
     /// has, the quick ones it has not, and the emoji picker (D303).
-    fn render_answers(&self, answered: &Answered, ws: &Workspace, t: &Tokens) -> AnyElement {
-        let Answered { row, reacts } = answered;
+    fn render_answers(
+        &self,
+        row: &TimelineRow,
+        ws: &Workspace,
+        t: &Tokens,
+        cx: &gpui::App,
+    ) -> AnyElement {
         let (hover, text) = (t.hover, t.text);
         let named = |id, label, which, action| {
             Self::button(id, label, action, ws, &self.focus)
@@ -1149,25 +1385,29 @@ impl MediaViewer {
                     move |_, window, cx| window.dispatch_action(react.boxed_clone(), cx),
                 )
         });
-        let has = |key: &str| row.reactions.iter().any(|r| same_emoji(&r.key, key));
-        let quick = accounts::QUICK_REACTIONS
-            .iter()
-            .filter(|quick| !has(quick.reaction))
-            .map(|quick| {
-                let react = accounts::React {
-                    key: quick.reaction.to_owned(),
-                };
-                let id = quick.name.to_lowercase().replace(' ', "_");
-                Self::button(&id, quick.name, Box::new(react), ws, &self.focus)
-                    .flex_none()
-                    .px(scaled(7.))
-                    .py(scaled(3.))
-                    .rounded_full()
-                    .hover(move |d| d.bg(hover))
-                    .text_size(scaled(14.))
-                    .child(crate::emoji::reaction_key(quick.reaction.to_owned()))
-            });
-        let reactions = reacts.then(|| {
+        // Those the message has stand beside them already (D515).
+        let quick = ws.messages_at(self.panel).map_or_else(Vec::new, |at| {
+            let has = row.reactions.iter().map(|r| r.key.as_str());
+            ws.quick_reactions(at, has, cx)
+        });
+        let ids = super::quick_reactions::ids(&quick);
+        let quick = ids.into_iter().zip(quick).map(|(id, quick)| {
+            let selector = format!("media-viewer-{id}");
+            let focus = Some(self.focus.clone());
+            ws.quick_button(&selector, &quick, self.place, focus)
+                .role(Role::Button)
+                .debug_selector(move || selector)
+                .pressable(format!("kyubi.media_viewer.{id}"), move |_, window, cx| {
+                    window.dispatch_action(Box::new(quick.action()), cx);
+                })
+                .px(scaled(7.))
+                // As high as the menu has it, which is no higher than
+                // "Reply": the row under the image grows for neither.
+                .h(scaled(28.))
+                .rounded_full()
+                .hover(move |d| d.bg(hover))
+        });
+        let reactions = {
             div()
                 .min_w_0()
                 .flex()
@@ -1183,7 +1423,14 @@ impl MediaViewer {
                         .gap(scaled(5.))
                         .children(pills.map(gpui::Styled::flex_none)),
                 )
-                .children(quick)
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .flex()
+                        .flex_row()
+                        .children(quick),
+                )
                 .child(
                     // One item, so that the open picker's line adds no gap
                     // and moves no button.
@@ -1199,7 +1446,7 @@ impl MediaViewer {
                         ))
                         .children(ws.render_emoji_picker(panel, true)),
                 )
-        });
+        };
         div()
             .flex_none()
             .flex()
@@ -1218,11 +1465,11 @@ impl MediaViewer {
                 Icon::Reply,
                 Box::new(accounts::Reply),
             ))
-            .children(reactions)
+            .child(reactions)
             .into_any_element()
     }
 
-    /// Who sent the image and its name, then where it is among the others
+    /// Who sent the file and its name, then where it is among the others
     /// and what can be done with it.
     fn render_head(
         &self,
@@ -1304,62 +1551,95 @@ impl MediaViewer {
                 Box::new(actions::Save),
             )
         });
+        // An image has a size, and a text file what is done with its text.
+        let sizes = (!self.at.is_text()).then(|| {
+            let size = Self::button(
+                "toggle_size",
+                "Fit or actual size",
+                Box::new(actions::ToggleSize),
+                ws,
+                &self.focus,
+            )
+            .flex_none()
+            .w(scaled(44.))
+            .text_center()
+            .text_size(scaled(12.))
+            .children(play)
+            .text_color(t.text_muted)
+            .child(scale.map_or_else(String::new, |s| format!("{} %", s.div_ceil(10))));
+            let (out, closer) = (Box::new(actions::ZoomOut), Box::new(actions::ZoomIn));
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(6.))
+                .child(small(Icon::Minus, "zoom_out", "Zoom out", out))
+                .child(size)
+                .child(small(Icon::Plus, "zoom_in", "Zoom in", closer))
+        });
+        let of_text = self.shown.page().map(|page| {
+            let (which, label) = if page.name() == "document" {
+                (Icon::Source, "Show the source")
+            } else {
+                (Icon::Eye, "Show the document")
+            };
+            let toggle = Box::new(actions::ToggleSource);
+            let toggle = page
+                .has_both()
+                .then(|| small(which, "toggle_source", label, toggle));
+            let copy = Box::new(actions::CopyText);
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .gap(scaled(6.))
+                .children(toggle)
+                .child(small(Icon::Copy, "copy_text", "Copy all of the text", copy))
+        });
         div()
             .flex_none()
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(6.))
-            .px(scaled(12.))
+            .pl(scaled(12.))
             .py(scaled(5.))
             .border_b_1()
             .border_color(t.divider)
             .bg(t.overlay)
             .children(of_message)
             .children(count.map(muted))
-            .children(play)
-            .child(small(
-                Icon::Minus,
-                "zoom_out",
-                "Zoom out",
-                Box::new(actions::ZoomOut),
-            ))
-            .child(
-                Self::button(
-                    "toggle_size",
-                    "Fit or actual size",
-                    Box::new(actions::ToggleSize),
-                    ws,
-                    &self.focus,
-                )
-                .flex_none()
-                .w(scaled(44.))
-                .text_center()
-                .text_size(scaled(12.))
-                .text_color(t.text_muted)
-                .child(scale.map_or_else(String::new, |s| format!("{} %", s.div_ceil(10)))),
-            )
-            .child(small(
-                Icon::Plus,
-                "zoom_in",
-                "Zoom in",
-                Box::new(actions::ZoomIn),
-            ))
+            .children(of_text)
+            .children(sizes)
             .children(save)
-            .child(small(
-                Icon::Close,
-                "close",
-                "Close",
-                Box::new(actions::Close),
-            ))
+            .children(self.at.row.map(|_| {
+                small(
+                    Icon::Info,
+                    "show_details",
+                    "Metadata",
+                    Box::new(actions::ShowDetails),
+                )
+            }))
+            .child(
+                // The space round it, up to the window's corner, is part of
+                // it (D812).
+                Self::button("close", "Close", Box::new(actions::Close), ws, &self.focus)
+                    .group("media-viewer-close")
+                    .flex_none()
+                    .my(scaled(-5.))
+                    .py(scaled(5.))
+                    .pr(scaled(12.))
+                    .child(
+                        div()
+                            .p(scaled(6.))
+                            .rounded(scaled(3.))
+                            .group_hover("media-viewer-close", |d| d.bg(t.hover))
+                            .child(icon(Icon::Close, 16.).text_color(t.text_muted)),
+                    ),
+            )
             .into_any_element()
     }
-}
-
-/// Whether two reactions are one emoji. Some clients send it without the
-/// selector that asks for its picture.
-fn same_emoji(a: &str, b: &str) -> bool {
-    a.trim_end_matches('\u{fe0f}') == b.trim_end_matches('\u{fe0f}')
 }
 
 /// The scale `zoom` shows, where `fitted` is the one that fits.
@@ -1422,28 +1702,59 @@ impl Render for MediaViewer {
         let Some(workspace) = self.workspace.upgrade() else {
             return div().into_any_element();
         };
+        let t = workspace.read(cx).tokens.clone();
+        self.keep_page(&t, window, cx);
         let ws = workspace.read(cx);
-        let t = ws.tokens.clone();
         let viewed = ws.viewed(self.panel, self.at);
         let beside = |step| ws.image_beside(self.panel, self.at, step).is_some();
         let label = match &viewed {
+            Some(v) if self.at.is_text() => {
+                format!("Text file from {}, {} of {}", v.said, v.nth, v.count)
+            }
             Some(v) => format!("Image from {}, {} of {}", v.said, v.nth, v.count),
-            None => "Image".to_owned(),
+            None => "Media viewer".to_owned(),
         };
+        let note = self.shown.page().and_then(Page::note);
         let under = [
+            note.map(ToOwned::to_owned),
             viewed.as_ref().and_then(|v| v.caption.clone()),
-            ws.status.as_ref().map(ToString::to_string),
         ];
+        // The status bar's, which the viewer covers. It comes and goes by
+        // itself, so it lies over the file and takes no room from it (B247).
+        let message = ws.viewer_message().map(|message| {
+            div()
+                .debug_selector(|| "media-viewer-message".to_owned())
+                .absolute()
+                .bottom(scaled(12.))
+                .left(scaled(48.))
+                .right(scaled(48.))
+                .flex()
+                .flex_row()
+                .justify_center()
+                .child(
+                    div()
+                        .min_w_0()
+                        .occlude()
+                        .p(scaled(4.))
+                        .rounded(scaled(6.))
+                        .border_1()
+                        .border_color(t.divider)
+                        .bg(t.overlay)
+                        .shadow_lg()
+                        .text_size(scaled(12.))
+                        .child(message),
+                )
+        });
         let previous = self.render_side(
             beside(Step::Prev),
-            ("previous", "Previous image", Icon::ChevronLeft),
+            ("previous", "Previous file", Icon::ChevronLeft),
             Box::new(actions::Previous),
             ws,
             &t,
         );
         let next = self.render_side(
             beside(Step::Next),
-            ("next", "Next image", Icon::ChevronRight),
+            ("next", "Next file", Icon::ChevronRight),
             Box::new(actions::Next),
             ws,
             &t,
@@ -1454,9 +1765,19 @@ impl Render for MediaViewer {
         let answers = viewed
             .as_ref()
             .and_then(|v| v.answered.as_ref())
-            .map(|answered| self.render_answers(answered, ws, &t));
+            .map(|answered| self.render_answers(answered, ws, &t, cx));
         // A press beside the open picker closes it, and does no more.
         let picking = ws.emoji_picker.is_some();
+        let asks = ws.link_asking(self.panel.raw());
+        let ask = ws.render_link_ask(self.panel.raw(), true);
+        let mut context = gpui::KeyContext::default();
+        context.add(CONTEXT);
+        if self.at.is_text() {
+            context.add("text_file");
+        }
+        if asks {
+            context.add("link_asking");
+        }
         let head = self.render_head(viewed, window.scale_factor(), ws, &t);
         let under = under.into_iter().flatten().map(|text| {
             div()
@@ -1474,7 +1795,7 @@ impl Render for MediaViewer {
             .aria_label(label)
             .accessibility_id("kyubi.media_viewer")
             .debug_selector(|| "media-viewer".to_owned())
-            .key_context(CONTEXT)
+            .key_context(context)
             .track_focus(&self.focus)
             .absolute()
             .inset_0()
@@ -1508,7 +1829,39 @@ impl Render for MediaViewer {
             .on_action(cx.listener(|this, _: &actions::PanRight, w, cx| this.pan(1., 0., w, cx)))
             .on_action(cx.listener(|this, _: &actions::PanUp, w, cx| this.pan(0., -1., w, cx)))
             .on_action(cx.listener(|this, _: &actions::PanDown, w, cx| this.pan(0., 1., w, cx)))
+            .on_action(
+                cx.listener(|this, _: &actions::PageUp, w, cx| this.go(Go::Pages(-1.), w, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::PageDown, w, cx| this.go(Go::Pages(1.), w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &actions::HalfPageUp, w, cx| {
+                this.go(Go::Pages(-0.5), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::HalfPageDown, w, cx| {
+                this.go(Go::Pages(0.5), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Top, w, cx| this.go(Go::End(false), w, cx)))
+            .on_action(
+                cx.listener(|this, _: &actions::Bottom, w, cx| this.go(Go::End(true), w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &actions::CopyText, _, cx| this.copy_file(cx)))
+            .on_action(cx.listener(|this, _: &gpui_base::input::Copy, w, cx| {
+                this.copy_selected(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ToggleSource, _, cx| {
+                if let Some(page) = this.shown.page_mut() {
+                    page.toggle_source();
+                    this.tell(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, link: &actions::OpenLink, w, cx| {
+                this.open_link(link, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &actions::Save, w, cx| this.save(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::ShowDetails, w, cx| {
+                this.show_details(w, cx);
+            }))
             .on_action(cx.listener(|this, _: &actions::Retry, w, cx| this.retry(w, cx)))
             .on_action(cx.listener(|this, _: &actions::PlayPause, _, cx| this.play_pause(cx)))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
@@ -1519,21 +1872,28 @@ impl Render for MediaViewer {
                 let key = react.key.clone();
                 this.ask(|ws, w, cx| ws.react_to_viewed(key, w, cx), w, cx);
             }))
+            .on_action(cx.listener(|this, quick: &accounts::QuickReact, w, cx| {
+                let nth = quick.nth;
+                this.ask(move |ws, w, cx| ws.quick_react_to_viewed(nth, w, cx), w, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::PickReaction, w, cx| {
                 this.ask(Workspace::pick_for_viewed, w, cx);
             }))
             .child(head)
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_row()
                     .child(previous)
                     .child(stage)
-                    .child(next),
+                    .child(next)
+                    .children(message),
             )
             .children(under)
+            .children(ask.map(|ask| div().flex_none().px(scaled(12.)).pb(scaled(8.)).child(ask)))
             .children(answers)
             .when(picking, |d| d.child(div().absolute().inset_0().occlude()))
             .into_any_element()

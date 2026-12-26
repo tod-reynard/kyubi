@@ -33,7 +33,7 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
 use kyubi_feature_api::host::{self, Broadcast as Request};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_settings::SettingGroup;
 use schemars::JsonSchema;
@@ -52,7 +52,7 @@ pub struct Broadcast;
 feature_flag! {
     pub static BROADCAST_FLAG: broadcast {
         title: "Sending to several rooms",
-        description: "Send one message to several rooms at once, with /broadcast.",
+        description: "Send one message to several rooms at once, with /broadcast. When off for a room, nothing there starts such a message; the room can still be chosen from another, and one already on its way goes on.",
         default: true,
         merge: Replace,
         restricted: false,
@@ -203,6 +203,7 @@ static COMMANDS: [SlashCommand; 1] = [SlashCommand {
 /// The default binding, in every preset: beside `enter`, which sends to the
 /// one room.
 static BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    layer: Layer::Every,
     context: "Composer",
     keystrokes: "secondary-shift-enter",
     action: "broadcast::Open",

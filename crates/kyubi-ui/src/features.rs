@@ -59,6 +59,7 @@ use kyubi_core::gate::{
     ready_step, room_ready, rooms_dropped, status_counts,
 };
 use kyubi_core::renderer::{UnsupportedEvents, UnsupportedRead};
+use kyubi_core::switch::{offered_in_room, switch_value};
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::keys::BindingError;
 use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
@@ -71,7 +72,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::Keymap;
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use crate::paste_check::PASTE_CHECK;
@@ -105,6 +106,11 @@ pub struct BindingFailures(pub Vec<(&'static str, BindingError)>);
 
 impl Global for BindingFailures {}
 
+/// The keymap whose defaults [`crate::keymap::bind_preset`] bound.
+pub(crate) struct InForce(pub(crate) Keymap);
+
+impl Global for InForce {}
+
 /// The key-group names the modules contribute, after the core's: each
 /// prefix spelled for this OS as the which-key overlay spells pending
 /// keystrokes, in module order; and, by group name, the groups whose
@@ -120,16 +126,16 @@ pub struct ModuleKeyGroups {
 
 impl Global for ModuleKeyGroups {}
 
-/// The core's own slash commands and the default bindings of `preset`,
+/// The core's own slash commands and the default bindings of `keys`,
 /// each as the core writes it: what [`Modules::check`] passes to the
 /// core's duplicate check ahead of every module's registrations, so that a
 /// module that registers one of them again is reported
 /// (features-and-mscs.md, Composer slash commands and Key binding
 /// fragments).
-pub fn core_defaults(preset: KeymapPreset) -> CoreDefaults {
+pub fn core_defaults(keys: impl Into<Keymap>) -> CoreDefaults {
     CoreDefaults {
         commands: crate::workspace::own_command_names(),
-        bindings: crate::keymap::texts(preset),
+        bindings: crate::keymap::texts(keys),
     }
 }
 
@@ -137,13 +143,17 @@ pub fn core_defaults(preset: KeymapPreset) -> CoreDefaults {
 /// binding fragments of every compiled-in module, after the core defaults
 /// and before any user keymap (features-and-mscs.md, Key binding
 /// fragments), and spells the modules' key-group prefixes for the
-/// which-key overlay ([`ModuleKeyGroups`]). A fragment acts only where its module's handlers are
+/// which-key overlay ([`ModuleKeyGroups`]). A fragment that is not of the
+/// keymap in force is left out (D564). One that is acts only where its module's handlers are
 /// installed, which is where the core's resolution, flag tier included,
 /// says the module is active; elsewhere the key goes on to the next
 /// binding or to text input. So a flag that changes needs no rebinding.
 /// Call after [`crate::init`].
 pub fn install(modules: Modules, cx: &mut App) {
-    let modules = Rc::new(modules);
+    let modules = Rc::new(match cx.try_global::<InForce>() {
+        Some(keys) => modules.for_keys(keys.0),
+        None => modules,
+    });
     let mut bindings: Vec<KeyBinding> = Vec::new();
     let mut failures = Vec::new();
     for (_, spec) in modules.bindings() {
@@ -264,6 +274,9 @@ struct AccountGate {
     services: BTreeMap<(&'static str, &'static str), &'static str>,
     /// Whether `on_ready` has run.
     ready: bool,
+    /// Whether the account has an actor that was told none of the
+    /// resolutions held here: the next ones are to it as the first.
+    restarted: bool,
 }
 
 impl AccountGate {
@@ -319,8 +332,8 @@ fn flag_read(value: Option<&serde_json::Value>) -> FlagRead {
 /// The resolved flag of each module for one account, at account scope: the
 /// account-level resolution, which starts services. A room's flags come
 /// from its actor ([`room_flags`]). Whether a read counts as on is the
-/// core's `flag_value` (GT-8): a flag that cannot be read is off, never a
-/// default.
+/// core's `switch_value` (SW-1): a flag that cannot be read is off, never a
+/// default, and a module without one is on.
 fn flags_for(acct: &str, modules: &Modules, cx: &App) -> HashMap<ModuleId, bool> {
     let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
         settings
@@ -335,9 +348,12 @@ fn flags_for(acct: &str, modules: &Modules, cx: &App) -> HashMap<ModuleId, bool>
         .modules()
         .iter()
         .map(|m| {
-            let resolved = stack.as_ref().and_then(|s| s.get(&m.flag_key).ok());
+            let resolved = stack
+                .as_ref()
+                .zip(m.flag_key.as_deref())
+                .and_then(|(s, key)| s.get(key).ok());
             let read = flag_read(resolved.as_ref().map(|r| &r.value));
-            (m.id, flag_value(read))
+            (m.id, switch_value(m.flag_key.is_some(), read))
         })
         .collect()
 }
@@ -403,6 +419,37 @@ impl FeatureState {
             policy,
             capabilities,
         });
+    }
+
+    /// Account `index` goes on in place with another actor (D541), which
+    /// was asked for nothing yet: it is asked for the server's facts, and
+    /// told of every module that is on once they are here. What was resolved
+    /// stands until then, so that no panel closes for it.
+    pub fn account_again(
+        &mut self,
+        index: usize,
+        handle: &Arc<dyn AccountHandle>,
+        policy: NetworkPolicy,
+        cx: &App,
+    ) {
+        let gate = self.gate(index);
+        gate.server = None;
+        gate.watched.clear();
+        gate.services.clear();
+        gate.ready = false;
+        gate.restarted = true;
+        let capabilities = modules(cx).map_or_else(Vec::new, |m| m.capability_keys());
+        let _sent = handle.command(Command::RefreshServerFacts {
+            policy,
+            capabilities,
+        });
+    }
+
+    /// The rooms whose timeline account `index` was asked to open.
+    pub fn opened(&self, index: usize) -> Vec<RoomKey> {
+        self.accounts
+            .get(index)
+            .map_or_else(Vec::new, |gate| gate.claims.keys().copied().collect())
     }
 
     /// Opens `room`'s timeline through account `index`: asks its actor to
@@ -588,6 +635,23 @@ impl FeatureState {
         )
     }
 
+    /// Whether what module `id` shows in `room`, beyond acting there, is
+    /// offered to account `index`: the core's answer from the account's
+    /// resolution and the room's (SW-2). Whether the room lets the account
+    /// act does not matter to it; a switch set off for the room does.
+    pub fn offered(&self, index: usize, room: RoomKey, id: &str) -> bool {
+        let of = |answers: &[(ModuleId, Resolution)]| {
+            answers
+                .iter()
+                .find(|(m, _)| m.as_str() == id)
+                .map(|(_, r)| *r)
+        };
+        offered_in_room(
+            of(self.resolutions(index, None)),
+            of(self.resolutions(index, Some(room))),
+        )
+    }
+
     /// Takes what the gate needs from an actor event before the account's
     /// model applies it, and evaluates the gate again when it changed. A
     /// room's facts and settings are taken only while the room is watched.
@@ -753,6 +817,20 @@ impl FeatureState {
             .and_then(|values| values.get(key))
     }
 
+    /// Whether the actor that answers for `room` has not resolved `key` there,
+    /// or in a thread of it: not yet, or not at all.
+    pub fn lacks_room_value(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        key: &str,
+    ) -> bool {
+        let gate = self.accounts.get(index);
+        gate.is_some_and(|gate| gate.watched.contains(&room))
+            && self.room_value(index, room, target, key).is_none()
+    }
+
     /// Whether [`Self::composer_markdown`] says what `room` of account
     /// `index` has: its settings have been read, or nothing reads them,
     /// since the room is not watched.
@@ -773,6 +851,13 @@ impl FeatureState {
             Some(room) => gate.room.get(&room).map_or(&[], Vec::as_slice),
             None => &gate.account,
         }
+    }
+
+    /// Has account `index` keep what its actor says of `room`, as opening
+    /// its timeline does where there are modules.
+    #[cfg(test)]
+    pub(crate) fn watch(&mut self, index: usize, room: RoomKey) {
+        self.gate(index).watched.insert(room);
     }
 
     /// Sets account `index`'s resolutions for `room`, as the gate would
@@ -828,7 +913,13 @@ impl FeatureState {
         };
         let flags = flags_for(acct, &modules, cx);
         let now = modules.resolve(&mut |m: &ModuleEntry| flag_of(&flags, m), &server, None);
-        let before = std::mem::replace(&mut self.gate(index).account, now.clone());
+        let gate = self.gate(index);
+        let held = std::mem::replace(&mut gate.account, now.clone());
+        let before = if std::mem::take(&mut gate.restarted) {
+            Vec::new()
+        } else {
+            held
+        };
         for (id, resolution) in &now {
             let Some(entry) = modules.get(id.as_str()) else {
                 continue;
@@ -982,6 +1073,10 @@ impl FeatureState {
 
 /// The room-scope setting that says how an unsupported event looks.
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
+/// The one that lists the user's quick reactions (D515).
+pub(crate) const QUICK_REACTIONS: &str = "timeline.quick_reactions";
+/// And how many of the most used stand behind them.
+pub(crate) const MOST_USED: &str = "timeline.most_used_reactions";
 
 /// The room-scope setting that says when animated pictures play (D750).
 const ANIMATED_IMAGES: &str = "timeline.animated_images";
@@ -992,7 +1087,7 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
     modules
         .modules()
         .iter()
-        .map(|m| m.flag_key.clone())
+        .filter_map(|m| m.flag_key.clone())
         .chain(
             [
                 UNSUPPORTED_EVENTS,
@@ -1003,28 +1098,32 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
             ]
             .map(str::to_owned),
         )
+        .chain([QUICK_REACTIONS, MOST_USED].map(str::to_owned))
         .collect()
 }
 
 /// Each module's flag in a room, from the room's resolved values. Whether
-/// a read counts as on is the core's `flag_value` (GT-8): a flag the
+/// a read counts as on is the core's `switch_value` (SW-1): a flag the
 /// lookup could not resolve is off, never a default or another scope's
-/// value.
+/// value, and a module without one is on.
 fn room_flags(values: &RoomSettingValues, modules: &Modules) -> HashMap<ModuleId, bool> {
     modules
         .modules()
         .iter()
-        .map(|m| (m.id, flag_value(flag_read(values.get(&m.flag_key)))))
+        .map(|m| {
+            let read = flag_read(m.flag_key.as_deref().and_then(|key| values.get(key)));
+            (m.id, switch_value(m.flag_key.is_some(), read))
+        })
         .collect()
 }
 
 /// A module's flag from a list of flags. A module the list lacks was not
-/// read, which the core counts as off (GT-8).
+/// read, which the core counts as off when it has a switch (SW-1).
 fn flag_of(flags: &HashMap<ModuleId, bool>, module: &ModuleEntry) -> bool {
     flags
         .get(&module.id)
         .copied()
-        .unwrap_or_else(|| flag_value(FlagRead::Unresolved))
+        .unwrap_or_else(|| switch_value(module.flag_key.is_some(), FlagRead::Unresolved))
 }
 
 /// What reading `timeline.unsupported_events` gave, by the text's name, as

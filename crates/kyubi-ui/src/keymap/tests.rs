@@ -1,25 +1,37 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Tests of the default keymap's three presets: every row loads, binding a
+//! Tests of the default keymap's two presets, without Vim's keys and with
+//! them: every row loads, binding a
 //! preset adds exactly its rows, the `standard` preset has no bare-key or
 //! `space` binding and has D50's chords, `kyubi` has D119's on each
 //! operating system and no chord that takes a character through `AltGr`,
 //! a chord bound in the whole workspace holds in the composer, and each
 //! preset's rows are free of duplicates in the startup check.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use gpui::{Action as _, App, OperatingSystem, TestAppContext};
 use kyubi_feature_api::FeatureModule;
 use kyubi_feature_api::registry::Modules;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset, ModalScope};
 
-use super::{DefaultFailures, bind_preset, defaults, defaults_for, panel_modifier, texts};
+use super::{
+    DefaultBinding, DefaultFailures, bind_preset, defaults, defaults_for, panel_modifier, texts,
+};
 use crate::accounts;
 
-const PRESETS: [KeymapPreset; 3] = [
-    KeymapPreset::Kyubi,
-    KeymapPreset::VimLike,
-    KeymapPreset::Standard,
+const PRESETS: [Keymap; 4] = [
+    Keymap::plain(KeymapPreset::Kyubi),
+    Keymap::vim(KeymapPreset::Kyubi),
+    Keymap::plain(KeymapPreset::Standard),
+    Keymap::vim(KeymapPreset::Standard),
+];
+
+/// `standard`, without Vim's keys and with them.
+const STANDARD: [Keymap; 2] = [
+    Keymap::plain(KeymapPreset::Standard),
+    Keymap::vim(KeymapPreset::Standard),
 ];
 
 /// Every row of each preset loads, and binding a preset adds exactly its
@@ -70,8 +82,8 @@ fn the_standard_preset_has_no_bare_key_or_space_binding(cx: &mut TestAppContext)
     });
 }
 
-/// The `standard` preset has D50's chords, with their actions, and the
-/// vim-like preset has none of them.
+/// The `standard` preset has D50's chords, with their actions, and `kyubi`
+/// has not all of them, with Vim's keys or without.
 #[test]
 fn the_standard_preset_has_the_chords_of_d50() {
     let chords = [
@@ -82,18 +94,24 @@ fn the_standard_preset_has_the_chords_of_d50() {
         ("secondary-shift-o", "workspace::OpenLayout"),
         ("secondary-,", "workspace::OpenSettings"),
     ];
-    let rows = |preset: KeymapPreset| -> Vec<(&'static str, &'static str)> {
-        defaults(preset)
+    let rows = |keys: Keymap| -> Vec<(&'static str, &'static str)> {
+        defaults(keys)
             .iter()
             .filter(|d| d.context == "Workspace")
             .map(|d| (d.keystrokes, d.action.name()))
             .collect()
     };
-    let standard = rows(KeymapPreset::Standard);
-    let vim = rows(KeymapPreset::VimLike);
     for chord in chords {
-        assert!(standard.contains(&chord), "{chord:?}");
-        assert!(!vim.contains(&chord), "{chord:?}");
+        for keys in PRESETS {
+            let standard = keys.preset == KeymapPreset::Standard;
+            // Both open the settings and the layouts with these.
+            let shared = matches!(chord.0, "secondary-," | "secondary-shift-o");
+            assert_eq!(
+                rows(keys).contains(&chord),
+                standard || shared,
+                "{keys:?}: {chord:?}"
+            );
+        }
     }
 }
 
@@ -136,7 +154,6 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("r", "workspace::ToggleDock"),
             ("b", "workspace::ToggleDock"),
             ("m", "timeline::ToggleMembers"),
-            ("1", "navigator::OpenNthRoom"),
         ];
         for (key, action) in panel {
             let keys = format!("{p}{key}");
@@ -150,6 +167,7 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         for (keys, action) in [
             ("secondary-f", "search::InRoom"),
             ("secondary-shift-f", "search::InAccount"),
+            ("alt-shift-f", "search::InAllAccounts"),
             ("secondary-k", "switcher::Open"),
             ("secondary-p", "palette::Open"),
             ("secondary-shift-p", "palette::Open"),
@@ -157,6 +175,9 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("secondary-,", "workspace::OpenSettings"),
             ("secondary-shift-a", "workspace::OpenAccountManager"),
             ("secondary-shift-m", "notifications::OpenInbox"),
+            ("secondary-shift-l", "workspace::OpenLog"),
+            ("secondary-shift-b", "tasks::Open"),
+            ("secondary-shift-y", "privacy::OpenDashboard"),
             ("secondary-shift-o", "workspace::OpenLayout"),
             ("secondary-shift-h", "navigator::ShowOutside"),
             ("secondary-shift-d", "navigator::ShowDirect"),
@@ -169,6 +190,8 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         for (keys, action) in [
             ("ctrl-tab", "tab_group::NextTab"),
             ("ctrl-shift-tab", "tab_group::PrevTab"),
+            ("secondary-pagedown", "tab_group::NextTab"),
+            ("secondary-pageup", "tab_group::PrevTab"),
             ("secondary-w", "tab_group::Close"),
         ] {
             assert!(
@@ -232,79 +255,196 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
     }
 }
 
-/// The vim-like preset keeps its `space` sequences, which `kyubi` gave up
-/// (D119), and `standard` has none of them.
+/// Vim's keys bring the `space` and the `ctrl-w` sequences to either preset
+/// (D560), which `kyubi` has not without them (D119), nor `standard` those
+/// of `space`. With `composer_only` neither preset gets one.
 #[test]
-fn only_the_vim_like_preset_has_the_space_sequences() {
-    let led = |preset: KeymapPreset| {
-        defaults(preset)
+fn vims_keys_bring_the_sequences() {
+    let led = |keys: Keymap, by: &str| {
+        defaults(keys)
             .iter()
-            .filter(|d| d.keystrokes.starts_with("space "))
+            .filter(|d| d.keystrokes.starts_with(by))
             .count()
     };
-    assert!(led(KeymapPreset::VimLike) > 30);
-    assert_eq!(led(KeymapPreset::Kyubi), 0);
-    assert_eq!(led(KeymapPreset::Standard), 0);
+    for preset in [KeymapPreset::Kyubi, KeymapPreset::Standard] {
+        let plain = Keymap::plain(preset);
+        let vim = Keymap::vim(preset);
+        let modes = Keymap {
+            modal_scope: ModalScope::ComposerOnly,
+            ..vim
+        };
+        assert!(led(vim, "space ") > 30, "{preset:?}");
+        assert!(led(vim, "ctrl-w ") > 30, "{preset:?}");
+        for by in ["space ", "ctrl-w "] {
+            assert_eq!(led(modes, by), led(plain, by), "{preset:?}: {by}");
+        }
+        assert_eq!(led(plain, "space "), 0, "{preset:?}");
+    }
+    assert_eq!(led(Keymap::plain(KeymapPreset::Kyubi), "ctrl-w "), 0);
 }
 
-/// The `kyubi` preset's digit chords (D119) on each operating system, each
-/// with its argument and bound in the whole workspace, so in text too:
-/// `secondary` with `1` to `8` for that space and `9` for the last, the
-/// panel modifier for a room of the shown space, and `secondary-shift` for
-/// a tab of the focused group, also as a US layout types it except on
-/// Windows. `secondary-0` is no space's: it resets the interface zoom
-/// (D170). The vim-like and `standard` presets keep
-/// `secondary` and a digit for the groups and have none of the others.
+/// With Vim's keys everywhere, none of them waits for another binding: no
+/// binding that can hold where it does is a longer sequence that starts
+/// with it. A row that would is left out ([`super::Rows::Yields`]).
 #[test]
-fn the_kyubi_preset_has_the_digit_chords_of_d119() {
+fn no_key_waits_for_a_longer_one() {
+    // The first term of a predicate, which names the place: two rows of
+    // different places never meet in one stack at the same depth.
+    let place = |context: &str| {
+        context
+            .split(|c: char| !c.is_alphanumeric())
+            .find(|word| !word.is_empty())
+            .map(str::to_owned)
+    };
+    for keys in PRESETS {
+        for os in SYSTEMS {
+            let rows = defaults_for(keys, os);
+            let mut held = Vec::new();
+            for short in &rows {
+                let sequence = format!("{} ", short.keystrokes);
+                for long in &rows {
+                    let everywhere = place(long.context).as_deref() == Some("Workspace")
+                        || place(short.context).as_deref() == Some("Workspace");
+                    let meet = everywhere || place(long.context) == place(short.context);
+                    // One in text and one outside it never meet.
+                    let text = |d: &DefaultBinding| d.context.contains("> Input");
+                    let bare = |d: &DefaultBinding| d.context.contains("!Input");
+                    // Nor do two modes of a composer.
+                    let mode = |d: &DefaultBinding| {
+                        let (_, after) = d.context.split_once("vim_mode == ")?;
+                        after
+                            .split(|c: char| !c.is_alphanumeric())
+                            .next()
+                            .map(str::to_owned)
+                    };
+                    let modes = mode(short).zip(mode(long)).is_some_and(|(a, b)| a != b);
+                    let apart = modes || text(short) && bare(long) || text(long) && bare(short);
+                    if long.keystrokes.starts_with(&sequence) && meet && !apart {
+                        held.push(format!(
+                            "{} ({}) by {} ({})",
+                            short.keystrokes, short.context, long.keystrokes, long.context
+                        ));
+                    }
+                }
+            }
+            assert_eq!(held, Vec::<String>::new(), "{keys:?}, {os:?}");
+        }
+    }
+}
+
+/// With Vim's keys, the keys of the `kyubi` preset that would send something
+/// or keep one waiting are gone: the reactions of `l`, `h`, `d` and the
+/// digits, which are counts, and `secondary-w` where it is `ctrl-w`; `r`
+/// still picks a reaction, and `shift-r` replies (D561). With
+/// `composer_only` the preset keeps them.
+#[test]
+fn vims_keys_come_before_the_presets() {
+    let vim = Keymap::vim(KeymapPreset::Kyubi);
+    let modes = Keymap {
+        modal_scope: ModalScope::ComposerOnly,
+        ..vim
+    };
+    for os in SYSTEMS {
+        let of = |keys: Keymap, name: &str| -> Vec<&'static str> {
+            defaults_for(keys, os)
+                .iter()
+                .filter(|d| d.action.name() == name)
+                .map(|d| d.keystrokes)
+                .collect()
+        };
+        for name in ["timeline::QuickReact", "timeline::ToggleNthReaction"] {
+            assert_eq!(of(vim, name), Vec::<&str>::new(), "{os:?}: {name}");
+            assert!(!of(modes, name).is_empty(), "{os:?}: {name}");
+        }
+        let closes = of(vim, "tab_group::Close").contains(&"secondary-w");
+        assert_eq!(closes, os == OperatingSystem::Mac, "{os:?}");
+        assert!(of(modes, "tab_group::Close").contains(&"secondary-w"));
+        assert!(of(vim, "timeline::PickReaction").contains(&"r"));
+        assert!(of(vim, "timeline::Reply").contains(&"shift-r"));
+        assert!(of(vim, "timeline::Reply").contains(&"enter"));
+        assert!(of(vim, "timeline::DeleteMessage").contains(&"d d"));
+        assert!(!of(modes, "timeline::Reply").contains(&"shift-r"));
+    }
+}
+
+/// The chords of each list (D119, D860) on each operating system, each with
+/// its argument and bound in the whole workspace, so in text too. In the
+/// `kyubi` preset: tabs by `alt` with a digit, on macOS by `cmd`; spaces by
+/// `ctrl`, `9` the last, on every system; rooms by `alt-shift`, on Linux
+/// also as a US layout types it, and on macOS by `ctrl-alt`; and the space
+/// or room beside by a page key. The `standard` preset has the tabs too,
+/// and keeps `secondary` and a digit for the groups.
+#[test]
+fn the_digit_and_page_chords_are_those_of_d119_and_d860() {
     use crate::accounts::navigator;
     use crate::actions;
     let typed = ["!", "@", "#", "$", "%", "^", "&", "*", "("];
     for os in SYSTEMS {
-        let bound = |preset: KeymapPreset, keys: &str, action: &dyn gpui::Action| {
+        let bound = |preset: Keymap, keys: &str, action: &dyn gpui::Action| {
             defaults_for(preset, os).iter().any(|d| {
                 d.keystrokes == keys && d.context == "Workspace" && d.action.partial_eq(action)
             })
         };
-        let p = panel_modifier(os);
-        for (n, typed) in (1..=9).zip(typed) {
-            let space: Box<dyn gpui::Action> = if n == 9 {
-                Box::new(navigator::ShowLastSpace)
-            } else {
-                Box::new(navigator::ShowNthSpace { space: n })
-            };
-            let room = navigator::OpenNthRoom { room: n };
-            let tab = actions::ActivateTab { tab: n };
-            let group = actions::FocusGroup { group: n };
-            let kyubi: [(String, &dyn gpui::Action); 3] = [
-                (format!("secondary-{n}"), space.as_ref()),
-                (format!("{p}{n}"), &room),
-                (format!("secondary-shift-{n}"), &tab),
-            ];
-            for (keys, action) in &kyubi {
-                assert!(bound(KeymapPreset::Kyubi, keys, *action), "{os:?}: {keys}");
-                for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
-                    assert!(!bound(preset, keys, *action), "{os:?} {preset:?}: {keys}");
-                }
-            }
-            let as_typed = format!("secondary-{typed}");
-            assert_eq!(
-                bound(KeymapPreset::Kyubi, &as_typed, &tab),
-                os != OperatingSystem::Windows,
-                "{os:?}: {as_typed}"
+        let mac = os == OperatingSystem::Mac;
+        let kyubi = |keys: &str, action: &dyn gpui::Action| {
+            assert!(
+                bound(KeymapPreset::Kyubi.into(), keys, action),
+                "{os:?}: {keys}"
             );
-            let classic = format!("secondary-{n}");
-            assert!(!bound(KeymapPreset::Kyubi, &classic, &group), "{os:?}");
-            for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
-                assert!(bound(preset, &classic, &group), "{os:?} {preset:?}");
+            for preset in STANDARD {
+                assert!(!bound(preset, keys, action), "{os:?} {preset:?}: {keys}");
+            }
+        };
+        let (tabs, rooms) = if mac {
+            ("cmd-", "ctrl-alt-")
+        } else {
+            ("alt-", "alt-shift-")
+        };
+        for (n, typed) in (1..=9).zip(typed) {
+            if n == 9 {
+                kyubi("ctrl-9", &navigator::ShowLastSpace);
+            } else {
+                kyubi(&format!("ctrl-{n}"), &navigator::ShowNthSpace { space: n });
+            }
+            let room = navigator::OpenNthRoom { room: n };
+            kyubi(&format!("{rooms}{n}"), &room);
+            assert_eq!(
+                bound(KeymapPreset::Kyubi.into(), &format!("alt-{typed}"), &room),
+                os == OperatingSystem::Linux,
+                "{os:?}: alt-{typed}"
+            );
+            let tab = actions::ActivateTab { tab: n };
+            assert!(bound(
+                KeymapPreset::Kyubi.into(),
+                &format!("{tabs}{n}"),
+                &tab
+            ));
+            let standard = format!("{}{n}", panel_modifier(os));
+            assert!(
+                bound(KeymapPreset::Standard.into(), &standard, &tab),
+                "{os:?}"
+            );
+            let group = actions::FocusGroup { group: n };
+            let groups = format!("secondary-{n}");
+            assert!(
+                !bound(KeymapPreset::Kyubi.into(), &groups, &group),
+                "{os:?}"
+            );
+            for preset in STANDARD {
+                assert!(bound(preset, &groups, &group), "{os:?} {preset:?}");
             }
         }
+        let page = if mac { "cmd-alt-" } else { "alt-" };
+        kyubi(&format!("{page}pagedown"), &navigator::NextTab);
+        kyubi(&format!("{page}pageup"), &navigator::PrevTab);
+        kyubi(&format!("{page}shift-pagedown"), &navigator::OpenNextRoom);
+        kyubi(&format!("{page}shift-pageup"), &navigator::OpenPrevRoom);
     }
     for preset in PRESETS {
         let palette = defaults(preset)
             .iter()
             .any(|d| d.keystrokes == "secondary-p" && d.action.name() == "palette::Open");
-        assert_eq!(palette, preset == KeymapPreset::Kyubi, "{preset:?}");
+        assert_eq!(palette, preset.preset == KeymapPreset::Kyubi, "{preset:?}");
     }
 }
 
@@ -370,15 +510,15 @@ const ALTGR: [&str; 7] = ["\\", "|", "[", "]", "{", "}", "@"];
 /// composer on many layouts, and none holds punctuation that such layouts
 /// reach only through `AltGr`, as GPUI parses each keystroke of each
 /// binding. A bare key is no chord: the navigator's `]` and `[` stay.
-/// The one exception is Linux's `secondary-@`, the US layout's
-/// `secondary-shift-2` as GPUI reports it there; Linux does not report
-/// `AltGr` as `ctrl-alt`, so it takes no character.
+/// The one exception is Linux's `alt-@`, the US layout's `alt-shift-2` as
+/// GPUI reports it there; Linux does not report `AltGr` as `alt`, so it
+/// takes no character.
 #[test]
 fn no_kyubi_chord_needs_altgr_or_takes_its_characters() {
     for os in [OperatingSystem::Windows, OperatingSystem::Linux] {
         let mut found = Vec::new();
         for d in defaults_for(KeymapPreset::Kyubi, os) {
-            let excepted = os == OperatingSystem::Linux && d.keystrokes == "secondary-@";
+            let excepted = os == OperatingSystem::Linux && d.keystrokes == "alt-@";
             for keys in d.keystrokes.split_whitespace() {
                 let k = gpui::Keystroke::parse_with_os(keys, os).expect("a keystroke");
                 let m = &k.modifiers;
@@ -436,6 +576,17 @@ fn winner(cx: &App, stack: &[&str], keys: &str) -> Option<Box<dyn gpui::Action>>
     bindings.first().map(|b| b.action().boxed_clone())
 }
 
+/// Whether a row bound under `context` holds in `stack`.
+fn holds(context: &str, stack: &[&str]) -> bool {
+    let stack: Vec<_> = stack
+        .iter()
+        .map(|c| gpui::KeyContext::parse(c).expect("a context"))
+        .collect();
+    gpui::KeyBindingContextPredicate::parse(context)
+        .expect("a predicate")
+        .eval(&stack)
+}
+
 /// Whether `keys` in `stack` runs `action`.
 fn runs(cx: &App, stack: &[&str], keys: &str, action: &dyn gpui::Action) -> bool {
     winner(cx, stack, keys).is_some_and(|a| a.partial_eq(action))
@@ -464,25 +615,75 @@ fn ctrl_p_in_the_palettes_input_is_the_previous_entry(cx: &mut TestAppContext) {
 }
 
 /// GPUI's test platform reads a binding's `shift` and digit as written,
-/// which is how Windows' layout mapping makes them match, while Linux and
-/// macOS report the shifted character in their place: the `kyubi` preset
-/// matches both for a tab of the focused group, in text too, and the typed
-/// form only where the platform reports it (D119).
+/// which is how Windows' layout mapping makes them match, while Linux
+/// reports the shifted character in their place: the `kyubi` preset matches
+/// both for a room of the navigator, in text too, and the typed form only
+/// there. On macOS that chord has no `shift` (D119, D860).
 #[gpui::test]
 fn a_shifted_digit_chord_matches_as_written_and_as_typed(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.clear_key_bindings();
         bind_preset(cx, KeymapPreset::Kyubi);
-        let tab = crate::actions::ActivateTab { tab: 1 };
-        let typed = cx.platform_info().os != OperatingSystem::Windows;
+        let room = accounts::navigator::OpenNthRoom { room: 1 };
+        let os = cx.platform_info().os;
+        let written = if os == OperatingSystem::Mac {
+            "ctrl-alt-1"
+        } else {
+            "alt-shift-1"
+        };
         for stack in [
             &["Workspace"][..],
             &["Workspace", "TabGroup", "Timeline", "Composer", "Input"],
         ] {
-            assert!(runs(cx, stack, "secondary-shift-1", &tab), "{stack:?}");
-            assert_eq!(runs(cx, stack, "secondary-!", &tab), typed, "{stack:?}");
+            assert!(runs(cx, stack, written, &room), "{stack:?}");
+            let typed = runs(cx, stack, "alt-!", &room);
+            assert_eq!(typed, os == OperatingSystem::Linux, "{stack:?}");
         }
     });
+}
+
+/// In every preset, `ctrl` with an arrow, or the panel modifier on macOS,
+/// whose Mission Control has `ctrl-up`, moves among the messages of each
+/// kind of panel that lists them, from its composer too, and the tab chords
+/// hold in both, with the components' own bindings in place (D860).
+#[gpui::test]
+fn every_preset_moves_among_messages_and_tabs_by_chord(cx: &mut TestAppContext) {
+    use crate::accounts::composer;
+    use crate::workspace::event_panel_actions as event;
+    let timeline = ["Workspace", "TabGroup", "Timeline"];
+    let thread = ["Workspace", "TabGroup", "ThreadPanel"];
+    let panel = ["Workspace", "TabGroup", "EventPanel"];
+    let members = ["Workspace", "TabGroup", "Timeline", "MembersSidebar"];
+    let mut writing = Vec::new();
+    for at in ["Timeline", "ThreadPanel"] {
+        for composer in ["Composer", "Composer empty", "Composer completing"] {
+            writing.push(["Workspace", "TabGroup", at, composer, "Input"]);
+        }
+    }
+    for preset in PRESETS {
+        cx.update(|cx| {
+            cx.clear_key_bindings();
+            gpui_component::init(cx);
+            bind_preset(cx, preset);
+            let mac = cx.platform_info().os == OperatingSystem::Mac;
+            let arrow = if mac { "ctrl-alt-" } else { "ctrl-" };
+            let (up, down) = (format!("{arrow}up"), format!("{arrow}down"));
+            assert!(runs(cx, &timeline, &up, &accounts::SelectPrevRow));
+            assert!(runs(cx, &timeline, &down, &accounts::SelectNextRow));
+            assert!(runs(cx, &panel, &up, &event::SelectPrevRow));
+            assert!(runs(cx, &panel, &down, &event::SelectNextRow));
+            assert!(runs(cx, &thread, &up, &composer::LeaveUp));
+            assert!(runs(cx, &thread, &down, &composer::LeaveDown));
+            assert!(winner(cx, &members, &up).is_none(), "{preset:?}");
+            for stack in &writing {
+                assert!(runs(cx, stack, &up, &composer::LeaveUp), "{stack:?}");
+                assert!(runs(cx, stack, &down, &composer::LeaveDown), "{stack:?}");
+                let (next, prev) = (crate::actions::NextTab, crate::actions::PrevTab);
+                assert!(runs(cx, stack, "secondary-pagedown", &next), "{stack:?}");
+                assert!(runs(cx, stack, "secondary-pageup", &prev), "{stack:?}");
+            }
+        });
+    }
 }
 
 /// The keys that act on the selected message at once are bound in the
@@ -494,7 +695,7 @@ fn the_message_keys_rest_while_something_waits() {
         .into_iter()
         .filter(|d| {
             let name = d.action.name();
-            name == accounts::React::name_for_type()
+            name == accounts::QuickReact::name_for_type()
                 || name == accounts::ToggleNthReaction::name_for_type()
                 || name == accounts::PickReaction::name_for_type()
                 || (name == accounts::Reply::name_for_type() && d.keystrokes == "enter")
@@ -505,24 +706,32 @@ fn the_message_keys_rest_while_something_waits() {
         .into_iter()
         .partition(|d| d.context.starts_with("MediaViewer"));
     assert_eq!(viewer.len(), 3 + 1 + 1);
+    // A thread's messages have all but the answer: what is written there
+    // answers the thread (D614).
+    let (thread, rows): (Vec<_>, Vec<_>) = rows
+        .into_iter()
+        .partition(|d| d.context.starts_with("ThreadPanel"));
+    assert_eq!(thread.len(), 3 + 9 + 1);
     assert_eq!(rows.len(), 3 + 9 + 2 + 1);
-    let bound = |context: &str, panel: &[&str]| {
-        let stack: Vec<_> = panel
-            .iter()
-            .map(|c| gpui::KeyContext::parse(c).expect("a context"))
-            .collect();
-        gpui::KeyBindingContextPredicate::parse(context)
-            .expect("a predicate")
-            .eval(&stack)
-    };
     for row in viewer {
         let picking = ["Workspace", "MediaViewer", "EmojiPicker", "Input"];
-        assert!(bound(row.context, &["Workspace", "MediaViewer"]));
-        assert!(!bound(row.context, &picking), "{}", row.keystrokes);
+        assert!(holds(row.context, &["Workspace", "MediaViewer"]));
+        assert!(!holds(row.context, &picking), "{}", row.keystrokes);
+    }
+    for row in thread {
+        assert!(holds(row.context, &["Workspace", "ThreadPanel"]));
+        for panel in [
+            &["Workspace", "ThreadPanel", "Composer", "Input"][..],
+            &["Workspace", "ThreadPanel send_confirming"],
+            &["Workspace", "ThreadPanel link_asking"],
+            &["Workspace", "Timeline"],
+        ] {
+            assert!(!holds(row.context, panel), "{}: {panel:?}", row.keystrokes);
+        }
     }
     for row in rows {
         assert!(
-            bound(row.context, &["Workspace", "Timeline"]),
+            holds(row.context, &["Workspace", "Timeline"]),
             "{}",
             row.keystrokes
         );
@@ -535,7 +744,7 @@ fn the_message_keys_rest_while_something_waits() {
             &["Workspace", "Timeline dialog_open"],
             &["Workspace", "ThreadPanel"],
         ] {
-            assert!(!bound(row.context, panel), "{}: {panel:?}", row.keystrokes);
+            assert!(!holds(row.context, panel), "{}: {panel:?}", row.keystrokes);
         }
     }
 }
@@ -556,6 +765,32 @@ fn each_presets_defaults_pass_the_startup_check() {
     }
 }
 
+/// No keys mean two things on a message of a room, where most of the bare
+/// keys are: the startup check compares contexts as they are written, and
+/// two that are written differently can both hold there.
+#[gpui::test]
+fn no_keys_mean_two_things_on_a_message(cx: &mut TestAppContext) {
+    let stack = ["Workspace", "TabGroup", "Timeline"];
+    let contexts = stack.map(|c| gpui::KeyContext::parse(c).expect("a context"));
+    for preset in PRESETS {
+        cx.update(|cx| {
+            let os = cx.platform_info().os;
+            let mut found: BTreeMap<(&str, usize), BTreeSet<&str>> = BTreeMap::new();
+            for d in defaults_for(preset, os) {
+                let holds = gpui::KeyBindingContextPredicate::parse(d.context)
+                    .expect("a predicate")
+                    .depth_of(&contexts);
+                if let Some(depth) = holds {
+                    let actions = found.entry((d.keystrokes, depth)).or_default();
+                    actions.insert(d.action.name());
+                }
+            }
+            found.retain(|_, actions| actions.len() > 1);
+            assert_eq!(found, BTreeMap::new(), "{preset:?}");
+        });
+    }
+}
+
 /// `secondary-t` opens a new-tab panel in the `kyubi` preset alone (D104,
 /// D112), in text too, as `secondary-w` closes a panel there; the other
 /// presets reach `workspace::NewTab` through the palette and the split
@@ -569,7 +804,7 @@ fn secondary_t_opens_a_new_tab_in_the_kyubi_preset() {
             .inspect(|d| assert_eq!(d.action.name(), "workspace::NewTab", "{preset:?}"))
             .map(|d| d.context)
             .collect();
-        let expected: &[&str] = if preset == KeymapPreset::Kyubi {
+        let expected: &[&str] = if preset.preset == KeymapPreset::Kyubi {
             &["Workspace"]
         } else {
             &[]
@@ -581,7 +816,7 @@ fn secondary_t_opens_a_new_tab_in_the_kyubi_preset() {
 /// `secondary-j` starts hint mode in every preset, in text too, with
 /// gpui-base's and gpui-component's bindings in place, and in hint mode's
 /// own overlay, where it starts again; the bare `f` and `shift-f` are the
-/// vim-like preset's alone (D122).
+/// Vim keys' alone (D122).
 #[gpui::test]
 fn secondary_j_starts_hint_mode_in_every_preset(cx: &mut TestAppContext) {
     use crate::workspace::hint_actions as hint;
@@ -607,11 +842,97 @@ fn secondary_j_starts_hint_mode_in_every_preset(cx: &mut TestAppContext) {
             .filter(|d| d.action.name().starts_with("hint::"))
             .map(|d| (d.keystrokes, d.action.name()))
             .collect();
-        let expected: &[(&str, &str)] = if preset == KeymapPreset::VimLike {
+        let expected: &[(&str, &str)] = if preset.vim_everywhere() {
             &[("f", "hint::Start"), ("shift-f", "hint::StartSplit")]
         } else {
             &[]
         };
         assert_eq!(bare, expected, "{preset:?}");
     }
+}
+
+/// At one place in a panel a key does one thing: no two rows of a preset
+/// that name different actions meet on the same keys at the same depth.
+/// There the later row wins and the earlier one is dead without a word
+/// (B386: `u` in the members no longer opened a profile).
+#[test]
+fn no_key_means_two_things_in_one_panel() {
+    let panels = [
+        "Timeline",
+        "ThreadPanel",
+        "EventPanel",
+        "Navigation Navigator",
+        "Navigation ThreadList",
+        "Navigation MessageSearch",
+        "Navigation RoomInfo",
+        "Navigation Members",
+        "Navigation Members members_marked",
+        "Navigation Members members_banned",
+        "Navigation Members members_marked members_banned",
+        "Navigation Members chat_asking",
+        "Navigation Person",
+        "Navigation Person chat_asking",
+        "Navigation Person block_asking",
+        "Manage",
+        "Acting",
+    ];
+    // While somebody is marked, `u` takes the marks off, and where who is
+    // banned is listed, `shift-u` lifts a ban: the narrower row is meant.
+    let meant = [
+        ("members_marked", "u", "members::ClearMarks"),
+        ("members_banned", "shift-u", "members::Unban"),
+    ];
+    let mut twice = Vec::new();
+    for preset in PRESETS {
+        for panel in panels {
+            let around = ["Workspace", "TabGroup"];
+            let inside = ["Workspace", "TabGroup", panel];
+            let mut keys = Vec::<(&str, &str)>::new();
+            for row in defaults(preset) {
+                if !holds(row.context, &inside) || holds(row.context, &around) {
+                    continue;
+                }
+                let name = row.action.name();
+                let earlier = keys.iter().rfind(|(keys, _)| *keys == row.keystrokes);
+                if let Some((_, first)) = earlier
+                    && *first != name
+                    && !meant.iter().any(|(state, keys, action)| {
+                        panel.contains(state) && *keys == row.keystrokes && *action == name
+                    })
+                {
+                    twice.push(format!(
+                        "{preset:?} {panel}: {} is {first} and {name}",
+                        row.keystrokes
+                    ));
+                }
+                keys.push((row.keystrokes, name));
+            }
+        }
+    }
+    assert!(twice.is_empty(), "{}", twice.join("\n"));
+}
+
+/// `u` and `shift-u` open a member's profile, except while somebody is
+/// marked and where the banned are listed (B386).
+#[gpui::test]
+fn the_profile_keys_work_among_the_members(cx: &mut TestAppContext) {
+    use crate::workspace::members_actions as members;
+    use crate::workspace::person_actions as person;
+    cx.update(|cx| {
+        cx.clear_key_bindings();
+        bind_preset(cx, KeymapPreset::Kyubi);
+        let plain = ["Workspace", "TabGroup", "Navigation Members"];
+        assert!(runs(cx, &plain, "u", &person::Open::default()));
+        assert!(runs(cx, &plain, "shift-u", &person::OpenRight::default()));
+        let marked = [
+            "Workspace",
+            "TabGroup",
+            "Navigation Members members_marked MembersSidebar",
+        ];
+        assert!(runs(cx, &marked, "u", &members::ClearMarks));
+        assert!(runs(cx, &marked, "shift-u", &person::OpenRight::default()));
+        let banned = ["Workspace", "TabGroup", "Navigation Members members_banned"];
+        assert!(runs(cx, &banned, "u", &person::Open::default()));
+        assert!(runs(cx, &banned, "shift-u", &members::Unban));
+    });
 }

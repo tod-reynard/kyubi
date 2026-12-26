@@ -1,6 +1,6 @@
 # Plan: remappable scoped keybindings, `when` clauses, base keymaps and modal modes
 
-Status: **partly adopted** (researched 2026-12-09, updated 2026-12-17).
+Status: **partly adopted** (researched 2026-12-09, updated 2026-12-23).
 The default table became the `kyubi` preset, as a third value of
 `keymap.preset`, on 2026-12-17
 ([D101](../architecture.md#decision-records), which supersedes D28;
@@ -11,10 +11,21 @@ panel modifier (`alt`, `ctrl-alt` on macOS) for panels and docks,
 `secondary` chords for the app, no `space` leader and no `ctrl-alt` on
 Windows or Linux, so the `kyubi` rows of the tables below
 (`ctrl-h/j/k/l`, `f4`, `ctrl-b`, `secondary-\`, `secondary-1..9` for
-groups) are history. The rest is **proposed** and no code depends on it:
-keymap files, `when` predicates, scoped bindings, rebinding from the
-palette, the split of `keymap.preset` into a base and a modal layer,
-other programs' keymaps and the full Vim and Helix modes. Tracked in
+groups) are history. Keymap files, `when` and `os=` followed on
+2026-12-23 as one application-wide file
+([D531](../architecture.md#decision-records)): its form is phase 1's,
+with the list at the top level of `keymap.*` and not in the settings
+files. The Vim mode was adopted the same day
+([D560 to D563](../architecture.md#decision-records);
+[Vim keys](../ui-and-keyboard.md#vim-keys) is the design), with
+`keymap.modal` and `keymap.modal_scope` as proposed here and these
+differences: `keymap.preset` keeps its name and loses `vim-like`,
+`enter` in Insert does what `composer.send_key` says, the engine is
+`kyubi_core::vim` with properties of its own in place of
+`kyubi-core::modal` and `MD-1` to `MD-5`, and registers belong to an
+account. The rest is **proposed** and no code depends on it: scoped
+bindings, rebinding from the palette, other programs' keymaps and the
+Helix mode. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Current state vs intent (answering "what are presets?")
@@ -443,6 +454,10 @@ editing inside the composer **without forking `gpui-base`**:
 
 ### Full `Vim` mode (`keymap.modal = "vim"`)
 
+*Adopted 2026-12-23 in another form (D560 to D563):*
+[Vim keys](../ui-and-keyboard.md#vim-keys) says what holds, and the list
+below is the proposal as it was.
+
 Replaces the old half-Vim `vim-like` preset (D28) with real modal Vim:
 
 - **Composer Normal / Visual / Visual-Line / Replace /
@@ -622,6 +637,8 @@ Not yet assigned `Q`-numbers in
 4. In `keymap.modal = "vim"` and `"helix"`, should `enter` inside
    Composer Insert mode insert a newline (sending via Normal-mode
    `enter` or `secondary-enter`), or send immediately unless shifted?
+   *Settled for Vim on 2026-12-23 (D561, proposed):* it does what
+   `composer.send_key` says, and Normal-mode `enter` always sends.
 5. Should `l` / `h` / `d` quick-react immediately on keypress, or show a
    subtle toast with undo (pooled messages still confirm under D46)?
 6. Should standalone `<config>/keymap.toml` stay supported alongside

@@ -45,10 +45,11 @@
 //! its text (`previews.rs`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, FontStyle, FontWeight, HighlightStyle, Hsla,
@@ -66,25 +67,28 @@ use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, T
 use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
-use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::knocking::Place;
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler,
+    RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
 };
 use kyubi_matrix::markdown::emoji_text;
 use kyubi_matrix::typed_links::typed_links;
 
-use super::custom_emoji::over_text;
+use super::custom_emoji::{ReactionKey, over_text};
+use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
+use super::motions;
 use super::identity::Element;
 use super::key_tip::Words;
-use super::link_opener::{LinkAsk, facts};
-use super::motions::Spot;
+use super::knocking::{From, Wish};
+use super::link_opener::{LINK_DONE, LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
 use super::staged::InPlace as _;
-use super::text_select::{self, Said, Selectable};
+use super::text_select::{self, Picked, Said, Selectable};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
@@ -93,6 +97,8 @@ use crate::picture::Picture;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
 use crate::theme::{TEXT, Tokens, scaled};
+
+pub(super) mod document;
 
 /// The rich-text actions: core timeline actions.
 pub mod actions {
@@ -166,7 +172,8 @@ pub mod actions {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BlockKind {
     Text,
-    Heading,
+    /// A heading and its level, from 1.
+    Heading(u8),
     Quote,
     Code,
     Rule,
@@ -247,6 +254,8 @@ struct Block {
     actor: Option<Range<usize>>,
     /// The table cell the block is in, if it is in one.
     cell: Option<TableCell>,
+    /// Whether it begins with the marker of a list's item.
+    item: bool,
 }
 
 /// A cell of a table: a block inside one has the cell's place.
@@ -316,6 +325,14 @@ impl Fold {
 /// What a `details` with no `summary` shows in its place, as browsers do.
 const DETAILS_LABEL: &str = "Details";
 
+/// Cuts each of `stretches` as `cut` says, and drops what is left empty.
+fn cut_all<T>(stretches: &mut Vec<(Range<usize>, T)>, cut: impl Fn(&Range<usize>) -> Range<usize>) {
+    stretches.retain_mut(|(r, _)| {
+        *r = cut(r);
+        r.start < r.end
+    });
+}
+
 impl Block {
     fn new(kind: BlockKind, indent: usize) -> Self {
         Self {
@@ -332,6 +349,7 @@ impl Block {
             fold: Fold::default(),
             actor: None,
             cell: None,
+            item: false,
         }
     }
 
@@ -361,6 +379,7 @@ impl Block {
             fold: self.fold.clone(),
             actor: Some(ACTION_MARK.len()..by.saturating_sub(1)),
             cell: self.cell,
+            item: self.item,
         }
     }
 
@@ -378,30 +397,72 @@ impl Block {
             return;
         }
         // A space or a line break is one byte, so this is a boundary.
-        self.text.truncate(kept);
+        *self = std::mem::replace(self, Self::new(self.kind, self.indent)).part(0..kept);
+    }
+
+    /// The stretch `part` of the block's text, between two boundaries, as a
+    /// block, with every stretch cut to what is left.
+    fn part(mut self, part: Range<usize>) -> Self {
+        self.text.truncate(part.end);
+        self.text.drain(..part.start);
         let cut = |r: &Range<usize>| {
-            let end = r.end.min(kept);
-            r.start.min(end)..end
+            let end = r.end.clamp(part.start, part.end);
+            r.start.clamp(part.start, end) - part.start..end - part.start
         };
-        self.styles = std::mem::take(&mut self.styles)
-            .into_iter()
-            .map(|(r, s)| (cut(&r), s))
-            .filter(|(r, _)| !r.is_empty())
-            .collect();
-        self.links = std::mem::take(&mut self.links)
-            .into_iter()
-            .map(|(r, place)| (cut(&r), place))
-            .filter(|(r, _)| !r.is_empty())
-            .collect();
-        // A picture's place is no white space, so none is cut in part.
-        self.pictures.retain(|picture| picture.range.end <= kept);
+        cut_all(&mut self.styles, cut);
+        cut_all(&mut self.links, cut);
+        cut_all(&mut self.syntax, cut);
+        // A picture's place holds no space and no line's end, so none is cut
+        // in part.
+        self.pictures.retain_mut(|picture| {
+            picture.range = cut(&picture.range);
+            picture.range.start < picture.range.end
+        });
         for stretches in [&mut self.pills, &mut self.spoilers] {
-            *stretches = std::mem::take(stretches)
-                .iter()
-                .map(cut)
-                .filter(|r| !r.is_empty())
-                .collect();
+            stretches.retain_mut(|r| {
+                *r = cut(r);
+                r.start < r.end
+            });
         }
+        self
+    }
+
+    /// The block in parts of at most `most` bytes of text, or a little more,
+    /// each cut behind a space, or a line's end in code. A link stays whole,
+    /// since its element is named by its place among them.
+    fn parts(self, most: usize) -> Vec<Self> {
+        let code = self.kind == BlockKind::Code;
+        let mut parts = Vec::new();
+        let mut from = 0;
+        while self.text.len() - from > most {
+            let far = self.text.floor_char_boundary(from + most).max(from + 1);
+            let far = self.text.ceil_char_boundary(far);
+            let within = self.text.get(from..far).unwrap_or_default();
+            let last = within.rfind(if code { '\n' } else { ' ' });
+            let mut to = last.map_or(far, |at| from + at + 1);
+            if let Some((link, _)) = self.links.iter().find(|(r, _)| r.start < to && to < r.end) {
+                to = if link.start > from {
+                    link.start
+                } else {
+                    link.end
+                };
+            }
+            // The line's end that is cut at is not drawn.
+            let end = to - usize::from(code && self.text.as_bytes().get(to - 1) == Some(&b'\n'));
+            let mut part = self.clone().part(from..end.max(from));
+            part.item &= from == 0;
+            parts.push(part);
+            from = to;
+        }
+        let len = self.text.len();
+        if from == 0 {
+            parts.push(self);
+        } else if from < len {
+            let mut part = self.part(from..len);
+            part.item = false;
+            parts.push(part);
+        }
+        parts
     }
 
     /// Whether any of the stretch `range` is inside a spoiler.
@@ -438,6 +499,7 @@ impl Block {
         out.language.clone_from(&self.language);
         out.fold.clone_from(&self.fold);
         out.cell = self.cell;
+        out.item = self.item;
         for piece in copied_pieces(0, self.text.len(), &self.spoilers) {
             let start = out.text.len();
             if piece.masked {
@@ -527,6 +589,30 @@ impl Block {
         out
     }
 
+    /// The emoji of the text that are not `masked`, in order: the place of
+    /// each, what tells it from others, and how it is shown large, a custom
+    /// one with the picture `shown` has for it.
+    fn emoji(
+        &self,
+        masked: &dyn Fn(&Range<usize>) -> bool,
+        shown: impl Fn(&InlinePicture) -> Shown,
+    ) -> Vec<(Range<usize>, Arc<str>, Large)> {
+        let mut all: Vec<_> = emoji_large::emoji_in(&self.text)
+            .into_iter()
+            .filter(|(range, _)| !masked(range))
+            .map(|(range, emoji)| (range, Arc::from(emoji.as_str()), large_of(emoji)))
+            .collect();
+        // `shown` asks for a picture, so a masked one never gets there.
+        let pictures = self.pictures.iter().filter(|p| !masked(&p.range));
+        all.extend(pictures.map(|picture| {
+            let name = SharedString::from(&*picture.name);
+            let large = Large::of(ReactionKey::custom(name, shown(picture)));
+            (picture.range.clone(), Arc::clone(&picture.uri), large)
+        }));
+        all.sort_by_key(|(range, ..)| range.start);
+        all
+    }
+
     /// Appends what is shown of the text at `range` to `out`: each masked
     /// spoiler it takes in, whole or in part, as [`SPOILER_MASK_TEXT`], and
     /// the rest as [`Block::push_said`] has it. Which part is which the core
@@ -565,6 +651,11 @@ impl Block {
             }
         }
     }
+}
+
+/// An emoji of Unicode's as it is shown large.
+fn large_of(emoji: &emojis::Emoji) -> Large {
+    Large::of(ReactionKey::text(emoji.as_str().to_owned()))
 }
 
 /// A message's rich text, ready to draw.
@@ -995,12 +1086,14 @@ enum Folding {
 /// decided: every kind it kept is drawn.
 ///
 /// With `plain`, the tokens are of plain text, whose white space is all
-/// drawn as it came (D266).
+/// drawn as it came (D266). Its code is highlighted until `until`, if that is
+/// given.
 fn prepare_tokens(
     input: &[HtmlToken],
     rich: &[RichToken],
     shortened: bool,
     plain: bool,
+    until: Option<Instant>,
 ) -> Prepared {
     let mut blocks = Vec::new();
     let mut links = Vec::new();
@@ -1050,7 +1143,7 @@ fn prepare_tokens(
             if done.kind == BlockKind::Code
                 && let Some(language) = &done.language
             {
-                done.syntax = syntax::highlight(language, &done.text);
+                done.syntax = syntax::highlight(language, &done.text, until);
             }
             blocks.push(done);
         }
@@ -1071,6 +1164,7 @@ fn prepare_tokens(
                 return;
             }
             if let Some(m) = marker.take() {
+                current.item = current.text.is_empty();
                 current.text.push_str(&m);
             }
             let start = current.text.len();
@@ -1089,7 +1183,7 @@ fn prepare_tokens(
         match token {
             RichToken::Open { kind, .. } => {
                 let block_kind = match kind {
-                    Kind::Heading(_) => Some(BlockKind::Heading),
+                    Kind::Heading(level) => Some(BlockKind::Heading(*level)),
                     Kind::CodeBlock => Some(BlockKind::Code),
                     Kind::Quote => Some(BlockKind::Quote),
                     Kind::Paragraph
@@ -1524,40 +1618,59 @@ pub(super) fn pill_pieces(
 /// what a click on it dispatches.
 type RichPress = (String, Range<usize>, Box<dyn gpui::Action>);
 
-/// The parts of block `at` of row `key` in panel `p` that a click acts on,
-/// in the order its click handler takes them: each masked spoiler, which
-/// a click reveals, then each link and mention a spoiler does not still
-/// hide, which a click opens. None names a Matrix identifier.
-fn rich_pressables(
-    view: &'static str,
-    (p, key, at): (u64, RowKey, usize),
-    block: &Block,
+/// What a press on a part of a drawn block does.
+#[derive(Clone)]
+struct Presses {
+    /// What opens the link at a place among the text's.
+    link: Rc<dyn Fn(usize) -> Box<dyn gpui::Action>>,
+    /// What reveals its spoilers.
+    spoiler: Rc<dyn Fn() -> Box<dyn gpui::Action>>,
+}
+
+/// Where a block is drawn.
+struct Spot<'a> {
+    /// The panel and the row, and the block's place among the row's.
+    place: (u64, RowKey, usize),
+    /// Its place in reading order among all that can be selected with it.
+    order: u64,
+    /// What names it in the window's element IDs, beside its place.
+    name: &'a str,
+    /// What the IDs of the parts that take a press begin with.
+    id: &'a str,
     revealed: bool,
+    picked: &'a Picked,
+    presses: &'a Presses,
+    /// How an action's sender is drawn (D266).
+    actor: HighlightStyle,
+    /// What is shown for the custom emoji of an address (D510).
+    emoji: &'a dyn Fn(&str) -> Option<Shown>,
+}
+
+/// The parts of `block` at `spot` that a click acts on, in the order its
+/// click handler takes them: each masked spoiler, which a click reveals,
+/// then each link and mention a spoiler does not still hide, which a click
+/// opens. None names a Matrix identifier.
+fn rich_pressables(
+    spot: &Spot<'_>,
+    block: &Block,
     masked: &dyn Fn(&Range<usize>) -> bool,
 ) -> Vec<RichPress> {
-    let row = format!("kyubi.panel.{view}.{p}.row.{}", key.0);
+    let (id, at) = (spot.id, spot.place.2);
     let mut parts: Vec<RichPress> = Vec::new();
-    if !revealed {
+    if !spot.revealed {
         for (n, range) in block.spoilers.iter().enumerate() {
             parts.push((
-                format!("{row}.spoiler.{at}.{n}"),
+                format!("{id}.spoiler.{at}.{n}"),
                 range.clone(),
-                Box::new(actions::ToggleSpoilers {
-                    panel: Some(p),
-                    row: Some(key.0),
-                }),
+                (spot.presses.spoiler)(),
             ));
         }
     }
     for (range, place) in block.links.iter().filter(|(r, _)| !masked(r)) {
         parts.push((
-            format!("{row}.link.{place}"),
+            format!("{id}.link.{place}"),
             range.clone(),
-            Box::new(actions::OpenLink {
-                panel: Some(p),
-                row: Some(key.0),
-                link: *place,
-            }),
+            (spot.presses.link)(*place),
         ));
     }
     parts
@@ -1716,12 +1829,23 @@ fn push_with_links(out: &mut Vec<HtmlToken>, text: String) {
 /// The sanitized rich text of `input`, which is of plain text where `plain`
 /// says so.
 fn prepare_input(input: Vec<HtmlToken>, plain: bool, theme: Theme) -> Option<Prepared> {
+    prepare_within(input, plain, theme, Limits::standard(), None)
+}
+
+/// [`prepare_input`] within `limits`, its code highlighted until `until`.
+fn prepare_within(
+    input: Vec<HtmlToken>,
+    plain: bool,
+    theme: Theme,
+    limits: Limits,
+    until: Option<Instant>,
+) -> Option<Prepared> {
     let input = with_typed_links(input);
-    let rich = sanitize(&input, Limits::standard(), theme);
+    let rich = sanitize(&input, limits, theme);
     if rich.is_empty() {
         return None;
     }
-    let mut prepared = prepare_tokens(&input, rich.tokens(), rich.shortened(), plain);
+    let mut prepared = prepare_tokens(&input, rich.tokens(), rich.shortened(), plain, until);
     if theme.high_contrast && prepared.has_spoilers() {
         prepared.labelled = Some(prepared.blocks.iter().map(Block::labelled).collect());
     }
@@ -1996,7 +2120,8 @@ impl Workspace {
     ) -> AnyElement {
         let text = self.render_rich("timeline", (p, ix), place, row, text, cx);
         let text = self.toned(row, text);
-        self.with_media(p, place, row, true, text)
+        let body = self.with_media(p, place, row, true, text);
+        self.with_file_facts(p, place, row, body)
     }
 
     /// What a row of thread or event panel `p`, whose view is named `view`,
@@ -2016,7 +2141,8 @@ impl Workspace {
     ) -> AnyElement {
         let text = self.render_rich(view, (p, ix), place, row, text, cx);
         let text = self.toned(row, text);
-        self.with_media(p, place, row, false, text)
+        let body = self.with_media(p, place, row, false, text);
+        self.with_file_facts(p, place, row, body)
     }
 
     /// The drawn text of `row` in the colour of its kind: a notice, which
@@ -2076,8 +2202,13 @@ impl Workspace {
                 Some(lead) => format!("{lead}{text}"),
                 None => text,
             });
+            let emoji = emoji_large::emoji_in(&text).into_iter();
+            let emoji = emoji.map(|(range, one)| (range, large_of(one)));
+            let name = format!("emoji-{p}-{}-0", row.key.0);
+            let tips = self.emoji_tips(name, &text, emoji.collect());
             let styled =
                 crate::emoji::styled(text.clone(), named.into_iter().collect(), Vec::new());
+            let tips = tips.map(|tips| tips(styled.layout().clone()));
             let whole = text.clone();
             let said: Said = Rc::new(move |r| whole.get(r.clone()).unwrap_or_default().to_owned());
             let over = selectable(0, text, &styled, said);
@@ -2091,6 +2222,7 @@ impl Workspace {
                 })
                 .child(styled)
                 .child(over)
+                .children(tips)
                 .into_any_element()
         };
         let Some(source) = RichSource::of(row) else {
@@ -2111,6 +2243,23 @@ impl Workspace {
         };
         let key = row.key;
         let revealed = self.spoilers_revealed(p, key);
+        let name = format!("{p}-{}", key.0);
+        let id = format!("kyubi.panel.{view}.{p}.row.{}", key.0);
+        let presses = Presses {
+            link: Rc::new(move |link| {
+                Box::new(actions::OpenLink {
+                    panel: Some(p),
+                    row: Some(key.0),
+                    link,
+                })
+            }),
+            spoiler: Rc::new(move || {
+                Box::new(actions::ToggleSpoilers {
+                    panel: Some(p),
+                    row: Some(key.0),
+                })
+            }),
+        };
         // A `details` is closed until the panel opens it (D139).
         let open = |d: usize| self.details_open(p, key, d);
         let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
@@ -2136,208 +2285,20 @@ impl Workspace {
                 }
                 continue;
             }
-            // Custom emoji (D510): each picture, its place while it loads, or
-            // its name. One in a masked spoiler is not asked for, and neither
-            // is one whose address is none of the row's.
-            let hidden = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
-            let mut loaded: HashMap<Arc<str>, Rc<Picture>> = HashMap::new();
-            let mut gone = Vec::new();
-            for picture in block.pictures.iter().filter(|p| !hidden(&p.range)) {
-                let known = row.source.as_deref().and_then(|source| {
-                    let mut emoji = source.emoji.iter();
-                    emoji.find(|emoji| emoji.uri == picture.uri)
-                });
-                match known.map(|emoji| {
-                    let place = (account, room, emoji.preview);
-                    self.previews.draw(place, self.frames)
-                }) {
-                    Some(Shown::Picture(pixels)) => {
-                        loaded.insert(Arc::clone(&picture.uri), pixels);
-                    }
-                    Some(Shown::Loading) => {}
-                    _ => gone.push(picture.range.start),
-                }
-            }
-            let changed = (!gone.is_empty()).then(|| Rc::new(block.with_names(&gone)));
-            let block = changed.as_deref().unwrap_or(block);
-            let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
-            // An @-mention's pill and text take the colour of the person its
-            // link names where the switch is on (D116); other pills keep the
-            // accent.
-            let mentioned = |r: &Range<usize>| -> Option<Hsla> {
-                let over = |l: &Range<usize>| l.start < r.end && r.start < l.end;
-                let (_, place) = block.links.iter().find(|(l, _)| over(l))?;
-                let user = user_of(rich.links.get(*place)?)?;
-                let seed = kyubi_matrix::account::avatars::seed(&user);
-                self.identity(Element::TimelineMentions, seed)
+            // Nothing for an emoji whose address is none of the row's.
+            let emoji = |uri: &str| self.emoji_picture((account, room), row, uri);
+            let spot = Spot {
+                place: (p, key, at),
+                order: text_select::order(ix, at),
+                name: &name,
+                id: &id,
+                revealed,
+                picked: &self.picked,
+                presses: &presses,
+                actor,
+                emoji: &emoji,
             };
-            let named = block.actor.iter().map(|r| (r.clone(), actor));
-            let message_styles = named.chain(block.styles.iter().map(|(r, s)| {
-                let mut style = highlight(*s, revealed, t);
-                // A masked spoiler keeps its mask's colour.
-                if s.mention
-                    && (revealed || !s.spoiler)
-                    && let Some(colour) = mentioned(r)
-                {
-                    style.color = Some(colour);
-                }
-                (r.clone(), style)
-            }));
-            let highlights = under_syntax(message_styles, &block.syntax, t);
-            let code: Vec<(Range<usize>, SharedString)> = block
-                .styles
-                .iter()
-                .filter(|(_, s)| s.code)
-                .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
-                .collect();
-            let places: Vec<(Range<usize>, SharedString)> = block
-                .pictures
-                .iter()
-                .map(|p| (p.range.clone(), SharedString::from(crate::assets::BLANK)))
-                .collect();
-            let faces = crate::emoji::merge(&code, &places);
-            // Emoji take the emoji face, inside a code span too (D133).
-            let styled =
-                crate::emoji::styled(SharedString::from(block.text.clone()), highlights, faces);
-            let over_places = block.pictures.iter().filter(|p| !masked(&p.range));
-            let pictures: Vec<(Range<usize>, Rc<Picture>)> = over_places
-                .filter_map(|p| Some((p.range.clone(), Rc::clone(loaded.get(&p.uri)?))))
-                .collect();
-            let pictures = (!pictures.is_empty()).then(|| {
-                over_text(
-                    styled.layout().clone(),
-                    block.text.clone(),
-                    pictures,
-                    move |n| Spot::Text(p, key, at, n),
-                )
-            });
-            // The pills are painted under the text, at the places its
-            // layout gives once it is placed. One in a masked spoiler would
-            // show through the mask that something is there.
-            let pills: Vec<(Range<usize>, Hsla)> = block
-                .pills
-                .iter()
-                .filter(|r| !masked(r))
-                .map(|r| {
-                    let wash = mentioned(r).unwrap_or(t.accent).opacity(PILL_WASH);
-                    (r.clone(), wash)
-                })
-                .collect();
-            let layout = styled.layout().clone();
-            let text = block.text.clone();
-            let pressables = rich_pressables(view, (p, key, at), block, revealed, &masked);
-            let pressed = rich_targets(styled.layout().clone(), block.text.clone(), pressables);
-            let under = (!pills.is_empty()).then(|| {
-                canvas(
-                    |_, _, _| (),
-                    move |_, (), window, _| {
-                        let round = PILL.to_pixels(window.rem_size());
-                        for (range, wash) in &pills {
-                            for piece in pill_pieces(&layout, &text, range) {
-                                window.paint_quad(fill(piece, *wash).corner_radii(round));
-                            }
-                        }
-                    },
-                )
-                .absolute()
-                .inset_0()
-            });
-            // What each link names, but for those a spoiler still hides, and
-            // then what each custom emoji is called.
-            let mut named: Vec<(Range<usize>, SharedString)> = block
-                .links
-                .iter()
-                .filter(|(r, _)| !masked(r))
-                .filter_map(|(r, place)| {
-                    let href = rich.links.get(*place)?;
-                    let said = user_of(href).unwrap_or_else(|| href.clone());
-                    Some((r.clone(), said.into()))
-                })
-                .collect();
-            let emoji = block.pictures.iter().filter(|p| !masked(&p.range));
-            named.extend(emoji.map(|p| (p.range.clone(), SharedString::from(&*p.name))));
-            // A click runs the listener for every range that holds it, so a
-            // link that a spoiler still hides gives none: the first click
-            // reveals and never opens what is hidden (B38).
-            let mut ranges: Vec<Range<usize>> = Vec::new();
-            let mut targets: Vec<Option<usize>> = Vec::new();
-            if !revealed {
-                ranges.extend(block.spoilers.iter().cloned());
-                targets.extend(block.spoilers.iter().map(|_| None));
-            }
-            for (range, place) in block.links.iter().filter(|(r, _)| !masked(r)) {
-                ranges.push(range.clone());
-                targets.push(Some(*place));
-            }
-            let said: Said = {
-                let rich = Arc::clone(&rich);
-                let changed = changed.clone();
-                Rc::new(move |r| rich.said(at, changed.as_deref(), r, revealed))
-            };
-            let over = selectable(at, SharedString::from(block.text.clone()), &styled, said);
-            let layout_of_clicks = styled.layout().clone();
-            let drawn = InteractiveText::new(
-                SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
-                styled,
-            )
-            .tooltip(move |ix, window, cx| {
-                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
-                Some(tip(said.clone())(window, cx))
-            })
-            .into_any_element();
-            let id = SharedString::from(format!("press-{p}-{}-{at}", key.0));
-            let clicks = text_clicks(id, layout_of_clicks, ranges, move |ix, window, cx| {
-                // The end of a drag that selected text presses nothing.
-                if text_select::selecting(window, cx) {
-                    return;
-                }
-                // The click is the link's, and not the row's too.
-                cx.stop_propagation();
-                let action: Box<dyn gpui::Action> = match targets.get(ix) {
-                    Some(Some(link)) => Box::new(actions::OpenLink {
-                        panel: Some(p),
-                        row: Some(key.0),
-                        link: *link,
-                    }),
-                    Some(None) => Box::new(actions::ToggleSpoilers {
-                        panel: Some(p),
-                        row: Some(key.0),
-                    }),
-                    None => return,
-                };
-                window.dispatch_action(action, cx);
-            });
-            let mut line = div()
-                .debug_selector(|| format!("text-{p}-{}-{at}", key.0))
-                .relative()
-                .ml(left)
-                // A summary is pressed as well as selected.
-                .when(block.fold.summary.is_none(), Styled::cursor_text)
-                .children(under)
-                .child(drawn)
-                .children(pictures)
-                .child(over)
-                .child(clicks)
-                .child(pressed);
-            line = match block.kind {
-                BlockKind::Heading => line.font_weight(FontWeight::BOLD),
-                BlockKind::Quote => line
-                    .pl(scaled(9.))
-                    .border_l_2()
-                    .border_color(t.border)
-                    .text_color(t.text_muted),
-                BlockKind::Code => line
-                    .px(scaled(10.))
-                    .py(scaled(8.))
-                    .rounded(crate::theme::RADIUS_CONTROL)
-                    .border_1()
-                    .border_color(t.divider)
-                    .bg(t.code_background)
-                    .font_family(crate::assets::MONO)
-                    .text_size(scaled(11.5)),
-                BlockKind::Small => line.text_xs().text_color(t.text_muted),
-                BlockKind::Text | BlockKind::Rule => line,
-            };
+            let line = self.draw_block(&rich, block, &spot).ml(left);
             let line = match block.fold.summary {
                 Some(d) => self.summary_line(line, view, (p, key, d), open(d)),
                 None => line.into_any_element(),
@@ -2393,6 +2354,292 @@ impl Workspace {
             );
         }
         column.into_any_element()
+    }
+
+    /// A block of `rich` that is no rule, drawn at `spot`, with its links and
+    /// spoilers as `spot` says and its text selectable (D207).
+    fn draw_block(&self, rich: &Arc<Prepared>, block: &Block, spot: &Spot<'_>) -> gpui::Div {
+        let t = &self.tokens;
+        let (at, name) = (spot.place.2, spot.name);
+        let (revealed, actor) = (spot.revealed, spot.actor);
+        let presses = spot.presses.clone();
+        // Custom emoji (D510): each picture, its place while it loads, or its
+        // name. One in a masked spoiler is not asked for.
+        let hidden = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
+        let mut loaded: HashMap<Arc<str>, Rc<Picture>> = HashMap::new();
+        let mut gone = Vec::new();
+        for picture in block.pictures.iter().filter(|p| !hidden(&p.range)) {
+            match (spot.emoji)(&picture.uri) {
+                Some(Shown::Picture(pixels)) => {
+                    loaded.insert(Arc::clone(&picture.uri), pixels);
+                }
+                Some(Shown::Loading) => {}
+                _ => gone.push(picture.range.start),
+            }
+        }
+        let changed = (!gone.is_empty()).then(|| Rc::new(block.with_names(&gone)));
+        let block = changed.as_deref().unwrap_or(block);
+        let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
+        // An @-mention's pill and text take the colour of the person its
+        // link names where the switch is on (D116); other pills keep the
+        // accent.
+        let mentioned = |r: &Range<usize>| -> Option<Hsla> {
+            let over = |l: &Range<usize>| l.start < r.end && r.start < l.end;
+            let (_, place) = block.links.iter().find(|(l, _)| over(l))?;
+            let user = user_of(rich.links.get(*place)?)?;
+            let seed = kyubi_matrix::account::avatars::seed(&user);
+            self.identity(Element::TimelineMentions, seed)
+        };
+        let named = block.actor.iter().map(|r| (r.clone(), actor));
+        let message_styles = named.chain(block.styles.iter().map(|(r, s)| {
+            let mut style = highlight(*s, revealed, t);
+            // A masked spoiler keeps its mask's colour.
+            if s.mention
+                && (revealed || !s.spoiler)
+                && let Some(colour) = mentioned(r)
+            {
+                style.color = Some(colour);
+            }
+            (r.clone(), style)
+        }));
+        let highlights = under_syntax(message_styles, &block.syntax, t);
+        let code: Vec<(Range<usize>, SharedString)> = block
+            .styles
+            .iter()
+            .filter(|(_, s)| s.code)
+            .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
+            .collect();
+        let places: Vec<(Range<usize>, SharedString)> = block
+            .pictures
+            .iter()
+            .map(|p| (p.range.clone(), SharedString::from(crate::assets::BLANK)))
+            .collect();
+        let faces = crate::emoji::merge(&code, &places);
+        // Emoji take the emoji face, inside a code span too (D133).
+        let styled =
+            crate::emoji::styled(SharedString::from(block.text.clone()), highlights, faces);
+        let over_places = block.pictures.iter().filter(|p| !masked(&p.range));
+        let pictures: Vec<(Range<usize>, Rc<Picture>)> = over_places
+            .filter_map(|p| Some((p.range.clone(), Rc::clone(loaded.get(&p.uri)?))))
+            .collect();
+        let pictures = (!pictures.is_empty()).then(|| {
+            let (p, key, at) = spot.place;
+            over_text(
+                styled.layout().clone(),
+                block.text.clone(),
+                pictures,
+                move |n| motions::Spot::Text(p, key, at, n),
+            )
+        });
+        // The pills are painted under the text, at the places its
+        // layout gives once it is placed. One in a masked spoiler would
+        // show through the mask that something is there.
+        let pills: Vec<(Range<usize>, Hsla)> = block
+            .pills
+            .iter()
+            .filter(|r| !masked(r))
+            .map(|r| {
+                let wash = mentioned(r).unwrap_or(t.accent).opacity(PILL_WASH);
+                (r.clone(), wash)
+            })
+            .collect();
+        let layout = styled.layout().clone();
+        let text = block.text.clone();
+        let pressables = rich_pressables(spot, block, &masked);
+        let pressed = rich_targets(styled.layout().clone(), block.text.clone(), pressables);
+        let under = (!pills.is_empty()).then(|| {
+            canvas(
+                |_, _, _| (),
+                move |_, (), window, _| {
+                    let round = PILL.to_pixels(window.rem_size());
+                    for (range, wash) in &pills {
+                        for piece in pill_pieces(&layout, &text, range) {
+                            window.paint_quad(fill(piece, *wash).corner_radii(round));
+                        }
+                    }
+                },
+            )
+            .absolute()
+            .inset_0()
+        });
+        // What each link names, but for those a spoiler still hides.
+        let named: Vec<(Range<usize>, SharedString)> = block
+            .links
+            .iter()
+            .filter(|(r, _)| !masked(r))
+            .filter_map(|(r, place)| {
+                let href = rich.links.get(*place)?;
+                let said = user_of(href).unwrap_or_else(|| href.clone());
+                Some((r.clone(), said.into()))
+            })
+            .collect();
+        // The emoji outside those, which show themselves large (D514).
+        let linked = |r: &Range<usize>| named.iter().any(|(l, _)| l.contains(&r.start));
+        let emoji = block.emoji(&masked, |picture| {
+            let pixels = loaded.get(&picture.uri).cloned();
+            pixels.map_or(Shown::Loading, Shown::Picture)
+        });
+        let emoji = emoji.into_iter().filter(|(range, ..)| !linked(range));
+        let emoji = emoji.map(|(range, _, large)| (range, large)).collect();
+        let text = SharedString::from(block.text.clone());
+        let tips = self.emoji_tips(format!("emoji-{name}-{at}"), &text, emoji);
+        let tips = tips.map(|tips| tips(styled.layout().clone()));
+        // A click runs the listener for every range that holds it, so a
+        // link that a spoiler still hides gives none: the first click
+        // reveals and never opens what is hidden (B38).
+        let mut ranges: Vec<Range<usize>> = Vec::new();
+        let mut targets: Vec<Option<usize>> = Vec::new();
+        if !revealed {
+            ranges.extend(block.spoilers.iter().cloned());
+            targets.extend(block.spoilers.iter().map(|_| None));
+        }
+        for (range, place) in block.links.iter().filter(|(r, _)| !masked(r)) {
+            ranges.push(range.clone());
+            targets.push(Some(*place));
+        }
+        let said: Said = {
+            let rich = Arc::clone(rich);
+            let changed = changed.clone();
+            Rc::new(move |r| rich.said(at, changed.as_deref(), r, revealed))
+        };
+        let over = text_select::overlay(
+            Selectable {
+                place: spot.place,
+                order: spot.order,
+                text: SharedString::from(block.text.clone()),
+                layout: styled.layout().clone(),
+                said,
+                colour: t.link,
+            },
+            spot.picked,
+        );
+        let layout_of_clicks = styled.layout().clone();
+        let drawn = InteractiveText::new(SharedString::from(format!("rich-{name}-{at}")), styled)
+            .tooltip(move |ix, window, cx| {
+                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
+                Some(tip(said.clone())(window, cx))
+            })
+            .into_any_element();
+        let id = SharedString::from(format!("press-{name}-{at}"));
+        let clicks = text_clicks(id, layout_of_clicks, ranges, move |ix, window, cx| {
+            // The end of a drag that selected text presses nothing.
+            if text_select::selecting(window, cx) {
+                return;
+            }
+            // The click is the link's, and not the row's too.
+            cx.stop_propagation();
+            let action: Box<dyn gpui::Action> = match targets.get(ix) {
+                Some(Some(link)) => (presses.link)(*link),
+                Some(None) => (presses.spoiler)(),
+                None => return,
+            };
+            window.dispatch_action(action, cx);
+        });
+        let line = div()
+            .debug_selector(|| format!("text-{name}-{at}"))
+            .relative()
+            // A summary is pressed as well as selected.
+            .when(block.fold.summary.is_none(), Styled::cursor_text)
+            .children(under)
+            .child(drawn)
+            .children(pictures)
+            .child(over)
+            .child(clicks)
+            .child(pressed)
+            .children(tips);
+        match block.kind {
+            BlockKind::Heading(_) => line.font_weight(FontWeight::BOLD),
+            BlockKind::Quote => line
+                .pl(scaled(9.))
+                .border_l_2()
+                .border_color(t.border)
+                .text_color(t.text_muted),
+            BlockKind::Code => line
+                .px(scaled(10.))
+                .py(scaled(8.))
+                .rounded(crate::theme::RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.divider)
+                .bg(t.code_background)
+                .font_family(crate::assets::MONO)
+                .text_size(scaled(11.5)),
+            BlockKind::Small => line.text_xs().text_color(t.text_muted),
+            BlockKind::Text | BlockKind::Rule => line,
+        }
+    }
+
+    /// The tooltips of the `emoji` of the drawn `text`, to be put over its
+    /// layout, with `name` to tell them from another text's; none without
+    /// emoji.
+    fn emoji_tips(
+        &self,
+        name: String,
+        text: &SharedString,
+        emoji: Vec<(Range<usize>, Large)>,
+    ) -> Option<impl FnOnce(TextLayout) -> AnyElement + use<>> {
+        let (text, tokens) = (text.clone(), self.tokens.clone());
+        (!emoji.is_empty()).then_some({
+            move |layout| emoji_large::tips(name, layout, text, emoji, &tokens).into_any_element()
+        })
+    }
+
+    /// What is shown for the custom emoji at `uri` in `row`; none where the
+    /// row has no such picture.
+    fn emoji_picture(
+        &self,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+        uri: &str,
+    ) -> Option<Shown> {
+        let mut emoji = row.source.as_deref()?.emoji.iter();
+        let emoji = emoji.find(|emoji| &*emoji.uri == uri)?;
+        Some(
+            self.previews
+                .draw((account, room, emoji.preview), self.frames),
+        )
+    }
+
+    /// The emoji that `row` of `place` shows in panel `p`, each once, in the
+    /// order they stand in (D514): none of a masked spoiler or a closed
+    /// `details`.
+    pub(super) fn emoji_of(
+        &self,
+        p: u64,
+        place: (usize, RoomKey),
+        row: &TimelineRow,
+    ) -> Vec<Large> {
+        let RowContent::Message { body, .. } = &row.content else {
+            return Vec::new();
+        };
+        let parsed = RichSource::of(row)
+            .and_then(|source| cached(&source.text, reading(&self.tokens)))
+            .and_then(|slot| match slot {
+                Slot::Done(rich) => rich,
+                Slot::Pending => None,
+            });
+        let mut seen = HashSet::new();
+        let Some(rich) = parsed else {
+            let text = self.shown_body(p, row, body);
+            let emoji = emoji_large::emoji_in(&text).into_iter();
+            return emoji
+                .filter(|(_, emoji)| seen.insert(Arc::from(emoji.as_str())))
+                .map(|(_, emoji)| large_of(emoji))
+                .collect();
+        };
+        let revealed = self.spoilers_revealed(p, row.key);
+        let mut all = Vec::new();
+        for block in rich.drawn(revealed) {
+            let open = |d: &usize| self.details_open(p, row.key, *d);
+            if block.fold.inside.iter().all(open) {
+                let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
+                all.extend(block.emoji(&masked, |picture| {
+                    let shown = self.emoji_picture(place, row, &picture.uri);
+                    shown.unwrap_or(Shown::Failed)
+                }));
+            }
+        }
+        all.retain(|(_, which, _)| seen.insert(Arc::clone(which)));
+        all.into_iter().map(|(.., large)| large).collect()
     }
 
     /// A `details`' summary line, `(p, key, d)` naming the panel, the row
@@ -2505,6 +2752,9 @@ impl Workspace {
             image: self.preview_state((account, room), row),
             motion: self.motion_state(p, (account, room), row),
             file: self.file_state((account, room), row),
+            text: self.text_state((account, room), row),
+            metadata: self.metadata_snap(p, (account, room), row),
+            quote: row.reply.as_deref().map(|reply| quote_name(reply.shown)),
             spoilers: rich
                 .as_ref()
                 .or(fallback.as_ref())
@@ -2712,7 +2962,11 @@ impl Workspace {
         };
         let policy = self.panel_policy(account, cx);
         match link_action_for(&facts(&href), policy) {
-            LinkAction::OpenInApp => self.send_link(panel, account, href, false, window, cx),
+            LinkAction::OpenInApp => {
+                let row = self.message_row(action.panel, action.row).ok();
+                let from = (panel, row.map(|found| found.row));
+                self.send_link_from(from, account, href, false, window, cx);
+            }
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,
                 LinkAsk::Open {
@@ -2758,14 +3012,28 @@ impl Workspace {
         Ok((found.at.panel, found.at.account, href.clone()))
     }
 
-    /// Asks `account`'s actor what the Matrix link `href` names, from
-    /// panel `panel`, and carries out the core's answer: opens the
-    /// room and goes to the event the link names, or asks the user before a
-    /// join or a chat. With `confirmed`, the user agreed to the join or the
-    /// chat this link asked about (LA-9).
+    /// [`Self::send_link_from`] for a link that is in no message of `panel`.
     pub(super) fn send_link(
         &mut self,
         panel: u64,
+        account: usize,
+        href: String,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.send_link_from((panel, None), account, href, confirmed, window, cx);
+    }
+
+    /// Asks `account`'s actor what the Matrix link `href` names, from
+    /// panel `panel` and the message `row` that holds it, if one does, and
+    /// carries out the core's answer: opens the room and goes to the event
+    /// the link names, or asks the user before a join or a chat. With
+    /// `confirmed`, the user agreed to the join or the chat this link asked
+    /// about (LA-9).
+    fn send_link_from(
+        &mut self,
+        (panel, row): (u64, Option<RowKey>),
         account: usize,
         href: String,
         confirmed: bool,
@@ -2779,21 +3047,50 @@ impl Workspace {
         let command = LinkCommand::Open {
             href: href.clone(),
             confirmed,
+            reason: None,
             done,
         };
         if model.handle.command(Command::Links(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
-        let at = self.panel_numbered(panel).map(|p| self.panel_at(p));
+        let stand = self
+            .panel_numbered(panel)
+            .map(|p| self.stand(p, window, cx));
+        let asked = stand.as_ref().map(|stand| stand.asked);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
-                let opens = matches!(outcome, Ok(Ok(LinkTarget::Room { .. })));
-                let message = this.chat_answered((panel, account, &href), opens, window, cx);
+                // Taken first: it is no question that has the keys any more.
+                let chat = this.take_chat((panel, account, &href));
+                let there = asked.is_some_and(|asked| this.still_asking(asked));
                 match outcome {
+                    // The user went elsewhere while the answer was under way.
+                    // What they agreed to is done all the same.
+                    Ok(Ok(LinkTarget::Room { .. })) if !there => {
+                        if confirmed {
+                            this.status = Some(LINK_DONE.into());
+                        }
+                    }
+                    // Within the room the link is in, there is a way back to it
+                    // (D521).
+                    Ok(Ok(LinkTarget::Room {
+                        room,
+                        event: Some(LinkedEvent::Row(to)),
+                    })) if this.panel_numbered(panel).is_some_and(|at| {
+                        this.panel_kind(at) == PanelKind::Timeline(account, room)
+                    }) =>
+                    {
+                        let from = row.map(|r| r.0);
+                        let there = this
+                            .panel_numbered(panel)
+                            .is_some_and(|at| this.jump_to_row(at, to, from, AskedBy::Later, cx));
+                        this.status =
+                            (!there).then(|| "Refused: that message is not here any more".into());
+                    }
                     Ok(Ok(LinkTarget::Room { room, event })) => {
+                        let message = chat.map(|chat| this.chat_opens(chat, window, cx));
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                         this.go_to_linked(account, room, event, window, cx);
@@ -2804,11 +3101,28 @@ impl Workspace {
                     // The panel's question is answered for the panel's
                     // account, which has to be the one asked here.
                     Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat))
-                        if at.is_some_and(|at| !this.still_shows(at, cx)) => {}
+                        if asked.is_some_and(|asked| !this.still_shows(asked.at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
                     Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
+                    // It may be a room that takes requests to join.
+                    Ok(Err(LinkError::JoinForbidden)) => {
+                        let Some(stand) = stand else {
+                            return;
+                        };
+                        let wish = Wish {
+                            panel,
+                            account,
+                            place: Place::Link(href),
+                            join_refused: true,
+                            reason: String::new(),
+                            from: From::Panel(Box::new(stand)),
+                        };
+                        this.ask_to_knock(wish, window, cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });
@@ -2833,7 +3147,9 @@ impl Workspace {
         match event {
             None => {}
             Some(LinkedEvent::Row(row)) => {
-                if !self.select_key(at, row, AskedBy::Later, cx) {
+                if self.select_key(at, row, AskedBy::Later, cx) {
+                    self.readers.point_out(at.raw(), true);
+                } else {
                     self.status = Some("Refused: that message is not here any more".into());
                 }
             }

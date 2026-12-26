@@ -604,6 +604,39 @@ fn a_chat_being_started_blocks_a_second_one(cx: &mut TestAppContext) {
     assert_eq!(focused, PanelKind::Timeline(0, RoomKey(9)));
 }
 
+/// A direct chat that is there only once the user went elsewhere takes no
+/// focus (D11); the status line says that it was started.
+#[gpui::test]
+fn a_chat_that_comes_late_moves_no_focus(cx: &mut TestAppContext) {
+    let held = Arc::new(Mutex::new(None));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Slow {
+        acct: AcctId::new_random(),
+        held: Arc::clone(&held),
+        started: Arc::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open_with(&workspace, cx, room_members());
+    cx.dispatch_action(members::SelectNext);
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    cx.dispatch_action(members::StartDm);
+    cx.run_until_parked();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(3), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let answer = held.lock().unwrap().take().expect("the held answer");
+    answer(Ok(RoomKey(9)));
+    cx.run_until_parked();
+    let (focused, status) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let status = ws.status.as_ref().map(ToString::to_string);
+        (ws.panel_kind(ws.layout.focused_panel()), status)
+    });
+    assert_eq!(focused, PanelKind::Timeline(0, RoomKey(3)));
+    assert_eq!(status.as_deref(), Some("The direct chat was started"));
+}
+
 /// `members::Select`, which a member's accessibility Click dispatches,
 /// selects a member the view lists, by key; a member of another
 /// membership, which the view does not list, is refused and the selection
@@ -639,4 +672,72 @@ fn a_listed_member_is_selected_by_key(cx: &mut TestAppContext) {
         "Erin is invited, not listed among the joined"
     );
     assert!(refused(cx));
+}
+
+/// More members than the window's thread puts in order itself (B1030): the
+/// list is loading until its order is there; a newer list replaces it with
+/// its own order alone, so that no row names a member of another list; and a
+/// membership shown meanwhile never draws the members of the one before.
+#[gpui::test]
+fn a_large_list_is_put_in_order_beside_the_window(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Heard::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let many = |from: u64| -> Vec<Member> {
+        (from..from + 5_000)
+            .rev()
+            .map(|user| {
+                let name = format!("{user:06}");
+                let membership = if user % 1_000 == 0 {
+                    Membership::Left
+                } else {
+                    Membership::Joined
+                };
+                member(user, Some(&name), membership, Power::Level(0), Role::User)
+            })
+            .collect()
+    };
+    let joined = |from: u64| -> Vec<u64> {
+        (from..from + 5_000)
+            .filter(|user| user % 1_000 != 0)
+            .collect()
+    };
+    let send = |cx: &mut VisualTestContext, members: Vec<Member>| {
+        workspace.update(cx, |ws, cx| {
+            let event = MembersEvent::List {
+                room: RoomKey(1),
+                outcome: Ok(members),
+                rights: None,
+            };
+            ws.members_event(0, event, cx);
+        });
+    };
+    let keys = |cx: &mut VisualTestContext| view(&workspace, cx).map(|v| v.2);
+
+    open_with(&workspace, cx, Vec::new());
+    send(cx, many(1));
+    assert_eq!(keys(cx), Some(Vec::new()), "not in order yet");
+    cx.run_until_parked();
+    assert_eq!(keys(cx), Some(joined(1)));
+
+    // The next list is longer at the front: its places are others.
+    send(cx, many(101));
+    assert_eq!(
+        keys(cx),
+        Some(joined(1)),
+        "as before until its order is there"
+    );
+    cx.run_until_parked();
+    assert_eq!(keys(cx), Some(joined(101)));
+
+    // Another membership shows nobody until its own order is there.
+    let left = members::Show {
+        list: members::List::Left,
+    };
+    workspace.update(cx, |ws, cx| ws.show_membership(left.list, cx));
+    assert_eq!(keys(cx), Some(Vec::new()), "none of those who joined");
+    cx.run_until_parked();
+    assert_eq!(keys(cx), Some(vec![1_000, 2_000, 3_000, 4_000, 5_000]));
 }

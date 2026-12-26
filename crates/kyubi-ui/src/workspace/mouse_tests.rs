@@ -12,7 +12,9 @@ use gpui::{
 };
 use gpui_component::Root;
 use kyubi_core::layout::{Axis, OpenKind, Side};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, Shield, TimelineRow, UserKey};
+use kyubi_matrix::account::rows::{
+    Reaction, RoomKey, RowContent, RowKey, Shield, TimelineRow, UserKey,
+};
 use kyubi_settings::groups::KeymapPreset;
 
 use super::Workspace;
@@ -21,6 +23,7 @@ use super::preset_tests::account_one;
 use super::view_tests::message_row;
 use super::view_tests::rich::html_row;
 use super::view_tests::row_notes::shielded;
+use super::view_tests::text_files::{Asked, Holding, file_row};
 use crate::a11y::Pressables;
 use crate::paste_check;
 
@@ -391,6 +394,39 @@ fn a_scroll_bar_is_dragged(cx: &mut TestAppContext) {
     assert!(found(cx, &newest).is_some() && found(cx, &oldest).is_none());
 }
 
+/// A press on the window's last pixel takes the thumb of the scroll bar
+/// there and drags it, also while the pointer stays at the edge, and the
+/// wheel scrolls there (D812).
+#[gpui::test]
+fn a_scroll_bar_is_dragged_from_the_edge(cx: &mut TestAppContext) {
+    let rows: Vec<_> = (1..=80).map(|key| message_row(key, false)).collect();
+    let (_ws, cx, p) = room(cx, rows);
+    let newest = format!("row-{p}-80-frame");
+    let oldest = format!("row-{p}-1-frame");
+    let list = bounds(cx, &format!("rows-{p}"));
+    let edge = cx.update(|window, _| window.viewport_size().width) - px(0.5);
+    // A little into the thumb, which a press beside it would bring under the
+    // pointer by its middle: by as much as that, the list would then move.
+    let end = point(edge, list.bottom() - px(8.));
+    point_at(cx, end);
+    let before = bounds(cx, &newest);
+    cx.simulate_mouse_down(end, MouseButton::Left, NONE);
+    cx.simulate_mouse_up(end, MouseButton::Left, NONE);
+    settle(cx);
+    assert_eq!(bounds(cx, &newest), before, "a press alone moves nothing");
+    drag(cx, end, point(edge, list.top() + px(2.)));
+    assert!(found(cx, &oldest).is_some() && found(cx, &newest).is_none());
+
+    let top = bounds(cx, &oldest).top();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: point(edge, list.center().y),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-40.))),
+        ..gpui::ScrollEvent::default()
+    });
+    settle(cx);
+    assert!(found(cx, &oldest).is_none_or(|row| row.top() < top));
+}
+
 /// `shift-v` opens the selected message's text for the keys: `shift` and an
 /// arrow select, `y` or `enter` copies and closes, and `escape` closes.
 #[gpui::test]
@@ -462,6 +498,11 @@ fn rest_on(cx: &mut VisualTestContext, end: &str) {
                 .map(|p| p.bounds.center())
         })
         .unwrap_or_else(|| panic!("{end} is drawn"));
+    rest_at(cx, at);
+}
+
+/// Rests the pointer at `at` until a tooltip there opens.
+fn rest_at(cx: &mut VisualTestContext, at: Point<Pixels>) {
     point_at(cx, at);
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
@@ -480,7 +521,9 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
     rest_on(cx, ".row.1.reaction.1");
     let drawn = crate::emoji::drawn::take();
     let who = "You\nMika @mika:example.org\nand 1 more";
-    assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    for said in [who, "thumbs up", ":+1: :thumbsup:"] {
+        assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
+    }
     let pill = cx.update(|window, _| window.rem_size()) * (21. / 16.);
     let emoji = bounds(cx, "reaction-tip-key");
     assert!(emoji.size.height > pill * 2., "large: {emoji:?}");
@@ -504,7 +547,7 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
 fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     let rows = vec![message_row(1, false), reacted_row(2), reacted_row(3)];
     let (ws, cx, p) = room(cx, rows);
-    let card = format!("who-reacted-{p}");
+    let card = format!("kyubi.panel.timeline.{p}.reacted");
     let entry = |i: usize| format!("reacted-{p}-{i}");
     let status = |cx: &mut VisualTestContext| {
         ws.update(cx, |ws, _| ws.status.as_ref().map(ToString::to_string))
@@ -523,7 +566,9 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     assert!(found(cx, &entry(1)).is_some() && found(cx, &entry(2)).is_none());
     let drawn = crate::emoji::drawn::take();
     let who = "You, Mika @mika:example.org, and 1 more";
-    assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    for said in [who, "thumbs up", ":+1: :thumbsup:"] {
+        assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
+    }
     let selected = |cx: &mut VisualTestContext| {
         ws.update(cx, |ws, _| ws.timeline_ui.get(&p).and_then(|u| u.selected))
     };
@@ -538,6 +583,101 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     settle(cx);
     assert!(found(cx, &card).is_none());
     assert_eq!(selected(cx), Some(RowKey(3)), "the selection stays");
+}
+
+/// D514: pointing at an emoji in a message shows it large with its name and
+/// its short codes, the next one as the pointer moves on to it, and nothing
+/// over the text beside them. One in a link has the link's tooltip alone,
+/// and one in a masked spoiler none until it is revealed.
+#[gpui::test]
+fn pointing_at_an_emoji_shows_it_large(cx: &mut TestAppContext) {
+    let html = "<a href=\"https://example.org/\">\u{1f389} party</a> \
+                <span data-mx-spoiler>\u{1f98a}</span> \u{1f680}";
+    let mut plain = message_row(1, false);
+    if let RowContent::Message { body, .. } = &mut plain.content {
+        "it is \u{1f389}\u{1f44d}\u{1f3fd} time".clone_into(body);
+    }
+    let rows = vec![plain, html_row(2, "party", html)];
+    let (ws, cx, p) = room(cx, rows);
+    let spot = |row: u64, n: usize| format!("emoji-{p}-{row}-0-{n}");
+    for (n, said, others) in [
+        (0, ["party popper", ":tada:"], "thumbs up"),
+        (
+            1,
+            ["thumbs up: medium skin tone", ":+1: :thumbsup:"],
+            "party",
+        ),
+    ] {
+        let at = bounds(cx, &spot(1, n)).center();
+        rest_at(cx, at);
+        let drawn = crate::emoji::drawn::take();
+        for said in said {
+            assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
+        }
+        assert!(
+            !drawn.iter().any(|text| text.starts_with(others)),
+            "{drawn:?}"
+        );
+        let (small, large) = (bounds(cx, &spot(1, n)), bounds(cx, "emoji-tip-large"));
+        assert!(large.size.height > small.size.height * 2., "{large:?}");
+    }
+    let text = bounds(cx, &format!("text-{p}-1-0"));
+    rest_at(cx, point(text.left() + px(2.), text.center().y));
+    assert!(found(cx, "emoji-tip").is_none(), "over the words");
+    // The rocket alone.
+    assert!(found(cx, &spot(2, 0)).is_some() && found(cx, &spot(2, 1)).is_none());
+    ws.update(cx, |ws, cx| {
+        let ui = ws.timeline_ui.entry(p).or_default();
+        ui.spoilers.insert(RowKey(2));
+        cx.notify();
+    });
+    settle(cx);
+    assert!(found(cx, &spot(2, 1)).is_some(), "the fox, once revealed");
+}
+
+/// D514, D200: the keys show every emoji of the selected message in a card
+/// that takes the place of who reacted, follows the selection and closes as
+/// that does.
+#[gpui::test]
+fn the_keys_show_a_messages_emoji(cx: &mut TestAppContext) {
+    let mut festive = reacted_row(2);
+    if let RowContent::Message { body, .. } = &mut festive.content {
+        "\u{1f389} \u{1f680} \u{1f389}".clone_into(body);
+    }
+    let rows = vec![message_row(1, false), festive];
+    let (ws, cx, p) = room(cx, rows);
+    let card = format!("kyubi.panel.timeline.{p}.emoji");
+    let reacted = format!("kyubi.panel.timeline.{p}.reacted");
+    let entry = |i: usize| format!("large-{p}-{i}");
+    cx.simulate_keystrokes("g g g e");
+    settle(cx);
+    assert!(found(cx, &card).is_none(), "the first has none");
+    let status = ws.update(cx, |ws, _| ws.status.as_ref().map(ToString::to_string));
+    assert_eq!(status.as_deref(), Some("The selected message has no emoji"));
+    cx.simulate_keystrokes("j g +");
+    settle(cx);
+    assert!(found(cx, &reacted).is_some());
+    cx.simulate_keystrokes("g e");
+    let _before = crate::emoji::drawn::take();
+    settle(cx);
+    assert!(found(cx, &reacted).is_none() && found(cx, &card).is_some());
+    assert!(found(cx, &entry(1)).is_some() && found(cx, &entry(2)).is_none());
+    let drawn = crate::emoji::drawn::take();
+    for said in ["party popper", ":tada:", "rocket", ":rocket:"] {
+        assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
+    }
+    cx.simulate_keystrokes("k");
+    settle(cx);
+    assert!(found(cx, &card).is_some() && found(cx, &entry(0)).is_none());
+    cx.simulate_keystrokes("j escape");
+    settle(cx);
+    assert!(found(cx, &card).is_none());
+    cx.simulate_keystrokes("g e");
+    settle(cx);
+    assert!(found(cx, &card).is_some());
+    cx.simulate_keystrokes("g e");
+    settle(cx);
+    assert!(found(cx, &card).is_none(), "the same keys close it");
 }
 
 /// B216: a message's buttons stand beside every message's notes, time and
@@ -611,4 +751,51 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(with_buttons(cx, p), [9], "its buttons are there too");
     assert!(found(cx, "tip").is_some(), "the shield's tooltip");
+}
+
+/// A drag over a text file in the media viewer selects of it, and the copy is
+/// the file's own text: on one line where the window wrapped it, and with
+/// what is drawn by its name as itself (D570).
+#[gpui::test]
+fn a_drag_selects_of_a_text_file(cx: &mut TestAppContext) {
+    let (ws, cx, _) = room(cx, vec![file_row(3, "fox.txt")]);
+    let asked = std::sync::Arc::<std::sync::Mutex<Asked>>::default();
+    let handle = Holding {
+        acct: kyubi_matrix::storage::AcctId::new_random(),
+        asked: std::sync::Arc::clone(&asked),
+    };
+    ws.update_in(cx, |ws, window, cx| {
+        ws.accounts[0].handle = std::sync::Arc::new(handle);
+        ws.sync_focus(window, cx);
+    });
+    cx.dispatch_action(super::media::actions::Open {
+        panel: None,
+        row: Some(3),
+    });
+    settle(cx);
+    let text = format!("a\t\u{202e}b\r\n{}\nend\n", "word ".repeat(400));
+    let whole = asked.lock().map(|mut asked| asked.whole.pop());
+    let (_, done) = whole.ok().flatten().expect("the text is asked for");
+    let answer = kyubi_matrix::account::texts::WholeText(text.as_str().into());
+    assert!(done.send(Ok(answer)).is_ok(), "the viewer waits");
+    settle(cx);
+
+    let first = bounds(cx, "media-viewer-row-0");
+    let third = bounds(cx, "media-viewer-row-2");
+    let from = point(first.left() + px(80.), first.center().y);
+    let to = point(third.right() - px(100.), third.center().y);
+    drag(cx, from, to);
+    assert!(!clipboard(cx).contains("word"));
+    cx.simulate_keystrokes("ctrl-c");
+    settle(cx);
+    let copied = clipboard(cx);
+    assert!(copied.contains("b\r\nword word "), "{copied:?}");
+    assert_eq!(copied.matches('\n').count(), 1, "{copied:?}");
+    assert!(text.contains(&copied), "{copied:?}");
+    assert!(copied.len() > 200, "more than one row: {copied:?}");
+
+    // A click beside the text ends the selection, and not the viewer.
+    clicks(cx, point(first.left() + px(4.), first.center().y), 1);
+    let open = cx.update(|_, cx| ws.read(cx).snapshot(cx).viewer);
+    assert!(open.is_some());
 }

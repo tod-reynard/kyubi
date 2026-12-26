@@ -17,7 +17,10 @@
 //! lists, in place of the tree, the rooms it matches in the order of
 //! `matching::best` (D551). What shows the focused panel's
 //! room is `reveal_tab`'s and `opened_for`'s answer (RT-8 to RT-10), and
-//! whether an account has a panel on screen is `presence`'s (RT-11).
+//! whether an account has a panel on screen is `presence`'s (RT-11). The row
+//! the selection stays on when the rows change is `kept_row`'s (D824, NV-9),
+//! and whether the navigator goes to the open room by itself `follow`'s
+//! (D453, NV-10 to NV-13).
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,10 +30,12 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, OpenTarget, PanelId};
-use kyubi_core::navigator::Step;
+use kyubi_core::levels::total_marks;
+use kyubi_core::navigator::{self as nav_rules, Before, Entry, Follow, Step};
 use kyubi_core::room_list::{self, RoomFacts, SpaceList};
 use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
-use kyubi_core::room_tree;
+use kyubi_core::room_tree::{self, TreeRoom};
+use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
@@ -56,9 +61,43 @@ pub(super) struct NavRow {
     pub(super) parent: Option<RoomKey>,
 }
 
+/// The rooms of an account that show a mark, for the totals of its spaces.
+#[derive(Default)]
+pub(super) struct MarkedRooms {
+    /// Each of them by its key, with its marks.
+    badges: HashMap<u64, RoomBadge>,
+    /// They and the account's spaces, in the order of its list.
+    rooms: Vec<TreeRoom>,
+}
+
 /// An entry of the tree, wherever it stands: its room, and the subspace it
 /// is under.
 pub(super) type Place = (RoomKey, Option<RoomKey>);
+
+/// An entry of the tree and the number of its row, from 0.
+pub(super) type Placed = (Place, usize);
+
+/// The rows as the core reads them.
+fn entries(rows: &[NavRow]) -> Vec<Entry> {
+    rows.iter()
+        .map(|row| entry_of((row.room, row.parent)))
+        .collect()
+}
+
+fn entry_of((room, parent): Place) -> Entry {
+    Entry {
+        room: room.0,
+        under: parent.map(|space| space.0),
+    }
+}
+
+/// A room of an account, as the core reads it.
+fn open_room((account, room): (usize, RoomKey)) -> nav_rules::OpenRoom {
+    nav_rules::OpenRoom {
+        account: account as u64,
+        room: room.0,
+    }
+}
 
 /// How a room of the navigator is opened (D99).
 #[derive(Clone, Copy)]
@@ -96,11 +135,15 @@ pub(super) struct NavUi {
     /// What a dialog created or joined, until the navigator shows it.
     pub(super) arriving: Option<super::create_join::Arriving>,
     /// The entry that was selected when the rows went away, as they do for
-    /// a moment when the account's list starts again.
-    held: Option<Place>,
-    /// Whether another entry has come to stand where the selection is since
-    /// the user last chose one: the selection is a place in the list.
+    /// a moment when the account's list starts again, and its row then.
+    held: Option<Placed>,
+    /// Whether the entry the user chose left the list, and the selection
+    /// went to another room (D824).
     pub(super) strayed: bool,
+    /// The room the navigator was last taken to because it was open (D453).
+    shown: Option<nav_rules::OpenRoom>,
+    /// The rows the last frame drew.
+    pub(super) drawn: std::ops::Range<usize>,
     /// Whether the dialog closed under the keys, which go back to the
     /// navigator with the next frame.
     pub(super) refocus: bool,
@@ -284,31 +327,39 @@ impl Workspace {
         self.nav_rows().into_iter().nth(self.nav.selection)
     }
 
-    /// The selected entry, or the one that was before the rows went away.
-    pub(super) fn nav_place(&self) -> Option<Place> {
+    /// The selected entry and its row, or those from before the rows went
+    /// away.
+    pub(super) fn nav_place(&self) -> Option<Placed> {
         self.nav_selected()
-            .map(|row| (row.room, row.parent))
+            .map(|row| ((row.room, row.parent), self.nav.selection))
             .or(self.navigator.held)
     }
 
-    /// Notes, after the browsed account's list changed, whether the
-    /// selection stands on another entry than `before`. An answer to an
-    /// invitation is not sent then (`membership.rs`).
-    pub(super) fn note_strayed(&mut self, before: Option<Place>) {
-        match self.nav_selected() {
-            None => self.navigator.held = before,
-            Some(row) => {
-                self.navigator.held = None;
-                if before.is_some_and(|before| before != (row.room, row.parent)) {
-                    self.navigator.strayed = true;
-                }
-            }
+    /// Keeps the selection on the entry it was on, `was`, after the rows
+    /// changed: where that is now is the core's answer (D824, NV-9). While
+    /// there are no rows, the entry is remembered. Where its room has left
+    /// the list, that is noted, so that an answer to an invitation is not
+    /// sent to the room that took its place (`membership.rs`).
+    pub(super) fn keep_selected(&mut self, was: Option<Placed>) {
+        let Some((place, at)) = was else {
+            return;
+        };
+        let rows = entries(&self.nav_rows());
+        let Some(now) = nav_rules::kept_row(&rows, entry_of(place), at) else {
+            self.navigator.held = was;
+            return;
+        };
+        self.navigator.held = None;
+        self.nav.selection = now;
+        if rows.get(now).is_some_and(|row| row.room != place.0.0) {
+            self.navigator.strayed = true;
         }
     }
 
     /// Selects the place at `at`, as the user or a change of tab does.
     pub(super) fn set_nav_selection(&mut self, at: usize) {
         self.nav.selection = at;
+        self.navigator.reveal = None;
         self.navigator.held = None;
         self.navigator.strayed = false;
     }
@@ -441,7 +492,6 @@ impl Workspace {
             let _sent = model.handle.command(Command::BrowseTab { tab });
         }
         self.nav.tab = tab;
-        self.navigator.reveal = None;
         self.drop_create_join();
         self.select_nav_row(0, cx);
         self.open_state_changed(cx);
@@ -544,11 +594,13 @@ impl Workspace {
     /// Folds `space`, or unfolds it. The folds are saved with the window
     /// (D118).
     pub(super) fn set_fold(&mut self, space: RoomKey, folded: bool, cx: &mut Context<'_, Self>) {
+        let selected = self.nav_place();
         let folds = self.navigator.folded.entry(self.nav.account).or_default();
         folds.retain(|s| *s != space.0);
         if folded {
             folds.push(space.0);
         }
+        self.keep_selected(selected);
         self.status = None;
         self.data_revision += 1;
         self.open_state_changed(cx);
@@ -643,15 +695,106 @@ impl Workspace {
         let Some(room) = self.navigator.reveal else {
             return;
         };
-        if let Some(at) = self.nav_rows().iter().position(|r| r.room == room) {
-            self.navigator.reveal = None;
+        if let Some(at) = self.tree_row_of(room) {
             self.select_nav_row(at, cx);
+        }
+    }
+
+    /// The row of `room` in the tree, the nearest to the selection where it
+    /// has several (NV-8).
+    fn tree_row_of(&self, room: RoomKey) -> Option<usize> {
+        nav_rules::row_of(&entries(&self.nav_rows()), room.0, self.nav.selection)
+    }
+
+    /// Whether the navigator can go to `room` of `account` by itself: it is
+    /// on screen, nothing is typed or asked in it, and the account lists the
+    /// room and has told its spaces (D453).
+    fn can_show(&self, account: usize, room: RoomKey) -> bool {
+        let drawn = self.layout.panels().into_iter().any(|p| {
+            self.panel_kind(p) == PanelKind::View(ViewKind::Navigator) && self.on_screen(p)
+        });
+        let typing = self
+            .navigator
+            .filter
+            .as_ref()
+            .is_some_and(|f| !f.query.is_empty());
+        let asked = self.creating() || self.navigator.arriving.is_some();
+        let listed = self.accounts.get(account).is_some_and(|m| {
+            !m.removed
+                && m.told.spaces
+                && m.told.children
+                && m.rooms.iter().any(|entry| entry.room == room)
+        });
+        drawn && !typing && !asked && listed
+    }
+
+    /// How the open room stands in the tree, for [`Self::follow_open_room`]
+    /// after a batch of account `index` was applied. `None` where the batch
+    /// cannot move it.
+    pub(super) fn open_row_before(&self, index: usize) -> Option<Before> {
+        let shown = self.navigator.shown?;
+        if index != self.nav.account {
+            return None;
+        }
+        let ((room, _), at) = self.nav_place()?;
+        Some(Before {
+            selected: open_room((index, room)) == shown,
+            in_sight: self.navigator.drawn.contains(&at),
+        })
+    }
+
+    /// Shows the open room in the navigator when the setting asks for it and
+    /// another room was opened, or keeps it in sight after the list changed:
+    /// what to do is the core's answer (D453, NV-10 to NV-13). Focus and
+    /// what the status bar says stay as they are.
+    pub(super) fn follow_open_room(&mut self, before: Option<Before>, cx: &mut Context<'_, Self>) {
+        let on = self.nav_style().follow_open_room;
+        let shown = self.navigator.shown;
+        if !on && shown.is_none() {
+            return;
+        }
+        // From the navigator the open room is the one last looked at. Another
+        // view without a room has none: the room beside it is not what the
+        // user went to.
+        let focused = self.layout.focused_panel();
+        let in_view = if self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator) {
+            self.room_in_view()
+        } else {
+            self.panel_room(focused)
+        };
+        let open = in_view.map(open_room);
+        let held = shown.is_some()
+            && self
+                .layout
+                .panels()
+                .into_iter()
+                .any(|p| self.panel_room(p).map(open_room) == shown);
+        let free = in_view.is_some_and(|(account, room)| self.can_show(account, room));
+        // The rows are read only where the answer can turn on them (NV-12).
+        let row = in_view
+            .filter(|(account, _)| {
+                *account == self.nav.account && (open != shown || before.is_some())
+            })
+            .and_then(|(_, room)| self.tree_row_of(room));
+        let (step, shown) = nav_rules::follow(on, free, shown, held, open, row, before);
+        self.navigator.shown = shown;
+        match (step, in_view) {
+            (Follow::Select(at), _) => self.select_nav_row(at, cx),
+            (Follow::Browse, Some((account, room))) => {
+                // A browsing of the last run that still waits for its space
+                // would leave the room again.
+                self.forget_browsing();
+                let said = self.status.clone();
+                self.show_in_navigator(account, room, cx);
+                self.status = said;
+            }
+            (Follow::Browse, None) | (Follow::Stay, _) => {}
         }
     }
 
     /// Whether the rooms of the browsed tab are here: until they are,
     /// [`Self::nav_rows`] has none.
-    fn nav_rows_here(&self) -> bool {
+    pub(super) fn nav_rows_here(&self) -> bool {
         self.accounts
             .get(self.nav.account)
             .is_some_and(|m| m.tab_rooms_for == Some(self.nav.tab))
@@ -690,19 +833,70 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.layout.find(ViewKind::Navigator.key()).is_none() {
-            self.status = Some("Refused: no navigator is open".into());
-            cx.notify();
-            return;
-        }
-        if !self.nav_rows_here() {
-            self.status = Some("Refused: the navigator's rooms are not here yet".into());
-            cx.notify();
+        if !self.nav_lists_rooms(cx) {
             return;
         }
         let spaces: Vec<bool> = self.nav_rows().iter().map(|row| row.space).collect();
         let Some(at) = kyubi_core::navigator::nth_room(&spaces, nth) else {
             self.status = Some("Refused: the navigator shows no room at that place".into());
+            cx.notify();
+            return;
+        };
+        self.select_nav_row(at, cx);
+        self.open_selected_room(OpenRoom::Read, window, cx);
+    }
+
+    /// Whether an open navigator lists the browsed tab's rooms, which the
+    /// chords that open one count. Says in the status line why not.
+    fn nav_lists_rooms(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let refused = if self.layout.find(ViewKind::Navigator.key()).is_none() {
+            "Refused: no navigator is open"
+        } else if !self.nav_rows_here() {
+            "Refused: the navigator's rooms are not here yet"
+        } else {
+            return true;
+        };
+        self.status = Some(refused.into());
+        cx.notify();
+        false
+    }
+
+    /// `navigator::OpenNextRoom` and `OpenPrevRoom`: opens the room after or
+    /// before the one in view, among the rooms the navigator draws, as
+    /// [`Self::open_nth_room`] opens one, and is refused where that is
+    /// (D860). Where the move ends is the core's (NV-2, NV-5): it stops at
+    /// the ends, and starts from the end it comes from when the navigator
+    /// does not list the room in view. A room drawn under several subspaces
+    /// is left from the selected row.
+    pub(super) fn open_room_beside(
+        &mut self,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.nav_lists_rooms(cx) {
+            return;
+        }
+        let rooms: Vec<(usize, RoomKey)> = self
+            .nav_rows()
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| !row.space)
+            .map(|(at, row)| (at, row.room))
+            .collect();
+        let shown = self
+            .room_in_view()
+            .filter(|(account, _)| *account == self.nav.account)
+            .map(|(_, room)| room);
+        let from = shown.and_then(|room| {
+            rooms
+                .iter()
+                .position(|r| *r == (self.nav.selection, room))
+                .or_else(|| rooms.iter().position(|r| r.1 == room))
+        });
+        let to = move_in(from, rooms.len(), step).and_then(|to| rooms.get(to));
+        let Some((at, _)) = to.copied() else {
+            self.status = Some("Refused: the navigator shows no room".into());
             cx.notify();
             return;
         };
@@ -742,7 +936,7 @@ impl Workspace {
             | PanelKind::Source(account, room, _) => Some((account, room)),
             PanelKind::Person(account, person) => Some((account, person.room)),
             PanelKind::View(_)
-            | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
+            | PanelKind::Settings(SettingsOf::Window)
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
             | PanelKind::Search(_, None)
@@ -775,11 +969,40 @@ impl Workspace {
             .collect()
     }
 
-    /// Whether a room a pinned tab lists is unread, and whether one of them
-    /// mentions the account, by each room's badge (D176).
-    pub(super) fn pinned_mark(&self, account: usize, tab: Tab) -> (bool, bool) {
+    /// The rooms of account `account` that show a mark, and its spaces.
+    pub(super) fn marked_rooms(&self, account: usize) -> MarkedRooms {
+        let mut marked = MarkedRooms::default();
         let Some(model) = self.accounts.get(account) else {
-            return (false, false);
+            return marked;
+        };
+        for entry in &model.rooms {
+            let badge = labels::entry_marks(model, entry);
+            if badge.unread {
+                marked.badges.insert(entry.room.0, badge);
+            }
+            if badge.unread || entry.space {
+                marked.rooms.push(TreeRoom {
+                    room: entry.room.0,
+                    space: entry.space,
+                });
+            }
+        }
+        marked
+    }
+
+    /// The marks of a tab of the rail.
+    pub(super) fn tab_mark(&self, account: usize, marked: &MarkedRooms, tab: Tab) -> RoomBadge {
+        match tab {
+            Tab::Outside | Tab::Direct => self.pinned_mark(account, marked, tab),
+            Tab::Space(space) => self.space_mark(account, marked, space),
+        }
+    }
+
+    /// The marks of a pinned tab: those of the rooms it lists together
+    /// (D176, D501).
+    pub(super) fn pinned_mark(&self, account: usize, marked: &MarkedRooms, tab: Tab) -> RoomBadge {
+        let Some(model) = self.accounts.get(account) else {
+            return total_marks(&[]);
         };
         let lists: Vec<SpaceList> = model
             .space_children
@@ -791,33 +1014,46 @@ impl Workspace {
             })
             .collect();
         let tab = tab.into();
-        model
+        let listed: Vec<(u64, RoomBadge)> = model
             .rooms
             .iter()
-            .map(|e| (e, labels::entry_marks(e)))
-            .filter(|(_, marks)| marks.0 || marks.1)
+            .filter_map(|e| Some((e, *marked.badges.get(&e.room.0)?)))
             .filter(|(e, _)| room_list::tab_lists(tab, listed_facts(e), &lists))
-            .fold((false, false), |(unread, mentions), (_, marks)| {
-                (unread || marks.0, mentions || marks.1)
-            })
+            .map(|(e, badge)| (e.room.0, badge))
+            .collect();
+        total_marks(&listed)
     }
 
-    /// Whether a room directly in `space` is unread, and whether one of
-    /// them mentions the account, by each room's badge.
-    pub(super) fn space_mark(&self, account: usize, space: RoomKey) -> (bool, bool) {
-        let Some(model) = self.accounts.get(account) else {
-            return (false, false);
+    /// The marks of `space`: those of the rooms in it together, through all
+    /// its subspaces, each room once (D501).
+    pub(super) fn space_mark(
+        &self,
+        account: usize,
+        marked: &MarkedRooms,
+        space: RoomKey,
+    ) -> RoomBadge {
+        let children = self
+            .accounts
+            .get(account)
+            .map_or(&[][..], |model| model.space_children.as_slice());
+        let Some(own) = children.iter().find(|s| s.space == space.0) else {
+            return total_marks(&[]);
         };
-        let Some(children) = model.space_children.iter().find(|s| s.space == space.0) else {
-            return (false, false);
-        };
-        model
+        if marked.badges.is_empty() {
+            return total_marks(&[]);
+        }
+        let top: Vec<TreeRoom> = marked
             .rooms
             .iter()
-            .filter(|e| children.children.contains(&e.room.0))
-            .map(labels::entry_marks)
-            .fold((false, false), |(unread, mentions), marks| {
-                (unread || marks.0, mentions || marks.1)
-            })
+            .filter(|room| own.children.contains(&room.room))
+            .copied()
+            .collect();
+        // Nothing is folded here: what a fold hides counts too.
+        let rows = room_tree::tree_rows(Some(space.0), &top, &marked.rooms, children, &[]);
+        let listed: Vec<(u64, RoomBadge)> = rows
+            .iter()
+            .filter_map(|row| Some((row.room, *marked.badges.get(&row.room)?)))
+            .collect();
+        total_marks(&listed)
     }
 }

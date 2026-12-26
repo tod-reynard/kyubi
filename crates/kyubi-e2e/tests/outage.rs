@@ -12,7 +12,7 @@
 //! error" (`Offline`, then `Syncing`). What the account's send queue kept
 //! after a failure goes out again, once (D320, bug B39).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_core::account_state::AccountState;
@@ -39,6 +39,8 @@ use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate}
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
+use tracing_subscriber::filter::Targets;
+use tracing_subscriber::layer::SubscriberExt as _;
 
 /// A directory removed when the test ends.
 struct TempRoot(std::path::PathBuf);
@@ -111,6 +113,7 @@ impl Account {
             ipv4_only: false,
             require_tor: false,
             detect_environment: true,
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::CrossSignedOrLegacy,
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -275,6 +278,20 @@ async fn syncs(server: &MatrixMockServer) -> usize {
         .count()
 }
 
+/// How many of them were the room list's.
+async fn list_syncs(server: &MatrixMockServer) -> usize {
+    let requests = server.server().received_requests().await;
+    let requests = requests.expect("wiremock records requests");
+    requests
+        .iter()
+        .filter(|request| {
+            request
+                .body_json::<serde_json::Value>()
+                .is_ok_and(|body| body["conn_id"] == "room-list")
+        })
+        .count()
+}
+
 /// Answers what the SDK asks for the user's keys, with none, so that it does
 /// not ask at every sync.
 async fn serve_keys(server: &MatrixMockServer) {
@@ -387,7 +404,7 @@ const POLLS: usize = 12;
 
 /// The room with the polls, given once to the room list's connection; every
 /// other sync is answered with nothing new after a short wait.
-struct PollRoom(std::sync::Mutex<Option<serde_json::Value>>);
+struct PollRoom(Mutex<Option<serde_json::Value>>);
 
 impl PollRoom {
     fn new() -> Self {
@@ -419,7 +436,7 @@ impl PollRoom {
         let polls: Vec<_> = (0..POLLS)
             .map(|id| event(id, "org.matrix.msc3381.poll.start", None, poll.clone()))
             .collect();
-        Self(std::sync::Mutex::new(Some(json!({
+        Self(Mutex::new(Some(json!({
             "pos": "1",
             "lists": { "all_rooms": { "count": 1 } },
             "rooms": {
@@ -728,14 +745,69 @@ async fn a_signed_out_account_is_not_started_again() {
     let _disk = account.stop().await;
 }
 
+/// Captures what the account logs, in memory.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Captured {
+    /// The failures counted at each delay armed so far
+    /// (`account.sync_restart_armed`).
+    fn counts(&self) -> Vec<u32> {
+        let log = String::from_utf8_lossy(&self.0.lock().expect("lock")).into_owned();
+        log.split_whitespace()
+            .filter_map(|word| word.strip_prefix("failures="))
+            .map(|count| count.parse().expect("a count"))
+            .collect()
+    }
+
+    /// Waits until the counts are as `enough` asks, and answers them.
+    async fn armed(&self, enough: impl Fn(&[u32]) -> bool) -> Vec<u32> {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            loop {
+                let counts = self.counts();
+                if enough(&counts) {
+                    return counts;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the delays are armed")
+    }
+}
+
+impl std::io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .map_err(|_poisoned| std::io::Error::other("a poisoned log buffer"))?
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// D107, SY-3: once the account's room list runs again, its count of
 /// failures starts over, so the next outage begins with the shortest delay
 /// and not where the last one ended.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_recovered_account_starts_its_delays_over() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::DEBUG)
+        .finish()
+        .with(Targets::new().with_target("kyubi_matrix", tracing::Level::DEBUG));
+    // Global: the account's tasks run on the runtime's worker threads.
+    // nextest runs each test in its own process.
+    tracing::subscriber::set_global_default(subscriber).expect("one subscriber per test process");
     let (server, relay) = server().await;
     server.mock_sliding_sync().ok_json(synced()).mount().await;
-    // Windows of 50–100 ms, doubling to 1.5–3 s at the sixth failure.
     let growing = RestartBounds {
         first_ms: 100,
         cap_ms: 3_000,
@@ -746,36 +818,50 @@ async fn a_recovered_account_starts_its_delays_over() {
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
 
-    // A long outage: within 4 s at least five restarts fail (their delays
-    // are at most 100 + 200 + 400 + 800 + 1600 ms), so without a reset the
-    // next failure would wait at least 1.5 s.
+    // A long outage: several restarts fail. How long that takes is not
+    // fixed: the SDK may try a request three times, over 1.5 s, before it
+    // reports a failure.
     relay.cut(true);
     let _lost = account
         .until(AccountState::Offline, Duration::from_secs(60))
         .await;
-    let _down = account.during(Duration::from_secs(4)).await;
+    captured
+        .armed(|counts| counts.last().is_some_and(|count| *count >= 3))
+        .await;
     relay.cut(false);
     let _back = account
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
-    // The room list's `Running` comes with its second response, at once
-    // from the mock server.
+    // The room list's `Running` comes with its second response, which the
+    // SDK has taken in before it sends the third request after it. The
+    // server answers at once, so the third is soon there; one more may have
+    // been on its way when they were counted.
+    let before = list_syncs(&server).await;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while list_syncs(&server).await < before + 4 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the room list goes on");
     let _running = account.during(Duration::from_millis(500)).await;
+    let long = captured.counts().len();
 
-    // A short outage: its first failure waits 50–100 ms.
+    // A short outage: its first failure counts as the first, whose delay is
+    // the shortest.
     relay.cut(true);
     let _lost_again = account
         .until(AccountState::Offline, Duration::from_secs(60))
         .await;
-    let restored = tokio::time::Instant::now();
     relay.cut(false);
     let _back_again = account
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
-    let took = restored.elapsed();
-    assert!(
-        took < Duration::from_millis(1_200),
-        "back after {took:?}, as from a count that did not start over"
+    let all = captured.armed(|counts| counts.len() > long).await;
+    assert_eq!(
+        all.get(long),
+        Some(&1),
+        "the count starts over: {all:?}, of them {long} in the long outage"
     );
     let _disk = account.stop().await;
 }

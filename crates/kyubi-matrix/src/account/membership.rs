@@ -3,7 +3,7 @@
 
 //! Accepting and declining an invitation, leaving a room and withdrawing a
 //! request to join, through one account
-//! ([D280, D281](../../../../docs/architecture.md#decision-records);
+//! ([D280 to D282](../../../../docs/architecture.md#decision-records);
 //! inventory rows 50 and 51).
 //!
 //! Every ask goes through the core's `kyubi_core::membership::step` with
@@ -11,32 +11,43 @@
 //! drawn before a sync came in is refused (JL-1 to JL-6). What the leave
 //! question warns of is the core's too (JL-7).
 //!
+//! [`invitation`] reads what this device knows of an invitation and its
+//! sender, and asks no server for any of it (D282).
+//!
 //! A room is left with `leave` alone, which takes the core's permit. The
 //! SDK's `Room::leave` also leaves every earlier version of the room the
 //! account is in, by the `predecessor` the room's creator wrote (B220), so
 //! it is called only for a room whose create event the client holds and
 //! that names none. For any other room this module sends the one `/leave`
-//! request itself.
+//! request itself, and also where the user gave a reason, which the SDK's
+//! call has no place for ([D463](../../../../docs/architecture.md#decision-records)).
 
 use std::time::Duration;
 
 use kyubi_core::membership::{
-    Ask, JoinRule as Rule, LeaveNotice, LeavePermit, LeaveWay, Others, Refusal, Step, leave_notice,
-    step,
+    self as core, Ask, JoinRule as Rule, LeaveNotice, LeavePermit, LeaveWay, Met, Others, Refusal,
+    Step, Words, leave_notice, step,
 };
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::{RoomMember, RoomMemberRole};
-use matrix_sdk::ruma::RoomId;
-use matrix_sdk::ruma::api::client::membership::leave_room;
+use matrix_sdk::ruma::api::client::membership::{forget_room, leave_room};
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::room::JoinRule;
-use matrix_sdk::{Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState};
+use matrix_sdk::ruma::{RoomId, UserId};
+use matrix_sdk::{
+    Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState, StoreError,
+};
+use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use tokio::sync::oneshot;
 
-use super::rows::{Keys, Person, RoomKey};
+use super::avatars::Face;
+use super::moderation::{Failure, Sent, Stop, Tries, once};
+use super::person::{self, CutText, Verified};
+use super::rows::{self, Keys, Person, RoomKey};
 use crate::log_events;
+use crate::reason::Reason;
 
 /// An ask about the account's membership of a room.
 #[derive(Debug)]
@@ -47,6 +58,13 @@ pub struct ChangeMembership {
     pub ask: MembershipAsk,
     /// Whether the user agreed to the leave question.
     pub confirmed: bool,
+    /// Pauses and cancels it, where it is one of a list: a leave the user
+    /// agreed to takes the account's turn then (D681).
+    pub stop: Option<Stop>,
+    /// Why, for a leave or a declined invitation. An invitation is accepted
+    /// without one: only the SDK's own join takes the history its inviter
+    /// shared, and that takes no reason.
+    pub reason: Option<Reason>,
     /// Answered with what came of it.
     pub done: oneshot::Sender<MembershipOutcome>,
 }
@@ -151,6 +169,9 @@ pub enum MembershipError {
     /// No usable answer came back: the homeserver may have done it.
     #[error("no answer came back, and the homeserver may have done it")]
     Unclear,
+    /// The user cancelled before it was sent.
+    #[error("cancelled before this one")]
+    Stopped,
 }
 
 impl MembershipError {
@@ -166,6 +187,7 @@ impl MembershipError {
             Self::TooManyTries => "too_many_tries",
             Self::Refused => "refused",
             Self::Unclear => "unclear",
+            Self::Stopped => "stopped",
         }
     }
 
@@ -178,7 +200,7 @@ impl MembershipError {
         }
     }
 
-    fn of(error: &matrix_sdk::Error) -> Self {
+    pub(super) fn of(error: &matrix_sdk::Error) -> Self {
         Self::from_code(
             error.client_api_error_kind(),
             error
@@ -213,21 +235,57 @@ pub fn membership_reply() -> (
     oneshot::channel()
 }
 
-/// An invitation as the account's store holds it.
+/// A room or a space the account shares with the sender of an invitation.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CommonRoom {
+    /// The room.
+    pub room: RoomKey,
+    /// Its display name as the SDK computed it.
+    pub name: String,
+    /// Its avatar and colour seed.
+    pub face: Face,
+    /// Whether anybody can join it, so that being in it says little.
+    pub public: bool,
+}
+
+/// The rooms, or the spaces, the account shares with the sender of an
+/// invitation, as far as this device knows.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct InCommon {
+    /// Those an invitation lists, in the core's order (JL-9).
+    pub listed: Vec<CommonRoom>,
+    /// How many there are, listed or not (JL-10).
+    pub all: usize,
+}
+
+/// An invitation as the account's store holds it, with what the store knows
+/// of its sender.
 /// Text another person wrote: it is in no log, and a snapshot redacts it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Invitation {
-    /// Who sent it.
+    /// Who sent it. Their name is cut (JL-8), their user ID is not.
     pub inviter: Person,
+    /// Whether the account has verified them.
+    pub verified: Verified,
     /// The reason they gave, if they gave one.
-    pub reason: Option<String>,
+    pub reason: Option<CutText>,
+    /// The start of the reason, on one line, for a list of invitations.
+    pub listed_reason: Option<CutText>,
     /// Whether the room is a space.
     pub space: bool,
     /// Whether the inviter marked the room as a direct chat.
     pub direct: bool,
+    /// Whether the invitation says that the room is encrypted. One that does
+    /// not say so may still be to an encrypted room: a server should send
+    /// that event along with an invitation, and need not.
+    pub encrypted: bool,
     /// How many members the homeserver says have joined; `None` where it
     /// said none.
     pub members: Option<u64>,
+    /// The rooms the account shares with the sender.
+    pub rooms: InCommon,
+    /// The spaces the account shares with the sender.
+    pub spaces: InCommon,
 }
 
 impl std::fmt::Debug for Invitation {
@@ -243,32 +301,136 @@ fn room_of(client: &Client, keys: &Keys, key: RoomKey) -> Option<Room> {
     keys.room_id(key).and_then(|id| client.get_room(&id))
 }
 
+/// Whether the account is invited to `room` or asked to join it. Nothing of
+/// such a room is asked of a server but on the user's own press (D282). The
+/// SDK's `Room::members` would ask for the members of one whose invitation
+/// says that its history can be read.
+pub(super) fn yet_to_join(room: &Room) -> bool {
+    let offered = core::offers(Some(super::actor::membership(room.state())));
+    offered.accept || offered.withdraw
+}
+
+/// `text`, which somebody else wrote, as an invitation shows it: cut where
+/// the core cuts it (JL-8).
+#[must_use]
+pub fn shown(text: &str, words: Words) -> CutText {
+    let one_line = match words {
+        Words::Name | Words::ListedReason => ' ',
+        Words::Topic | Words::Reason => '\n',
+    };
+    let text = person::breaks(text, one_line);
+    let chars: Vec<char> = text.trim().chars().collect();
+    let shown = core::words_cut(&chars, words);
+    CutText {
+        text: chars.iter().take(shown).collect(),
+        cut: shown < chars.len(),
+    }
+}
+
+/// A name as [`shown`], with a mark where it was cut; `None` for one that is
+/// blank.
+#[must_use]
+pub fn shown_name(name: &str) -> Option<String> {
+    let CutText { mut text, cut } = shown(name, Words::Name);
+    if cut {
+        text.push('…');
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 /// Reads the invitation to `room`, from the store alone. `None` where the
 /// account is not invited to the room, or its invitation cannot be read.
 pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<Invitation> {
     let sdk_room = room_of(client, keys, room)?;
     let details = sdk_room.invite_details().await.ok()?;
     let inviter = details.inviter.as_ref();
+    let reason = details
+        .invitee
+        .event()
+        .reason()
+        .filter(|reason| !reason.trim().is_empty());
+    let (rooms, spaces) = in_common(client, keys, &details.inviter_id).await;
+    let identity = client
+        .encryption()
+        .get_user_identity(&details.inviter_id)
+        .await
+        .ok()
+        .flatten();
     Some(Invitation {
         inviter: Person::new(
             keys,
             &details.inviter_id,
             inviter
                 .and_then(|member| member.display_name())
-                .map(ToOwned::to_owned),
+                .and_then(shown_name),
             inviter.and_then(|member| member.avatar_url()),
         ),
-        reason: details
-            .invitee
-            .event()
-            .reason()
-            .map(str::trim)
-            .filter(|reason| !reason.is_empty())
-            .map(ToOwned::to_owned),
+        verified: person::verified(identity.as_ref()),
+        reason: reason.map(|reason| shown(reason, Words::Reason)),
+        listed_reason: reason.map(|reason| shown(reason, Words::ListedReason)),
         space: sdk_room.is_space(),
         direct: sdk_room.is_direct().await.unwrap_or(false),
+        // Not `encryption_state`: for an invitation that is unknown even
+        // where its stripped state has the event (matrix-sdk-base 0.20.1,
+        // `RoomInfo::handle_stripped_state_event`).
+        encrypted: sdk_room.encryption_settings().is_some(),
         members: Some(sdk_room.joined_members_count()).filter(|count| *count != 0),
+        rooms,
+        spaces,
     })
+}
+
+/// The rooms and the spaces the account has joined and that its store has
+/// `user` in: the member events it has met, which are not all there are.
+async fn in_common(client: &Client, keys: &Keys, user: &UserId) -> (InCommon, InCommon) {
+    let mut joined: Vec<(String, Room)> = client
+        .joined_rooms()
+        .into_iter()
+        .map(|room| {
+            let name = room
+                .cached_display_name()
+                .map_or_else(String::new, |name| name.to_string());
+            (name, room)
+        })
+        .collect();
+    joined.sort_by_cached_key(|(name, room)| (name.to_lowercase(), room.room_id().to_owned()));
+    let (spaces, rooms): (Vec<_>, Vec<_>) =
+        joined.into_iter().partition(|(_, room)| room.is_space());
+    (
+        common_of(keys, user, &rooms).await,
+        common_of(keys, user, &spaces).await,
+    )
+}
+
+/// Those of `rooms` that `user` is in too, as an invitation lists them.
+async fn common_of(keys: &Keys, user: &UserId, rooms: &[(String, Room)]) -> InCommon {
+    let mut met = Vec::with_capacity(rooms.len());
+    for (_, room) in rooms {
+        met.push(Met {
+            here: person::joined(room, user).await,
+            rule: rule(room.join_rule().as_ref()),
+        });
+    }
+    let common = core::common(&met);
+    InCommon {
+        listed: common
+            .shown
+            .into_iter()
+            .filter_map(|at| rooms.get(at))
+            .map(|(name, room)| {
+                let avatar = room.avatar_url().or_else(|| {
+                    rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
+                });
+                CommonRoom {
+                    room: keys.room(room.room_id()),
+                    name: shown_name(name).unwrap_or_default(),
+                    face: keys.room_face(room.room_id(), avatar.as_deref()),
+                    public: matches!(room.join_rule(), Some(JoinRule::Public)),
+                }
+            })
+            .collect(),
+        all: common.all,
+    }
 }
 
 /// Joins `room`, by its ID, which is how an invitation is accepted: the SDK
@@ -299,30 +461,153 @@ fn answer(sdk_room: Option<&Room>, key: RoomKey, ask: MembershipAsk, confirmed: 
 
 /// Leaves the room `permit` names and no other (inventory row 51): the one
 /// place a room is left. A server that says the account may not leave says
-/// that it is not in the room, which counts as left, as in the SDK.
+/// that it is not in the room, which counts as left, as in the SDK. With a
+/// `reason` the one request goes out whatever the permit's way: it asks for
+/// no more than the SDK's leave of a room without a predecessor does.
 #[expect(
     clippy::disallowed_methods,
     reason = "the sanctioned site: the core's permit says the room names no predecessor (D281)"
 )]
-async fn leave(client: &Client, keys: &Keys, permit: LeavePermit) -> Result<(), MembershipError> {
+async fn leave(
+    client: &Client,
+    keys: &Keys,
+    permit: LeavePermit,
+    reason: Option<&Reason>,
+) -> Result<(), MembershipError> {
     let sdk_room =
         room_of(client, keys, RoomKey(permit.room())).ok_or(MembershipError::UnknownRoom)?;
-    match permit.way() {
-        LeaveWay::WithTheSdk => sdk_room.leave().await.map_err(|e| MembershipError::of(&e)),
-        LeaveWay::ThisRoomOnly => {
-            let request = leave_room::v3::Request::new(sdk_room.room_id().to_owned());
-            let sent = client
-                .send(request)
-                .with_request_config(RequestConfig::short_retry())
-                .await;
-            match sent {
-                Ok(_left) => Ok(()),
-                Err(e) => match MembershipError::of(&e.into()) {
-                    MembershipError::NotAllowed => Ok(()),
-                    other => Err(other),
-                },
-            }
+    let invited = sdk_room.state() == RoomState::Invited;
+    let way = permit.way();
+    let as_the_sdk = matches!(way, LeaveWay::WithTheSdk) && reason.is_none();
+    // Not for an invitation: what matrix-sdk 0.20.1 does after declining one
+    // breaks the account's sync when the room is heard of again (B753). Its
+    // own requests are sent below instead.
+    if as_the_sdk && !invited {
+        return sdk_room.leave().await.map_err(|e| MembershipError::of(&e));
+    }
+    send_leave(client, &sdk_room, reason).await?;
+    // The account is out of the room by now, whatever fails below. The next
+    // sync takes the room off the list where the store did not, if the
+    // homeserver tells of it (B752).
+    let noted = note_state(&sdk_room, |now| !out(now), RoomState::Left).await;
+    if as_the_sdk {
+        // Only a room the store has as left: B753 is what follows when the
+        // homeserver forgets one that it does not.
+        if noted.is_ok() && out(sdk_room.state()) {
+            let request = forget_room::v3::Request::new(sdk_room.room_id().to_owned());
+            let config = RequestConfig::new().disable_retry().timeout(FORGET_WAITS);
+            let _kept = client.send(request).with_request_config(config).await;
         }
+        if sdk_room.direct_targets_length() != 0 {
+            let _marked = sdk_room.set_is_direct(false).await;
+        }
+    }
+    Ok(())
+}
+
+/// Whether an account in `state` is out of the room.
+const fn out(state: RoomState) -> bool {
+    matches!(state, RoomState::Left | RoomState::Banned)
+}
+
+/// How long the homeserver has to forget a room. Nothing depends on it.
+const FORGET_WAITS: Duration = Duration::from_secs(10);
+
+/// Notes in the client's store that `state` is what the account is in
+/// `room`, as the SDK does after a leave of its own, unless the store has
+/// something by then that `from` does not hold for. Whether it noted it. A
+/// sync does not always bring it: a homeserver tells a connection of the end
+/// of an invitation or a request only where it had told that connection of
+/// the room (B752).
+pub(super) async fn note_state(
+    room: &Room,
+    from: impl Fn(RoomState) -> bool,
+    state: RoomState,
+) -> Result<bool, StoreError> {
+    let mut noted = false;
+    // The state is read under the store's lock, which a sync takes too.
+    room.update_and_save_room_info(|mut info| {
+        if !from(info.state()) || info.state() == state {
+            return (info, RoomInfoNotableUpdateReasons::empty());
+        }
+        noted = true;
+        info.set_state(state);
+        info.mark_state_partially_synced();
+        info.mark_members_missing();
+        (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
+    })
+    .await?;
+    Ok(noted)
+}
+
+/// Sends the one request that leaves `room`.
+async fn send_leave(
+    client: &Client,
+    room: &Room,
+    reason: Option<&Reason>,
+) -> Result<(), MembershipError> {
+    let mut request = leave_room::v3::Request::new(room.room_id().to_owned());
+    request.reason = Reason::field(reason);
+    let sent = client
+        .send(request)
+        .with_request_config(RequestConfig::short_retry())
+        .await;
+    match sent {
+        Ok(_left) => Ok(()),
+        Err(e) => match MembershipError::of(&e.into()) {
+            MembershipError::NotAllowed => Ok(()),
+            other => Err(other),
+        },
+    }
+}
+
+/// Leaves `key` as one of a list, in the account's turn: the one `/leave`
+/// request alone, whatever way the permit names, so that a pause the
+/// homeserver wants is seen and counted down (D681). After a pause it is
+/// judged again.
+async fn leave_in_turn(
+    client: &Client,
+    keys: &Keys,
+    key: RoomKey,
+    reason: Option<&Reason>,
+    stop: &Stop,
+) -> Result<(), MembershipError> {
+    let mut tries = Tries::new(stop, vec![0]);
+    loop {
+        let _kept = match tries.stop.keep().await {
+            Ok(kept) => kept,
+            Err(_stopped) => return Err(MembershipError::Stopped),
+        };
+        let sdk_room = room_of(client, keys, key);
+        let permit = match answer(sdk_room.as_ref(), key, MembershipAsk::Leave, true) {
+            Step::Leave(permit) => permit,
+            Step::Refuse(refusal) => return Err(MembershipError::refused(refusal)),
+            // No answers to a confirmed leave (JL-1, JL-3).
+            Step::Confirm | Step::Join => return Err(MembershipError::Refused),
+        };
+        let id = keys
+            .room_id(RoomKey(permit.room()))
+            .ok_or(MembershipError::UnknownRoom)?;
+        let mut request = leave_room::v3::Request::new(id);
+        request.reason = Reason::field(reason);
+        let request = client.send(request).with_request_config(once());
+        let sent = tries
+            .act(async move { request.await.map(|_left| ()).map_err(Into::into) })
+            .await;
+        return match sent {
+            // Not allowed: it is not in the room, as in `leave`.
+            Ok(Sent::Got(())) | Err(Failure::NotAllowed) => {
+                if let Some(room) = &sdk_room {
+                    let _noted = note_state(room, |now| !out(now), RoomState::Left).await;
+                }
+                Ok(())
+            }
+            Ok(Sent::Paused) => continue,
+            Err(Failure::Stopped) => Err(MembershipError::Stopped),
+            Err(Failure::TooManyTries) => Err(MembershipError::TooManyTries),
+            Err(Failure::Unclear) => Err(MembershipError::Unclear),
+            Err(_) => Err(MembershipError::Refused),
+        };
     }
 }
 
@@ -333,10 +618,11 @@ pub(super) async fn leave_listed(
     client: &Client,
     keys: &Keys,
     room: RoomKey,
+    reason: Option<&Reason>,
 ) -> Result<(), MembershipError> {
     let sdk_room = room_of(client, keys, room);
     match answer(sdk_room.as_ref(), room, MembershipAsk::Leave, true) {
-        Step::Leave(permit) => within(ASK_WAITS, leave(client, keys, permit)).await,
+        Step::Leave(permit) => within(ASK_WAITS, leave(client, keys, permit, reason)).await,
         // `Confirm` and `Join` are no answers to a confirmed leave (JL-1,
         // JL-3).
         Step::Refuse(_) | Step::Confirm | Step::Join => Ok(()),
@@ -344,7 +630,7 @@ pub(super) async fn leave_listed(
 }
 
 /// The core's name for a room's join rule.
-const fn rule(rule: Option<&JoinRule>) -> Rule {
+pub(super) const fn rule(rule: Option<&JoinRule>) -> Rule {
     match rule {
         Some(JoinRule::Public) => Rule::Public,
         Some(JoinRule::Knock) => Rule::Knock,
@@ -419,14 +705,14 @@ async fn others(room: &Room) -> Option<Others> {
 /// 15 minutes while the homeserver answers with a fault of its own
 /// (matrix-sdk 0.20.1, `http_client/native.rs`), so without a bound a server
 /// that recovers would act on an ask the user has long given up.
-const ASK_WAITS: Duration = Duration::from_secs(120);
+pub(super) const ASK_WAITS: Duration = Duration::from_secs(120);
 
 /// How long the leave question waits for the room's members.
 const MEMBERS_WAIT: Duration = Duration::from_secs(20);
 
 /// What `ask` answers within `limit`. After that nothing more is sent, and
 /// whether the homeserver did it is not known.
-async fn within<T>(
+pub(super) async fn within<T>(
     limit: Duration,
     ask: impl Future<Output = Result<T, MembershipError>>,
 ) -> Result<T, MembershipError> {
@@ -454,14 +740,73 @@ async fn accept(client: &Client, room: &Room) -> MembershipOutcome {
     }
 }
 
+/// Whether the user confirmed an ask, and how it is then carried out.
+enum Confirmed {
+    /// The user has not been asked.
+    No,
+    /// At once.
+    Yes,
+    /// The leave of one room of a list, in the account's turn.
+    InTurn(Stop),
+}
+
+/// Joins a room the account was put out of again (D438), over the servers
+/// of the members its client knows, since the account's own may have nobody
+/// left there (inventory row 29).
+pub async fn rejoin(
+    client: &Client,
+    keys: &Keys,
+    key: RoomKey,
+    done: oneshot::Sender<MembershipOutcome>,
+) {
+    let outcome = match room_of(client, keys, key) {
+        None => Err(MembershipError::UnknownRoom),
+        Some(room) => {
+            // A store that fails to read leaves the homeserver to find it.
+            let via = room.route().await.unwrap_or_default();
+            let answered = within(ASK_WAITS, async {
+                client
+                    .join_room_by_id_or_alias(room.room_id().into(), &via)
+                    .await
+                    .map_err(|e| MembershipError::of(&e))
+            })
+            .await;
+            let space = room.is_space();
+            match answered {
+                Err(error) if room.state() != RoomState::Joined => Err(error),
+                _ => Ok(MembershipChange::Joined { space }),
+            }
+        }
+    };
+    tracing::info!(
+        name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
+        ask = "rejoin",
+        outcome = match &outcome {
+            Ok(change) => change.name(),
+            Err(error) => error.name(),
+        },
+    );
+    let _gone = done.send(outcome);
+}
+
 /// Carries out one ask.
 async fn change(
     client: &Client,
     keys: &Keys,
     key: RoomKey,
     ask: MembershipAsk,
-    confirmed: bool,
+    confirmed: Confirmed,
+    reason: Option<&Reason>,
 ) -> MembershipOutcome {
+    let confirmed = match confirmed {
+        Confirmed::InTurn(stop) => {
+            return leave_in_turn(client, keys, key, reason, &stop)
+                .await
+                .map(|()| MembershipChange::Left);
+        }
+        Confirmed::Yes => true,
+        Confirmed::No => false,
+    };
     let sdk_room = room_of(client, keys, key);
     let answer = answer(sdk_room.as_ref(), key, ask, confirmed);
     match (answer, sdk_room) {
@@ -481,29 +826,46 @@ async fn change(
             })
         }
         (Step::Join, Some(room)) => accept(client, &room).await,
-        (Step::Leave(permit), Some(_)) => within(ASK_WAITS, leave(client, keys, permit))
+        (Step::Leave(permit), Some(_)) => within(ASK_WAITS, leave(client, keys, permit, reason))
             .await
             .map(|()| MembershipChange::Left),
     }
 }
 
-/// Carries out `command` and answers it, for the account's actor.
-pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
+/// Carries out `command` and answers it, for the account's actor. `withdrew`
+/// is told of a request to join that was taken back.
+pub async fn run(
+    client: &Client,
+    keys: &Keys,
+    command: ChangeMembership,
+    withdrew: impl FnOnce(RoomKey),
+) {
     let ChangeMembership {
         room,
         ask,
         confirmed,
+        reason,
+        stop,
         done,
     } = command;
-    let outcome = change(client, keys, room, ask, confirmed).await;
-    tracing::info!(
+    let confirmed = match stop {
+        Some(stop) if confirmed && ask == MembershipAsk::Leave => Confirmed::InTurn(stop),
+        _ if confirmed => Confirmed::Yes,
+        _ => Confirmed::No,
+    };
+    let outcome = change(client, keys, room, ask, confirmed, reason.as_ref()).await;
+    log_events::ended!(
+        outcome.is_ok(), info | warn,
         name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
         ask = ask.name(),
         outcome = match &outcome {
             Ok(change) => change.name(),
             Err(error) => error.name(),
-        },
+        }
     );
+    if ask == MembershipAsk::Withdraw && outcome.is_ok() {
+        withdrew(room);
+    }
     let _gone = done.send(outcome);
 }
 

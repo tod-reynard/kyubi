@@ -5,17 +5,16 @@
 //! filters find, and the way back from the folded text to the text shown.
 //! What the store and the homeserver give is tested in `tests/search.rs`.
 
-use std::sync::Arc;
-
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::select;
 
-use matrix_sdk::deserialized_responses::TimelineEvent;
+use matrix_sdk::ruma::events::AnySyncMessageLikeEvent;
 use serde_json::{Value, json};
 
-use super::{Content, EXCERPT, Found, Has, MARKUP, Message, Read, fold, from_marks, read, show};
+use super::{EXCERPT, Found, FoundRow, Has, fold, marks_of, show};
 use crate::account::avatars::Face;
+use crate::account::message_index::content::{Content, MARKUP, Read, read};
 use crate::account::rows::{Person, RoomKey, UserKey};
 
 fn text_of(codes: &[u32]) -> String {
@@ -28,15 +27,13 @@ fn found(text: &str, query: &str) -> Found {
         parts: vec![text.to_owned()],
         has: None,
     };
-    let text = content.text();
-    let message = Message {
+    let message = FoundRow {
+        room: "!room:hs.test".try_into().expect("a room ID"),
         event: "$event:hs.test".try_into().expect("an event ID"),
+        sender: "@hana:hs.test".try_into().expect("a user ID"),
         time: 0,
         has: None,
-        folded: fold(&text).into(),
-        text,
-        marks: Arc::default(),
-        sender: 0,
+        text: content.text(),
     };
     let sender = Person {
         user: UserKey(1),
@@ -44,7 +41,7 @@ fn found(text: &str, query: &str) -> Found {
         id: None,
         face: Face::default(),
     };
-    show(&message, RoomKey(1), &sender, 1, &fold(query))
+    show(&message, RoomKey(1), sender, 1, &fold(query))
 }
 
 /// Shows `text` as found by `query`: the part shown, what is marked in it,
@@ -78,7 +75,7 @@ fn folding_makes_letters_that_differ_in_case_alike() {
 
 #[test]
 fn a_sender_is_found_by_a_word_the_whole_name_and_the_id() {
-    let marks: Vec<String> = from_marks(Some("Hana  Mori"), "@hana:hs.test")
+    let marks: Vec<String> = marks_of("from", Some("Hana  Mori"), Some("@hana:hs.test"))
         .iter()
         .map(|mark| text_of(mark))
         .collect();
@@ -92,7 +89,15 @@ fn a_sender_is_found_by_a_word_the_whole_name_and_the_id() {
             "from:hana:hs.test"
         ]
     );
-    assert_eq!(from_marks(None, "@hana:hs.test").len(), 2);
+    assert_eq!(marks_of("from", None, Some("@hana:hs.test")).len(), 2);
+    let room: Vec<String> = marks_of("in", Some("Tea"), Some("#tea:hs.test"))
+        .iter()
+        .map(|mark| text_of(mark))
+        .collect();
+    assert_eq!(
+        room,
+        ["in:tea", "in:tea", "in:#tea:hs.test", "in:tea:hs.test"]
+    );
 }
 
 #[test]
@@ -117,8 +122,8 @@ fn text_read(content: &Value) -> String {
         "origin_server_ts": 1,
         "content": content,
     });
-    let raw = serde_json::from_value(event).expect("a raw event");
-    match read(&TimelineEvent::from_plaintext(raw)) {
+    let event: AnySyncMessageLikeEvent = serde_json::from_value(event).expect("an event");
+    match read(&event) {
         Some(Read::Message(content)) => content.text(),
         Some(Read::Edit { content, .. }) => content.expect("a readable edit").text(),
         None => panic!("the event is a message"),
@@ -210,6 +215,23 @@ fn every_white_space_reaches_the_core_as_a_space() {
             has: None,
         };
         assert_eq!(text_of(&fold(&content.text())), "a b", "U+{code:04X}");
+    }
+}
+
+/// Folding takes a short way for the letters of ASCII, which comes to the
+/// same; and the null character, at which the index would stop reading a
+/// text, reaches nothing.
+#[test]
+fn every_character_folds_as_the_rules_say() {
+    for c in (0..=0x0010_FFFF).filter_map(char::from_u32) {
+        let plain = if c.is_whitespace() || c == '\0' {
+            ' '
+        } else {
+            c
+        };
+        let rule = plain.to_uppercase().flat_map(char::to_lowercase);
+        let rule: Vec<u32> = rule.map(u32::from).collect();
+        assert_eq!(fold(&c.to_string()), rule, "U+{:04X}", u32::from(c));
     }
 }
 

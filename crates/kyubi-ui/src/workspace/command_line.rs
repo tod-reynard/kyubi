@@ -160,8 +160,12 @@ impl Workspace {
         Some((known, rest))
     }
 
-    /// What the line over `at`'s composer says, while it holds a command.
+    /// What the line over `at`'s composer says, while it holds a command. It
+    /// would cover the answers of a question the panel asks, so not then.
     pub(super) fn command_hint(&self, at: MessagesAt, cx: &App) -> Option<Hint> {
+        if self.question_waits(at.panel.raw()) {
+            return None;
+        }
         let composer = self.composer_at(at)?;
         let state = composer.read(cx);
         // Most drafts are no command.
@@ -291,6 +295,7 @@ impl Workspace {
             );
         }
         self.focus_composer_at(at, window, cx);
+        self.vim_writes(at.panel, window, cx);
         composer.update(cx, |state, cx| state.replace("/".to_owned(), window, cx));
         self.data_revision += 1;
         cx.notify();

@@ -13,16 +13,18 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    Action, AnyElement, Context, Focusable as _, FontWeight, Role, SharedString, Toggled, Window,
-    div, prelude::*, px, relative, uniform_list,
+    Action, AnyElement, App, Context, FocusHandle, Focusable as _, FontWeight, Role, SharedString,
+    Toggled, Window, div, prelude::*, px, relative, uniform_list,
 };
 use gpui_base::input::Input;
 use kyubi_core::broadcast::Checks;
 use kyubi_core::navigator::Step;
 
 use super::Workspace;
-use super::broadcast::{BroadcastStep, Flow, SeveralFile, actions, rooms_text};
+use super::badges::Badged as _;
+use super::broadcast::{BroadcastStep, Flow, ForwardRoom, SeveralFile, actions, rooms_text};
 use super::broadcast_tree::{Kind, Node, index};
+use super::forward::{Tick, actions as forward};
 use super::identity::Element;
 use super::key_tip::Words;
 use crate::a11y::{Pressable as _, click_handler};
@@ -58,11 +60,10 @@ fn links(flow: &Flow) -> String {
 
 /// The shorter form of [`links`] in the picker, which the question repeats
 /// in full.
-fn links_short(flow: &Flow) -> String {
+fn links_short(what: &str) -> String {
     format!(
-        "Sending the same {} through several accounts at once shows that they belong to one \
-         person.",
-        sent(flow)
+        "Sending the same {what} through several accounts at once shows that they belong to one \
+         person."
     )
 }
 
@@ -82,6 +83,26 @@ fn holds(flow: &Flow) -> Option<String> {
     named.sort_unstable();
     named.dedup();
     (!named.is_empty()).then(|| format!("The file still holds: {}.", named.join(", ")))
+}
+
+/// Whom the message notifies, in words.
+pub(super) fn calls(flow: &Flow) -> Vec<String> {
+    let everyone = flow
+        .notified()
+        .filter(|n| *n > 0)
+        .map(|n| format!("@room may notify everyone in {}.", rooms_text(n)));
+    let people = match flow.people() {
+        0 => None,
+        1 => Some("one person".to_owned()),
+        n => Some(format!("{n} people")),
+    };
+    let people = people.map(|who| {
+        format!(
+            "The message mentions {who}. A room they are in may notify them; the others get a \
+             link to them."
+        )
+    });
+    everyone.into_iter().chain(people).collect()
 }
 
 /// What is sent, in one line: the message, or the file and its caption.
@@ -483,15 +504,10 @@ impl Workspace {
                 false,
             ));
         }
-        if let Some(n) = flow.notified().filter(|n| *n > 0) {
-            notes.push((
-                format!("@room may notify everyone in {}.", rooms_text(n)),
-                true,
-            ));
-        }
+        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
-            notes.push((links_short(flow), true));
+            notes.push((links_short(sent(flow)), true));
         }
         let keys = flow.filter.read(cx).focus_handle(cx);
         let total: usize = shares.iter().map(|(_, n)| n).sum();
@@ -504,32 +520,14 @@ impl Workspace {
             .pt(scaled(7.))
             .border_t_1()
             .border_color(t.divider)
-            .children(notes.into_iter().enumerate().map(|(at, (note, warns))| {
-                div()
-                    .id(SharedString::from(format!("broadcast-note-{at}")))
-                    .role(Role::Status)
-                    .aria_label(note.clone())
-                    .text_size(scaled(12.))
-                    .text_color(if warns { t.warning } else { t.text_muted })
-                    .child(note)
-            }))
+            .children(self.notes(notes))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(scaled(7.))
-                    .child(
-                        div()
-                            .id("broadcast-summary")
-                            .role(Role::Status)
-                            .aria_label(summary.label)
-                            .accessibility_id("kyubi.broadcast.summary")
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(scaled(12.5))
-                            .child(crate::emoji::text(summary.drawn)),
-                    )
+                    .child(Self::count_line("broadcast-summary", summary))
                     .when(total > 0, |d| {
                         d.child(self.broadcast_button(
                             "clear",
@@ -559,6 +557,162 @@ impl Workspace {
                     )),
             )
             .into_any_element()
+    }
+
+    /// The tick box of a room in the list a message is forwarded from, which
+    /// does `press`; `label` is the room's.
+    pub(crate) fn forward_box(
+        &self,
+        id: String,
+        label: &str,
+        tick: &Tick,
+        press: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> AnyElement {
+        let checks = if tick.ticked {
+            Checks::All
+        } else {
+            Checks::None
+        };
+        // One that is ticked can be unticked, whatever became of its room.
+        let open = tick.ticked || tick.barred.is_none();
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::CheckBox)
+            .aria_label(format!("Tick {label}"))
+            .when_some(tick.barred, StatefulInteractiveElement::aria_description)
+            .aria_toggled(tick.ticked.into())
+            .debug_selector(|| id.clone())
+            .flex_none()
+            // The whole height of the row, so that a press beside the box
+            // does not open the room.
+            .size(scaled(ROW))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(RADIUS_CONTROL)
+            .when(open, Styled::cursor_pointer)
+            .pressable(id, move |_, window, cx| {
+                // The row around it would open the room.
+                cx.stop_propagation();
+                press(window, cx);
+            })
+            .child(self.tick_box(checks, !open))
+            .into_any_element()
+    }
+
+    /// What stands under the list a message is forwarded from while rooms
+    /// are ticked in it: the message, how many rooms get it through which
+    /// accounts, and the button that sends it. `keys` is where its keys are
+    /// found.
+    pub(crate) fn render_ticked(&self, keys: &FocusHandle) -> Option<AnyElement> {
+        let t = &self.tokens;
+        let flow = self.listed_rooms().filter(|flow| flow.ticks() > 0)?;
+        let (message, file) = self.forwarding()?;
+        let shares = self.broadcast_shares(flow);
+        let summary = if flow.reads() {
+            "Reading your rooms\u{2026}".to_owned().into()
+        } else {
+            self.summary(&shares)
+        };
+        let mut notes: Vec<(String, bool)> = Vec::new();
+        notes.extend(flow.note.clone().map(|note| (note, true)));
+        if shares.len() > 1 {
+            let what = if file { "file" } else { "text" };
+            notes.push((links_short(what), true));
+        }
+        let rooms = rooms_text(flow.ticks());
+        let send = if file && flow.ticks() > 1 {
+            format!("Review for {rooms}\u{2026}")
+        } else if file {
+            "Review\u{2026}".to_owned()
+        } else {
+            format!("Send to {rooms}")
+        };
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(scaled(6.))
+                .px(scaled(9.))
+                .pt(scaled(7.))
+                .border_t_1()
+                .border_color(t.divider)
+                .child(
+                    div()
+                        .truncate()
+                        .text_color(t.text_muted)
+                        .child(crate::emoji::text(message)),
+                )
+                .children(self.notes(notes))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(scaled(7.))
+                        .child(Self::count_line("forward-summary", summary))
+                        .child(self.broadcast_button(
+                            "forward_clear",
+                            "Untick all",
+                            false,
+                            keys.clone(),
+                            Box::new(forward::Clear),
+                        ))
+                        .child(self.broadcast_button(
+                            "forward_send",
+                            send,
+                            true,
+                            keys.clone(),
+                            Box::new(forward::Send),
+                        )),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// How many of `rooms` each account sends to, in words.
+    pub(super) fn rooms_summary(&self, rooms: &[ForwardRoom]) -> Text {
+        let mut shares: Vec<(usize, usize)> = Vec::new();
+        for room in rooms {
+            match shares
+                .iter_mut()
+                .find(|(account, _)| *account == room.account)
+            {
+                Some((_, n)) => *n += 1,
+                None => shares.push((room.account, 1)),
+            }
+        }
+        self.summary(&shares)
+    }
+
+    /// The lines over the buttons, those that warn in the warning colour.
+    fn notes(&self, notes: Vec<(String, bool)>) -> Vec<AnyElement> {
+        let t = &self.tokens;
+        let line = |(at, (note, warns)): (usize, (String, bool))| {
+            div()
+                .id(SharedString::from(format!("broadcast-note-{at}")))
+                .role(Role::Status)
+                .aria_label(note.clone())
+                .text_size(scaled(12.))
+                .text_color(if warns { t.warning } else { t.text_muted })
+                .child(note)
+                .into_any_element()
+        };
+        notes.into_iter().enumerate().map(line).collect()
+    }
+
+    /// How many rooms get the message, beside the buttons.
+    fn count_line(id: &'static str, summary: Text) -> impl IntoElement {
+        div()
+            .id(id)
+            .role(Role::Status)
+            .aria_label(summary.label)
+            .accessibility_id("kyubi.broadcast.summary")
+            .flex_1()
+            .min_w_0()
+            .text_size(scaled(12.5))
+            .child(crate::emoji::text(summary.drawn))
     }
 
     /// "9 rooms through 2 accounts: … (6), … (3)".
@@ -645,6 +799,8 @@ impl Workspace {
                 )
         });
         let mut notes: Vec<(String, bool)> = Vec::new();
+        notes.extend(flow.note.clone().map(|note| (note, true)));
+        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links(flow), true));
@@ -740,11 +896,7 @@ impl Workspace {
                     .gap(scaled(7.))
                     .child(self.broadcast_button(
                         "decline",
-                        if flow.is_from_picker() {
-                            "Back"
-                        } else {
-                            "Cancel"
-                        },
+                        if flow.goes_back() { "Back" } else { "Cancel" },
                         false,
                         keys.clone(),
                         Box::new(actions::Decline),
@@ -768,23 +920,24 @@ impl Workspace {
     fn broadcast_button(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: impl Into<SharedString>,
         strong: bool,
-        keys: gpui::FocusHandle,
+        keys: FocusHandle,
         action: Box<dyn Action>,
     ) -> AnyElement {
         let t = &self.tokens;
+        let label = label.into();
         let named = action.boxed_clone();
-        let tip = self.key_tip_in(Words::OnButton(label.into()), vec![keys], move |_| {
+        let tip = self.badge_tip_in(Words::OnButton(label.clone()), vec![keys], move |_| {
             vec![named.boxed_clone()]
         });
         div()
             .id(id)
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
             .debug_selector(|| format!("broadcast-{id}"))
             .pressable(format!("kyubi.broadcast.{id}"), click_handler(None, action))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
@@ -806,7 +959,9 @@ impl Workspace {
         let t = &self.tokens;
         let (text, buttons) = if let Some(run) = self.broadcast_run() {
             let total = run.sent + run.failed + run.sending + run.waiting;
-            let text = format!("Broadcast: {} of {total} sent", run.sent);
+            let held = self.broadcast_is_held();
+            let paused = if held { ", paused" } else { "" };
+            let text = format!("Broadcast: {} of {total} sent{paused}", run.sent);
             let stop: Vec<(&'static str, &'static str, Box<dyn Action>)> =
                 vec![("stop", "Stop", Box::new(actions::Stop))];
             (text, stop)
@@ -825,7 +980,11 @@ impl Workspace {
                 .debug_selector(|| format!("broadcast-status-{id}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(self.key_tip(Words::OnButton(label.into()), None, action.boxed_clone()))
+                .key_tipped(self.badge_tip(
+                    Words::OnButton(label.into()),
+                    None,
+                    action.boxed_clone(),
+                ))
                 .pressable(
                     format!("kyubi.status.broadcast.{id}"),
                     click_handler(None, action),

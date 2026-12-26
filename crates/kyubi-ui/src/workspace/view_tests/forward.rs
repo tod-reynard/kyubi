@@ -334,7 +334,7 @@ fn back(two: &mut Two<'_>, row: u64) {
 }
 
 /// A text message.
-fn text(key: u64, body: &str) -> TimelineRow {
+pub(super) fn text(key: u64, body: &str) -> TimelineRow {
     let mut row = html_row(key, body, "");
     if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
         source.html = None;
@@ -343,7 +343,7 @@ fn text(key: u64, body: &str) -> TimelineRow {
 }
 
 /// A message with a file, whose key is its row's. `caption` is its text.
-fn file(key: u64, name: &str, caption: Option<&str>, html: Option<&str>) -> TimelineRow {
+pub(super) fn file(key: u64, name: &str, caption: Option<&str>, html: Option<&str>) -> TimelineRow {
     let mut row = text(key, caption.unwrap_or(name));
     if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
         source.caption_html = html.map(Arc::from);
@@ -353,6 +353,7 @@ fn file(key: u64, name: &str, caption: Option<&str>, html: Option<&str>) -> Time
             name: Arc::from(name),
             bytes: Some(3),
             captioned: caption.is_some(),
+            text: kyubi_core::text_file::text_claim(name, ""),
         });
     }
     row

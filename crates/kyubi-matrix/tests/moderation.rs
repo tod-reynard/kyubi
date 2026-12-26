@@ -11,13 +11,18 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::moderation::{Act, ActQuestion, EditRefusal, LevelRefusal, Refusal};
-use kyubi_matrix::account::moderation::{Answer, Batch, Failure, Pair, run_batch, stopper};
+use kyubi_matrix::account::actor::Busy;
+use kyubi_matrix::account::moderation::{
+    Answer, Batch, Failure, Moderation, ModerationCommand, Pair, Way, run_batch, stopper,
+};
 use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelChange, LevelName, Question, RoomChange, RoomEdit, ServersEdit, run_edits,
 };
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
+use kyubi_matrix::account::steer::Turns;
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::events::AnySyncStateEvent;
@@ -51,6 +56,12 @@ struct Held {
     meanwhile: Arc<Mutex<Option<(String, String, Value)>>>,
     /// Whether every act is refused.
     refuses: Arc<Mutex<bool>>,
+    /// Whether an act with a reason is refused.
+    refuses_reasons: Arc<Mutex<bool>>,
+    /// Whether an act is done and its answer lost on the way.
+    loses_answers: Arc<Mutex<bool>>,
+    /// As `pauses`, for the acts with a reason alone.
+    pauses_reasons: Arc<Mutex<u32>>,
 }
 
 /// A path's parts after `/rooms/` or `/list/room/`, unescaped.
@@ -89,8 +100,14 @@ impl Respond for Held {
                 _ => ok(json!({ "visibility": "private" })),
             };
         }
+        let reasoned = body.get("reason").is_some();
+        let counted = if reasoned && *self.pauses_reasons.lock().expect("lock") > 0 {
+            &self.pauses_reasons
+        } else {
+            &self.pauses
+        };
         {
-            let mut pauses = self.pauses.lock().expect("lock");
+            let mut pauses = counted.lock().expect("lock");
             if *pauses > 0 {
                 *pauses -= 1;
                 if let Some((kind, key, content)) = self.meanwhile.lock().expect("lock").take() {
@@ -101,7 +118,9 @@ impl Respond for Held {
                 }));
             }
         }
-        if *self.refuses.lock().expect("lock") {
+        if *self.refuses.lock().expect("lock")
+            || reasoned && *self.refuses_reasons.lock().expect("lock")
+        {
             return ResponseTemplate::new(403)
                 .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" }));
         }
@@ -114,7 +133,12 @@ impl Respond for Held {
             "" => "list".to_owned(),
             act => act.to_owned(),
         };
-        self.sent.lock().expect("lock").push((what, body));
+        self.sent.lock().expect("lock").push((what, body.clone()));
+        if *self.loses_answers.lock().expect("lock") {
+            let user = body["user_id"].as_str().unwrap_or_default();
+            self.set("m.room.member", user, json!({ "membership": "invite" }));
+            return ResponseTemplate::new(502);
+        }
         ok(json!({ "event_id": "$sent" }))
     }
 }
@@ -251,7 +275,7 @@ impl Fixture {
                     agreed: *agreed,
                 })
                 .collect(),
-            reason: Some(" spam ".into()),
+            reason: Reason::given(" spam "),
             pattern: false,
             yes: false,
             unshared: false,
@@ -460,7 +484,7 @@ async fn an_invitation_and_a_lifted_ban_are_one_request_each() {
     assert_eq!(answers, [Answer::Done]);
     assert_eq!(
         f.held.sent(),
-        [("invite".into(), json!({ "user_id": NEW }))]
+        [("invite".into(), json!({ "user_id": NEW, "reason": "spam" }))]
     );
     f.held
         .set("m.room.member", BEN, json!({ "membership": "ban" }));
@@ -500,6 +524,116 @@ async fn an_invitation_can_go_without_the_history() {
     assert_eq!(f.held.sent().len(), 1);
 }
 
+/// Two commands that change the levels of one room at the same time take
+/// turns, and neither writes over what the other wrote (D681).
+#[tokio::test]
+async fn two_changes_of_levels_keep_each_other() {
+    let f = fixture().await;
+    let asked = f.asked(Act::SetLevel(25), &[BEN, CLEO]).await;
+    let (events, _heard) = mpsc::unbounded_channel();
+    let mut moderation = Moderation::new(
+        f.client.clone(),
+        f.keys.clone(),
+        f.gate.clone(),
+        events,
+        Busy::default(),
+        Turns::default(),
+    );
+    let mut runs = Vec::new();
+    for (user, agreed) in [(BEN, asked[0]), (CLEO, asked[1])] {
+        let (steers, stop) = stopper();
+        let (answers, heard) = mpsc::unbounded_channel();
+        let batch = f.batch(Act::SetLevel(25), &[(user, agreed)]);
+        moderation.command(ModerationCommand::Act {
+            batch,
+            stop,
+            answers,
+        });
+        runs.push((steers, heard));
+    }
+    for (_steers, heard) in &mut runs {
+        assert_eq!(heard.recv().await, Some((0, Answer::Done)));
+    }
+    let levels = f.held.get("m.room.power_levels");
+    let of = |user: &str| levels["users"][user].as_i64();
+    assert_eq!((of(BEN), of(CLEO)), (Some(25), Some(25)));
+}
+
+/// Where the answer to an invitation with the history was lost, the room
+/// says whether the person is invited.
+#[tokio::test]
+async fn an_invitation_whose_answer_was_lost_is_done() {
+    let f = fixture_with(|held| {
+        held.set(
+            "m.room.encryption",
+            "",
+            json!({ "algorithm": "m.megolm.v1.aes-sha2" }),
+        );
+    })
+    .await;
+    *f.held.loses_answers.lock().expect("lock") = true;
+    let mut batch = f.batch(Act::Invite, &[(NEW, None)]);
+    batch.reason = None;
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
+}
+
+/// The SDK's invitation, which shares the history, takes no reason. So the
+/// invitation goes out once more with it, and where that fails the answer
+/// says that the person is invited all the same.
+#[tokio::test]
+async fn an_invitation_with_the_history_says_why_after_it() {
+    let f = fixture_with(|held| {
+        held.set(
+            "m.room.encryption",
+            "",
+            json!({ "algorithm": "m.megolm.v1.aes-sha2" }),
+        );
+    })
+    .await;
+    let plain = || ("invite".to_owned(), json!({ "user_id": NEW }));
+    let mut batch = f.batch(Act::Invite, &[(NEW, None)]);
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
+    let reasoned = json!({ "user_id": NEW, "reason": "spam" });
+    assert_eq!(f.held.sent(), [plain(), ("invite".into(), reasoned)]);
+
+    // A pause before the reason. Where the invitation still stands it goes
+    // out then; somebody who declined it meanwhile is not invited again.
+    let again = json!({ "user_id": NEW, "reason": "spam" });
+    for (now, sent) in [
+        ("invite", vec![plain(), ("invite".into(), again)]),
+        ("leave", vec![plain()]),
+    ] {
+        f.held
+            .set("m.room.member", NEW, json!({ "membership": "leave" }));
+        *f.held.pauses_reasons.lock().expect("lock") = 1;
+        *f.held.meanwhile.lock().expect("lock") = Some((
+            "m.room.member".into(),
+            NEW.into(),
+            json!({ "membership": now }),
+        ));
+        let answer = if now == "invite" {
+            Answer::Done
+        } else {
+            Answer::Failed(Failure::ReasonNotSent)
+        };
+        assert_eq!(f.run(&batch, false).await, [answer]);
+        assert_eq!(f.held.sent(), sent, "{now}");
+    }
+    f.held
+        .set("m.room.member", NEW, json!({ "membership": "leave" }));
+
+    *f.held.refuses_reasons.lock().expect("lock") = true;
+    assert_eq!(
+        f.run(&batch, false).await,
+        [Answer::Failed(Failure::ReasonNotSent)]
+    );
+    assert_eq!(f.held.sent(), [plain()]);
+
+    batch.reason = None;
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
+    assert_eq!(f.held.sent(), [plain()], "one request without a reason");
+}
+
 /// Stopping keeps what is left from being sent, and says so.
 #[tokio::test]
 async fn a_stop_sends_nothing_more() {
@@ -517,6 +651,41 @@ async fn a_stop_sends_nothing_more() {
         );
     }
     assert_eq!(f.held.sent(), []);
+}
+
+/// While the user has a batch paused nothing is sent, and what they agreed
+/// to is judged again when it goes on: one of the two was let go meanwhile
+/// (D681). The view hears of each request that is on its way, and of the one
+/// the homeserver put off.
+#[tokio::test]
+async fn a_paused_batch_is_judged_again() {
+    let f = fixture().await;
+    let asked = f.asked(Act::Remove, &[BEN, CLEO]).await;
+    let batch = f.batch(Act::Remove, &[(BEN, asked[0]), (CLEO, asked[1])]);
+    let (answers, mut heard) = mpsc::unbounded_channel();
+    let (mut stopper, stop) = stopper();
+    let mut ways = stopper.ways().expect("asked for once");
+    stopper.hold();
+    let run = run_batch(&f.client, &f.keys, &f.gate, &batch, false, stop, &answers);
+    let ((), ()) = tokio::join!(run, async {
+        let quiet = tokio::time::timeout(std::time::Duration::from_millis(80), heard.recv());
+        assert!(quiet.await.is_err(), "it is paused");
+        assert_eq!(f.held.sent(), []);
+        f.held
+            .set("m.room.member", BEN, json!({ "membership": "leave" }));
+        *f.held.pauses.lock().expect("lock") = 1;
+        stopper.go_on();
+        assert_eq!(
+            heard.recv().await,
+            Some((0, Answer::Refused(Refusal::NotThere)))
+        );
+        assert_eq!(heard.recv().await, Some((1, Answer::Done)));
+    });
+    for way in [Way::Out, Way::PutOff, Way::Out] {
+        assert_eq!(ways.recv().await, Some((1, way)));
+    }
+    assert_eq!(ways.recv().await, None);
+    assert_eq!(f.held.sent().len(), 1);
 }
 
 /// In a room the user keeps read-only (D350) no act and no edit is sent,

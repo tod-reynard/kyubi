@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The dialog of mutes and of "Does this notify?" (D340, D342): a title, a
+//! The dialog of mutes, of levels and of "Does this notify?" (D340, D342,
+//! D500): a title, a
 //! few sentences and a column of buttons, over the window as the palette is.
 //! The arrow keys, `j` and `k` go along the buttons, `enter` does what the
 //! selected one says, and `escape` or a press outside closes it. It gives
@@ -13,9 +14,10 @@ use gpui::{
     Subscription, WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 
-use super::actions::{self, For};
+use super::actions::{self, For, LevelArg};
 use super::{Subject, Workspace};
 use crate::a11y::Pressable as _;
+use crate::assets::{Icon, icon};
 use crate::snapshot::QuietDialogSnap;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 
@@ -31,9 +33,13 @@ pub(super) enum Run {
     Unmute,
     /// Take the mute of the subject's account off.
     UnmuteAccount,
+    /// Set the subject's level.
+    Level(LevelArg),
+    /// Ask for the subject's level.
+    Levels,
     /// Turn "do not disturb" off.
     EndDoNotDisturb,
-    /// Open the settings at the one with this key.
+    /// Open the settings at the one with this key, on the account's tab.
     OpenSetting(&'static str),
     /// Only close the dialog.
     Close,
@@ -43,13 +49,35 @@ pub(super) enum Run {
 pub(super) struct Choice {
     /// Names it in its accessibility ID, `kyubi.quiet.choice.<id>`.
     id: &'static str,
-    label: &'static str,
+    label: SharedString,
+    /// What it means, in smaller print beside its label.
+    says: Option<SharedString>,
+    /// Whether it is what is set now.
+    current: bool,
     run: Run,
 }
 
 impl Choice {
-    pub(super) const fn new(id: &'static str, label: &'static str, run: Run) -> Self {
-        Self { id, label, run }
+    pub(super) fn new(id: &'static str, label: impl Into<SharedString>, run: Run) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            says: None,
+            current: false,
+            run,
+        }
+    }
+
+    /// With what it means.
+    pub(super) fn says(mut self, says: impl Into<SharedString>) -> Self {
+        self.says = Some(says.into());
+        self
+    }
+
+    /// Whether it is what is set now.
+    pub(super) const fn current(mut self, current: bool) -> Self {
+        self.current = current;
+        self
     }
 }
 
@@ -92,13 +120,14 @@ impl Dialog {
         });
         let back = window.focused(cx);
         window.focus(&focus, cx);
+        let selected = choices.iter().position(|c| c.current).unwrap_or(0);
         Self {
             workspace,
             subject,
             title,
             text,
             choices,
-            selected: 0,
+            selected,
             tokens,
             back,
             focus,
@@ -122,6 +151,7 @@ impl Dialog {
             title: self.title.to_string(),
             text: self.text.join("\n"),
             choices: self.choices.iter().map(|choice| choice.id).collect(),
+            current: self.choices.iter().find(|c| c.current).map(|c| c.id),
             selected: self.selected,
         }
     }
@@ -155,10 +185,24 @@ impl Dialog {
         let t = &self.tokens;
         let selected = ix == self.selected;
         let dialog = cx.entity().downgrade();
+        // Where one is set now, each has the column of its mark.
+        let mark = self.choices.iter().any(|c| c.current).then(|| {
+            div().flex_none().w(scaled(14.)).when(choice.current, |d| {
+                d.child(icon(Icon::Check, 13.).text_color(t.text))
+            })
+        });
         div()
             .id(SharedString::from(format!("quiet-choice-{}", choice.id)))
             .role(Role::Button)
-            .aria_label(choice.label)
+            .aria_label(if choice.current {
+                format!("{}, set now", choice.label).into()
+            } else {
+                choice.label.clone()
+            })
+            .when_some(
+                choice.says.clone(),
+                gpui::StatefulInteractiveElement::aria_description,
+            )
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.choices.len())
             .pressable(
@@ -193,7 +237,24 @@ impl Dialog {
             .text_size(scaled(13.))
             .text_color(t.text)
             .when(selected, |d| d.bg(t.selection))
-            .child(choice.label)
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(7.))
+            .children(mark)
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(choice.label.clone())
+                    .children(choice.says.clone().map(|says| {
+                        div()
+                            .text_size(scaled(11.5))
+                            .text_color(t.text_muted)
+                            .child(says)
+                    })),
+            )
             .into_any_element()
     }
 }

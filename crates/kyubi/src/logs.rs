@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Kyubi's logging layer and the `kyubi logs` outline (D22, D33, D34;
+//! Kyubi's logging layer (D22, D33, D34;
 //! [privacy-and-security.md](../../docs/privacy-and-security.md#logs-and-the-verified-redactor)).
 //!
 //! The layer turns every tracing event into a [`Record`]: time, level,
@@ -14,19 +14,20 @@
 //! redacted form is what every reader of a record takes. Beside it the
 //! record keeps the value in the clear, for the log view alone (D155),
 //! unless the core finds a credential in it (LR-13). Records go to the
-//! in-memory ring only; files, which take the redacted form, wait for
-//! `privacy.logs.to_file` (settings, M3).
+//! in-memory ring; the log files take theirs from there
+//! ([`crate::log_files`]).
 //!
 //! Before any of that, the layer drops the fields named in [`DROPPED`],
-//! the SDK's device ID and identity keys, from events and spans alike: they
-//! reach neither the redactor nor the ring (D78, Q115).
+//! the SDK's device ID and identity keys and the name typed at login, from
+//! events and spans alike: they reach neither the redactor nor the ring (D78,
+//! Q115, D823).
 
 use std::fmt::Write as _;
-use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 use kyubi_core::redact::{KnownServers, MAX_VALUE_BYTES, Tag};
-use kyubi_ui::logs::{FieldValue, LogRing, LogText, Record, outline_json};
+use kyubi_platform::secret_mem::SecretKey;
+use kyubi_ui::logs::{FieldValue, LogRing, LogText, Record};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record as SpanValues};
 use tracing::{Event, Level, Subscriber};
@@ -45,12 +46,21 @@ pub(crate) const UNNAMED: &str = "(unnamed)";
 /// the device to anyone who can query keys for the account, and the
 /// redactor has no category for them. Its record of an OAuth login has the
 /// new device's ID inside `scopes`
-/// (`authentication/oauth/auth_code_builder.rs`, 0.20.1). Matched by name in every event and
-/// span, whatever the target: kyubi's own events never use these names,
-/// since their fields never hold an identifier. Comparing a field's name
+/// (`authentication/oauth/auth_code_builder.rs`, 0.20.1). Its record of a
+/// password login has what the user typed as their name under `identifier`
+/// (`authentication/matrix/login_builder.rs`, 0.20.1), and the redactor knows
+/// a whole user ID but no localpart, email address or number typed alone
+/// (D823). Matched by name in every event and span, whatever the target:
+/// kyubi's own events never use these names, since their fields never hold an identifier. Comparing a field's name
 /// with these literals stays in the shell without a core function under
 /// D88 (proposed), as `HOMESERVER_URL`'s does; the tests pin both.
-pub(crate) const DROPPED: [&str; 4] = ["device_id", "curve25519_key", "ed25519_key", "scopes"];
+pub(crate) const DROPPED: [&str; 5] = [
+    "device_id",
+    "curve25519_key",
+    "ed25519_key",
+    "scopes",
+    "identifier",
+];
 
 /// matrix-sdk 0.20.0's debug record of the homeserver a `.well-known` names
 /// carries it under this name (`client/builder/homeserver_config.rs`,
@@ -67,7 +77,9 @@ fn dropped(field: &Field) -> bool {
 /// names (D33: each account's homeserver host and its user ID's server).
 #[derive(Clone)]
 pub(crate) struct Redactor {
-    key: [u8; 32],
+    /// Wiped with the last clone. Who has it and a tag can try names until
+    /// one gives the tag.
+    key: Arc<SecretKey>,
     known: Arc<RwLock<Vec<String>>>,
 }
 
@@ -75,11 +87,10 @@ impl Redactor {
     /// A redactor with a fresh random tag key, so tags correlate within one
     /// run and not across runs.
     pub(crate) fn new() -> anyhow::Result<Self> {
-        let mut key = [0u8; 32];
-        getrandom::fill(&mut key)
+        let key = SecretKey::filled(|key| getrandom::fill(key))
             .map_err(|e| anyhow::anyhow!("no randomness for the log key: {e}"))?;
         Ok(Self {
-            key,
+            key: Arc::new(key),
             known: Arc::default(),
         })
     }
@@ -316,13 +327,20 @@ where
 /// opened under a stricter filter would leave every record in it without
 /// its `acct`, even after the log view loosened the filter for the session
 /// (D108). Its fields are the `acct-id` alone; events keep `inner`'s
-/// answer.
+/// answer, but those of `notify`, the library that watches the settings
+/// files: they write paths into their text, and a path can name the user.
 pub(crate) struct AccountSpans<F>(pub(crate) F);
 
 impl<F> AccountSpans<F> {
     /// Whether `metadata` is an account span's.
     fn is_account_span(metadata: &tracing::Metadata<'_>) -> bool {
         metadata.is_span() && metadata.name() == kyubi_matrix::log_events::ACCOUNT_SPAN
+    }
+
+    /// Whether `metadata` is a record of the library that watches files.
+    fn is_watcher(metadata: &tracing::Metadata<'_>) -> bool {
+        let target = metadata.target();
+        target == "notify" || target.starts_with("notify::")
     }
 }
 
@@ -331,7 +349,8 @@ where
     F: tracing_subscriber::layer::Filter<S>,
 {
     fn enabled(&self, metadata: &tracing::Metadata<'_>, cx: &Context<'_, S>) -> bool {
-        Self::is_account_span(metadata) || self.0.enabled(metadata, cx)
+        Self::is_account_span(metadata)
+            || (!Self::is_watcher(metadata) && self.0.enabled(metadata, cx))
     }
 
     fn callsite_enabled(
@@ -340,6 +359,8 @@ where
     ) -> tracing::subscriber::Interest {
         if Self::is_account_span(metadata) {
             tracing::subscriber::Interest::always()
+        } else if Self::is_watcher(metadata) {
+            tracing::subscriber::Interest::never()
         } else {
             self.0.callsite_enabled(metadata)
         }
@@ -424,18 +445,6 @@ impl kyubi_ui::logs::FilterReload for Reloader {
     }
 }
 
-/// `kyubi logs <file> [--show FIELD]...`: the outline of a JSON Lines log
-/// file, one JSON object per line on stdout.
-pub(crate) fn outline_file(path: &Path, show: &[String]) -> anyhow::Result<Vec<String>> {
-    let text = std::fs::read_to_string(path)?;
-    let mut out = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let record: serde_json::Value = serde_json::from_str(line)?;
-        out.push(outline_json(&record, show).to_string());
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod holds_secret_tests;
 #[cfg(test)]
@@ -496,6 +505,57 @@ mod tests {
             tracing_subscriber::registry().with(RingLayer::new(redactor, ring.clone()));
         tracing::subscriber::with_default(subscriber, f);
         ring.since(0)
+    }
+
+    /// D770: a state is logged where it is another than before, not at each
+    /// report of the sync service.
+    #[test]
+    fn a_state_is_logged_where_it_changes() {
+        use kyubi_core::account_state::SyncReport;
+        use kyubi_matrix::account::actor::StateCell;
+
+        let (events, mut published) = tokio::sync::mpsc::unbounded_channel();
+        let cell = StateCell::starting(events);
+        let records = capture(|| {
+            for report in [
+                SyncReport::Offline,
+                SyncReport::Offline,
+                SyncReport::Error,
+                SyncReport::Error,
+            ] {
+                let _stepped = cell.sync_reported(report);
+            }
+        });
+        let names: Vec<&str> = records.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, [log_events::ACCOUNT_STATE_CHANGED; 2]);
+        let told = std::iter::from_fn(|| published.try_recv().ok()).count();
+        assert_eq!(told, 5, "the window is still told each time");
+    }
+
+    /// D770: the default filter keeps what failed and leaves out the same
+    /// event where it went well.
+    #[test]
+    fn the_default_filter_keeps_a_failure_and_not_a_routine_step() {
+        let ring = LogRing::default();
+        let default = kyubi_settings::groups::Log::default().filter;
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
+                RingLayer::new(Redactor::new().expect("a key"), ring.clone()),
+                parse_filter(&default).expect("parses"),
+            ));
+        tracing::subscriber::with_default(subscriber, || {
+            for (ok, outcome) in [(true, "written"), (false, "failed")] {
+                log_events::ended!(
+                    ok, debug | warn,
+                    name: log_events::LAYOUT_WRITTEN,
+                    outcome,
+                    superseded = 0_usize
+                );
+            }
+        });
+        let records = ring.since(0);
+        let kept: Vec<(&str, &str)> = records.iter().map(|r| (r.level, r.name.as_str())).collect();
+        assert_eq!(kept, [("warn", log_events::LAYOUT_WRITTEN)]);
     }
 
     /// D22, D33: identifiers and known server names in a string field are
@@ -584,6 +644,25 @@ mod tests {
         assert_eq!(shown, [("debug", Some(ACCT)), ("warn", Some(ACCT))]);
     }
 
+    /// The library that watches the settings files writes their paths into
+    /// its records, so none is kept, at any filter; another crate's are.
+    #[test]
+    fn the_file_watchers_records_are_not_kept() {
+        let ring = LogRing::default();
+        let redactor = Redactor::new().expect("a key");
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
+                RingLayer::new(redactor, ring.clone()),
+                AccountSpans(parse_filter("trace").expect("parses")),
+            ));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, target: "notify", "told");
+            tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, target: "notify::inotify", "told");
+            tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, target: "notifying", "told");
+        });
+        assert_eq!(ring.since(0).len(), 1);
+    }
+
     /// LR-9 (Q114, D78): through the layer's redactor, a `!` or a `$`
     /// before a space keeps the text after it, and an opaque ID's span
     /// ends at the space after it (`opaque_span_tests` has the table).
@@ -612,7 +691,13 @@ mod tests {
     fn the_sdks_device_id_and_key_fields_are_dropped() {
         assert_eq!(
             DROPPED,
-            ["device_id", "curve25519_key", "ed25519_key", "scopes"]
+            [
+                "device_id",
+                "curve25519_key",
+                "ed25519_key",
+                "scopes",
+                "identifier"
+            ]
         );
         // Each seeded value holds letters outside hex, so no tag can spell it.
         let seeded = [
@@ -672,6 +757,36 @@ mod tests {
             records[1].fields,
             vec![("count".to_owned(), FieldValue::Uint(1))]
         );
+    }
+
+    /// D823: what the user typed as their name at a login reaches no record,
+    /// neither its fields nor the values the log view keeps in the clear. The
+    /// event is matrix-sdk 0.20.1's (`login_builder.rs`, "Logging in"), whose
+    /// field holds one of the SDK's `UserIdentifier` shapes; the homeserver
+    /// beside it stays, redacted.
+    #[test]
+    fn the_name_typed_at_login_is_dropped() {
+        for typed in [
+            r#"Some(Matrix(MatrixUserIdentifier { user: "qzlocal" }))"#,
+            r#"Some(Email(EmailUserIdentifier { address: "qzlocal@example.org" }))"#,
+            r#"Some(Msisdn(MsisdnUserIdentifier { number: "qzlocal" }))"#,
+        ] {
+            let records = capture(|| {
+                tracing::info!(
+                    target: "matrix_sdk::authentication::matrix::login_builder",
+                    homeserver = "https://hs.example.org/",
+                    identifier = %typed,
+                    "Logging in"
+                );
+            });
+            let [record] = &records[..] else {
+                unreachable!("one record");
+            };
+            let names: Vec<&str> = record.fields.iter().map(|(n, _)| n.as_str()).collect();
+            assert_eq!(names, ["message", "homeserver"]);
+            assert!(!format!("{record:?}").contains("qzlocal"));
+            assert!(!to_json(record).to_string().contains("qzlocal"));
+        }
     }
 
     /// D33, LR-8: a known homeserver's host is redacted inside the URL of a
@@ -740,9 +855,7 @@ mod tests {
             std::env::temp_dir().join(format!("kyubi-outline-test-{}.jsonl", std::process::id()));
         let lines: Vec<String> = records.iter().map(|r| to_json(r).to_string()).collect();
         std::fs::write(&file, lines.join("\n")).expect("the fixture log is written");
-        let outline = outline_file(&file, &[])
-            .expect("the outline reads")
-            .join("\n");
+        let outline = crate::log_files::printed(&[&file.to_string_lossy()]);
         for seeded in ["seeded-state-value", "424242", "acct-seeded-span"] {
             assert!(!outline.contains(seeded), "the outline shows no value");
         }
@@ -756,9 +869,7 @@ mod tests {
         ] {
             assert!(outline.contains(shown), "the outline shows {shown}");
         }
-        let shown = outline_file(&file, &["state".to_owned()])
-            .expect("the outline reads")
-            .join("\n");
+        let shown = crate::log_files::printed(&[&file.to_string_lossy(), "--show", "state"]);
         assert!(
             shown.contains("seeded-state-value"),
             "--show state shows it"

@@ -163,12 +163,18 @@ icons! {
     /// A pin struck through: take a message's pin off.
     Unpin => "lucide/pin-off",
     Newest => "lucide/arrow-down",
+    /// An arrow up: to the first unread message (D520).
+    Unread => "lucide/arrow-up",
+    /// An at sign: to the next mention (D521).
+    Mention => "lucide/at-sign",
     /// An anchor: keep a preview's tab open.
     Keep => "lucide/anchor",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
     /// An eye: a room the account only reads (D350).
     Eye => "lucide/eye",
+    /// An eye struck through: hide what is shown (D591).
+    EyeOff => "lucide/eye-off",
     /// A pencil: an edited message (D138).
     Pencil => "lucide/pencil",
     /// A clock face: a message being sent (D138).
@@ -185,6 +191,14 @@ icons! {
     Report => "lucide/flag",
     /// A tray: the inbox (D430).
     Inbox => "lucide/inbox",
+    /// A list with check marks: the background tasks.
+    Tasks => "lucide/list-checks",
+    /// Two bars: pause.
+    Pause => "lucide/pause",
+    /// A triangle to the right: go on.
+    Play => "lucide/play",
+    /// A scroll with lines on it: the log.
+    Log => "lucide/scroll-text",
     /// A crosshair: reveal the focused room.
     Crosshair => "lucide/locate-fixed",
     /// A plus sign.

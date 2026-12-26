@@ -7,11 +7,17 @@
 //! from that section's table.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
+use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::read::Severity;
+use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{
     AccountInfo, Context, FileId, Inspection, Options, Origin, Place, Settings,
@@ -60,6 +66,9 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the store loads");
+    settings
+        .open_accounts(Arc::new(MemoryVault::default()))
+        .expect("the accounts open");
     settings.set_account(
         ACCT,
         AccountInfo {
@@ -106,6 +115,7 @@ fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
         place: Place::Room {
             id: ROOM,
             facts: Facts {
+                os: System::Linux,
                 direct,
                 encrypted: false,
                 join_rule: JoinRule::Invite,
@@ -225,6 +235,29 @@ fn a_lost_layer_keeps_its_place() {
     assert_eq!(report.value, json!(true));
     assert!(report.locked);
     assert!(report.stands_in());
+}
+
+/// Where the core names no safest value, the store says that a value was
+/// lost, for the setting alone, for a whole file and for nothing else.
+#[test]
+fn a_value_that_nothing_stands_in_for_is_lost() {
+    const APART: &str = "privacy.timing.apart";
+    let good = r#"{ "privacy.timing.apart": [["a", "b"]], "network.require_tor": 7 }"#;
+    let one = r#"{ "privacy.timing.apart": 7, "network.require_tor": true }"#;
+    for (text, lost) in [(good, false), (one, true), ("{", true), ("{}", false)] {
+        let dir = config("lost", &[("settings.jsonc", text)]);
+        let settings = load(&dir);
+        let stack = settings.stack(&account()).expect("a stack");
+        assert_eq!(stack.is_lost(APART), lost, "{text}");
+        assert!(!stack.is_lost(TOR), "{text}: a value stands in for it");
+    }
+    // A profile's file can't set it, so nothing of it is lost with that.
+    let files = [
+        ("settings.jsonc", good),
+        ("profiles/work/settings.jsonc", "{"),
+    ];
+    let settings = load(&config("lost_elsewhere", &files));
+    assert!(!settings.stack(&account()).expect("a stack").is_lost(APART));
 }
 
 /// One setting that cannot be read counts as the safest in its own layer,
@@ -483,6 +516,7 @@ fn under_space(settings: &Settings, key: &str, space_itself: bool) -> Value {
         ],
     };
     let facts = Facts {
+        os: System::Linux,
         direct: false,
         encrypted: false,
         join_rule: JoinRule::Invite,
@@ -702,4 +736,54 @@ fn a_lost_ipv4_only_counts_as_on() {
         let dir = config(test, &[("accounts/acct-a/settings.jsonc", text)]);
         assert_eq!(value(&load(&dir), key), json!(true), "{test}");
     }
+}
+
+/// A key whose setting is gone, as `features.spaces` is since D650, is
+/// unknown and was never in force: each file that still holds it, one
+/// room's sealed file included, draws a warning and is read as if the key
+/// were not there. Nothing counts as its safest value for it.
+#[test]
+fn a_setting_that_is_gone_leaves_its_file_readable() {
+    let gone = r#"{ "features.spaces": false, "[dm]": { "features.spaces": false } }"#;
+    let toml = "[features]\nspaces = false\n";
+    let mut settings = load(&config(
+        "gone",
+        &[
+            ("settings.toml", toml),
+            ("profiles/work/settings.jsonc", gone),
+            ("accounts/acct-a/settings.jsonc", gone),
+        ],
+    ));
+    let table = json!({ "features.spaces": false });
+    let sealed = json!({ "rooms": { ROOM: table }, "spaces": { SPACE: table } });
+    settings
+        .set_rooms(ACCT, RoomsText::Text(sealed.to_string()))
+        .expect("the store takes it");
+    let sealed = &settings.rooms(ACCT).expect("given").diagnostics;
+    assert_eq!(sealed.len(), 2, "the room's and the space's");
+    assert!(sealed.iter().all(|d| d.code == "unknown-key"), "{sealed:?}");
+    for id in [
+        FileId::Application,
+        FileId::Profile("work".to_owned()),
+        FileId::Account(ACCT.to_owned()),
+    ] {
+        let file = settings.file(&id).expect("read");
+        assert!(!file.diagnostics.is_empty(), "{id:?} says so");
+        for found in &file.diagnostics {
+            assert_eq!(found.code, "unknown-key", "{id:?}");
+            assert_eq!(found.severity, Severity::Warning, "{id:?}");
+        }
+    }
+    // As where no file holds the key: the defaults, not the safest values.
+    let without = load(&config("gone-without", &[("settings.toml", "")]));
+    assert_eq!(value(&settings, TOR), json!(false));
+    for key in [TOR, CAPTURE, AUTOLOAD, RECEIPTS] {
+        assert_eq!(value(&settings, key), value(&without, key), "{key}");
+        for direct in [false, true] {
+            let here = in_room(&settings, key, direct);
+            assert_eq!(here, in_room(&without, key, direct), "{key}");
+        }
+    }
+    let stack = settings.stack(&account()).expect("a stack");
+    stack.get("features.spaces").unwrap_err();
 }

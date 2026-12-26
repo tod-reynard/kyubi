@@ -12,7 +12,8 @@
 //! module, KT-12 to KT-18 for [`conflict_findings`] and [`finding_severity`],
 //! which are in the `conflicts` module, and KT-20 to KT-22 for
 //! [`reserved_chord`] and [`first_reserved`], which are in the `chords`
-//! module.
+//! module. Component 154, properties KB-1 to KB-9 for [`key_badge`] and
+//! [`badge_step`], is in the `badges` module.
 //!
 //! The shell interns keystrokes, actions and group names to integers before it
 //! calls [`which_key`]. It numbers keystrokes in the order their entries must
@@ -21,12 +22,21 @@
 //! points.
 use vstd::prelude::*;
 
+// Component 120, KW-1 to KW-6: what is left of a binding's condition once the
+// operating system is known.
+mod when;
+pub use when::{Settled, When, double_equals, settle};
+
+mod badges;
 mod chords;
 mod conflicts;
 mod fits;
 mod hints;
 mod sorting;
 
+pub use badges::{
+    BadgeEvent, BadgeState, BadgeStep, HeldModifiers, KeyBadge, badge_step, key_badge,
+};
 pub use chords::{Chord, ChordKey, System, first_reserved, reserved_chord};
 pub use conflicts::{
     BindingSeen, Finding, FindingKind, Layer, Match, Owner, Probe, Severity, Site,

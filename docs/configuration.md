@@ -148,9 +148,9 @@ summarises them; the subsections give the detail.
 | `default` | The value when nothing else sets one | Compiled into the binary | trusted |
 | `application` | User-wide values; with policy, the only place application-only settings may be set | `<config>/settings.{jsonc,yaml,toml}` | trusted |
 | `profile` | A named set of overrides that a window activates | `<config>/profiles/<name>/settings.*` | trusted |
-| `account` | Behaviour of one local account | `<config>/accounts/<acct-id>/settings.*`, top level | trusted |
-| `space` | Presentation and notification values shared by a space's rooms, as one account sees them | `spaces."<space-id>"` tables in the account file | untrusted unless pinned |
-| `room` | Values for one room, as one account sees it | `rooms."<room-id>"` tables in the account file | trusted |
+| `account` | Behaviour of one local account | the account's [sealed settings](#sealed-account-settings) | trusted |
+| `space` | Presentation and notification values shared by a space's rooms, as one account sees them | `spaces."<space-id>"` tables in the account's [sealed room settings](#sealed-room-settings) | untrusted unless pinned |
+| `room` | Values for one room, as one account sees it | `rooms."<room-id>"` tables in the same file | trusted |
 | `session` | Temporary toggles that end when kyubi exits | Memory only | trusted |
 | `policy` | Values the user or the machine administrator locks, and values kyubi forces from the environment and the account registry | `<config>/policy.*`, a machine-wide file, and derived policy values computed in memory | trusted |
 
@@ -173,11 +173,10 @@ its condition hold ([the initial set](#the-initial-set)).
   with a conditional default
   `"[public]": { "timeline.show_membership_events": false }`, so large
   public rooms do not fill with joins and leaves unless the user asks.
-- `kyubi config defaults --format toml` prints the defaults as a file.
-  The settings UI shows them in each setting's "Default" row. As built
-  (M3, 2026-12-01), `kyubi config defaults` prints them as one JSON
-  object with flat dotted keys; `--format` waits
-  ([TODO.md](../TODO.md)).
+- `kyubi config defaults` prints the defaults as a settings file for all
+  profiles, in TOML unless `--format jsonc|yaml` asks for another
+  format. `--format json` prints one JSON object with flat dotted keys.
+  The settings UI shows them in each setting's "Default" row.
 
 ### application
 
@@ -232,8 +231,9 @@ its condition hold ([the initial set](#the-initial-set)).
   marker tag (`accounts.marker_tag`; its colour is its identity colour,
   D140), notification defaults for its rooms.
 
-- **Stored.** The top level of `<config>/accounts/<acct-id>/settings.*`.
-  The directory carries the random `acct-id`, never the MXID.
+- **Stored.** Sealed, in the account's data directory
+  ([Sealed account settings](#sealed-account-settings)). The directory
+  carries the random `acct-id`, never the MXID.
 
 - **Not settings.** `<data>/accounts.enc`, the account registry, holds
   only each account's identity (its `label`), its homeserver, its
@@ -250,7 +250,6 @@ its condition hold ([the initial set](#the-initial-set)).
 
   ```jsonc
   {
-    "$schema": "../../schemas/account.schema.json",
     "privacy.presence.publish": false,
     "accounts.marker_tag": "W"
   }
@@ -302,6 +301,63 @@ its condition hold ([the initial set](#the-initial-set)).
         timeline.show_membership_events: false
   ```
 
+### Sealed account settings
+
+Built 2026-12-23 ([D620, D621](architecture.md#decision-records)). Which
+accounts kyubi has must not be readable from the disk, and an account's
+own settings can say it, so no file under `<config>` holds one.
+
+- **The file** is `<data>/accounts/<acct-id>/settings.enc`, sealed under
+  the installation's state key, bound to the `acct-id` and padded to a
+  multiple of 4 KiB
+  ([privacy-and-security.md](privacy-and-security.md#kyubis-state-files)).
+  It goes when the account is removed.
+- **Its content** is a JSON document: a version (`v`), the `format` of
+  the text (`jsonc`, `toml` or `yaml`), the `text` as it was typed, and
+  `kept`, the values that identify someone (`identifies` in
+  [the metadata](#setting-metadata)) by condition block. The text is
+  read by the same [pipeline](#pipeline) as a file, and so are the kept
+  values.
+- **Who holds what.** The settings store asks an
+  `accounts::AccountVault` for the document; the binary gives it one
+  over the account registry once that is open
+  (`Settings::open_accounts`). Before that, and after
+  `Settings::close_accounts`, every account's settings count as
+  [unreadable](#what-cannot-be-read) and changes are refused.
+- **A change** takes the lock of `settings.lock` beside the file, starts
+  from what the file holds at that moment, edits the text losslessly and
+  replaces the file, so that two programs do not lose each other's
+  changes.
+- **If it cannot be read**, the window says so and the safest values
+  apply. "Discard unread account settings"
+  (`workspace::DiscardUnreadAccountSettings`) tries once more, then
+  renames the file to `settings.enc.rejected-N`, of which three are
+  kept, and the profile's settings apply again. A lock that another
+  program holds for more than two seconds counts as not read, too.
+- **An old plain file**, `<config>/accounts/<acct-id>/settings.*`, is
+  moved into the sealed one when kyubi next starts, with its comments,
+  and deleted once the sealed copy is on the disk and is read as the old
+  one was. One that does not parse, or that says something else than the
+  sealed one, stays, and the account's settings count as unread. The
+  first is the user's to repair or delete; of the second,
+  `workspace::DiscardUnreadAccountSettings` deletes the old file and
+  keeps the sealed settings.
+- **What is left alone** (`Settings::left_plain`): the folder of an
+  account that is not in this kyubi's registry, such as another
+  computer's that shares `<config>`, and the file that a linked settings
+  file led to. The window says so at every start that finds one. What
+  the disk still holds of a deleted file, and older backups of it, are
+  outside kyubi's reach.
+
+### Editing sealed settings as text
+
+Decided 2026-12-23 ([D622](architecture.md#decision-records)); not in
+the app yet ([TODO.md](../TODO.md)). The settings store's part is built:
+`Settings::draft` gives the text of one account, room or space without
+what identifies anyone, `Settings::check_text` says what is wrong with
+one and where, and `accept_account_text` and `accept_room_text` take it
+back with every comment and space.
+
 ### Sealed room settings
 
 Built 2026-12-22 ([D146](architecture.md#decision-records)). An
@@ -336,14 +392,16 @@ writes holds one.
   passed. If it still does not open, or its text could not be read in
   full, the command renames it to `rooms.enc.rejected-N`, of which three
   are kept, and starts again without room settings.
-- **Old tables.** `rooms` and `spaces` tables in an account's settings
-  file still apply, with the warning `unsealed-rooms`. Where both hold a
-  room, the sealed values are set over the plain ones, key by key. Where
-  one of the two is lost, the other no longer counts for that room or
-  space: the lost one may have had a stricter condition block. No action
-  moves the old tables yet ([TODO.md](../TODO.md)).
+- **Old tables.** `rooms` and `spaces` tables that an account's settings
+  file held before 2026-12-22 were sealed with it (D620) and still
+  apply. Where both hold a room, the sealed values are set over the
+  plain ones, key by key. Where one of the two is lost, the other no
+  longer counts for that room or space: the lost one may have had a
+  stricter condition block. No action moves the old tables yet
+  ([TODO.md](../TODO.md)).
 
-Q422 asks which text editing of these values the app should offer.
+One room's or space's values can be edited as text by
+[D622](#editing-sealed-settings-as-text).
 
 ### session
 
@@ -585,13 +643,14 @@ holds overrides that apply where the condition holds
 
 | Condition | Holds when | Computed from | Can another member make it hold? | Trust |
 |---|---|---|---|---|
+| `[os=linux]`, `[os=macos]`, `[os=windows]` | kyubi runs on that system; FreeBSD counts as Linux ([D530](architecture.md#decision-records)) | the build | no | trusted |
 | `[dm]` | The room is a direct chat for this account | `m.direct` account data, which the SDK updates from the `is_direct` flag on the inviter's `m.room.member` event | yes: the inviter sets `is_direct` | untrusted |
 | `[encrypted]` | The room has `m.room.encryption` state | room state | yes: any member with the power to send it | untrusted |
 | `[public]` | The room is not private: its `m.room.join_rules` `join_rule` is not `invite`, `knock`, `restricted` or `knock_restricted`, or it is unknown | room state | yes: room admins | untrusted |
 | `[invite]` | This account's membership is `invite` | the invite's `m.room.member` event | yes: the inviter | untrusted |
 | `[low_priority]` | The room has the `m.lowpriority` tag | room tags in this account's own account data | no: only the user sets them | trusted |
 | `[favourite]` | The room has the `m.favourite` tag | room tags in this account's own account data | no: only the user sets them | trusted |
-| `[thread]` | The lookup is for a thread panel. Since 2026-12-22 these honour it: read receipts, typing notices, `composer.confirm_send`, `composer.markdown`, `composer.read_only`, `composer.paste_check`, `privacy.attachments.unstrippable` for a file sent in a thread (since 2026-12-23) and how an unsupported event is shown. What is asked once for a whole room (module switches, media and previews, avatars, notifications) does not | the panel's own kind | no | trusted |
+| `[thread]` | The lookup is for a thread panel. Since 2026-12-22 these honour it: read receipts, typing notices, `composer.confirm_send`, `composer.markdown`, `composer.read_only`, `composer.paste_check`, `composer.long_messages.*` (since 2026-12-23), `privacy.attachments.unstrippable` for a file sent in a thread (since 2026-12-23) and how an unsupported event is shown. What is asked once for a whole room (module switches, media and previews, avatars, notifications) does not | the panel's own kind | no | trusted |
 
 `[public]` uses the same definition of "private" as
 `m.media_preview_config`'s `private` value, including treating an
@@ -622,20 +681,50 @@ is a change to this document and to that model.
 ### Syntax and content
 
 - A block's key is one or more identifiers: `"[dm]"`,
-  `"[dm][encrypted]"`. A combined block means **all** of its conditions
-  hold.
+  `"[dm][encrypted]"`, `"[os=macos]"`. A combined block means **all** of
+  its conditions hold.
+
 - The identifiers are normalised to alphabetical order.
   `"[encrypted][dm]"` is the same block as `"[dm][encrypted]"`. Two
   blocks with the same normalised set in one file section are a
   duplicate error, and neither applies.
+
 - Blocks may appear at the top level of any scope file except policy
   files, and inside `rooms` and `spaces` tables. They may not nest, and
   may not contain `rooms`, `spaces` or `extends`.
-- **A block may contain only settings whose max scope is `room`.** Every
-  condition describes a room or a panel. Allowing a broader setting in a
-  block would let room state decide an account-wide or application-wide
-  value, which breaks the scope non-interference property. Other keys
-  are ignored with a diagnostic.
+
+- **A block with a condition of a room or a panel may contain only
+  settings whose max scope is `room`.** Every condition but `[os=…]`
+  describes one. Allowing a broader setting in such a block would let
+  room state decide an account-wide or application-wide value, which
+  breaks the scope non-interference property. Other keys are ignored
+  with a diagnostic.
+
+- **A block that asks for the operating system alone may contain what
+  its section's plain values may**
+  ([D530](architecture.md#decision-records)), since the system is the
+  same for every room:
+
+  ```toml
+  [appearance]
+  zoom = 100
+
+  ["[os=windows]".appearance]
+  zoom = 125
+
+  ["[os=macos]".privacy.attachments]
+  ffmpeg_path = "/opt/homebrew/bin/ffmpeg"
+  ```
+
+  A block with two systems, such as `"[os=linux][os=macos]"`, never
+  holds, and a diagnostic says so. Write one block for each.
+
+- **An edit goes where the value is.** Where the block for this system
+  sets a setting in the section being edited, the settings editor, and
+  every other action that writes a setting, changes or resets it there.
+  The block for this system is the one that asks for it and for nothing
+  else. `kyubi-core` decides it (SR-27).
+
 - **A condition another member can make hold may never loosen a security
   setting.** Values from untrusted blocks are clamped toward the safe
   end (see [layer trust](#layer-trust)).
@@ -929,6 +1018,7 @@ configuration contribution fields where they mean the same thing
 | `keywords` | list | none | Extra search terms |
 | `deprecated` | message, optional `renamed_to` | none | From `#[deprecated(note = ...)]`; hidden in the UI unless set |
 | enum descriptions | Markdown per variant | the variants' doc comments | Shown in dropdowns, emitted to the schema |
+| `identifies` | bool | none | Whether the value can say who the user is, or name a room or a person. It is then kept out of any text shown outside kyubi ([D621](architecture.md#decision-records)). A setting that takes free text and may be set on an account, a space or a room must say `true` or `false`; a registry test checks it |
 | `feature` | module ID | none | Set for groups a feature module contributes |
 
 Rules on the metadata, checked by the derive at compile time or by a
@@ -1076,6 +1166,7 @@ now. For `network.*`, `privacy.*`, `notifications.*`, `appearance.*`,
 [privacy-and-security.md](privacy-and-security.md#defaults),
 [ui-and-keyboard.md](ui-and-keyboard.md) and
 [accounts-and-crypto.md](accounts-and-crypto.md#settings-introduced-here)
+| `timeline.animated_images` | `always`, **`hover`**, `never` | room | replace | [D750](architecture.md#decision-records); while a room's value has not been read nothing plays there unasked |
 define, under the canonical names those documents use. Some keys are
 named here first and the sibling documents are to adopt them:
 
@@ -1108,12 +1199,20 @@ security-ordered, with the safe end first.
 | `appearance.icon_stroke` | whole number from 50 to 200, default **100** | profile | replace | how thick the lines of the icons are, in percent of what Lucide draws them with, a stroke of 2 on its grid of 24 ([D600, D601](architecture.md#decision-records)); applied at once. As for the emoji face, of two windows whose profiles differ the last to apply its own wins. Read since 2026-12-23 |
 | `appearance.status_bar.shown` | **`true`**, `false` | profile | replace | whether the status bar is drawn ([D420](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)); hidden, it is still drawn while it has a message. Read since 2026-12-22, as are the next three |
 | `appearance.status_bar.keys` | **`true`**, `false` | profile | replace | whether it names keys that lead on from where the keyboard is |
+| `appearance.status_bar.log` | **`true`**, `false` | profile | replace | whether it has the button that shows the log and hides it again ([D436](architecture.md#decision-records)). Read since 2026-12-23 |
+| `appearance.status_bar.tasks` | **`true`**, `false` | profile | replace | whether it has the button that shows the background tasks and hides them again ([D680](architecture.md#decision-records)). Read since 2026-12-23 |
 | `appearance.status_bar.accounts` | **`true`**, `false` | profile | replace | whether it shows the accounts |
 | `appearance.status_bar.keep_messages` | **`false`**, `true` | profile | replace | whether a message stays until it is dismissed or replaced, instead of leaving after 6 to 20 seconds |
 | `appearance.identity_colours.<element>` | booleans, **`true`** but `composer_user_id` and `composer_room_alias` (**`false`**) | profile | replace | one switch per element that names an account, room or space ([D116](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours)): `account_rail_{avatar,open_panel,indicator}`, `space_rail_{avatar,indicator,unread}`, `room_list_{space_name,space_avatar,subspace_name,subspace_avatar,name,avatar,indicator,unread}`, `tab_{name,avatar,account_avatar,indicator,account_indicator}`, `title_bar_{name,avatar,accent}`, `composer_{accent,avatar,user_id,room_alias}`, `timeline_{names,avatars,mentions}`, `on_screen_avatar`, `account_manager_avatar`, `verification_avatar`, `status_bar_avatar`, `account_marker`. An account's element off, or before its user ID is known, is neutral, never in a colour from its place (D140). Read since 2026-12-20; the rails' `ring` switches removed and the switch of the dot on an account with a panel open added 2026-12-21 (D127), called `account_rail_presence` until 2026-12-23, `tab_account_indicator` added that day (D496), `space_rail_unread` added the same day (D128), `room_list_unread` added 2026-12-22 (D451), and the five account avatars and `account_marker` the same day (D140) |
-| `keymap.preset` | **`kyubi`**, `standard`, `vim-like` | application | replace | the default keymap's preset ([D101](architecture.md#decision-records)); read at startup |
+| `keymap.preset` | **`kyubi`**, `standard` | application | replace | the default keymap's preset ([D101](architecture.md#decision-records)); read at startup. `vim-like` was a third value until 2026-12-23 and is not known any more (D560) |
+| `keymap.modal` | **`none`**, `vim` | application | replace | Vim's keys on top of the preset, with modes in the composer ([D560](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys)); read at startup |
+| `keymap.modal_scope` | **`everywhere`**, `composer_only` | application | replace | how far `keymap.modal` reaches: lists, messages and windows too, or only the composer and the text of a message (D560); without effect while `keymap.modal` is `none`; read at startup |
 | `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
 | `keyboard.hint_alphabet` | string of hint characters, default `asdfghjklqwertyuiop` (D122) | profile | replace | |
+| `keyboard.key_badges` | boolean, default `true` | profile | replace | show the keys of what is on screen while a modifier is held (D861). Read since 2026-12-23, as is the next |
+| `keyboard.key_badges_delay_ms` | milliseconds, 0 to 5000, default 500 | profile | replace | how long the modifier is held first; 0 shows them at once |
+| `mouse.fast_scroll` | whole number from 1 to 20, default **5** | profile | replace | how many times as far a scroll goes while `alt` is held; 1 scrolls as without it ([D862](architecture.md#decision-records)). Read since 2026-12-23, as is the next |
+| `mouse.wheel_zoom` | **`true`**, `false` | profile | replace | whether scrolling with `ctrl` held, `cmd` on macOS, zooms the interface (D862) |
 | `keyboard.focus_enters_docks` | **`true`**, `false` | profile | replace | whether a directional focus move that finds no tab group in its own region crosses into the adjacent one (the centre to the dock on that side, a dock to the centre); `false` keeps focus at the region's edge, and docks are then reached by their own keys ([ui-and-keyboard.md](ui-and-keyboard.md#directional-focus), [D17](architecture.md#decision-records)). `kyubi-core`'s `focus_move` takes the resolved value as its `enters_docks` input ([verification.md](verification.md)) |
 | `ui.focus_composer_on_open` | **`true`**, `false` | profile | replace | |
 | `network.require_tor` | **`false`**, `true` | profile | tighten-only | ordered `true` ⊑ `false`; the "Tor for all" switch. A [derived policy value](#derived-policy-values) pins `true` on Tails and Whonix. A profile can require Tor for its own accounts and never take back the application's requirement ([D145](architecture.md#decision-records)). Read for each account in its own context, when kyubi starts; turned on later it ends every connection without Tor at once, and turned off it waits until the profile is activated again ([privacy-and-security.md](privacy-and-security.md#network-policies)) |
@@ -1123,8 +1222,12 @@ security-ordered, with the safe end first.
 | `network.tor.detect_environment` | **`true`**, `false` | application | replace | Tails and Whonix detection: accounts use the system's Tor there (`tor-external`), never a second one of kyubi's |
 | `network.tor.dormant_when_idle` | **`true`**, `false` | application | replace | |
 | `privacy.device_name` | device display name the user types, default none | account | replace | [D23](architecture.md#decision-records): with no value, kyubi sends no `initial_device_display_name` at password or SSO login, gives dehydrated devices no name, and clears a name an OAuth authorization server derived where the server allows it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A typed name is set only after the spec's warning that device names are public; the verified generator offers a neutral name for users who want one. No default names kyubi. Registered 2026-12-12 as a string, empty (the default) for none, with no bound on its length ([Q261](open-questions.md#for-the-user)); nothing reads it yet ([TODO.md](../TODO.md), the device rename) |
+| `privacy.expect_vpn` | **`false`**, `true` | account | replace | [D982](architecture.md#decision-records): the account is only to be seen through a VPN on this computer or a proxy. When its homeserver last saw it from a network that is not known to sell a VPN or hosting, the privacy dashboard has a High finding. It means nothing over Tor, and changes nothing about how the account connects. It says what is expected and protects nothing, so it has no safety order |
 | `privacy.timing.startup_delay_max_secs` | seconds, bounded, default 30 | application | replace | D11. Also bounds each Tor account's gate delay after a helper restart (TM-10, proposed; [Q120](open-questions.md#for-the-user)). Registered 2026-12-07 as a `u32`, whose range is its only bound so far; read when a profile is activated or disconnected |
 | `privacy.timing.within_profile` | **`false`**, `true` | account | replace | [D134](architecture.md#decision-records): the account starts and stops after its own random delay, instead of together with its profile. Read when the profile is activated or disconnected |
+| `privacy.timing.apart` | list of groups of profiles, each by the name of its folder, default **empty** | application | replace | [D596](architecture.md#decision-records): two profiles of a group never run at the same time. Connecting one asks before it disconnects the other, and waits after that has ended. Where the value or its file cannot be read, every profile is kept apart from every other. A change disconnects nothing. A name that no profile has is passed over |
+| `privacy.timing.apart_min_minutes` | whole number of minutes, default **5** | application | replace | the shortest such wait (D596). Each wait is drawn at random between the two |
+| `privacy.timing.apart_max_minutes` | whole number of minutes, default **30** | application | replace | the longest such wait (D596) |
 | `privacy.url_previews.server` | **`false`**, `true` | room | replace | ordered; never requested in encrypted rooms |
 | `privacy.url_previews.client_fetch` | **`false`**, `true` | account | tighten-only | ordered; restricted; tag `third-party`; not in the first release. Fetches only when the sender asks for a preview in the composer, and the result is bundled with the message, so recipients never fetch |
 | `privacy.url_previews.render_bundled` | **`true`**, `false` | room | replace | images follow `privacy.media.autoload` |
@@ -1138,48 +1241,67 @@ security-ordered, with the safe end first.
 | `privacy.attachments.ffmpeg_path` | path or `none`, default unset | application | replace | restricted. Unset, kyubi looks for `ffmpeg` on `PATH` when an image needs it (HEIC or AVIF, [D51](architecture.md#decision-records)) and uses it only after the user approves its full path once; the answer is written here, a path or `none`, so it is asked once. Never used for `tor` and `tor-external` accounts until a test shows ffmpeg's whitelists stop all network access ([Q107](open-questions.md#settled-by-a-test-or-prototype)). ffmpeg's egress inventory row is 48 ([privacy-and-security.md](privacy-and-security.md#the-inventory)). Registered 2026-12-12 as text: a path, `none`, or empty for unset, the default; not applied yet: `kyubi-media` can run the ffmpeg it names, but the account actor gives it none until the re-encode is built (AT-22 and AT-23 change first for [D85](architecture.md#decision-records)) and [Q300](open-questions.md#for-the-user) is answered ([TODO.md](../TODO.md), "HEIC and AVIF through the user's ffmpeg") |
 | `privacy.media.autoload` | `never`, **`joined`**, `all` | room | replace | ordered; also limited by `m.media_preview_config`. Registered 2026-12-16 and read for every avatar; a message's media is not shown yet |
 | `privacy.media.autoload_other_servers` | `false`, **`true`** | room | replace | ordered; `false` holds back what another server than the account's own hosts until it is clicked ([D78](architecture.md#decision-records), Q160). Registered 2026-12-16 |
+| `privacy.media.check_own` | `never`, **`downloaded`**, `fetch` | room | replace | ordered; whether kyubi looks for metadata in the files the account sent, and whether it downloads its pictures for that, once each and slowly ([D581](architecture.md#decision-records), [Q870](open-questions.md#for-the-user)). Read by the account actor for each file that is drawn. Registered 2026-12-23 |
+| `privacy.media.mark_exposed` | **`false`**, `true` | room | replace | ordered; marks messages whose file gives something away, where the account may delete other people's messages ([D582](architecture.md#decision-records)). Registered 2026-12-23 |
 | `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
 | `privacy.presence.publish` | **`false`**, `true` | account | replace | ordered; effect account |
 | `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | ordered; effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. `replace`, like `privacy.presence.publish`, so one account can opt in under an application-wide `false`. With max scope `account` no space or condition block can reach it, and the safety order would clamp an untrusted layer anyway. The owner kept it an opt-in rather than a fixed "never" on 2026-12-03 ([Q68](open-questions.md#for-the-user)) |
 | `privacy.identity_server.url` | URL, default none | account | replace | |
-| `privacy.at_rest.key_storage` | **`keyring`**, `passphrase` | application | replace | `keyring` falls back to a passphrase where no keyring exists (D14) |
+| `privacy.at_rest.key_storage` | **`keyring`**, `passphrase` | application | replace | what an installation without accounts begins with; `keyring` falls back to a passphrase where no keyring exists (D14). Accounts keep their keys where they are, and actions move them ([D634](architecture.md#decision-records)) |
+| `privacy.at_rest.auto_lock_minutes` | minutes, default 0, which is never | application | replace | [D636](architecture.md#decision-records): lock after so long without a key, click or pointer movement in a kyubi window; needs a passphrase |
+| `privacy.at_rest.lock_on_screen_lock` | **`false`**, `true` | application | replace | D636: lock when the system locks its screen; needs a passphrase |
+| `privacy.at_rest.lock_on_sleep` | `false`, **`true`** | application | replace | D636: lock when the computer goes to sleep; needs a passphrase |
+| `privacy.logs.to_file` | **`false`**, `true` | application | replace | [D74, D635](architecture.md#decision-records): keep the log in encrypted files too, the newest ten of up to 8 MiB each |
 | `log.filter` | `EnvFilter` directives; default `info` for kyubi's crates and `warn` for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*` | application | replace | [D34](architecture.md#decision-records): the level filter. `kyubi --log-filter` overrides it for one run in every build, and `RUST_LOG` overrides it in development builds only. Session allowed: the log view sets it until kyubi exits and reloads the running filter ([D108](architecture.md#decision-records)). No filter disables the redactor |
 | `privacy.screen_capture.exclude` | `false`, `true`; **`true`** on Windows, **`false`** elsewhere ([D42](architecture.md#decision-records)) | profile | replace | `true` in the built-in `private` profile; on Windows a first-time notice explains a blank share |
-| `network.direct.ipv4_only` | **`false`**, `true` | account | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision. Its safe value is `true`, which stands in for one that [cannot be read](#what-cannot-be-read). An account may set its own ([D145](architecture.md#decision-records)); read when kyubi starts |
+| `network.direct.ipv4_only` | **`false`**, `true` | account | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision. While it is on, such a client also verifies certificates against bundled roots, so that the operating system fetches no revocation data (EG-29). Its safe value is `true`, which stands in for one that [cannot be read](#what-cannot-be-read). An account may set its own ([D145](architecture.md#decision-records)); read when kyubi starts |
+| `network.key_exchange` | **`post-quantum`**, `classical` | account | replace | ordered `post-quantum` ⊑ `classical`; [D720](architecture.md#decision-records): which key exchange TLS connections offer, on every route and from a login's first request ([privacy-and-security.md](privacy-and-security.md#http2-and-tls)). The default refuses no server; `classical` never uses a post-quantum one. Read when kyubi starts, when a profile is activated and at a login, as `network.direct.ipv4_only`; a connected account keeps what it started with |
 | `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked. Registered 2026-12-12 and read by nothing yet: copied message text is not marked (TODO.md) |
 | `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | profile | replace | Registered 2026-12-12 as a `u32`, whose range is its only bound so far ([Q268](open-questions.md#for-the-user)); read at each secret copy for the clear step's timer ([privacy-and-security.md](privacy-and-security.md#clipboard)) |
 | `notifications.enabled` | **`true`**, `false` | room | replace | session allowed; effect account |
 | `notifications.content` | **`generic`**, `sender`, `full` | room | replace | ordered; effect account |
+| `notifications.show_encrypted_text` | **`true`**, `false` | room | replace | [D503](architecture.md#decision-records): whether `full` shows the text of encrypted messages; ordered `false` ⊑ `true` |
+| `notifications.show_room` | **`false`**, `true` | room | replace | [D503](architecture.md#decision-records): whether a notification names its room; ordered |
 | `notifications.images` | **`false`**, `true` | room | replace | ordered |
 | `notifications.show_account` | **`true`**, `false` | account | replace | |
 | `notifications.from_own_accounts` | **`false`**, `true` | room | replace | |
-| `notifications.muted` | **`false`**, `true` | account | replace | [D66](architecture.md#decision-records): the account's mute, no desktop notification and nothing in the badge total; its push rules stay as they are |
 | `notifications.quiet_hours` | **`false`**, `true` | room | replace | [D341](architecture.md#decision-records): no desktop notification during the quiet hours that the four settings below give |
 | `notifications.quiet_from` | time of day, default `22:00` | room | replace | when a quiet span begins, by this machine's local time |
 | `notifications.quiet_to` | time of day, default `08:00` | room | replace | when it ends; not after `quiet_from`, it ends the next day; equal to it, there is no span |
 | `notifications.quiet_days` | set of weekdays, default all | room | replace | the days on which a span begins |
 | `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
+| `notifications.badge` | **`number`**, `dot`, `off` | application | replace | [D830](architecture.md#decision-records): what kyubi's icon in the taskbar or the dock shows of the unread messages that notify. On Linux `dot` shows the number, since the docks draw no dot (D832) |
+| `notifications.badge_profiles` | **`active`**, `shown` | application | replace | [D830](architecture.md#decision-records): whether the badge and the window's title count every profile whose accounts run, or only the one the window shows |
+| `notifications.flash` | **`brief`**, `until-opened`, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
 | `notifications.sound` | sound name or `none` | room | replace | |
-| `notifications.level` | `all`, `mentions`, `mute` | room | (homeserver) | stored as `m.push_rules` |
+| `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
+| `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
 | `timeline.show_membership_events` | **`true`**, `false` | room | replace | |
 | `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden` | room | deep-merge | |
 | `timeline.unsupported_events` | **`show`**, `stub`, `hide` | room | replace | the generic fallback renderer of [features-and-mscs.md](features-and-mscs.md) |
-| `timeline.animated_images` | `always`, **`hover`**, `never` | room | replace | [D750](architecture.md#decision-records); while a room's value has not been read nothing plays there unasked |
+| `timeline.quick_reactions` | list of emoji or their names, default 👍 ❤️ 👎 | room | replace | [D515](architecture.md#decision-records): the reactions in a message's menu and under an image; `QuickReact` sends the nth; the first eight count |
+| `timeline.most_used_reactions` | integer, 0 to 6, default 3 | room | replace | [D515, D516](architecture.md#decision-records): how many of the most used stand behind them; 0 counts nothing, and for an account deletes its counts |
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
 | `composer.markdown` | **`true`**, `false` | room | replace | |
 | `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
 | `composer.read_only` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; nothing others would see is done there as this account ([D350](architecture.md#decision-records)) |
 | `composer.paste_check` | `other-account`, **`other-profile`**, `never` | room | replace | ordered `other-account` ⊑ `other-profile` ⊑ `never`; which pastes of text copied as another account ask first ([D351](architecture.md#decision-records)) |
+| `composer.long_messages.send_as_file` | `automatic`, **`ask`**, `off` | room | replace | whether a long message goes as a file ([D670](architecture.md#decision-records)); built 2026-12-23 |
+| `composer.long_messages.characters`, `composer.long_messages.lines` | integers, default 4000 and 100; 0 for no limit | room | replace | a message with more is long ([D670](architecture.md#decision-records)) |
+| `composer.long_messages.file_type` | **`markdown`**, `text` | room | replace | `message.md`, unless the text was not read as Markdown, or always `message.txt` ([D670](architecture.md#decision-records)) |
 | `broadcast.confirm_accounts` | **`ask`**, `allow` | profile | replace | ordered `ask` ⊑ `allow`; whether a broadcast through more than one account, or by a flag through another than the composer's, asks first ([D132, D230](architecture.md#decision-records)); built 2026-12-22 |
 | `broadcast.preselect` | **`room`**, `group`, `shown`, `open` | profile | replace | what the broadcast picker starts with checked ([D132](architecture.md#decision-records)); built 2026-12-22 |
 | `composer.spellcheck.languages` | set of language tags | room | union | |
 | `composer.aliases` | map: alias to command | account | deep-merge | |
 | `navigator.sort` | **`recent`**, `name`, `space-order` | space | replace | the order the navigator lists the account's rooms in ([D175](architecture.md#decision-records)): by latest activity, by name, or as each space orders them. The navigator's button and `navigator::NextSort` write it: for the space alone while a space is shown, sealed, and `navigator::UseUsualOrder` takes that value away ([D450](architecture.md#decision-records)) |
-| `navigator.rows` | **`compact`**, `preview` | account | replace | one line for each room, or a larger picture with the room's latest message under its name ([D175](architecture.md#decision-records)). The navigator's button and `navigator::ToggleRows` write it |
+| `navigator.rows` | **`compact`**, `preview` | account | replace | one line for each room, or a larger picture with the room's latest message and who sent it under its name ([D175, D452](architecture.md#decision-records)). The navigator's button and `navigator::ToggleRows` write it |
+| `navigator.follow_open_room` | `true`, **`false`** | profile | replace | whether the navigator goes to the room of the focused panel by itself whenever that becomes another one: it shows a space that has the room, selects it and scrolls to it ([D453](architecture.md#decision-records)) |
 | `accounts.marker_tag` | text of up to 3 characters, default empty | account | replace | the marker's short tag, shown beside its identity colour or neutral swatch (D140) so colour is never the only signal. Empty shows the `label` instead ([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)) |
+| `accounts.start_mode` | **`auto`**, `on-demand`, `paused` | account | replace | whether the account connects with its profile, when the user turns to it, or only when the user connects it ([D595](architecture.md#decision-records)). A value that cannot be read leaves the account paused, and its page says why. An account the user paused stays paused whatever this says (D594). `paused` is the safest value and `auto` the least safe one |
+| `accounts.idle_pause_minutes` | whole number of minutes, default **0** (never) | account | replace | how long an `on-demand` account stays connected after one of its panels last had the focus in a window the user is in, and up to a quarter more, at random ([D595](architecture.md#decision-records)). It does not pause while it sends, uploads, verifies or recovers something. What arrives while it is paused is neither fetched nor notified |
 | `accounts.settings_sync` | **`false`**, `true` | account | replace | not built: kyubi writes no account data until it has a domain ([D39](architecture.md#decision-records)). restricted; never synced itself. `true` writes account data in kyubi's namespace ([Q18](open-questions.md#for-the-user)), which tells the homeserver the client's name, so it stays off by default and the UI says so when it is turned on ([D23](architecture.md#decision-records)) |
 | `accounts.store_profile` | **`low-memory`**, `default` | application | replace | |
 | `accounts.cross_verify` | list of `acct-id` pairs, default empty | application | replace | |
@@ -1190,24 +1312,24 @@ security-ordered, with the safe end first.
 | `encryption.backup_download` | **`once`**, `once-and-per-message` | account | replace | ordered `once` ⊑ `once-and-per-message`; tag `security`. Fixed when the account's client is built, so a change applies at the account's next start. `once` downloads the whole key backup once after recovery; `once-and-per-message` also fetches a missing key per message, a request at the moment the account shows the message, which D46 accepts only when the user turns it on ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)) |
 | `key_pool.enabled` | **`true`**, `false` | profile | replace | ordered `false` ⊑ `true`: off is the safe end; tag `security`. The local key pool: another signed-in account of the profile decrypts what an account cannot ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). Editable in the settings editor; a policy file may lock it. It replaces the `key_share.*` keys of D12's copy, withdrawn by D46 on 2026-12-02: `key_share.allowed`, `key_share.share_with` and `key_share.link_acknowledged`. Registered in `kyubi-settings` (`src/groups.rs`) since 2026-12-02, when `key_share.share_with` was removed |
 | `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check. A module that contacts any host other than the account's own homeserver has its flag off whatever its maturity, because the first requirement of [D16](architecture.md#decision-records)'s third-party egress review is "off by default" (decided); such a flag is `tighten-only` (proposed, [features-and-mscs.md](features-and-mscs.md#flag-tier)) |
-| `features.threads` | **`true`**, `false` | room | replace | the threads module's flag |
-| `features.polls` | bool | room | replace | |
+| `features.threads` | **`true`**, `false` | account | replace | the threads module's flag; for an account at the narrowest since 2026-12-23 ([D650](architecture.md#decision-records)) |
+| `features.polls` | **`true`**, `false` | room | replace | the polls module's flag. Spaces have none ([D650](architecture.md#decision-records)) |
 | `features.broadcast` | **`true`**, `false` | room | replace | the broadcast module's flag: where a message to several rooms may be begun, not which rooms may receive it ([D132, D231](architecture.md#decision-records)); built 2026-12-22 |
 | `features.pins` | **`true`**, `false` | room | replace | the pins module's flag ([features-and-mscs.md](features-and-mscs.md#pinned-events)); built 2026-12-03 |
-| `features.reporting` | **`true`**, `false` | room | replace | the reporting module's flag ([features-and-mscs.md](features-and-mscs.md#reporting)); built 2026-12-03. Whether reporting may be turned off at all is open ([Q151](open-questions.md#for-the-user)) |
+| `features.reporting` | **`true`**, `false` | account | replace | the reporting module's flag, for an account at the narrowest since 2026-12-23 ([D650](architecture.md#decision-records)) ([features-and-mscs.md](features-and-mscs.md#reporting)); built 2026-12-03. Whether reporting may be turned off at all is open ([Q151](open-questions.md#for-the-user)) |
 | `features.calls` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. Off whatever the calls module's maturity, by [D16](architecture.md#decision-records)'s review rule (see `features.<id>`). A [derived policy value](#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records), Q19) |
 | `features.gifs` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release |
 | `features.widgets` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. A widget runs in a webview with its own network stack, and kyubi embeds none ([features-and-mscs.md](features-and-mscs.md#modules-that-reach-third-parties)) |
 | `features.integration_manager` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. An integration manager receives an OpenID token and so learns the MXID. Its address would be the module's own key `integration_manager.url`, default none ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) |
 | `location.map_tiles` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release. Loads a map on click only, from the homeserver's `m.tile_server` |
-| `threads.open_in` | **`split`**, `tab` | profile | replace | a module's own setting, under its `<id>.` prefix. `split` opens a thread in its timeline's thread place, a tab group beside the timeline, or as a tab in the timeline's own tab group where no split fits ([D330](architecture.md#decision-records)); `tab` opens it as a tab in the timeline's own tab group ([ui-and-keyboard.md](ui-and-keyboard.md)). There is no `replace` value, which would put the thread in the timeline's place and take away the timeline whose thread place [D17](architecture.md#decision-records) keeps |
+| `threads.open_in` | **`split`**, `tab` | profile | replace | a module's own setting, under its `<id>.` prefix. `split` opens a thread in its timeline's thread place, a tab group beside the timeline: another one the centre has, or a new one when it has none ([D615](architecture.md#decision-records)); `tab` opens it as a tab in the timeline's own tab group ([ui-and-keyboard.md](ui-and-keyboard.md)). There is no `replace` value, which would put the thread in the timeline's place and take away the timeline whose thread place [D17](architecture.md#decision-records) keeps |
 | `threads.tab_replaces` | **`true`**, `false` | profile | replace | with `threads.open_in = "tab"`: whether a thread takes the place of its timeline's earlier thread tab (`true`) or opens as another tab ([D60](architecture.md#decision-records); the core's `open_thread_tab`, LT-43) |
 | `threads.subscriptions` | **`true`**, `false` | account | replace | use thread subscriptions (MSC4306, MSC4308) where the homeserver advertises `org.matrix.msc4306`; on by default ([D49](architecture.md#decision-records)). Read when an account's client is built, so a change applies at its next start ([features-and-mscs.md](features-and-mscs.md#threads)) |
 | `threads.notify` | **`subscribed`**, `all`, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
 | `application.start_profile` | **`last`**, `ask`, or a profile's name | application | replace | which profile launch activates ([D241](architecture.md#decision-records)) |
 | `profile.label` | text, default empty | profile | replace | what the switcher calls the profile; empty shows its name (D241) |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |
-| `settings.new_file_format` | **`jsonc`**, `yaml`, `toml` | application | replace | format of files kyubi creates |
+| `settings.new_file_format` | **`toml`**, `jsonc`, `yaml` | application | replace | format of files kyubi creates; not registered yet, so it is always `toml` ([D532](architecture.md#decision-records)) |
 
 The per-account network fields (`network.policy`, `network.proxy.url`,
 `network.tor.external_socks`) are registry fields in `accounts.enc`, not
@@ -1324,8 +1446,9 @@ no schema.
   skip a layer. Where that predicate accepts only the empty value
   ([`nonempty_scopes`](#setting-metadata)), the property is present with
   `maxItems: 0`.
-- Condition blocks are `patternProperties` matching `^(\[[a-z_]+\])+$`,
-  whose sub-schema holds only room-settable settings.
+- Condition blocks are `patternProperties` with two patterns. A block
+  that asks for the system alone holds what its section's plain values
+  may; every other block holds only room-settable settings.
 - Each setting appears twice, as a flat dotted property
   (`"privacy.receipts.public"`) and inside nested objects, so completion
   works in either style.
@@ -1343,14 +1466,13 @@ no schema.
 - Schemas use draft 2020-12, schemars' default. Every `$ref` is local
   (`#/$defs/...`). Schema `$id`s contain no account, room or path
   information.
-- kyubi writes the schema files at startup when the registry's hash
-  differs from the one recorded in the directory, and on
-  `kyubi config schema`. Unchanged files are not rewritten, so the
-  watcher stays quiet. As built (M3, 2026-12-01): `kyubi config schema`
-  writes the four scope schemas
-  (`kyubi_settings::schema::write_schemas`), comparing each file's text
-  rather than a recorded hash; the startup write, and the keymap and
-  theme schemas, wait ([TODO.md](../TODO.md)).
+- kyubi writes the schema files at every start, on a background thread,
+  and on `kyubi config schema` (since 2026-12-23, D532). It compares
+  each file's text and rewrites only one that differs, so an update of
+  kyubi brings its schemas up to date and nothing else touches them. A
+  start goes on where they cannot be written, with the log event
+  `config.schemas_not_written`. The theme schema waits
+  ([TODO.md](../TODO.md)).
 
 ### How each format references its schema
 
@@ -1372,6 +1494,16 @@ at the top of `<config>`, `../../schemas/profile.schema.json` and
 (`kyubi_settings::schema::new_file`, M3, 2026-12-01). In TOML the
 `#:schema` line stays the first line when the first key is added.
 
+**With Tombi,** which Zed's TOML extension runs since 2026: its
+[document directives](https://tombi-toml.github.io/tombi/docs/comment-directive/document-comment-directive/)
+count only at the very start of a file and with an empty line after
+them, so a new TOML file has both, and an object whose schema does not
+say `additionalProperties` counts as closed. Checked with `tombi lint`
+1.12.2 on 2026-12-23, on the files kyubi makes, on the printed defaults
+and on a profile's file, whose `../../schemas/` path it resolved:
+nothing to report, and a wrong value, an unknown key and an unknown
+action are each reported at their place.
+
 ## Files and formats
 
 ### One file per scope
@@ -1381,10 +1513,50 @@ its extension: `.jsonc`, `.yaml` or `.yml`, `.toml`. If two exist for
 one scope (for example `settings.jsonc` and `settings.toml`), kyubi
 reports an error on both and uses **neither**, since the user's intent
 is unknown; the scope then [cannot be read](#what-cannot-be-read). Files
-kyubi creates use `settings.new_file_format`.
-`kyubi config convert <scope> --to toml` rewrites a scope file in
-another format through the reader and a fresh writer. Comments are not
-carried across formats, and the command says so before it runs.
+kyubi creates are TOML ([D532](architecture.md#decision-records)). One
+that exists keeps its format until it is converted.
+
+### Another format
+
+`kyubi config convert <file> --to toml|jsonc|yaml` writes a file in
+another format. `<file>` is `application`, `profile` (with
+`--profile <name>`, else `default`), `policy` or `keymap`. An account's
+file is not converted here.
+
+- **What is kept.** Every value, in the order of the file, and the
+  comments: one above an entry, one at an entry's end and those at the
+  end of the file. Blank lines between entries stay. Indentation, quotes
+  and whether a key was written flat or nested do not.
+- **It is checked first.** The new text is read again, and is written
+  only if it holds the same values in the same sections as the old one.
+  A file with a syntax error, or one of two files for one scope, is
+  refused.
+- **One file is left.** The old file is renamed to `<name>.bak`, or
+  `.bak1` and so on where that is taken; no reader takes such a name.
+  The new file is written before that. Should kyubi be stopped between
+  the two, both are there, neither is used, and the scope cannot be read
+  until one of them is removed.
+
+### Opening the files
+
+The settings view has the button "Edit as text" while it shows the
+settings of all profiles or of one profile. The command "Edit the
+settings file" does the same from anywhere, for the window's profile
+where no settings view has the focus, and "Edit keyboard shortcuts"
+opens the [keymap file](#keymap-files). Each makes a file that is not
+there, with its schema reference.
+
+- **An account's, a room's and a space's settings have no such button.**
+  What a user sets there says whom they talk to. They are edited in
+  kyubi, or as D620 will have it.
+- **Which program.** The one the system opens such a file with. Where
+  there is none, which is usual on Windows for `.toml`, the plain text
+  editor: Notepad on Windows, the default text editor on macOS and, on
+  Linux, the program for `text/plain`. Where that fails too, the file's
+  folder is shown. The status bar says which it was.
+- **What it passes on.** The program is given the path and nothing else.
+  Opening a file sends nothing anywhere, and no message or log line
+  holds the path.
 
 ### Keys: flat dotted and nested
 
@@ -1544,13 +1716,13 @@ sequenceDiagram
     Ad->>Ad: re-read new text, compare with expected
     St->>FS: re-hash target, restart once if not h0
     St->>FS: write temp file, sync, rename over target
-    St->>St: record h1 as own write, update store, notify
+    St->>St: re-read the file, notify
     FS-->>W: change event
-    W->>St: hash is h1, skip reparse
+    W->>St: look: the files are as held, nothing to do
 ```
 
 1. Locate the target file. If it does not exist, create it, with its
-   schema reference, in `settings.new_file_format`, and create missing
+   schema reference, in the format of new files, and create missing
    directories.
 2. Read the current bytes and hash them (h0).
 3. Parse. **If the file has syntax errors, refuse the write**, as VS
@@ -1572,9 +1744,8 @@ sequenceDiagram
    ([std docs](https://doc.rust-lang.org/std/fs/fn.rename.html)). Unix
    permissions of the old file are kept. If the target is a symlink, the
    resolved file is written, so dotfile managers keep working.
-8. Record the new content hash (h1) as an own write, update the
-   in-memory store from the text already parsed in step 5, and notify
-   subscribers.
+8. Re-read the file into the store and notify subscribers. The
+   [watcher](#watching-files) then finds what the store holds.
 
 ### Property tests and the YAML fallback
 
@@ -1664,25 +1835,62 @@ which shows its indentation unit keeps it in every block mapping.
 
 ## Watching files
 
-- `notify` 9.0.0 with `notify-debouncer-full` 0.8.0 watches
-  **directories**, not files, because editors save by writing a new file
-  and renaming it. The watched directories are `<config>`, recursively,
-  and the machine policy directory. The watcher runs on the tokio
-  runtime ([runtimes](architecture.md#runtimes-and-threads)).
-- Events are debounced (about 100 ms) and coalesced per file.
-- For each changed scope file, the store reads and hashes it. If the
-  hash equals the last own-write hash for that file, the event is
-  dropped: the store already holds that content from step 8. Otherwise
-  the file is reparsed and the affected contexts are re-resolved.
-- A deleted file empties its scope, with an info diagnostic. A newly
-  created second file for the same scope triggers the
-  [two-files error](#one-file-per-scope).
-- Symlinked config directories and parents are resolved, and the
-  resolved paths are watched too. Zed's tests cover these cases and its
-  fork of `notify` shows they need care
-  ([research/config.md](research/config.md) §2).
-- Schema files are written only when they change, so they cause no
-  feedback loop.
+While kyubi runs, a saved settings or keymap file is in force at once
+([D533](architecture.md#decision-records), built 2026-12-23:
+`kyubi_settings::watch`, `kyubi_settings::look`, `kyubi_ui::file_watch`,
+`kyubi_ui::live_files`).
+
+- **What is watched.** `notify` 9.0.0 watches **directories**, not
+  files, because editors save by writing a new file and renaming it. The
+  watched ones are `<config>`, `profiles` and each profile's directory
+  in it, and the machine policy directory if it is there, each without
+  what is below it. Links are resolved, and the directory that holds a
+  linked file's target is watched too. The list is made again after each
+  look, so a new profile's directory joins it. A directory that the
+  system does not let kyubi watch leaves the others watched; the status
+  line says so, and the log has `config.files_not_watched`. When
+  `<config>` itself is a link, one that is turned to another directory
+  is noticed at the next start.
+- **When it is looked at.** Once nothing was reported for 100 ms, or
+  after two seconds of reports without a pause. What a report names does
+  not matter: every settings file but the accounts' is read again and
+  compared with what the store holds. A write of kyubi's own is what the
+  store holds already, so it changes nothing. Accounts' settings are
+  sealed and not among them
+  ([Sealed account settings](#sealed-account-settings)).
+- **A mistake keeps what was in force.** A file that does not parse, a
+  second file for its scope or a link that leads nowhere leaves all the
+  scope's values as they were, also where the scope had no file before.
+  In a file that parses, a value that cannot be read is the safest one
+  where its setting has a safety order
+  ([D147](architecture.md#decision-records)), and else the one the
+  setting had; the rest of the file holds. A condition block that is no
+  table keeps the values it had, and an `extends` that cannot be read
+  counts as a lost base. At the next start nothing is known of the last
+  values, and D147's safest ones stand in.
+- **What is said of it.** The status line names the file, the line and
+  the setting, and points to `kyubi config check` for the rest. It never
+  repeats what the file says there, which may be the name of a person or
+  a room.
+- **A file that is gone or empty** may be one that an editor is saving.
+  It is looked at again after a second, and only then empties its scope.
+  So is one that cannot be opened, which then keeps its values, with the
+  diagnostic `unreadable`. No other file waits for it, and one that is
+  gone only at the second look is looked at a third time.
+- **What follows a change.** The store's observers act as after a change
+  in the settings view. Accounts that `network.require_tor` refuses now
+  are disconnected in the same turn
+  ([D322](architecture.md#decision-records)). The status line says
+  "Settings read again" and names the changed settings that wait for
+  kyubi's next start (`keymap.preset`, `log.filter`,
+  `network.tor.bridges`, `network.tor.detect_environment`,
+  `privacy.timing.startup_delay_max_secs`), for their profile's next
+  activation (`privacy.timing.within_profile`) or for an account's start
+  (`encryption.backup_download`, `encryption.receive_from`,
+  `encryption.send_to`, `network.direct.ipv4_only`, and those that
+  feature modules name).
+- **The keymap file** is looked at with them. Its shortcuts are bound
+  again if its text changed.
 
 ## Validation and diagnostics
 
@@ -1736,9 +1944,9 @@ characters) for display and for the CLI.
 A layer, or a key of it, that could not be read may have held the
 stricter value. So it counts as holding the safest value of each
 [security-ordered](#safety-orders) setting that it may set and that
-could not be read ([D147](architecture.md#decision-records), proposed).
-The safest value is the least of the setting's safety order: the safe
-value of a boolean, the first variant of an enum and the empty set of an
+could not be read ([D147](architecture.md#decision-records)). The safest
+value is the least of the setting's safety order: the safe value of a
+boolean, the first variant of an enum and the empty set of an
 allow-list. An order without a least value (`lower`, `higher`,
 `superset`) gives none; no registered setting has one.
 
@@ -1768,6 +1976,14 @@ always, and a policy file that cannot be read pins the safest values.
 `inspect` marks the layer as unreadable, and the settings editor says so
 beside the setting.
 
+A block of systems alone may set what the plain values around it may
+([Syntax and content](#syntax-and-content)), so one that is given twice
+or is not an object costs more than another block. On its system it
+counts as holding the safest value of every security-ordered setting its
+section may set, an application-wide one such as `network.require_tor`
+included, until the file is mended. On the other systems it changes
+nothing.
+
 ### Diagnostic shape
 
 ```rust
@@ -1784,14 +2000,13 @@ pub struct Diagnostic {
 }
 ```
 
-Initial codes: `syntax`, `two-files`, `not-a-file`, `duplicate`, `null`,
-`unknown-key` (with a "did you mean"), `module-absent` (info: a
-`features.<id>` or `<id>.*` key for a module not in this build),
-`max-scope`, `condition-content`, `nonempty-scope`,
+Initial codes: `syntax`, `two-files`, `not-a-file`, `unreadable`,
+`duplicate`, `null`, `unknown-key` (with a "did you mean"),
+`module-absent` (info: a `features.<id>` or `<id>.*` key for a module
+not in this build), `max-scope`, `condition-content`, `nonempty-scope`,
 `stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
 schema), `deprecated`, `extends-chain`, `restricted-from-sync`,
-`unsealed-rooms` (an account's settings file that names rooms or
-spaces).
+`unopened` (an account's settings that could not be opened).
 
 ### Where diagnostics appear
 
@@ -1812,9 +2027,10 @@ spaces).
   accounts or network, prints diagnostics (rendered with miette), and
   exits non-zero if any error exists. `--format json` prints
   machine-readable output for scripts and agents. `--scope <scope>`
-  limits it. Siblings: `kyubi config schema` writes the schemas,
-  `kyubi config defaults` prints the defaults, `kyubi config path`
-  prints the scope file paths.
+  limits it. Accounts' settings and their rooms' are sealed, so none of
+  these commands reads them. Siblings: `kyubi config schema` writes the
+  schemas, `kyubi config defaults` prints the defaults,
+  `kyubi config path` prints the scope file paths.
 
   As built (M3, 2026-12-01): `kyubi_settings::check::report` collects
   every scope file's diagnostics from the store, limited by `--scope`,
@@ -1823,12 +2039,13 @@ spaces).
   the machine file as `<machine>/`.
   `kyubi [--data-root <dir>] config check` loads the store from the
   configuration directory `kyubi_core::dirs::choose_root` picks, exits 1
-  when any diagnostic is an error and 2 on a usage error. Its siblings
-  are built too: `config path`, `config defaults` (JSON only),
-  `config schema`, and
+  when any diagnostic is an error and 2 on a usage error or where it
+  cannot do what was asked. It checks the keymap file too. Its siblings
+  are built: `config path`, `config defaults`, `config schema`,
+  [`config convert`](#another-format), and
   `config get <key> [--explain] [--profile <name>]`, which resolves for
-  a window of the profile (`default` unless named). miette rendering,
-  `get` for an account, room or space context, and `config convert` wait
+  a window of the profile (`default` unless named). miette rendering and
+  `get` for an account, room or space context wait
   ([TODO.md](../TODO.md)). No machine policy directory is read yet,
   since its locations are only proposed.
 
@@ -1923,12 +2140,15 @@ model belong to [ui-and-keyboard.md](ui-and-keyboard.md). What it shows:
 
 *As built (M3, 2026-12-01; rebuilt 2026-12-21,
 [D150](architecture.md#decision-records)):* `kyubi_ui::settings_editor`.
-The editor's context is the focused panel's: an account, account-wide,
-or a window and its profile. Its edit targets are the application file,
-shown as "All profiles", the profile's file and, for an account, the
-account's file. A setting the target may not hold is not refused: a
-change goes to the nearest scope that may hold it, and the row says whom
-it applies to.
+The editor is the window's, and its edit targets are its tabs
+([D660](architecture.md#decision-records), 2026-12-23): the application
+file, shown as "All profiles", the file of the window's profile, and the
+file of each account of the profile. An account's tab shows the values
+resolved for that account, account-wide, and the other two those of a
+window of the profile, where a row names each account of the profile
+whose own value is used in its place. A setting the target may not hold
+is not refused: a change goes to the nearest scope that may hold it, and
+the row says whom it applies to.
 
 The widget comes from the value type's own schema
 (`kyubi_settings::shape`): a checkbox for a boolean, a drop-down list
@@ -1950,8 +2170,8 @@ its menu. It is drawn from a report without identifiers that the
 account's actor has the store make (`Settings::report_room`), and its
 edits go to the actor, which seals them
 ([Sealed room settings](#sealed-room-settings)). There is no room
-picker. The editor reads the store as it is; with no watcher yet, a file
-edited outside kyubi is seen at the next start ([TODO.md](../TODO.md)).
+picker. A file edited outside kyubi is shown as soon as it is saved
+([Watching files](#watching-files)).
 The keys are in
 [ui-and-keyboard.md](ui-and-keyboard.md#settingseditor).
 
@@ -1962,22 +2182,30 @@ its own: search shows a setting apart from its section.
 ## Keymap files
 
 The user keymap `<config>/keymap.{jsonc,yaml,toml}` is application-wide
-and shares this machinery:
+([D531](architecture.md#decision-records)) and shares this machinery:
 
-- the same format adapters, readers, lossless editors and write
-  procedure, so recording a binding in the UI preserves the file's
-  comments;
-- the same watcher, diagnostics, problems panel, squiggles and
-  `kyubi config check`;
+- the same three readers, with positions, so each problem names its line
+  and column, and the same rules for two files, a syntax error while
+  kyubi runs and a key given twice;
+- `kyubi config check`, which checks it with the settings files, and
+  `kyubi config path`;
 - a generated `schemas/keymap.schema.json`, built from the registered
-  actions (names as a runtime enum, arguments from each action's
-  `JsonSchema`) and the key contexts.
+  actions with their descriptions and arguments, written with the
+  others;
+- [another format](#another-format) and
+  [opening the files](#opening-the-files).
 
-The keymap is not resolved by the settings resolver. Its sections (key
-context, bindings, unbinds), the chord grammar and the layering of the
-default keymap, feature-module fragments and the user file belong to
-[ui-and-keyboard.md](ui-and-keyboard.md). Settings about the keymap
-(`keymap.preset`, `keyboard.which_key_delay`) are ordinary settings.
+kyubi reads the file at its start, whenever it is saved
+([Watching files](#watching-files)) and on `keymap::Reload` ("Read the
+keyboard shortcuts file again"). Not built: recording a key in the
+interface ([TODO.md](../TODO.md)).
+
+The keymap is not resolved by the settings resolver. Its entries, the
+chord grammar and the layering of the default keymap, feature-module
+fragments and the user file belong to
+[ui-and-keyboard.md](ui-and-keyboard.md#user-keymap-files). Settings
+about the keymap (`keymap.preset`, `keymap.modal`, `keymap.modal_scope`,
+`keyboard.which_key_delay`) are ordinary settings.
 
 Theme files (`<config>/themes/<name>.*`, designed in
 [ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) use the
@@ -2004,7 +2232,7 @@ diagnostic.
 
 | Event | Shown as | Read and write through |
 |---|---|---|
-| `m.push_rules` | `notifications.level` per room and as the account default; `notifications.keywords` | `matrix_sdk::notification_settings::NotificationSettings`: `get_user_defined_room_notification_mode`, `set_room_notification_mode`, `set_default_room_notification_mode`, `add_keyword`, `remove_keyword` |
+| `m.push_rules` | `notifications.keywords`. A room's level is kyubi's own setting and not kept here since [D500](architecture.md#decision-records); a rule another client set for a room is read | `matrix_sdk::notification_settings::NotificationSettings`: `add_keyword`, `remove_keyword` |
 | `m.ignored_user_list` | a list of ignored users under privacy | `Account::ignore_user`, `Account::unignore_user` |
 | `m.media_preview_config` | `privacy.media.homeserver_previews`, `privacy.media.homeserver_invite_avatars`; both also limit `privacy.media.autoload` | `Account::observe_media_preview_config`, `Account::set_media_previews_display_policy`; room-level events through `Room::account_data` |
 | `m.invite_permission_config` (spec v1.18) | invite blocking (MSC4380). Not designed yet: no kyubi setting, UI or design document covers it | `Account::set_invite_permission_config`, `Account::fetch_invite_permission_config`, `Account::get_invite_permission_config`, `Account::observe_invite_permission_config`, all on the stable type only |
@@ -2117,7 +2345,10 @@ learn the client's name. When the user turns it on:
   problems panel with "take remote". Remote changes are written into the
   account file through the [lossless pipeline](#write-procedure), so the
   file stays the source of truth. `restricted` settings are never taken
-  from the blob.
+  from the blob. A block for one operating system syncs as that block,
+  and a remote plain value is written to the plain values, not where an
+  edit on this computer would go (D530): what holds on one system must
+  not reach the others as a value for all.
 - **Placement.** `kyubi-matrix` performs the account-data reads and
   writes and the encryption, because it owns the `Client` and secret
   storage. `kyubi-settings` sees only plaintext content and turns the
@@ -2242,10 +2473,10 @@ padding and upload delays.
    the result is the value of the highest-precedence permitted layer
    that defines the key, or the default.
 2. **Scope non-interference.** For max scope *s*, the result does not
-   depend on any layer narrower than *s*. Since condition blocks may
-   hold only room-settable settings, room and space state cannot affect
-   application-only or account-only settings. This is the key security
-   property.
+   depend on any layer narrower than *s*. Since a condition block with a
+   condition of a room or a panel may hold only room-settable settings,
+   room and space state cannot affect application-only or account-only
+   settings. This is the key security property.
 3. **Tighten-only.** For a `tighten-only` setting that no policy layer
    pins, the result is ⊑ the value of every permitted layer from the
    anchor on, and ⊑ the default when the anchor is untrusted.
@@ -2356,8 +2587,14 @@ resolved first without them.
   and writes only when the edited section holds exactly what the core's
   `expected_after` computes (SR-20) and nothing else changed, `extends`
   and `settings_parent` included. A file kyubi creates uses the format
-  the store is given (`Options::new_file_format`) until
+  the store is given (`Options::new_file_format`, TOML in the app) until
   `settings.new_file_format` is registered.
+- **The system** (2026-12-23, D530). The store takes the system it was
+  built for, and passes it with every context's facts. A write that
+  names no block goes where the core's `edit_block` says (SR-27); one
+  into a block that cannot be read is refused, with the reason. Tests
+  and `kyubi-ui`'s previews give another system with
+  `Settings::set_system`.
 - **With no room** (an account-wide or window lookup) the store passes
   facts under which no condition holds.
 - **What cannot be read** (2026-12-22, D147). The reader records each
@@ -2369,7 +2606,7 @@ resolved first without them.
   such settings says so in its status line. A cut chain also has its
   `extends-chain` diagnostic, from the core's `profile_chain_cut`. A
   write starts from the file's text, so it never saves one.
-- Not built yet: the watcher, built-in profiles and conditional defaults
+- Not built yet: built-in profiles and conditional defaults
   ([TODO.md](../TODO.md)).
 
 ### What is not verified
@@ -2394,7 +2631,7 @@ Versions were checked on crates.io on 2026-11-28.
 | `toml_edit` | 0.25.22 | TOML reading (`Document`) and lossless editing (`DocumentMut`) |
 | `serde-saphyr` | 2.2.0 (3.0.0-rc.1 exists; not used) | YAML reading with spans and budgets |
 | `yaml-edit` | 0.3.6 | its lexer bounds YAML values for kyubi's own editor (D40) |
-| `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | directory watching |
+| `notify` | 9.0.0 | directory watching |
 | `inventory` | 0.3.25 | setting-group registration |
 | `serde_path_to_error` | 0.1.20 | per-key deserialisation errors |
 | `miette` | 7.6.0 | CLI rendering of diagnostics only |

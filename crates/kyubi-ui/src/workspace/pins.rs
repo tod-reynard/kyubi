@@ -164,9 +164,34 @@ fn entry_text(row: &TimelineRow) -> String {
 }
 
 impl Workspace {
-    /// Whether the pins module is active for account `account` as a whole.
-    pub(super) fn pins_active(&self, account: usize) -> bool {
-        self.features.account_active(account, MODULE) == Some(true)
+    /// Whether pinned messages are shown in `room` through account
+    /// `account`: its list, its button and the marks on its rows. Needs no
+    /// power to pin; the module's switch set off for the room alone takes
+    /// them away (SW-2, D650).
+    pub(super) fn pins_shown(&self, account: usize, room: RoomKey) -> bool {
+        self.features.offered(account, room, MODULE)
+    }
+
+    /// Whether the room whose messages panel `p` shows says which of them
+    /// are pinned.
+    pub(super) fn pins_shown_in(&self, p: u64) -> bool {
+        self.panel_numbered(p)
+            .and_then(|panel| self.message_panel(panel))
+            .is_some_and(|at| self.pins_shown(at.account, at.room))
+    }
+
+    /// Closes the lists of rooms where pinned messages are shown no more:
+    /// their switch was set off while the list was open.
+    pub(super) fn close_pins_off(&mut self) {
+        let before = self.pins.panels.len();
+        let features = &self.features;
+        self.pins
+            .panels
+            .retain(|_, shown| features.offered(shown.account, shown.room, MODULE));
+        if self.pins.panels.len() != before {
+            self.close_unshown_lists();
+            self.data_revision += 1;
+        }
     }
 
     /// Whether `timeline::ShowPinned` shows or hides the focused timeline's
@@ -175,7 +200,7 @@ impl Workspace {
         let panel = self.layout.focused_panel();
         self.pins.panels.contains_key(&panel.raw())
             || matches!(self.panel_kind(panel),
-                PanelKind::Timeline(account, _) if self.pins_active(account))
+                PanelKind::Timeline(account, room) if self.pins_shown(account, room))
     }
 
     /// Whether the focused panel's list is shown with entries to select.
@@ -199,8 +224,8 @@ impl Workspace {
             return;
         };
         if self.pins.panels.remove(&panel.raw()).is_none() {
-            if !self.pins_active(account) {
-                self.status = Some("Refused: pinned messages are off for this account".into());
+            if !self.pins_shown(account, room) {
+                self.status = Some("Refused: pinned messages are off here".into());
                 cx.notify();
                 return;
             }
@@ -287,7 +312,7 @@ impl Workspace {
         let from = self.layout.focused_panel();
         let panel = from.raw();
         let Some(shown) = self.pins.panels.get(&panel) else {
-            self.status = Some("Refused: show the pinned messages first (space o p)".into());
+            self.status = Some("Refused: show the pinned messages first".into());
             cx.notify();
             return;
         };
@@ -306,21 +331,21 @@ impl Workspace {
             .command(Command::Pins(PinCommand::Locate { room, entry, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
-        let at = self.panel_at(from);
+        let asked = self.asked_at(from);
         cx.spawn_in(window, async move |this, cx| {
             let found = answer.await.ok().flatten();
             let _updated = this.in_place(cx, |this, window, cx| {
-                if !this.still_shows(at, cx) {
+                if !this.still_asking(asked) {
                     return;
                 }
                 if let Some(row) = found {
                     // Selected where the core finds its row, and scrolled
                     // into view wherever it stands in the list.
-                    this.status = if this.select_key(from, row, AskedBy::Later, cx) {
+                    this.status = if this.jump_to_row(from, row, None, AskedBy::Later, cx) {
                         None
                     } else {
                         Some("Refused: that message is not here any more".into())
@@ -357,6 +382,19 @@ impl Workspace {
             },
         );
         self.pins.lists.insert((account, room), rows);
+    }
+
+    /// Asks account `account`'s actor, which is another than before, for the
+    /// lists shown of it.
+    pub(super) fn pins_again(&self, account: usize) {
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        for shown in self.pins.panels.values().filter(|p| p.account == account) {
+            let _sent = model
+                .handle
+                .command(Command::Pins(PinCommand::OpenList { room: shown.room }));
+        }
     }
 
     /// Forgets the lists of panels that are gone, and closes in the actor
@@ -482,7 +520,7 @@ impl Workspace {
                         this.notice = Some(text.into());
                     }
                     (None, Ok(Err(e))) => this.status = Some(format!("Refused: {e}").into()),
-                    (None, _) => this.status = Some("Refused: the account has stopped".into()),
+                    (None, _) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -520,9 +558,13 @@ impl Workspace {
     }
 
     /// The button of a timeline's header that shows and hides its pinned
-    /// events, where the pins module is active for the account.
-    pub(super) fn pins_button(&self, p: u64, account: usize) -> Option<Stateful<Div>> {
-        self.pins_active(account).then(|| {
+    /// events, where pinned messages are shown.
+    pub(super) fn pins_button(
+        &self,
+        p: u64,
+        (account, room): (usize, RoomKey),
+    ) -> Option<Stateful<Div>> {
+        self.pins_shown(account, room).then(|| {
             let shown = self.pins.panels.contains_key(&p);
             self.icon_button(
                 format!("kyubi.panel.timeline.{p}.pins"),

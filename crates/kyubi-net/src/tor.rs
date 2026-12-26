@@ -552,7 +552,7 @@ impl Actor {
                 Command::RebuildClients => {}
                 Command::OpenGates => self.schedule_opens(),
                 Command::GiveUp { maybe_outdated } => {
-                    tracing::warn!(name: log_events::TOR_GAVE_UP, maybe_outdated);
+                    tracing::error!(name: log_events::TOR_GAVE_UP, maybe_outdated);
                     self.status
                         .send_replace(TorStatus::GaveUp { maybe_outdated });
                 }
@@ -699,7 +699,7 @@ impl Actor {
                         if *protocol != 1 {
                             tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = "protocol");
                         }
-                        tracing::info!(
+                        tracing::debug!(
                             name: log_events::TOR_HELPER_LISTENING,
                             new_port = self.core.port() != Some(*port)
                         );
@@ -712,11 +712,12 @@ impl Actor {
                     } => {
                         self.percent = Some(percent(*frac));
                         self.blocked = blocked.is_some();
-                        tracing::info!(
-                            name: log_events::TOR_BOOTSTRAP,
-                            percent = self.percent.unwrap_or(0),
-                            ready = *ready
-                        );
+                        let percent = self.percent.unwrap_or(0);
+                        if *ready {
+                            tracing::info!(name: log_events::TOR_BOOTSTRAP, percent, ready);
+                        } else {
+                            tracing::debug!(name: log_events::TOR_BOOTSTRAP, percent, ready);
+                        }
                     }
                     HelperLine::Error { kind, .. } => {
                         tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = kind.as_str());
@@ -775,7 +776,12 @@ impl Actor {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        match cmd.spawn() {
+        // In a statement of its own: the guard goes once it has started.
+        let started = {
+            let _alone = kyubi_platform::starting();
+            cmd.spawn()
+        };
+        match started {
             Ok(mut child) => {
                 tracing::info!(name: log_events::TOR_HELPER_SPAWNED, port_hint = self.port_hint);
                 let (Some(stdin), Some(stdout), Some(stderr)) =
@@ -954,6 +960,23 @@ mod model_check {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The helper is looked for in the running program's own directory,
+    /// where every package and `just app-install` put it (D800), never on
+    /// the PATH.
+    #[test]
+    fn the_helper_is_looked_for_beside_the_program() {
+        let command = HelperCommand::beside_executable().expect("the test's own path");
+        let test = std::env::current_exe().expect("the test's own path");
+        assert_eq!(command.program.parent(), test.parent());
+        assert!(command.program.is_absolute());
+        let name = if cfg!(windows) {
+            "kyubi-tor.exe"
+        } else {
+            "kyubi-tor"
+        };
+        assert_eq!(command.program.file_name(), Some(name.as_ref()));
+    }
 
     /// The helper's lines in the fixture both workspaces read parse here,
     /// and the lines this side writes parse as the helper's input.

@@ -45,8 +45,9 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
 use super::drafts::ReplyTo;
+use super::long_message::{self, LongAsk};
 use super::messages_at::MessagesAt;
-use super::row_actions::{Act, TimelineUi};
+use super::row_actions::{Act, Pending, TimelineUi};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::stickers::Sticker;
@@ -58,6 +59,16 @@ pub(super) enum PendingSend {
     /// A message from the composer; a reply to the row, with the pooled-row
     /// confirmation and the row's context, when `reply` is set.
     Text {
+        /// The message.
+        body: DraftText,
+        /// The reply target.
+        reply: Option<ReplyTo>,
+    },
+    /// The same, of a message that is long: how it goes is asked first
+    /// (`long_message.rs`).
+    Long {
+        /// The question.
+        ask: LongAsk,
         /// The message.
         body: DraftText,
         /// The reply target.
@@ -132,8 +143,8 @@ impl PendingSend {
     /// The send's name, as snapshots give it.
     pub(super) fn name(&self) -> &'static str {
         match self {
-            Self::Text { reply: None, .. } => "message",
-            Self::Text { reply: Some(_), .. } => "reply",
+            Self::Text { reply: None, .. } | Self::Long { reply: None, .. } => "message",
+            Self::Text { reply: Some(_), .. } | Self::Long { reply: Some(_), .. } => "reply",
             Self::React { .. } => "react",
             Self::Attachment { .. } => "attachment",
             Self::Change {
@@ -181,7 +192,7 @@ pub(super) fn hold_in(
 }
 
 /// The composer of a room's own draft.
-const fn whole(room: RoomKey) -> DraftPlace {
+pub(super) const fn whole(room: RoomKey) -> DraftPlace {
     DraftPlace { room, thread: None }
 }
 
@@ -281,6 +292,7 @@ impl Workspace {
             } => Command::React {
                 send_as,
                 room,
+                thread: None,
                 row,
                 target,
                 key,
@@ -307,10 +319,12 @@ impl Workspace {
             PendingSend::Change { .. } | PendingSend::Sticker(_) | PendingSend::Module { .. } => {
                 return;
             }
+            // Its own answers send it (`long_message.rs`).
+            PendingSend::Long { .. } => return,
         };
         if model.handle.command(command).is_err() {
             self.give_back(panel, &pending, cx);
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -321,9 +335,16 @@ impl Workspace {
         let ui = self.timeline_ui.entry(panel).or_default();
         ui.sends.push(number);
         cx.spawn_in(window, async move |this, cx| {
-            let outcome = answer.await;
+            let outcome = answer.await.unwrap_or(Err(SendError::Gone));
+            let at = (account, room, false);
+            let asked = long_message::asked(&this, cx, at, outcome.as_ref().err()).await;
+            let pending = match (asked, pending) {
+                (Some(ask), PendingSend::Text { body, reply }) => {
+                    PendingSend::Long { ask, body, reply }
+                }
+                (_, pending) => pending,
+            };
             let _updated = this.in_place(cx, |this, window, cx| {
-                let outcome = outcome.unwrap_or(Err(SendError::Gone));
                 this.sent(number, (account, room), pending, outcome, window, cx);
             });
         })
@@ -355,7 +376,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let answered = match pending {
-            PendingSend::Text { .. } => self.drafts.end_send(account, whole(room)),
+            PendingSend::Text { .. } | PendingSend::Long { .. } => {
+                self.drafts.end_send(account, whole(room))
+            }
             _ => None,
         };
         let from = |uis: &HashMap<u64, TimelineUi>| {
@@ -386,11 +409,16 @@ impl Workspace {
         let mut confirms = false;
         match outcome {
             Ok(()) => {
+                if let (PendingSend::Text { .. } | PendingSend::Attachment { .. }, Some(panel)) =
+                    (&pending, shown)
+                {
+                    self.sent_from(panel, cx);
+                }
                 if let PendingSend::Text { body, .. } = &pending {
                     self.draft_sent(account, whole(room), Some(body), answered, cx);
                 }
             }
-            Err(SendError::ConfirmSend) => match ui {
+            Err(SendError::ConfirmSend | SendError::Long(_)) => match ui {
                 Some(ui) => {
                     confirms = true;
                     held = hold_in(&mut ui.send_confirm, pending).is_none();
@@ -453,14 +481,34 @@ impl Workspace {
         let shows = |at: PanelId| {
             at.raw() == panel && self.panel_kind(at) == PanelKind::Timeline(account, room)
         };
-        if !self.layout.panels().into_iter().any(shows) {
+        let Some(shown) = self.layout.panels().into_iter().find(|at| shows(*at)) else {
             return false;
-        }
+        };
         let rows = self.accounts.get(account).map(|m| &m.timelines);
-        let row = rows
+        let loaded = rows
             .and_then(|timelines| timelines.get(&room))
             .and_then(|rows| rows.iter().find(|r| r.key == row).cloned());
-        row.is_some_and(|row| self.asks_first(panel, &Act::Reply, &row))
+        if let Some(loaded) = loaded {
+            return self.asks_first(panel, &Act::Reply, &loaded);
+        }
+        // One that the timeline has not loaded (D692). The actor has asked
+        // the core whether it takes the user's word.
+        let quote = self
+            .messages_at(shown)
+            .and_then(|at| self.drafts.waiting_quote(at));
+        let Some((by, by_room)) = quote
+            .filter(|quote| quote.row == row)
+            .and_then(|quote| quote.preview.by)
+        else {
+            return false;
+        };
+        self.timeline_ui.entry(panel).or_default().confirm = Some(Pending {
+            act: Act::Reply,
+            row,
+            by,
+            by_room,
+        });
+        true
     }
 
     /// Why the draft of `at` cannot be sent now, if it already waits for the
@@ -525,6 +573,10 @@ impl Workspace {
             }
             _ => return,
         };
+        // A long message waits for its own answers.
+        if self.long_ask(panel.raw()).is_some() {
+            return;
+        }
         let Some(pending) = self
             .timeline_ui
             .get_mut(&panel.raw())
@@ -589,6 +641,7 @@ impl Workspace {
     /// attachment's review dialog has the keys again.
     pub(super) fn send_confirm_cancel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
+        let long = self.long_ask(panel.raw()).is_some();
         self.thread_send_confirm_cancel(panel);
         if let Some(pending) = self
             .timeline_ui
@@ -599,6 +652,9 @@ impl Workspace {
             if matches!(pending, PendingSend::Attachment { .. }) {
                 self.sync_focus(window, cx);
             }
+        }
+        if long {
+            self.write_again(panel, window, cx);
         }
         self.data_revision += 1;
         cx.notify();

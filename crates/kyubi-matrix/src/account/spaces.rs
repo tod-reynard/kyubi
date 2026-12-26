@@ -41,6 +41,7 @@ use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::space::{BrowserContext, HierarchyPermit, PreviewSource, preview_source};
 use matrix_sdk::room_preview::RoomPreview;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
 use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomId, RoomOrAliasId};
 use matrix_sdk::{Client, RoomState};
@@ -54,6 +55,7 @@ use super::actor::AccountEvent;
 use super::avatars::Face;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
+use crate::reason::Reason;
 
 /// A space, or a space's child, as the UI may hold it: an opaque handle
 /// with equality, so one room seen through two accounts is recognised as
@@ -78,6 +80,11 @@ impl SpaceRef {
     /// The handle of a room this account's interner holds.
     pub fn of(keys: &Keys, room: RoomKey) -> Option<Self> {
         keys.room_id(room).map(Self)
+    }
+
+    /// The handle of `room`.
+    pub(crate) fn to(room: &RoomId) -> Self {
+        Self(room.to_owned())
     }
 
     /// The room's ID, for the account's own client (`super::space_edits`).
@@ -365,6 +372,10 @@ pub enum HierarchyError {
     /// No leave question is open for the browser.
     #[error("no leave was asked for")]
     NoLeave,
+    /// The homeserver does not allow the account to join the room. It may be
+    /// one that takes requests to join (D740).
+    #[error("the room does not let this account join")]
+    Forbidden,
     /// The server refused or failed the request. A failed leave may have
     /// left some of the chosen rooms already.
     #[error("the request failed")]
@@ -633,7 +644,11 @@ impl Hierarchies {
             state,
             SpaceRoomListPaginationState::Idle { end_reached: true }
         );
-        tracing::info!(name: log_events::ACCOUNT_HIERARCHY_PAGED, ok = result.is_ok(), end);
+        log_events::ended!(
+            result.is_ok(), debug | warn,
+            name: log_events::ACCOUNT_HIERARCHY_PAGED,
+            ok = result.is_ok(), end
+        );
         if result.is_err() {
             report(Paging::Failed);
             return Err(HierarchyError::Failed);
@@ -655,21 +670,19 @@ impl Hierarchies {
         Ok(())
     }
 
-    /// Joins child `room` of browser `browser` through this account, over
-    /// the `via` servers its `m.space.child` event names.
+    /// Child `room` of browser `browser` by its ID, with the `via` servers
+    /// its `m.space.child` event names.
     ///
     /// # Errors
     ///
-    /// [`HierarchyError::NotOpen`], [`HierarchyError::UnknownChild`] when the
-    /// browser does not list the room, or [`HierarchyError::Failed`] when the
-    /// join failed.
-    pub async fn join(
+    /// [`HierarchyError::NotOpen`], or [`HierarchyError::UnknownChild`] when
+    /// the browser does not list the room.
+    pub(super) fn child(
         &self,
-        client: &Client,
         keys: &Keys,
         browser: u64,
         room: RoomKey,
-    ) -> Result<(), HierarchyError> {
+    ) -> Result<(OwnedRoomId, Vec<OwnedServerName>), HierarchyError> {
         let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
         let via = open
             .vias
@@ -677,12 +690,38 @@ impl Hierarchies {
             .ok()
             .and_then(|map| map.get(&room).cloned())
             .ok_or(HierarchyError::UnknownChild)?;
-        let room_id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
+        let id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
+        Ok((id, via))
+    }
+
+    /// Joins child `room` of browser `browser` through this account, over
+    /// the `via` servers its `m.space.child` event names.
+    ///
+    /// # Errors
+    ///
+    /// [`HierarchyError::NotOpen`], [`HierarchyError::UnknownChild`] when the
+    /// browser does not list the room, [`HierarchyError::Forbidden`] when the
+    /// homeserver does not allow the account to join it, or
+    /// [`HierarchyError::Failed`] when the join failed.
+    pub async fn join(
+        &self,
+        client: &Client,
+        keys: &Keys,
+        browser: u64,
+        room: RoomKey,
+    ) -> Result<(), HierarchyError> {
+        let (room_id, via) = self.child(keys, browser, room)?;
         client
             .join_room_by_id_or_alias(<&RoomOrAliasId>::from(&*room_id), &via)
             .await
             .map(|_room| ())
-            .map_err(|_e| HierarchyError::Failed)
+            .map_err(|error| {
+                if matches!(error.client_api_error_kind(), Some(ErrorKind::Forbidden)) {
+                    HierarchyError::Forbidden
+                } else {
+                    HierarchyError::Failed
+                }
+            })
     }
 
     /// A summary of child `room` of browser `browser`, through this
@@ -703,14 +742,7 @@ impl Hierarchies {
         browser: u64,
         room: RoomKey,
     ) -> Result<ChildPreview, HierarchyError> {
-        let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
-        let via = open
-            .vias
-            .lock()
-            .ok()
-            .and_then(|map| map.get(&room).cloned())
-            .ok_or(HierarchyError::UnknownChild)?;
-        let room_id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
+        let (room_id, via) = self.child(keys, browser, room)?;
         let id = <&RoomOrAliasId>::from(&*room_id);
         // Where the preview comes from is the core's answer, over the
         // account's membership as the SDK holds it (SH-8).
@@ -771,7 +803,8 @@ impl Hierarchies {
     /// left; a room the question did not list is not. Each is left by
     /// `super::membership::leave_listed`, since the SDK's own
     /// `LeaveSpaceHandle::leave` would also leave whatever rooms their
-    /// creators named as predecessors (D281, B220).
+    /// creators named as predecessors (D281, B220). `reason` goes with each
+    /// (D463).
     ///
     /// # Errors
     ///
@@ -784,6 +817,7 @@ impl Hierarchies {
         keys: &Keys,
         browser: u64,
         rooms: &[RoomKey],
+        reason: Option<&Reason>,
     ) -> Result<(), HierarchyError> {
         let open = self.open.get_mut(&browser).ok_or(HierarchyError::NotOpen)?;
         let handle = open.leave.take().ok_or(HierarchyError::NoLeave)?;
@@ -791,7 +825,7 @@ impl Hierarchies {
         for listed in handle.rooms() {
             let room = keys.room(&listed.space_room.room_id);
             if room == space || rooms.contains(&room) {
-                super::membership::leave_listed(client, keys, room)
+                super::membership::leave_listed(client, keys, room, reason)
                     .await
                     .map_err(|_e| HierarchyError::Failed)?;
             }

@@ -31,7 +31,8 @@ pub struct WorkspaceSnap {
     pub busy: usize,
     /// The accounts, in the order they were added.
     pub accounts: Vec<AccountSnap>,
-    /// The labels hint mode shows, while it runs.
+    /// The labels hint mode shows, while it runs, and the key badges on
+    /// screen while a modifier is held.
     pub hints: Vec<HintSnap>,
     /// What the live-region announcer says now, if anything.
     pub announcement: Option<String>,
@@ -43,6 +44,10 @@ pub struct WorkspaceSnap {
     pub viewer: Option<ViewerSnap>,
     /// The question before people are acted on, while it is open (D470).
     pub acting: Option<crate::workspace::ActingSnap>,
+    /// The question before a request to join, while it is open (D740).
+    pub knock: Option<crate::workspace::KnockSnap>,
+    /// The requests to join that the accounts may answer (D742).
+    pub requests: Vec<crate::workspace::RequestsSnap>,
 }
 
 /// The open media viewer.
@@ -53,17 +58,23 @@ pub struct ViewerSnap {
     /// The row the image is in, by its interned key; none for the picture of
     /// a person view.
     pub row: Option<u64>,
-    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    /// `loading`, `shown`, `too_large`, `held`, `not_text` or `failed`.
     pub image: &'static str,
     /// `plays`, `holds`, `ended` or `still`.
     pub motion: &'static str,
+    /// What a text file is shown as: `text`, or for a Markdown file
+    /// `document` or `source`; none for an image, and until it is there.
+    pub text: Option<&'static str>,
+    /// The number of the line at the top of a text file; none while a
+    /// document is shown.
+    pub line: Option<u32>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,
-    /// The image's place among the panel's, from 1; none once its row has
+    /// Its place among the panel's images and text files, from 1; none once its row has
     /// left the loaded ones.
     pub nth: Option<usize>,
-    /// How many images the panel has loaded.
+    /// How many images and text files the panel has loaded.
     pub count: usize,
 }
 
@@ -79,8 +90,8 @@ pub struct NotificationsSnap {
     pub withheld: u64,
     /// Whether "do not disturb" is on.
     pub do_not_disturb: bool,
-    /// The window title's highlight total (`badge_total`).
-    pub badge: u64,
+    /// The taskbar's icon, whose total is the window title's too.
+    pub icon: crate::taskbar::IconSnap,
     /// The latest notification the notifier decided to show, posted or
     /// withheld: its title and body as the core's `posted_text` gave them.
     pub latest: Option<(String, String)>,
@@ -109,14 +120,16 @@ pub struct QuietDialogSnap {
     pub text: String,
     /// Its buttons, by ID, in order.
     pub choices: Vec<&'static str>,
+    /// The button of the level that is set, in the dialog of the levels.
+    pub current: Option<&'static str>,
     /// Which button is selected.
     pub selected: usize,
 }
 
-/// One label of hint mode, and what it names.
-#[derive(Debug)]
+/// One label of hint mode, or a key badge, and what it names.
+#[derive(Clone, Debug)]
 pub struct HintSnap {
-    /// The label's letters.
+    /// The label's letters, or what a key badge says (D861).
     pub label: String,
     /// The target, by its `accessibility_id`: `kyubi.group.<index.generation>`
     /// for a tab group, and for any other element that can be pressed the
@@ -179,6 +192,11 @@ pub struct PanelSnap {
     pub plain_label: bool,
     /// Whether it is a preview, which the next preview replaces (D99).
     pub preview: bool,
+    /// Whether its tab says that something is unread there, by a dot or a
+    /// number (D505).
+    pub unread: bool,
+    /// The number on its tab: the unread mentions and keywords.
+    pub mentions: u64,
     /// Its view model, for the views that have one.
     pub model: Option<ModelSnap>,
 }
@@ -267,6 +285,8 @@ pub enum ModelSnap {
         unsent: Option<UnsentSnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
+        /// The mode of the composer, with Vim's keys (`keymap.modal`).
+        vim: Option<VimSnap>,
         /// The slash command the composer holds, while it holds one.
         command: Option<Box<crate::workspace::CommandSnap>>,
         /// The question before rooms are joined or left by a command.
@@ -282,6 +302,8 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a send
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// The question about a long message, while it waits (D670).
+        long_message: Option<LongMessageSnap>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350).
         read_only: bool,
@@ -302,6 +324,9 @@ pub enum ModelSnap {
         /// The invitation the panel shows in the place of its rows, or the
         /// account's request to join (D280).
         invitation: Option<Box<crate::workspace::InvitationSnap>>,
+        /// What stands in place of the message field where the account was
+        /// put out of the room (D438).
+        put_out: Option<crate::workspace::PutOutSnap>,
         /// The question before the room is left, while it waits.
         leaving: Option<Box<crate::workspace::LeavingSnap>>,
         /// The member sidebar, while it is shown: the `Members` model of
@@ -406,6 +431,8 @@ pub enum ModelSnap {
         unsent: Option<UnsentSnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
+        /// The mode of the composer, with Vim's keys (`keymap.modal`).
+        vim: Option<VimSnap>,
         /// The slash command the composer holds, while it holds one.
         command: Option<Box<crate::workspace::CommandSnap>>,
         /// The question before rooms are joined or left by a command.
@@ -415,9 +442,14 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// The question about a long message, while it waits (D670).
+        long_message: Option<LongMessageSnap>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350).
         read_only: bool,
+        /// What stands there where the account was put out of the room
+        /// (D438).
+        put_out: Option<crate::workspace::PutOutSnap>,
         /// The question before text copied as another account is pasted,
         /// while it waits (D351).
         paste: Option<String>,
@@ -481,13 +513,17 @@ pub enum ModelSnap {
         /// How many reasons are shown why something was not saved.
         problems: usize,
     },
-    /// A search view (D360): the messages of one room, or of every room of
-    /// the account, that hold the query, newest first.
+    /// A search view (D360, D892): the messages of one room, of every room of
+    /// the account or of every account that hold the query, newest first.
     Search {
-        /// The account's position, from 1.
+        /// The position of the panel's account, from 1.
         account: usize,
         /// The account's label.
         account_label: String,
+        /// How far it looks: `room`, `account` or `all`.
+        scope: &'static str,
+        /// How many accounts are not searched, as they are paused or stopped.
+        left_out: usize,
         /// The room searched, by its interned key; none for every room.
         room: Option<u64>,
         /// That room's display name.
@@ -498,7 +534,10 @@ pub enum ModelSnap {
         state: &'static str,
         /// How many messages were found, shown or not.
         found: usize,
-        /// How many messages were looked through.
+        /// Whether there are exactly as many, or at most.
+        exact: bool,
+        /// How many messages were looked through; one that several accounts
+        /// have counts for each.
         looked: usize,
         /// How many could not be decrypted.
         unreadable: usize,
@@ -571,8 +610,6 @@ pub enum ModelSnap {
         verified: Option<&'static str>,
         /// Their membership of the room.
         membership: Option<&'static str>,
-        /// Their role in the room.
-        role: Option<&'static str>,
         /// How far asking for the profile got: `no`, `running`, `answered`,
         /// `missing` or `failed`.
         profile: Option<&'static str>,
@@ -596,12 +633,23 @@ pub enum ModelSnap {
         devices_followed: bool,
         /// How far asking for the devices got.
         devices_asked: Option<&'static str>,
-        /// The rooms both are in.
+        /// The position of the account names of devices came through, where
+        /// the view's own has none.
+        names_through: Option<usize>,
+        /// The rooms the person shares with accounts of the profile.
         rooms: Vec<PersonRoomSnap>,
-        /// How far asking for those got.
+        /// The spaces.
+        spaces: Vec<PersonRoomSnap>,
+        /// How far the view's account got asking for those.
         rooms_asked: Option<&'static str>,
-        /// The selected room's key.
+        /// What the view says of asking for them, through all accounts.
+        rooms_note: Option<String>,
+        /// The selected room's or space's number.
         selected: Option<u64>,
+        /// The selected device's number.
+        device: Option<u64>,
+        /// The question about a device.
+        block: Option<BlockAskSnap>,
         /// The question before a new direct chat.
         chat: Option<ChatAskSnap>,
         /// The open report dialog.
@@ -683,6 +731,10 @@ pub enum ModelSnap {
     },
     /// The inbox (D430).
     Inbox(crate::workspace::InboxSnap),
+    /// The background tasks (D680).
+    Tasks(crate::workspace::TasksSnap),
+    /// The privacy dashboard (D590).
+    Privacy(crate::workspace::PrivacySnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.
@@ -846,6 +898,10 @@ pub struct MemberSnap {
 pub struct FoundSnap {
     /// The result's number.
     pub result: u64,
+    /// The positions of the accounts that found it, from 1.
+    pub accounts: Vec<usize>,
+    /// The position of the one it opens as.
+    pub opens_as: usize,
     /// The room's interned key.
     pub room: u64,
     /// The sender's display name, if they set one.
@@ -972,6 +1028,8 @@ pub struct SpaceLeaveSnap {
     pub loading: bool,
     /// The space and the rooms under it the account has joined.
     pub rooms: Vec<LeaveRoomSnap>,
+    /// How many characters the reason has.
+    pub reason_chars: usize,
 }
 
 /// One room of a leave question.
@@ -1065,6 +1123,10 @@ pub struct TabSnap {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
+    /// Whether anything unread in its rooms shows a mark (NL-5, D501).
+    pub unread: bool,
+    /// The number it shows: the mentions and keywords in its rooms.
+    pub mentions: u64,
 }
 
 /// One room entry of the navigator's tree.
@@ -1084,19 +1146,24 @@ pub struct EntrySnap {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether the room shows as unread (the core's room badge, TH-7).
+    /// Whether it shows a mark: something in the room is unread that its
+    /// level does not hide, or in the rooms a folded subspace hides (NL-4,
+    /// NL-5, D501).
     pub unread: bool,
-    /// The badge's count (TH-6).
+    /// The number it shows, which is that of its mentions.
     pub count: u64,
-    /// The badge's unread mentions (TH-6).
+    /// The unread mentions and keywords.
     pub mentions: u64,
     /// Whether the room is muted for a while (D340).
     pub muted: bool,
+    /// How much the room notifies, as `notifications.level` names it
+    /// (D500); none for a space, and before the account has said.
+    pub level: Option<&'static str>,
     /// The account's membership of it: `joined`, `invited` or `asked`, for
     /// a request to join.
     pub membership: &'static str,
     /// The line under the name, where the rows show the latest message
-    /// (D175).
+    /// (D175) and who sent it (D452).
     pub latest: Option<String>,
 }
 
@@ -1154,10 +1221,43 @@ pub struct RichSnap {
     /// What an image that may move does: `plays`, `holds`, `ended` or
     /// `still`; none for any other row (D750).
     pub motion: Option<&'static str>,
+    /// What the quote over a reply shows of the message it answers (D691):
+    /// `loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,
+    /// `refused` or `failed`; none for a row that is no reply.
+    pub quote: Option<&'static str>,
     /// Where the save of the message's file is: `here` while there is none,
     /// `fetching`, `asking` while the save dialog is open, or `writing`; none
     /// for a row without a file (D300).
     pub file: Option<&'static str>,
+    /// What the card of a file that claims to be text shows of it: `loading`,
+    /// `shown`, `not_loaded`, `held`, `too_large`, `not_text` or `failed`;
+    /// none for any other row (D570).
+    pub text: Option<&'static str>,
+    /// What the message's file gives away, by kind (D580); none for a row
+    /// without a file that was sent.
+    pub metadata: Option<MetadataSnap>,
+}
+
+/// What the window shows of what a message's file gives away
+/// (ui-and-keyboard.md, Metadata of files): kinds, never what they say.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct MetadataSnap {
+    /// `closed` while nothing of it is shown; or else `looking`,
+    /// `not_looked`, `waits` for one of the account's own that is to be
+    /// downloaded, `not_here`, `not_read` for a type kyubi does not read,
+    /// `nothing` or `found`.
+    pub state: &'static str,
+    /// Whether the details are open in this panel.
+    pub open: bool,
+    /// Whether the core says to warn of it: it is the account's own, and
+    /// the warning is not hidden (D581).
+    pub warned: bool,
+    /// Whether the head has a moderator's note about it (D582).
+    pub marked: bool,
+    /// Whether the details ask to start a direct chat with the sender.
+    pub asks_chat: bool,
+    /// The kinds the window names.
+    pub kinds: Vec<&'static str>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).
@@ -1232,6 +1332,21 @@ pub struct EmojiPickerSnap {
     pub picture: bool,
 }
 
+/// The mode of a composer (`vim.rs`). It holds nothing of the draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VimSnap {
+    /// `insert`, `normal`, `visual`, `visual_line` or `replace`.
+    pub mode: &'static str,
+    /// The keys pressed of a command that is not complete.
+    pub pending: String,
+}
+
+impl From<(&'static str, String)> for VimSnap {
+    fn from((mode, pending): (&'static str, String)) -> Self {
+        Self { mode, pending }
+    }
+}
+
 /// The composer's open completion menu (`completion.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionSnap {
@@ -1263,24 +1378,85 @@ pub struct SendAsSnap {
     pub text: String,
 }
 
+/// The question about a long message, which was not sent (D670).
+#[derive(Debug, PartialEq, Eq)]
+pub struct LongMessageSnap {
+    /// What it asks.
+    pub text: String,
+    /// What the message would lose as a file.
+    pub note: Option<&'static str>,
+    /// Whether it can go as a message too.
+    pub message: bool,
+    /// Whose settings can remember the answer: `profile`, `account` or
+    /// `room`; none where no place would do.
+    pub remember_in: Option<&'static str>,
+    /// Whether they will.
+    pub remember: bool,
+}
+
 /// A device of a person view. Its ID is not here (D92).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersonDeviceSnap {
+    /// The window's number for it, which `person::BlockDevice` takes.
+    pub device: u64,
     /// The name its owner gave it.
     pub name: Option<String>,
     /// Whether it can read what the account sends, by the reason's name.
     pub reads: &'static str,
     /// Whether it is the device kyubi runs as.
     pub this: bool,
+    /// What its button does: `block` or `unblock`.
+    pub button: Option<&'static str>,
+    /// The positions of the accounts that block it.
+    pub blocked_by: Vec<usize>,
+    /// Those that are blocking it or lifting its block.
+    pub blocking: Vec<usize>,
+    /// Those that could not.
+    pub block_failed: Vec<BlockFailedSnap>,
 }
 
-/// A room of a person view, which both are in.
+/// An account that could not block a device, or not lift its block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockFailedSnap {
+    /// Its position.
+    pub account: usize,
+    /// Why, by the reason's name.
+    pub why: &'static str,
+}
+
+/// A person view's question about a device (D444).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockAskSnap {
+    /// The device's number.
+    pub device: u64,
+    /// `block` or `unblock`.
+    pub act: &'static str,
+    /// The positions of the accounts it could be done for.
+    pub all: Vec<usize>,
+    /// Of the others for which the reverse could be done.
+    pub others: Vec<usize>,
+    /// The question's text.
+    pub text: String,
+}
+
+/// A room or a space of a person view, which the person and accounts of the
+/// profile are in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersonRoomSnap {
-    /// The room's interned key.
+    /// The window's number for it, which is no account's key.
     pub room: u64,
-    /// The room's display name.
+    /// Its display name.
     pub name: String,
+    /// The position of the account it opens as, from 1.
+    pub account: usize,
+    /// The positions of the accounts in it, from 1.
+    pub accounts: Vec<usize>,
+    /// The person's name in it, where that is another than the view's.
+    pub nick: Option<String>,
+    /// The person's role in it.
+    pub role: Option<&'static str>,
+    /// Their power level; none for a creator, or where it is not known.
+    pub power: Option<i64>,
 }
 
 /// A members view's question before a new direct chat. It names the

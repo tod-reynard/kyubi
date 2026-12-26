@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{BorrowAppContext as _, Entity, TestAppContext, VisualTestContext};
 use kyubi_core::egress::NetworkPolicy;
-use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
+use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph, System};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::room_settings::RoomSettingsError;
 use kyubi_matrix::account::rows::RoomKey;
@@ -114,7 +114,8 @@ fn window_with<'a>(cx: &'a mut TestAppContext, plain: Option<&str>) -> Window<'a
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     let info = AccountInfo {
         profile: "default".to_owned(),
         network: NetworkPolicy::Direct,
@@ -162,6 +163,7 @@ impl Window<'_> {
         self.cx.update(|_, cx| match command {
             Command::ReportRoomSettings { room, done } => {
                 let facts = Facts {
+                    os: System::Linux,
                     direct: false,
                     encrypted: true,
                     join_rule: JoinRule::Invite,

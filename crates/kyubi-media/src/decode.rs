@@ -30,7 +30,8 @@ use kyubi_core::attachment::{MimeKey, Transform, orientation_transform};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 
 use crate::MediaError;
-use crate::sized::shrunk;
+use crate::parts::webp_claims_fit;
+use crate::sized::{Filter, shrunk};
 
 /// The largest width or height kyubi decodes, in pixels.
 const MAX_SIDE: u32 = 16_384;
@@ -140,6 +141,7 @@ pub fn prepare(format: ImageFormat, bytes: &[u8]) -> Result<DynamicImage, MediaE
 }
 
 /// [`prepare`] under `bounds`.
+#[expect(clippy::disallowed_methods, reason = "the decoders' one home (D850)")]
 pub(crate) fn prepare_within(
     format: ImageFormat,
     bytes: &[u8],
@@ -155,6 +157,7 @@ pub(crate) fn prepare_within(
             decode(PngDecoder::with_limits(cursor, limits), bounds)
         }
         ImageFormat::Gif => decode(GifDecoder::new(cursor), bounds),
+        ImageFormat::Webp if !webp_claims_fit(bytes) => Err(MediaError::Decode),
         ImageFormat::Webp => decode(WebPDecoder::new(cursor), bounds),
     }?;
     let mut image = decoded.image;
@@ -169,18 +172,21 @@ pub(crate) fn prepare_within(
 /// EXIF `Orientation` says. `None` when `bytes` is not an image of `format`.
 /// Only the header is read, not the pixels.
 #[must_use]
+#[expect(clippy::disallowed_methods, reason = "the decoders' one home (D850)")]
 pub fn dimensions(format: ImageFormat, bytes: &[u8]) -> Option<(u32, u32)> {
     let cursor = Cursor::new(bytes);
     match format {
         ImageFormat::Jpeg => drawn_size(JpegDecoder::new(cursor)),
         ImageFormat::Png => drawn_size(png_header(bytes)),
         ImageFormat::Gif => drawn_size(GifDecoder::new(cursor)),
+        ImageFormat::Webp if !webp_claims_fit(bytes) => None,
         ImageFormat::Webp => drawn_size(WebPDecoder::new(cursor)),
     }
 }
 
 /// A PNG file's decoder, for what its chunks before the pixels say: made
 /// with its limits, since making it unpacks a profile (B140).
+#[expect(clippy::disallowed_methods, reason = "the decoders' one home (D850)")]
 pub(crate) fn png_header(bytes: &[u8]) -> image::ImageResult<PngDecoder<Cursor<&[u8]>>> {
     let mut limits = Limits::default();
     limits.max_alloc = Some(MAX_PNG_EXTRA);
@@ -231,7 +237,7 @@ pub(crate) fn resized(image: DynamicImage, width: u32, height: u32) -> DynamicIm
     if (image.width(), image.height()) == (width, height) {
         image
     } else if image.color().has_alpha() {
-        let sized = shrunk(image.into_rgba8(), width, height, FilterType::Lanczos3);
+        let sized = shrunk(image.into_rgba8(), width, height, Filter::Lanczos3);
         DynamicImage::ImageRgba8(sized)
     } else {
         image.resize_exact(width, height, FilterType::Lanczos3)

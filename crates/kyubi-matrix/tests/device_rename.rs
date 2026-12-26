@@ -13,6 +13,7 @@ use kyubi_matrix::account::device::{
     Avoided, RenameCommand, RenameError, RenameOutcome, local_names, offered_name, rename,
     rename_reply, rename_step,
 };
+use kyubi_matrix::account::rows::Keys;
 use matrix_sdk::Client;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
@@ -41,11 +42,12 @@ async fn account(expected: u64) -> (MatrixMockServer, Client) {
 async fn renamed(client: &Client, name: &str, confirmed: bool) -> RenameOutcome {
     let (done, answer) = rename_reply();
     let command = RenameCommand {
+        device: None,
         name: name.to_owned(),
         confirmed,
         done,
     };
-    rename(client, command, local()).await;
+    rename(client, &Keys::default(), command, local()).await;
     answer.await.unwrap_or(Err(RenameError::NoSession))
 }
 
@@ -110,6 +112,31 @@ async fn an_empty_name_is_never_sent() {
             Err(RenameError::Empty)
         ));
     }
+}
+
+/// Another device of the account's is renamed by its number, and one that
+/// no list has named is not.
+#[tokio::test]
+async fn another_device_is_renamed_by_its_number() {
+    let (server, client) = account(1).await;
+    let keys = Keys::default();
+    let phone = keys.device(matrix_sdk::ruma::device_id!("PHONE"));
+    let unknown = kyubi_matrix::account::devices::DeviceKey(phone.0 + 1);
+    for (device, sent) in [(phone, true), (unknown, false)] {
+        let (done, answer) = rename_reply();
+        let command = RenameCommand {
+            device: Some(device),
+            name: "quiet-otter".to_owned(),
+            confirmed: false,
+            done,
+        };
+        rename(&client, &keys, command, local()).await;
+        assert_eq!(answer.await.expect("answered").is_ok(), sent);
+    }
+    let requests = server.server().received_requests().await;
+    let renamed = requests.unwrap_or_default();
+    let of = renamed.iter().find(|request| request.method == "PUT");
+    assert!(of.is_some_and(|request| request.url.path().ends_with("/devices/PHONE")));
 }
 
 /// The step before any request: an empty entry of the list flags nothing,

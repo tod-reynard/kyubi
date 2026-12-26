@@ -7,10 +7,14 @@
 //! to seal, and what cannot be read counts as the safest values.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
+use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::rooms::{RoomReport, RoomsText};
 use kyubi_settings::schema::FileFormat;
@@ -22,6 +26,7 @@ const ACCT: &str = "acct-a";
 const ROOM: &str = "!r:example.org";
 const SPACE: &str = "!s:example.org";
 const SUBSPACE: &str = "!inside:example.org";
+const OTHER: &str = "!other:example.org";
 const AUTOLOAD: &str = "privacy.media.autoload";
 const RECEIPTS: &str = "privacy.receipts.public";
 const SORT: &str = "navigator.sort";
@@ -49,6 +54,9 @@ fn load(test: &str, account: &str) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the store loads");
+    settings
+        .open_accounts(Arc::new(MemoryVault::default()))
+        .expect("the accounts open");
     settings.set_account(
         ACCT,
         AccountInfo {
@@ -99,6 +107,7 @@ fn facts(marked: bool) -> (Facts, SpaceGraph) {
         ],
     };
     let facts = Facts {
+        os: System::Linux,
         direct: false,
         encrypted: marked,
         join_rule: JoinRule::Invite,
@@ -215,7 +224,7 @@ fn room_settings_that_cannot_be_read_count_as_the_safest() {
     assert!(settings.rooms(ACCT).is_none());
 }
 
-/// A table in the account's settings file still applies, with a warning; a
+/// A table in the account's own settings still applies until it is moved; a
 /// sealed value takes its place, also where the plain one is broken, and a
 /// broken sealed one counts as the safest over a plain one.
 #[test]
@@ -223,14 +232,6 @@ fn a_plain_table_applies_beneath_the_sealed_one() {
     let table = |inner: &str| format!(r#"{{ "rooms": {{ "{ROOM}": {{ {inner} }} }} }}"#);
     let sealed = |inner: &str| RoomsText::Text(table(inner));
     let mut settings = load("plain", &table(r#""privacy.media.autoload": "all""#));
-    let codes: Vec<_> = settings
-        .file(&FileId::Account(ACCT.to_owned()))
-        .expect("the account's file")
-        .diagnostics
-        .iter()
-        .map(|d| d.code)
-        .collect();
-    assert_eq!(codes, ["unsealed-rooms"]);
     give(&mut settings, RoomsText::Missing);
     assert_eq!(at(&settings, AUTOLOAD), Some(json!("all")));
     give(
@@ -324,6 +325,7 @@ fn orders(settings: &Settings) -> Vec<(Option<Value>, Option<Value>)> {
         ],
     };
     let facts = Facts {
+        os: System::Linux,
         direct: false,
         encrypted: false,
         join_rule: JoinRule::Invite,
@@ -481,4 +483,144 @@ fn clearing_a_room_leaves_the_others() {
         settings.clear_room(ACCT, &room()),
         Err(WriteError::RoomsUnread)
     ));
+}
+
+const LEVEL: &str = "notifications.level";
+
+/// `notifications.level` in two rooms of the account, the first in the
+/// space and the second in none, as the account's actor asks for it: the
+/// value, whether the room sets it, and whether a policy does.
+fn levels(settings: &Settings) -> Vec<Option<(Value, bool, bool)>> {
+    let (facts, mut graph) = facts(false);
+    graph.rooms.push(RoomFacts {
+        id: OTHER.as_bytes().to_vec(),
+        joined_space: false,
+        children: Vec::new(),
+        child_level: 0,
+        parents: Vec::new(),
+        settings_parent: None,
+    });
+    let found = settings.in_rooms(ACCT, &[(ROOM, facts), (OTHER, facts)], &graph, LEVEL);
+    found
+        .into_iter()
+        .map(|found| found.map(|f| (f.value, f.own, f.locked)))
+        .collect()
+}
+
+/// D500: a room without a level of its own takes its space's, and else the
+/// account's; and every room is answered as it is alone.
+#[test]
+fn a_room_s_level_defers_to_the_next_scope_outside_it() {
+    let is = |value: &str, own| Some((json!(value), own, false));
+    let mut settings = load("levels", "{}");
+    assert_eq!(levels(&settings), [None, None], "not given yet");
+    give(&mut settings, RoomsText::Missing);
+    let outermost = [is("mentions", false), is("mentions", false)];
+    assert_eq!(levels(&settings), outermost);
+
+    let set = |target, level: &str| edit(target, LEVEL, EditOp::Set(json!(level)));
+    let steps = [
+        (
+            set(space(), "quiet"),
+            [is("quiet", false), is("mentions", false)],
+        ),
+        (set(room(), "all"), [is("all", true), is("mentions", false)]),
+        (
+            edit(space(), LEVEL, EditOp::Remove),
+            [is("all", true), is("mentions", false)],
+        ),
+        (edit(room(), LEVEL, EditOp::Remove), outermost.clone()),
+    ];
+    for (change, expected) in steps {
+        let text = settings.edit_rooms(ACCT, &[change]).expect("allowed");
+        give(&mut settings, RoomsText::Text(text));
+        assert_eq!(levels(&settings), expected);
+        // The shared answer is the one each room has by itself.
+        let alone = at(&settings, LEVEL);
+        assert_eq!(
+            alone,
+            expected[0].as_ref().map(|(value, _, _)| value.clone())
+        );
+    }
+
+    let mut settings = load("levels-account", r#"{ "notifications.level": "mute" }"#);
+    give(&mut settings, RoomsText::Missing);
+    assert_eq!(levels(&settings), [is("mute", false), is("mute", false)]);
+
+    let blocks = r#"{ "[favourite]": { "notifications.level": "all" } }"#;
+    let mut settings = load("levels-condition", blocks);
+    give(&mut settings, RoomsText::Missing);
+    assert_eq!(levels(&settings), outermost, "neither is a favourite");
+}
+
+/// Rooms alike in all that a value can depend on share one answer. Each room
+/// here is in some of two spaces with a level each, says itself that it is
+/// in one or not, with or without the power to say so, and is a favourite or
+/// not, which a condition asks; one sets its own level and one is given a
+/// parent by the user. Every answer is the one the room has by itself.
+#[test]
+fn every_room_has_the_answer_it_has_by_itself() {
+    const SPACES: [&str; 2] = ["!s0:example.org", "!s1:example.org"];
+    let (plain, _) = facts(false);
+    let bytes = |id: &str| id.as_bytes().to_vec();
+    let node = |id: &str, joined_space| RoomFacts {
+        id: bytes(id),
+        joined_space,
+        children: Vec::new(),
+        child_level: 50,
+        parents: Vec::new(),
+        settings_parent: None,
+    };
+    let mut graph = SpaceGraph {
+        rooms: SPACES.map(|id| node(id, true)).into(),
+    };
+    let mut rooms = Vec::new();
+    for n in 0..80_usize {
+        let (id, says) = (format!("!r{n}:example.org"), n / 4 % 5);
+        for (at, space) in graph.rooms.iter_mut().take(2).enumerate() {
+            if n >> at & 1 == 1 {
+                space.children.push(bytes(&id));
+            }
+        }
+        let mut room = node(&id, false);
+        room.parents.extend((says > 0).then(|| ParentEvent {
+            parent: bytes(SPACES[says % 2]),
+            canonical: n % 3 == 0,
+            sender_level: if says > 2 { 100 } else { 0 },
+        }));
+        graph.rooms.push(room);
+        let favourite = n / 20 % 2 == 1;
+        rooms.push((id, Facts { favourite, ..plain }));
+    }
+    let text = r#"{ "[favourite]": { "notifications.level": "mute" },
+        "rooms": { "!r7:example.org": { "settings_parent": "!s0:example.org" } } }"#;
+    let mut settings = load("levels-kin", text);
+    give(&mut settings, RoomsText::Missing);
+    let in_space = |space: &str| Target::Space {
+        account: ACCT.to_owned(),
+        space: space.to_owned(),
+    };
+    let own = Target::Room {
+        account: ACCT.to_owned(),
+        room: "!r9:example.org".to_owned(),
+    };
+    let level = |target, level: &str| edit(target, LEVEL, EditOp::Set(json!(level)));
+    let changes = [
+        level(in_space(SPACES[0]), "quiet"),
+        level(in_space(SPACES[1]), "all"),
+        level(own, "mentions"),
+    ];
+    let text = settings.edit_rooms(ACCT, &changes).expect("allowed");
+    give(&mut settings, RoomsText::Text(text));
+
+    let asked: Vec<(&str, Facts)> = rooms.iter().map(|(id, f)| (id.as_str(), *f)).collect();
+    let together = settings.in_rooms(ACCT, &asked, &graph, LEVEL);
+    let mut met = std::collections::BTreeSet::new();
+    for ((id, facts), found) in asked.iter().zip(&together) {
+        let alone = settings.room_values(ACCT, id, *facts, &graph, &[LEVEL.to_owned()]);
+        let found = found.as_ref().map(|found| found.value.clone());
+        assert_eq!(found, alone[0], "{id}");
+        met.insert(found.map(|value| value.to_string()));
+    }
+    assert_eq!(met.len(), 4, "each level is met: {met:?}");
 }

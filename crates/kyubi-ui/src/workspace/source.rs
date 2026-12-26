@@ -58,7 +58,7 @@ use super::{PanelKind, Workspace, trust_mark};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::clipboard;
-use crate::scroll::scrolled;
+use crate::scroll::{past_inset, scrolled};
 use crate::snapshot::ModelSnap;
 use crate::syntax::{Syntax, pretty_json};
 use crate::theme::scaled;
@@ -378,9 +378,9 @@ impl Workspace {
     }
 
     /// `source::ScrollDown`, `ScrollUp`, `ScrollToTop` and
-    /// `ScrollToBottom`: scrolls the focused source panel, room info or
-    /// person view by a line of the window's text, or to its start or end, within what
-    /// it drew last.
+    /// `ScrollToBottom`: scrolls the focused source panel, room info,
+    /// person view or invitation by a line of the window's text, or to its
+    /// start or end, within what it drew last.
     pub(super) fn scroll_source(
         &mut self,
         by: Scroll,
@@ -396,9 +396,12 @@ impl Workspace {
             PanelKind::Person(account, person) => {
                 self.person.scroll_of(panel.raw(), account, person)
             }
+            PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
+                self.membership.scroll_of(panel.raw(), (account, room))
+            }
             _ => {
                 self.refuse(
-                    "Refused: the focused panel shows no source, room info or profile",
+                    "Refused: the focused panel shows no source, room info, profile or invitation",
                     cx,
                 );
                 return;
@@ -642,7 +645,7 @@ impl Workspace {
             Some(source) => (encryption_text(source), sections(source, sent)),
             None => (NOT_HELD.to_owned(), Vec::new()),
         };
-        div()
+        past_inset(div())
             .flex()
             .flex_col()
             .flex_1()
@@ -714,7 +717,7 @@ impl Workspace {
                                     )),
                             )
                     }));
-                let json = scrolled(format!("source-json-{p}-scroll"), frame, json);
+                let json = scrolled(format!("source-json-{p}-scroll"), frame, json).past_inset();
                 d.child(match self.source.scroll_of(p, context) {
                     Some(handle) => json.track(handle),
                     None => json,

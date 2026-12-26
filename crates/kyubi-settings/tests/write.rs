@@ -7,10 +7,12 @@
 //! ([configuration.md, Write procedure](../../../docs/configuration.md#write-procedure)).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
+use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph, System};
+use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::{EditError, EditOp};
 use kyubi_settings::schema::{FileFormat, Refusal};
 use kyubi_settings::store::{AccountInfo, Context, FileId, Options, Place, Settings};
@@ -53,6 +55,9 @@ fn load(config: &Path, new_file_format: FileFormat) -> Settings {
         new_file_format,
     })
     .expect("the store loads");
+    settings
+        .open_accounts(Arc::new(MemoryVault::default()))
+        .expect("the accounts open");
     settings.set_account(
         "acct-a",
         AccountInfo {
@@ -91,6 +96,7 @@ fn room() -> Target {
 fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
     let graph = SpaceGraph { rooms: Vec::new() };
     let facts = Facts {
+        os: System::Linux,
         direct,
         encrypted: false,
         join_rule: JoinRule::Invite,
@@ -119,14 +125,12 @@ fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
 #[test]
 fn a_rooms_settings_are_not_written_here() {
     let dir = config("room");
-    let original = "[composer]\nsend_key = \"enter\"\n";
-    write_file(&dir, "accounts/acct-a/settings.toml", original);
     let mut settings = load(&dir, FileFormat::Jsonc);
     assert!(matches!(
         settings.write(&set(room(), "composer.send_key", json!("ctrl-enter"))),
         Err(WriteError::Sealed)
     ));
-    assert_eq!(read_file(&dir, "accounts/acct-a/settings.toml"), original);
+    assert!(!dir.join("accounts").exists());
 }
 
 /// A condition block in a YAML profile file.
@@ -218,10 +222,10 @@ fn refused_edits_leave_the_file_alone() {
         settings.write(&set(Target::Application, "log.filter", json!("debug"))),
         Err(WriteError::Edit(EditError::Syntax))
     ));
-    assert_eq!(
-        read_file(&dir, "accounts/acct-a/settings.jsonc"),
-        "{\n  // mine\n}\n"
-    );
+    let account = settings
+        .file(&FileId::Account("acct-a".to_owned()))
+        .expect("known");
+    assert_eq!(account.text, "{\n  // mine\n}\n");
     assert_eq!(read_file(&dir, "settings.jsonc"), "{ \"log.filter\": ");
 }
 
@@ -320,7 +324,6 @@ fn a_reset_of_an_unset_key_writes_nothing() {
     settings
         .write(&reset(Target::Application, "composer.send_key"))
         .expect("nothing to do");
-    assert_eq!(settings.own_write(&FileId::Application), None);
     assert_eq!(
         read_file(&dir, "settings.jsonc"),
         "{ \"log.filter\": \"info\" }"

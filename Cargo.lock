@@ -4881,8 +4881,10 @@ dependencies = [
  "gpui_platform",
  "gpui_tokio",
  "image",
+ "jiff 1.0.2",
  "kyubi-automation",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-feature-api",
  "kyubi-feature-broadcast",
  "kyubi-feature-pins",
@@ -4897,11 +4899,13 @@ dependencies = [
  "kyubi-settings",
  "kyubi-ui",
  "miette",
+ "rpassword",
  "serde_json",
  "skrifa 0.44.0",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zbus 5.19.0",
  "zeroize",
 ]
 
@@ -4961,6 +4965,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyubi-decoder"
+version = "0.0.0"
+dependencies = [
+ "image",
+ "kyubi-core",
+ "kyubi-media",
+ "kyubi-platform",
+ "moxcms",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "kyubi-e2e"
 version = "0.0.0"
 dependencies = [
@@ -4969,6 +4986,7 @@ dependencies = [
  "eyeball-im",
  "getrandom 0.4.3",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-e2e-peer",
  "kyubi-feature-api",
  "kyubi-feature-polls",
@@ -5076,7 +5094,6 @@ dependencies = [
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",
- "kyubi-settings",
  "serde_json",
 ]
 
@@ -5100,9 +5117,12 @@ version = "0.0.0"
 dependencies = [
  "apple-native-keyring-store",
  "argon2",
+ "async-trait",
  "blake3",
+ "brotli-decompressor",
  "chacha20poly1305",
  "comrak",
+ "emojis",
  "eyeball",
  "eyeball-im",
  "futures-util",
@@ -5112,6 +5132,7 @@ dependencies = [
  "insta",
  "keyring-core",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-media",
  "kyubi-net",
  "kyubi-platform",
@@ -5122,6 +5143,7 @@ dependencies = [
  "matrix-sdk-ui",
  "proptest",
  "ruma",
+ "rusqlite",
  "secrecy",
  "serde",
  "serde_json",
@@ -5144,10 +5166,12 @@ dependencies = [
  "img-parts",
  "kamadak-exif",
  "kyubi-core",
+ "kyubi-platform",
  "lofty",
  "lopdf",
  "moxcms",
  "nom-exif",
+ "proptest",
  "thiserror 2.0.21",
  "tracing",
  "vstd",
@@ -5158,9 +5182,13 @@ dependencies = [
 name = "kyubi-net"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "getrandom 0.4.3",
  "kyubi-core",
+ "kyubi-platform",
  "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
  "secrecy",
  "serde",
  "serde_json",
@@ -5177,9 +5205,12 @@ dependencies = [
 name = "kyubi-platform"
 version = "0.0.0"
 dependencies = [
+ "block2 0.6.2",
  "libc",
  "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "windows 0.62.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -5222,6 +5253,7 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "kyubi-core",
+ "kyubi-platform",
  "libsqlite3-sys",
  "rusqlite",
  "thiserror 2.0.21",
@@ -5244,10 +5276,13 @@ dependencies = [
  "image",
  "insta",
  "jiff 1.0.2",
+ "jsonschema",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-feature-api",
  "kyubi-matrix",
  "kyubi-media",
+ "kyubi-platform",
  "kyubi-settings",
  "matrix-sdk",
  "matrix-sdk-test",
@@ -5264,6 +5299,7 @@ dependencies = [
  "smallvec",
  "syntect",
  "thiserror 2.0.21",
+ "tiny-skia",
  "tokio",
  "tracing",
  "two-face",
@@ -5862,8 +5898,6 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-crypto"
 version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "483296628813b33f61493e73ff80d9b8ea163fc1da04533b66d46664d16ae8de"
 dependencies = [
  "aes",
  "as_variant",
@@ -8304,12 +8338,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rsqlite-vfs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a1efe12a1469752d0e6ff5ebec0b6ef4924cc5c4c71046b0ec730040535819d"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8588,9 +8643,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "aws-lc-rs",
  "once_cell",
@@ -11649,8 +11704,6 @@ dependencies = [
 [[package]]
 name = "wiremock"
 version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08db1edfb05d9b3c1542e521aea074442088292f00b5f28e435c714a98f85031"
 dependencies = [
  "assert-json-diff",
  "base64 0.22.1",
@@ -11661,7 +11714,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "log",
- "once_cell",
  "regex",
  "serde",
  "serde_json",

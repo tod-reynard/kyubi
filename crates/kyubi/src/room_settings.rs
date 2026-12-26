@@ -22,8 +22,8 @@
 
 use gpui::{App, AsyncApp, BorrowAppContext as _};
 use kyubi_matrix::account::room_settings::{
-    RoomEdit, RoomEditKind, RoomLookup, RoomReportRequest, RoomRequest, RoomsGiven, SpaceSetting,
-    SpacesLookup,
+    RoomEdit, RoomEditKind, RoomLookup, RoomReportRequest, RoomRequest, RoomsGiven, RoomsLookup,
+    RoomsOwn, SpaceSetting, SpacesLookup,
 };
 use kyubi_matrix::storage::rooms::RoomsRead;
 use kyubi_settings::edit::EditOp;
@@ -65,6 +65,12 @@ pub(crate) fn serve(mut requests: mpsc::UnboundedReceiver<RoomRequest>, cx: &mut
                 RoomRequest::Spaces(lookup) => {
                     if let Some(settings) = cx.try_global::<SettingsGlobal>() {
                         let values = in_spaces(&settings.0, &lookup);
+                        let _gone = lookup.reply.send(values);
+                    }
+                }
+                RoomRequest::Rooms(lookup) => {
+                    if let Some(settings) = cx.try_global::<SettingsGlobal>() {
+                        let values = in_rooms(&settings.0, &lookup);
                         let _gone = lookup.reply.send(values);
                     }
                 }
@@ -110,6 +116,26 @@ fn in_spaces(settings: &Settings, lookup: &SpacesLookup) -> Vec<SpaceSetting> {
         .in_spaces(&lookup.account, &spaces, &lookup.graph, &lookup.key)
         .into_iter()
         .map(|(own, applies)| SpaceSetting { own, applies })
+        .collect()
+}
+
+/// What a setting is in each of an account's rooms.
+fn in_rooms(settings: &Settings, lookup: &RoomsLookup) -> Vec<Option<RoomsOwn>> {
+    let rooms: Vec<_> = lookup
+        .rooms
+        .iter()
+        .map(|(id, facts)| (id.as_str(), *facts))
+        .collect();
+    settings
+        .in_rooms(&lookup.account, &rooms, &lookup.graph, &lookup.key)
+        .into_iter()
+        .map(|found| {
+            found.map(|found| RoomsOwn {
+                value: found.value,
+                own: found.own,
+                locked: found.locked,
+            })
+        })
         .collect()
 }
 
@@ -180,7 +206,7 @@ fn report(request: &RoomReportRequest, cx: &mut App) -> Option<()> {
 mod tests {
     use kyubi_core::egress::NetworkPolicy;
     use kyubi_core::network::EnvFindings;
-    use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
+    use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph, System};
     use kyubi_matrix::account::room_settings::RoomChange;
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_settings::schema::FileFormat;
@@ -209,7 +235,8 @@ mod tests {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the store loads");
+        .expect("the store loads")
+        .with_memory_accounts();
         settings.set_account(
             ACCT,
             AccountInfo {
@@ -222,6 +249,7 @@ mod tests {
 
     fn facts() -> Facts {
         Facts {
+            os: System::Linux,
             direct: false,
             encrypted: true,
             join_rule: JoinRule::Invite,

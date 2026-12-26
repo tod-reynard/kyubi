@@ -21,6 +21,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::attachments::{self, RoomAttachments};
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{
     PlayAnswer, PlayWant, PreviewAnswer, PreviewFiles, PreviewKey, PreviewWant, Previews,
 };
@@ -33,8 +34,8 @@ use kyubi_media::animation::{Answer, Which};
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::api::MatrixVersion;
-use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::MediaSource;
+use matrix_sdk::ruma::events::{AnySyncTimelineEvent, Mentions};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -73,7 +74,7 @@ fn joined() -> &'static RoomId {
 /// A settings route that answers `privacy.media.autoload` with `autoload` the
 /// first time and with `then` after that, and whether other servers' media
 /// may load.
-fn settings(
+pub(crate) fn settings(
     mut autoload: &'static str,
     then: &'static str,
     other_servers: bool,
@@ -138,6 +139,7 @@ impl Account {
             keys.clone(),
             sender,
             Some(settings),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         Self {
             server,
@@ -589,7 +591,7 @@ async fn send_pixel(account: &Account, timeline: &Timeline) {
         )
         .await
         .expect("the account's own joined room");
-    attachments::upload(timeline.room(), None, send, permit, &item)
+    attachments::upload(timeline.room(), None, send, permit, &item, Mentions::new())
         .await
         .expect("it is queued");
 }
@@ -903,4 +905,20 @@ async fn an_animation_of_too_many_pixels_does_not_play() {
         .await;
     let answer = account.play(&bare(plain("moving")), GIF, true).await;
     assert!(matches!(answer, PlayAnswer::TooLarge), "{answer:?}");
+}
+
+/// The list of every log event has the events of `kyubi-decoder` as that
+/// declares them (D850).
+#[test]
+fn the_decoders_events_are_declared_as_it_emits_them() {
+    let declared: Vec<_> = kyubi_matrix::log_events::EVENTS
+        .iter()
+        .filter(|e| e.name.starts_with("decoder."))
+        .map(|e| (e.name, e.level, e.fields))
+        .collect();
+    let emitted: Vec<_> = kyubi_decoder::log_events::EVENTS
+        .iter()
+        .map(|e| (e.name, e.level, e.fields))
+        .collect();
+    assert_eq!(declared, emitted);
 }

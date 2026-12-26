@@ -13,7 +13,10 @@
 //! refuses sends nothing and the dialog stays. Otherwise the account's actor
 //! invites the user, sharing the room's history first (MSC4268,
 //! `Command::Invite`); which invites are pending and what each command
-//! sends is the core's `kyubi_core::invite` in the actor. `escape`
+//! sends is the core's `kyubi_core::invite` in the actor. A second field
+//! takes a reason, which the person and everyone in the room can read
+//! (D463); `tab` (`invite_dialog::NextField`) goes from one to the other.
+//! `escape`
 //! (`invite_dialog::Cancel`) closes the dialog.
 //!
 //! An invite that failed waits, in the actor, for the user's choice: the
@@ -50,6 +53,7 @@ use kyubi_matrix::account::crypto::{CryptoError, CryptoOutcome, InviteKey, Invit
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::questions::Answer;
+use super::reason_field::{LABEL, chars, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -102,6 +106,8 @@ pub mod actions {
             Send,
             /// Close the invite dialog without inviting.
             Cancel,
+            /// Go from the user ID to the reason, or back.
+            NextField,
         ]
     );
 }
@@ -113,11 +119,16 @@ const WITHOUT_HISTORY: &str = "invite without history: the invitee may be unable
 const FAILED: &str =
     "An invite to this room was not sent: sharing the room's history or the invite itself failed";
 
+/// What the status bar says once an invite went out and its reason did not.
+const WITHOUT_REASON: &str = "Invited, but the reason could not be sent";
+
 /// One panel's open dialog.
 struct InviteDialog {
     account: usize,
     room: RoomKey,
     input: Entity<InputState>,
+    /// The field for a reason.
+    reason: Entity<InputState>,
     /// Whether its invite is out, waiting for the actor's answer.
     sending: bool,
 }
@@ -200,6 +211,8 @@ impl InvitesUi {
 pub struct InviteSnap {
     /// How many characters the field holds.
     pub chars: usize,
+    /// How many characters the reason has.
+    pub reason_chars: usize,
     /// Whether its invite is out.
     pub sending: bool,
 }
@@ -239,6 +252,7 @@ impl Workspace {
             );
             state
         });
+        let reason = reason_field(&format!("kyubi.panel.timeline.{p}.invite"), "", window, cx);
         let handle = input.read(cx).focus_handle(cx);
         self.invites.dialogs.insert(
             p,
@@ -246,6 +260,7 @@ impl Workspace {
                 account,
                 room,
                 input,
+                reason,
                 sending: false,
             },
         );
@@ -275,15 +290,21 @@ impl Workspace {
             return;
         };
         let (account, room) = (dialog.account, dialog.room);
+        let reason = typed(&dialog.reason, cx);
         let (done, answer) = reply();
         let sent = self.accounts.get(account).is_some_and(|model| {
             model
                 .handle
-                .command(Command::Invite { room, user, done })
+                .command(Command::Invite {
+                    room,
+                    user,
+                    reason,
+                    done,
+                })
                 .is_ok()
         });
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -302,6 +323,10 @@ impl Workspace {
                         this.notice = Some("Invite sent".into());
                         true
                     }
+                    Ok(Err(CryptoError::ReasonNotSent)) => {
+                        this.status = Some(StatusLine::failed(WITHOUT_REASON));
+                        true
+                    }
                     Ok(Err(CryptoError::InviteFailed(invite))) => {
                         this.invites.note_failed(account, invite, room);
                         this.status = Some(
@@ -314,7 +339,7 @@ impl Workspace {
                         false
                     }
                     Err(_gone) => {
-                        this.status = Some("Refused: the account has stopped".into());
+                        this.status = Some("Refused: the account is not connected".into());
                         false
                     }
                 };
@@ -333,6 +358,23 @@ impl Workspace {
         })
         .detach();
         self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `invite_dialog::NextField`: puts the keys in the other field of the
+    /// focused panel's dialog.
+    pub(super) fn next_invite_field(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let p = self.layout.focused_panel().raw();
+        let Some(dialog) = self.invites.dialogs.get(&p) else {
+            return;
+        };
+        let user = dialog.input.read(cx).focus_handle(cx);
+        let handle = if user.is_focused(window) {
+            dialog.reason.read(cx).focus_handle(cx)
+        } else {
+            user
+        };
+        window.focus(&handle, cx);
         cx.notify();
     }
 
@@ -428,7 +470,7 @@ impl Workspace {
             .get(account)
             .is_some_and(|model| model.handle.command(command).is_ok());
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -444,6 +486,10 @@ impl Workspace {
                         this.invites.forget(account, key);
                         this.status = None;
                         this.notice = Some("Invite sent".into());
+                    }
+                    Ok(Err(CryptoError::ReasonNotSent)) => {
+                        this.invites.forget(account, key);
+                        this.status = Some(StatusLine::failed(WITHOUT_REASON));
                     }
                     // Failed again: kept for the next choice.
                     Ok(Err(CryptoError::InviteFailed(again))) => {
@@ -463,7 +509,7 @@ impl Workspace {
                     }
                     Err(_gone) => {
                         this.invites.note_failed(account, key, room);
-                        this.status = Some("Refused: the account has stopped".into());
+                        this.status = Some("Refused: the account is not connected".into());
                     }
                 }
                 this.data_revision += 1;
@@ -492,6 +538,7 @@ impl Workspace {
             self.question(Role::Dialog, &id, text.clone())
                 .child(crate::emoji::text(text))
                 .child(self.add_field("User ID", "InviteDialog", &dialog.input))
+                .child(self.add_field(LABEL, "InviteDialog", &dialog.reason))
                 .children(
                     dialog
                         .sending
@@ -548,7 +595,8 @@ impl Workspace {
     pub(super) fn invite_snap(&self, p: u64, cx: &gpui::App) -> Option<InviteSnap> {
         let dialog = self.invites.dialogs.get(&p)?;
         Some(InviteSnap {
-            chars: dialog.input.read(cx).value().chars().count(),
+            chars: chars(&dialog.input, cx),
+            reason_chars: chars(&dialog.reason, cx),
             sending: dialog.sending,
         })
     }
@@ -575,6 +623,12 @@ impl Workspace {
     #[cfg(test)]
     pub(super) fn invite_input(&self, panel: u64) -> Option<Entity<InputState>> {
         self.invites.dialogs.get(&panel).map(|d| d.input.clone())
+    }
+
+    /// Panel `panel`'s field for a reason, for a view test.
+    #[cfg(test)]
+    pub(super) fn invite_reason(&self, panel: u64) -> Option<Entity<InputState>> {
+        self.invites.dialogs.get(&panel).map(|d| d.reason.clone())
     }
 }
 

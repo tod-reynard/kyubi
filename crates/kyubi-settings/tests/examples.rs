@@ -15,13 +15,15 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
 use kyubi_core::settings::{
-    Facts, JoinRule, Membership, SpaceGraph, SyncMode, Value as CoreValue, sync_merge,
+    Facts, JoinRule, Membership, SpaceGraph, SyncMode, System, Value as CoreValue, sync_merge,
 };
 use kyubi_settings::Registry;
+use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::convert::{meta, to_core};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{
@@ -61,6 +63,9 @@ fn load(test: &str, files: &[(&str, &str)]) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the store loads");
+    settings
+        .open_accounts(Arc::new(MemoryVault::default()))
+        .expect("the accounts open");
     settings.set_account(
         ACCT,
         AccountInfo {
@@ -275,6 +280,7 @@ fn a_block_with_the_same_members_in_another_order_does_not_limit() {
                 low_priority: false,
                 favourite: false,
                 thread: false,
+                os: System::Linux,
             },
             graph: &graph,
         },

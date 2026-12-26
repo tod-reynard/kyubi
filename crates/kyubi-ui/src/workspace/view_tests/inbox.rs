@@ -3,9 +3,9 @@
 
 //! View tests of the inbox (`inbox.rs`, D430, D431): it opens as a tab of
 //! the bottom dock; it lists the unread rooms of every account with the
-//! messages that notified, invitations first; what was read, here or
+//! messages that notified; what was read, here or
 //! elsewhere, and what was deleted leaves it; opening a row opens its room
-//! at the message; marking read asks the room's own account alone, and
+//! at the message, wherever it stands (`landing.rs`, D435); marking read asks the room's own account alone, and
 //! marking all asks first and lets the accounts take turns.
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,35 +13,43 @@ use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
-use kyubi_core::layout::Region;
+use kyubi_core::layout::{OpenKind, Region};
+use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::notify::{ContentLevel, NotifySettings, SharedEvent};
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
+use kyubi_matrix::account::look::LookEvent;
 use kyubi_matrix::account::mark_read::{MarkRead, Marked};
 use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::quiet::Mutes;
 use kyubi_matrix::account::rows::{
-    Membership, RoomActivity, RoomEntry, RoomKey, RowKey, TimelineRow,
+    Membership, RoomActivity, RoomEntry, RoomKey, RowContent, RowKey, TimelineRow,
 };
-use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
+use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::key_pool::FAN_OUT_MAX_GAP_MS;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
 use super::super::inbox::InboxSnap;
+
 use super::super::quiet::NO_HOURS;
 use super::super::stage_tests::{Config, connect, show, staged};
 use super::super::{PanelKind, Workspace};
 use super::rich::html_row;
-use super::{model, workspace_in, workspace_of};
+use super::{message_row, model, vim_workspace_of, workspace_in, workspace_of};
 use crate::notify::actions::{
-    ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead as MarkReadAction, OpenInbox, OpenNextUnread,
-    OpenSelected, PreviewSelected, Select, SelectLast, SetFilter, ToggleRead,
+    ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead as MarkReadAction, Open as OpenNotification,
+    OpenInbox, OpenNextUnread, OpenSelected, PreviewSelected, Select, SelectLast, SetFilter,
+    SplitArg, SplitSelected, ToggleRead,
 };
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
+
+pub(super) mod put_out;
+mod tabs;
 
 /// A time every message here is near, in milliseconds.
 const NOON: u64 = 1_766_000_000_000;
@@ -51,10 +59,20 @@ type Marks = Arc<Mutex<Vec<MarkRead>>>;
 
 /// An actor that keeps the marks it is asked for. It says of every event
 /// that it is row 7 of its room's timeline, but of event 66 that the
-/// timeline does not hold it, and that the thread of every root is 5.
+/// timeline does not hold it, unless its thread's does, where it is row 8,
+/// and that the thread of every root is 5.
 struct Marking {
     acct: AcctId,
     marks: Marks,
+}
+
+/// Where a [`Marking`] actor finds `event`, once a timeline was loaded back.
+const fn reached(event: SharedEvent, thread: Option<ThreadKey>) -> LinkedEvent {
+    match (event.id, thread) {
+        (66, None) => LinkedEvent::NotLoaded(1),
+        (66, Some(_)) => LinkedEvent::Row(RowKey(8)),
+        _ => LinkedEvent::Row(RowKey(7)),
+    }
 }
 
 impl AccountHandle for Marking {
@@ -70,10 +88,11 @@ impl AccountHandle for Marking {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(mark),
             Command::Links(LinkCommand::Locate { event, done, .. }) => {
-                let _told = done.send(Some(match event.id {
-                    66 => LinkedEvent::NotLoaded(1),
-                    _ => LinkedEvent::Row(RowKey(7)),
-                }));
+                let _told = done.send(Some(reached(event, None)));
+            }
+            Command::Reach(reach) => {
+                let found = reached(reach.event, reach.thread);
+                let _told = reach.done.send(Some(found));
             }
             Command::Threads(ThreadCommand::Find { done, .. }) => {
                 let _told = done.send(Some(ThreadKey(5)));
@@ -89,10 +108,29 @@ impl AccountHandle for Marking {
 }
 
 /// An actor that keeps the questions where an event stands, for the test to
-/// answer.
+/// answer, and the rooms it was asked to look further back in.
 struct Late {
     acct: AcctId,
     asked: Mutex<Vec<oneshot::Sender<Option<LinkedEvent>>>>,
+    looks: Mutex<Vec<RoomKey>>,
+}
+
+impl Late {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            acct: AcctId::new_random(),
+            asked: Mutex::default(),
+            looks: Mutex::default(),
+        })
+    }
+
+    /// The one question that is open.
+    fn question(&self) -> oneshot::Sender<Option<LinkedEvent>> {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let asked = std::mem::take(&mut *asked);
+        let [question] = <[_; 1]>::try_from(asked).expect("one question");
+        question
+    }
 }
 
 impl AccountHandle for Late {
@@ -101,12 +139,27 @@ impl AccountHandle for Late {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::Links(LinkCommand::Locate { done, .. }) = command {
-            self.asked
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(done);
-        }
+        let done = match command {
+            Command::Links(LinkCommand::Locate { done, .. }) => done,
+            Command::Reach(reach) => reach.done,
+            // No receipt stands anywhere, so nothing is looked for.
+            Command::Unread(UnreadCommand::Receipt { done, .. }) => {
+                let answer = ReceiptAnswer {
+                    at: ReceiptAt::Never,
+                    newest: None,
+                };
+                let _told = done.send(answer);
+                return Ok(());
+            }
+            Command::LookFurther(room) => {
+                let mut looks = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
+                looks.push(room);
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.push(done);
         Ok(())
     }
 
@@ -206,13 +259,16 @@ fn message(room: u64, id: u64, body: &str) -> NotifyFacts {
         event: SharedEvent { room, id },
         at: NOON + id,
         root: None,
+        read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
+        loud: false,
         push_highlight: false,
         thread: None,
         sender_name: "Carol".to_owned(),
         sender_named: true,
+        room_name: String::new(),
         body: body.to_owned(),
         html: None,
         settings: NotifySettings {
@@ -224,7 +280,6 @@ fn message(room: u64, id: u64, body: &str) -> NotifyFacts {
             from_own_accounts: false,
             encrypted_text: false,
             show_room: false,
-            muted: false,
             do_not_disturb: false,
         },
         own: vec![900],
@@ -302,9 +357,9 @@ fn shown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<(u
 }
 
 /// The inbox opens as a tab of the bottom dock with nothing in it, and
-/// lists every account's unread rooms once there are some: an invitation,
-/// then the room with a mention, then the others, each with its messages,
-/// newest first. A read room is not listed.
+/// lists every account's unread rooms once there are some: the room with a
+/// mention, then the others, each with its messages, newest first. A read
+/// room is not listed.
 #[gpui::test]
 fn it_lists_every_accounts_unread_rooms(cx: &mut TestAppContext) {
     let (handles, _) = accounts(2);
@@ -324,15 +379,13 @@ fn it_lists_every_accounts_unread_rooms(cx: &mut TestAppContext) {
     let empty = inbox(&workspace, cx);
     assert!(empty.rows.is_empty() && empty.selected.is_none());
 
-    let mut invited = room(4, "book club", 0, 0);
-    invited.membership = Membership::Invited;
     list(
         &workspace,
         cx,
         0,
         vec![room(1, "general", 2, 0), room(2, "quiet", 0, 0)],
     );
-    list(&workspace, cx, 1, vec![room(3, "garden", 1, 1), invited]);
+    list(&workspace, cx, 1, vec![room(3, "garden", 1, 1)]);
     arrive(&workspace, cx, 0, message(1, 10, "first"));
     arrive(&workspace, cx, 0, message(1, 11, "second\nline"));
     let mut mention = message(3, 12, "you there?");
@@ -342,7 +395,6 @@ fn it_lists_every_accounts_unread_rooms(cx: &mut TestAppContext) {
     assert_eq!(
         rows(&workspace, cx),
         [
-            "2 invitation book club",
             "2 room garden",
             "  you there?",
             "1 room general",
@@ -359,13 +411,13 @@ fn it_lists_every_accounts_unread_rooms(cx: &mut TestAppContext) {
         },
     );
     assert_eq!(rows(&workspace, cx), ["2 room garden", "  you there?"]);
-    cx.simulate_keystrokes("[");
+    cx.simulate_keystrokes("{");
     cx.run_until_parked();
     assert_eq!(inbox(&workspace, cx).filter, "all", "the key turns back");
 }
 
 /// What the account read on another device, and what was deleted, leaves
-/// the inbox; a receipt that came before the message it covers counts too.
+/// the inbox; a message that was read before it was heard of never enters.
 /// "Show read" lists what was read again, marked as read.
 #[gpui::test]
 fn what_was_read_or_deleted_leaves_it(cx: &mut TestAppContext) {
@@ -388,9 +440,11 @@ fn what_was_read_or_deleted_leaves_it(cx: &mut TestAppContext) {
     tell(&workspace, cx, 0, read(NOON + 10));
     assert_eq!(rows(&workspace, cx), ["1 room general", "  two"]);
 
-    // The receipt covers a message that arrives after it.
     tell(&workspace, cx, 0, read(NOON + 13));
-    arrive(&workspace, cx, 0, message(1, 13, "four"));
+    // Read elsewhere before it was heard of here, as the account says.
+    let mut late = message(1, 13, "four");
+    late.read = true;
+    arrive(&workspace, cx, 0, late);
     list(&workspace, cx, 0, vec![room(1, "general", 0, 0)]);
     assert_eq!(rows(&workspace, cx), Vec::<String>::new());
 
@@ -461,10 +515,7 @@ fn each_profile_has_an_inbox_of_its_own(cx: &mut TestAppContext) {
 fn a_late_answer_leaves_the_keys_to_the_profile_shown(cx: &mut TestAppContext) {
     let config = Config::new(&[("work", "{}")]);
     let (stage, cx) = staged(cx, &config, None);
-    let late = Arc::new(Late {
-        acct: AcctId::new_random(),
-        asked: Mutex::default(),
-    });
+    let late = Late::new();
     let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
     let (home, _) = connect(&stage, cx, "default", vec![handle]);
     act(cx, OpenInbox);
@@ -477,14 +528,62 @@ fn a_late_answer_leaves_the_keys_to_the_profile_shown(cx: &mut TestAppContext) {
     let (_work, _) = connect(&stage, cx, "work", accounts(1).0);
     let had = cx.update(|window, cx| window.focused(cx));
     assert!(had.is_some());
-    let asked = std::mem::take(&mut *late.asked.lock().unwrap_or_else(PoisonError::into_inner));
-    assert_eq!(asked.len(), 1);
-    for done in asked {
-        let _told = done.send(Some(LinkedEvent::NotLoaded(1)));
+    for _ in ["as it is loaded", "loaded back"] {
+        let _told = late.question().send(Some(LinkedEvent::NotLoaded(1)));
+        cx.run_until_parked();
     }
-    cx.run_until_parked();
     assert_eq!(cx.update(|window, cx| window.focused(cx)), had);
     assert_eq!(shown(&home, cx), None, "the view at the message is open");
+}
+
+/// The rooms whose timelines wait for the message they were opened for.
+fn seeking(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<u64> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panels = ws.layout.panels().into_iter();
+        let seeking = panels.filter(|panel| ws.readers.seeks(panel.raw()));
+        seeking
+            .filter_map(|panel| match ws.panel_kind(panel) {
+                PanelKind::Timeline(_, room) => Some(room.0),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// A room does not wait for ever for the message it was opened for: not for
+/// one that was deleted, whose row cannot be selected, and not once another
+/// message was opened.
+#[gpui::test]
+fn a_room_stops_waiting_for_a_message_that_cannot_be_gone_to(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    let rooms = vec![room(1, "general", 1, 0), room(2, "garden", 1, 0)];
+    list(&workspace, cx, 0, rooms);
+    arrive(&workspace, cx, 0, message(1, 10, "one"));
+    arrive(&workspace, cx, 0, message(2, 11, "two"));
+    cx.simulate_keystrokes("j enter");
+    cx.run_until_parked();
+    assert_eq!(shown(&workspace, cx), Some((0, 1)));
+    assert_eq!(seeking(&workspace, cx), [1]);
+    act(cx, OpenInbox);
+    cx.simulate_keystrokes("k k");
+    let direction = SplitArg::Right;
+    act(cx, SplitSelected { direction });
+    assert_eq!(shown(&workspace, cx), Some((0, 2)));
+    assert_eq!(seeking(&workspace, cx), [2]);
+
+    let mut deleted = message_row(7, false);
+    deleted.content = RowContent::Other;
+    let values = [deleted, message_row(8, false)].into_iter().collect();
+    let timeline = AccountEvent::Timeline {
+        room: RoomKey(2),
+        diffs: vec![VectorDiff::Reset { values }],
+        carried: Vec::new(),
+    };
+    tell(&workspace, cx, 0, timeline);
+    assert_eq!(seeking(&workspace, cx), Vec::<u64>::new());
 }
 
 /// Two accounts are in one room. A message is listed under the one that
@@ -509,10 +608,7 @@ fn a_mention_is_listed_under_the_account_it_mentions(cx: &mut TestAppContext) {
     let mut mention = message(1, 11, "for one");
     mention.push_highlight = true;
     arrive(&workspace, cx, 0, mention);
-    assert_eq!(
-        rows(&workspace, cx),
-        ["1 room general", "  for one", "2 room general"]
-    );
+    assert_eq!(rows(&workspace, cx), ["1 room general", "  for one"]);
     let all = inbox(&workspace, cx).rows;
     assert!(all.get(1).is_some_and(|row| row.mention));
 }
@@ -542,6 +638,23 @@ fn a_reply_in_a_thread_opens_its_thread(cx: &mut TestAppContext) {
     assert_eq!(threads(cx), 0);
     act(cx, OpenSelected);
     assert_eq!(threads(cx), 1);
+    let left = seeking(&workspace, cx);
+    assert_eq!(left, Vec::<u64>::new(), "the room's timeline does not wait");
+    let values: Vector<TimelineRow> = [html_row(8, "a reply", ""), html_row(9, "later", "")]
+        .into_iter()
+        .collect();
+    let rows = ThreadEvent::Timeline {
+        room: RoomKey(1),
+        thread: ThreadKey(5),
+        diffs: vec![VectorDiff::Reset { values }],
+    };
+    tell(&workspace, cx, 0, AccountEvent::Threads(rows));
+    let selected = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panel = ws.layout.focused_panel().raw();
+        ws.threads.selected_row(panel)
+    });
+    assert_eq!(selected, Some(RowKey(8)));
 }
 
 /// A message that came without its text, as one does before its key, says
@@ -601,12 +714,14 @@ fn a_row_opens_its_room_at_the_message(cx: &mut TestAppContext) {
     assert_eq!(selected(cx), Some(RowKey(7)));
 
     act(cx, OpenInbox);
+    arrive(&workspace, cx, 0, message(2, 11, "there"));
     let garden = cx.update(|_, cx| workspace.read(cx).interned_context(0, RoomKey(2)));
     act(
         cx,
         Select {
             room: garden,
             message: None,
+            row: None,
         },
     );
     act(cx, PreviewSelected);
@@ -669,7 +784,7 @@ fn marking_a_room_read_asks_its_own_account(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         rows(&workspace, cx),
-        ["2 room garden", "  later", "  a later reply"]
+        ["2 room garden", "  a later reply", "  later"]
     );
     list(&workspace, cx, 1, vec![room(3, "garden", 0, 0)]);
     let read = AccountEvent::ReadUpTo {
@@ -699,6 +814,9 @@ fn marking_all_read_asks_first_and_takes_turns(cx: &mut TestAppContext) {
         vec![room(1, "general", 2, 0), room(2, "garden", 1, 0)],
     );
     list(&workspace, cx, 1, vec![room(3, "kitchen", 1, 0), invited]);
+    arrive(&workspace, cx, 0, message(1, 10, "one"));
+    arrive(&workspace, cx, 0, message(2, 11, "two"));
+    arrive(&workspace, cx, 1, message(3, 12, "three"));
 
     act(cx, MarkAllRead);
     assert_eq!(inbox(&workspace, cx).asking, Some(3));
@@ -714,7 +832,7 @@ fn marking_all_read_asks_first_and_takes_turns(cx: &mut TestAppContext) {
         .iter()
         .map(|run| run.rooms.iter().map(|read| read.room.0).collect())
         .collect();
-    assert_eq!(rooms, [vec![1, 2], vec![3]]);
+    assert_eq!(rooms, [vec![2, 1], vec![3]], "as listed");
     assert!(!runs.iter_mut().any(told), "after a gap");
 
     act(cx, MarkAllRead);
@@ -780,6 +898,7 @@ fn what_is_muted_for_a_while_is_left_out(cx: &mut TestAppContext) {
     let rooms = vec![room(1, "general", 1, 0), room(2, "garden", 1, 0)];
     list(&workspace, cx, 0, rooms);
     arrive(&workspace, cx, 0, message(1, 10, "kept"));
+    arrive(&workspace, cx, 0, message(2, 9, "beside it"));
     let mute = |cx: &mut VisualTestContext, account, rooms| {
         workspace.update(cx, |ws, cx| {
             let mutes = Mutes { account, rooms };
@@ -788,15 +907,65 @@ fn what_is_muted_for_a_while_is_left_out(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     mute(cx, None, vec![(RoomKey(1), Mute::Always)]);
-    assert_eq!(rows(&workspace, cx), ["1 room garden"]);
+    assert_eq!(rows(&workspace, cx), ["1 room garden", "  beside it"]);
     assert_eq!(inbox(&workspace, cx).waiting, 1);
     mute(cx, Some(Mute::Always), Vec::new());
     assert_eq!(rows(&workspace, cx), Vec::<String>::new());
     mute(cx, None, Vec::new());
     assert_eq!(
         rows(&workspace, cx),
-        ["1 room general", "  kept", "1 room garden"]
+        ["1 room general", "  kept", "1 room garden", "  beside it"]
     );
+}
+
+/// D500: a room's level says what waits in it. One muted by its level is
+/// left out, and one that another client muted is there again, with what
+/// notified, once kyubi sets it to more. At mentions and keywords an
+/// ordinary message that notified before is left out, and a keyword stays.
+#[gpui::test]
+fn a_room_s_level_says_what_waits(cx: &mut TestAppContext) {
+    let (handles, _marks) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    let rooms = vec![room(1, "general", 5, 0), room(2, "random", 4, 0)];
+    list(&workspace, cx, 0, rooms);
+    let mut keyword = message(1, 11, "keyword");
+    keyword.loud = true;
+    arrive(&workspace, cx, 0, keyword);
+    arrive(&workspace, cx, 0, message(2, 10, "ordinary"));
+    workspace.update(cx, |ws, cx| {
+        let silenced = RoomActivity {
+            at: NOON,
+            silenced: true,
+        };
+        let muted = AccountEvent::Activity(vec![(RoomKey(2), silenced)]);
+        ws.account_event(0, muted, cx);
+    });
+    cx.run_until_parked();
+    let general = ["1 room general", "  keyword"];
+    let random = ["1 room random", "  ordinary"];
+    assert_eq!(rows(&workspace, cx), general, "no level is known yet");
+    for (levels, listed) in [
+        ([Level::Mentions, Level::All], [general, random].concat()),
+        ([Level::Mute, Level::All], random.to_vec()),
+        ([Level::All, Level::Mute], general.to_vec()),
+        ([Level::Quiet, Level::Mentions], general.to_vec()),
+        ([Level::All, Level::All], [general, random].concat()),
+    ] {
+        let from = LevelFrom::Room;
+        let told = [1, 2].map(RoomKey).into_iter().zip(levels);
+        let told = told.map(|(room, level)| (room, RoomLevel { level, from }));
+        workspace.update(cx, |ws, cx| {
+            ws.account_event(0, AccountEvent::Levels(told.collect()), cx);
+        });
+        cx.run_until_parked();
+        let mut shown = rows(&workspace, cx);
+        // Which room comes first is not what this asks.
+        if shown.len() == 4 && shown[0] != general[0] {
+            shown.rotate_left(2);
+        }
+        assert_eq!(shown, listed);
+    }
 }
 
 /// A row that left since it was drawn is not acted on through the one that
@@ -812,6 +981,7 @@ fn what_took_a_rows_place_is_not_opened(cx: &mut TestAppContext) {
     let pick = Select {
         room: general,
         message: None,
+        row: None,
     };
     act(cx, pick.clone());
     // Read elsewhere, and acted on before the next frame.
@@ -905,7 +1075,7 @@ fn it_works_by_mouse_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_selected_rows_room_is_muted(cx: &mut TestAppContext) {
     let (handles, _) = accounts(1);
-    let (workspace, cx) = workspace_of(cx, handles);
+    let (workspace, cx) = vim_workspace_of(cx, handles);
     act(cx, OpenInbox);
     let mut invited = room(4, "book club", 0, 0);
     invited.membership = Membership::Invited;
@@ -921,11 +1091,375 @@ fn the_selected_rows_room_is_muted(cx: &mut TestAppContext) {
     };
 
     cx.simulate_keystrokes("g g");
+    for row in ["the room's", "the message's"] {
+        assert_eq!(titled(cx).as_deref(), Some("Mute general"), "{row}");
+        cx.simulate_keystrokes("j");
+    }
+    cx.simulate_keystrokes("]");
     assert_eq!(titled(cx), None);
     let refused = "Refused: you have not joined this room";
     assert_eq!(status(&workspace, cx).as_deref(), Some(refused));
-    for row in ["the room's", "the message's"] {
-        cx.simulate_keystrokes("j");
-        assert_eq!(titled(cx).as_deref(), Some("Mute general"), "{row}");
+}
+
+/// Rows 6 and 7 of room 1's timeline.
+fn two_rows() -> AccountEvent {
+    let values: Vector<TimelineRow> = [html_row(6, "before", ""), html_row(7, "here", "")]
+        .into_iter()
+        .collect();
+    AccountEvent::Timeline {
+        room: RoomKey(1),
+        diffs: vec![VectorDiff::Reset { values }],
+        carried: Vec::new(),
     }
+}
+
+/// The row selected in the focused timeline.
+fn selected_row(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<RowKey> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panel = ws.layout.focused_panel().raw();
+        ws.timeline_ui.get(&panel).and_then(|ui| ui.selected)
+    })
+}
+
+/// Five messages stand under a room's line, and a row says how many more
+/// there are. It lists them, by `enter` on it or `e` in the room, and the
+/// newest alone again.
+#[gpui::test]
+fn the_rest_of_a_rooms_messages_come_on_demand(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 7, 0)]);
+    for id in 10..17 {
+        arrive(&workspace, cx, 0, message(1, id, &format!("m{id}")));
+    }
+    let few = [
+        "1 room general",
+        "  m16",
+        "  m15",
+        "  m14",
+        "  m13",
+        "  m12",
+        "1 more general",
+    ];
+    assert_eq!(rows(&workspace, cx), few);
+    let last = |cx: &mut VisualTestContext| {
+        let snap = inbox(&workspace, cx);
+        (
+            snap.rows.len(),
+            snap.rows.last().and_then(|row| row.text.clone()),
+        )
+    };
+    assert_eq!(last(cx), (7, Some("Show 2 more".to_owned())));
+    cx.simulate_keystrokes("shift-g enter");
+    cx.run_until_parked();
+    assert_eq!(last(cx), (9, Some("Show fewer".to_owned())));
+    assert_eq!(shown(&workspace, cx), None, "it opens nothing");
+    cx.simulate_keystrokes("g g e");
+    cx.run_until_parked();
+    assert_eq!(rows(&workspace, cx), few);
+}
+
+/// D434: a message found after the start is listed and not notified of. The
+/// inbox says how many rooms are still to be looked through, offers to look
+/// further where a look ended early, and asks the account once. The offer
+/// goes when nothing is left, or a receipt covers what was not looked at.
+#[gpui::test]
+fn what_waited_before_the_start_is_looked_for(cx: &mut TestAppContext) {
+    let late = Late::new();
+    let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    let looks = |cx: &mut VisualTestContext, event| {
+        tell(&workspace, cx, 0, AccountEvent::Looks(event));
+    };
+    let looked = |further| LookEvent::Looked {
+        room: RoomKey(1),
+        further,
+    };
+    looks(cx, LookEvent::Waiting(2));
+    assert_eq!(inbox(&workspace, cx).to_look, 2);
+    let found = AccountEvent::Unread(Box::new(message(1, 10, "waited")));
+    tell(&workspace, cx, 0, found);
+    looks(cx, looked(Some(NOON + 10)));
+    looks(cx, LookEvent::Waiting(0));
+    assert_eq!(inbox(&workspace, cx).to_look, 0);
+    let offered = ["1 room general", "  waited", "1 older general"];
+    assert_eq!(rows(&workspace, cx), offered);
+    let posted = cx.update(|_, cx| workspace.read(cx).notifier.opens(None));
+    assert_eq!(posted, None, "no notification of what waited");
+
+    cx.simulate_keystrokes("shift-g enter o");
+    cx.run_until_parked();
+    let asked = std::mem::take(&mut *late.looks.lock().unwrap_or_else(PoisonError::into_inner));
+    assert_eq!(asked, [RoomKey(1)], "once");
+    looks(cx, looked(None));
+    assert_eq!(rows(&workspace, cx), offered[..2]);
+
+    let read = |at| AccountEvent::ReadUpTo {
+        room: RoomKey(1),
+        part: ReadPart::Main,
+        at,
+    };
+    looks(cx, looked(Some(NOON + 5)));
+    tell(&workspace, cx, 0, read(NOON + 4));
+    assert_eq!(rows(&workspace, cx), offered);
+    tell(&workspace, cx, 0, read(NOON + 5));
+    assert_eq!(rows(&workspace, cx), offered[..2]);
+}
+
+/// A room's line opens at its unread mention, and at its newest message
+/// where it has none.
+#[gpui::test]
+fn a_heading_opens_at_the_mention(cx: &mut TestAppContext) {
+    let late = Late::new();
+    let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 3, 1)]);
+    let target = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("g g p");
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).landing_at().map(|to| to.event.id))
+    };
+    arrive(&workspace, cx, 0, message(1, 10, "one"));
+    arrive(&workspace, cx, 0, message(1, 12, "three"));
+    assert_eq!(target(cx), Some(12));
+    let mut mention = message(1, 11, "two");
+    mention.push_highlight = true;
+    arrive(&workspace, cx, 0, mention);
+    assert_eq!(target(cx), Some(11));
+}
+
+/// D435: until the message is in view, the room it is in sends no receipt
+/// for the newest one, which nobody asked for.
+#[gpui::test]
+fn no_receipt_goes_out_on_the_way_to_a_message(cx: &mut TestAppContext) {
+    let late = Late::new();
+    let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    arrive(&workspace, cx, 0, message(1, 10, "here"));
+    cx.simulate_keystrokes("j enter");
+    cx.run_until_parked();
+    tell(&workspace, cx, 0, two_rows());
+    let reads = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let focused = workspace.read(cx).focused_context();
+            focused.expect("the room is open").at_tail
+        })
+    };
+    assert!(!reads(cx), "on the way");
+    let _told = late.question().send(Some(LinkedEvent::Row(RowKey(7))));
+    cx.run_until_parked();
+    assert_eq!(selected_row(&workspace, cx), Some(RowKey(7)));
+    assert!(reads(cx), "there");
+}
+
+/// An account that is not connected.
+struct Resting(AcctId);
+
+impl AccountHandle for Resting {
+    fn acct(&self) -> AcctId {
+        self.0
+    }
+
+    fn command(&self, _: Command) -> Result<(), ActorGone> {
+        Err(ActorGone)
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// D594: a message of an account that was paused since is not looked for,
+/// and the status bar says why.
+#[gpui::test]
+fn a_message_of_a_paused_account_is_not_looked_for(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Resting(AcctId::new_random()));
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    arrive(&workspace, cx, 0, message(1, 10, "here"));
+    cx.simulate_keystrokes("j enter");
+    cx.run_until_parked();
+    let (at, said) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let said = ws.status.as_ref().map(|line| line.text().to_string());
+        (ws.landing_at(), said)
+    });
+    assert_eq!(at, None);
+    assert!(said.is_some_and(|said| said.contains("not connected")));
+}
+
+/// A hundred rows of the room, the message among the oldest.
+fn many_rows() -> AccountEvent {
+    let rows = (1..=100).map(|key| html_row(key, &format!("message {key}"), ""));
+    AccountEvent::Timeline {
+        room: RoomKey(1),
+        diffs: vec![VectorDiff::Reset {
+            values: rows.collect(),
+        }],
+        carried: Vec::new(),
+    }
+}
+
+/// Whether the focused panel would send a receipt for its newest row.
+fn reads_the_newest(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| {
+        let focused = workspace.read(cx).focused_context();
+        focused.expect("a room is open").at_tail
+    })
+}
+
+/// D435: a message further back is brought into view, and the room does not
+/// read as read to its end after it.
+#[gpui::test]
+fn a_room_opened_at_an_older_message_is_not_read_to_its_end(cx: &mut TestAppContext) {
+    let late = Late::new();
+    let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    arrive(&workspace, cx, 0, message(1, 10, "here"));
+    cx.simulate_keystrokes("j enter");
+    cx.run_until_parked();
+    tell(&workspace, cx, 0, many_rows());
+    let _told = late.question().send(Some(LinkedEvent::Row(RowKey(4))));
+    cx.run_until_parked();
+    assert_eq!(selected_row(&workspace, cx), Some(RowKey(4)));
+    assert!(cx.update(|_, cx| workspace.read(cx).landing_at().is_none()));
+    assert!(!reads_the_newest(&workspace, cx));
+}
+
+/// The same where the rows and the answer are here before the new panel is
+/// laid out: it does not start at its end.
+#[gpui::test]
+fn a_split_at_an_older_message_starts_there(cx: &mut TestAppContext) {
+    let late = Late::new();
+    let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    tell(&workspace, cx, 0, many_rows());
+    act(cx, OpenInbox);
+    arrive(&workspace, cx, 0, message(1, 10, "here"));
+    cx.simulate_keystrokes("j");
+    cx.run_until_parked();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.split_inbox_row(SplitArg::Right, window, cx);
+        assert!(ws.landing_at().is_some(), "on the way");
+        ws.found_at_once(RowKey(4), window, cx);
+        assert!(ws.landing_at().is_some(), "nothing is laid out yet");
+    });
+    cx.run_until_parked();
+    assert_eq!(selected_row(&workspace, cx), Some(RowKey(4)));
+    assert!(cx.update(|_, cx| workspace.read(cx).landing_at().is_none()));
+    assert!(!reads_the_newest(&workspace, cx));
+}
+
+/// Whoever goes elsewhere while a message is looked for is not brought back:
+/// the late answer opens and selects nothing, and the room sends receipts
+/// again.
+#[gpui::test]
+fn going_elsewhere_calls_the_way_to_a_message_off(cx: &mut TestAppContext) {
+    let late = Late::new();
+    let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    act(cx, OpenInbox);
+    let both = vec![room(1, "general", 1, 0), room(2, "garden", 0, 0)];
+    list(&workspace, cx, 0, both);
+    arrive(&workspace, cx, 0, message(1, 10, "far back"));
+    cx.simulate_keystrokes("j enter");
+    cx.run_until_parked();
+    let first = late.question();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(2), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    assert!(first.is_closed(), "nobody waits for the answer any more");
+    let _late = first.send(Some(LinkedEvent::NotLoaded(1)));
+    cx.run_until_parked();
+    let panels =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).layout.panels().len());
+    let open = panels(cx);
+    let asked = std::mem::take(&mut *late.asked.lock().unwrap_or_else(PoisonError::into_inner));
+    for question in asked {
+        let _told = question.send(Some(LinkedEvent::NotLoaded(1)));
+    }
+    cx.run_until_parked();
+    assert_eq!(shown(&workspace, cx), Some((0, 2)));
+    assert_eq!(panels(cx), open);
+    assert!(cx.update(|_, cx| workspace.read(cx).landing_at().is_none()));
+}
+
+/// A preview shows what the room's timeline can, and opens nothing for a
+/// message too far back: it says so.
+#[gpui::test]
+fn a_preview_opens_nothing_for_a_message_far_back(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    arrive(&workspace, cx, 0, message(1, 66, "far back"));
+    cx.simulate_keystrokes("j p");
+    cx.run_until_parked();
+    let said = "That message is too far back to show in the preview";
+    assert_eq!(status(&workspace, cx).as_deref(), Some(said));
+    let kinds = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panels = ws.layout.panels().into_iter();
+        panels.map(|panel| ws.panel_kind(panel)).collect::<Vec<_>>()
+    });
+    let focused = |kind: &PanelKind| matches!(kind, PanelKind::Event(..));
+    assert!(!kinds.iter().any(focused), "{kinds:?}");
+    act(cx, OpenSelected);
+    let opened = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_kind(ws.layout.focused_panel())
+    });
+    assert!(focused(&opened), "{opened:?}");
+}
+
+/// A desktop notification opens its message, as the inbox does.
+#[gpui::test]
+fn a_notification_opens_its_message(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    let mut facts = message(1, 10, "here");
+    facts.settings.enabled = true;
+    arrive(&workspace, cx, 0, facts);
+    act(cx, OpenNotification::default());
+    tell(&workspace, cx, 0, two_rows());
+    assert_eq!(shown(&workspace, cx), Some((0, 1)));
+    assert_eq!(selected_row(&workspace, cx), Some(RowKey(7)));
+}
+
+/// What a room that was muted since holds makes room in a full inbox before
+/// anything that waits.
+#[gpui::test]
+fn a_muted_rooms_messages_make_room_first(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    let rooms = vec![room(1, "general", 1, 0), room(2, "garden", 1, 0)];
+    list(&workspace, cx, 0, rooms);
+    arrive(&workspace, cx, 0, message(2, 1, "the oldest"));
+    let mutes = Mutes {
+        account: None,
+        rooms: vec![(RoomKey(1), Mute::Always)],
+    };
+    tell(&workspace, cx, 0, AccountEvent::Mutes(mutes));
+    workspace.update(cx, |ws, cx| {
+        for id in 0..500 {
+            let facts = Box::new(message(1, 10 + id, "muted"));
+            ws.account_event(0, AccountEvent::Unread(facts), cx);
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(rows(&workspace, cx), ["1 room garden", "  the oldest"]);
 }

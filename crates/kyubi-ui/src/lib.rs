@@ -15,6 +15,7 @@ mod announce_runs_tests;
 #[cfg(test)]
 mod announce_tests;
 pub mod assets;
+pub mod at_rest;
 #[cfg(test)]
 mod broadcast_rules_tests;
 pub mod capture;
@@ -42,10 +43,12 @@ mod edit_source;
 mod emoji;
 mod emoji_table;
 pub mod features;
+pub mod file_watch;
 #[cfg(test)]
 mod hint_tests;
 pub mod html;
 pub mod keymap;
+pub mod live_files;
 pub mod live_region;
 #[cfg(test)]
 mod log_filter_tests;
@@ -70,6 +73,8 @@ pub mod platform;
 #[cfg(test)]
 mod profiles_tests;
 #[cfg(test)]
+mod reading_tests;
+#[cfg(test)]
 mod rich_text_tests;
 mod scroll;
 pub mod secret_clipboard;
@@ -80,9 +85,12 @@ pub mod stage;
 #[cfg(test)]
 mod switcher_order_tests;
 pub mod syntax;
+pub mod taskbar;
+pub mod text_editor;
 pub mod theme;
 pub mod unlock;
 pub mod views;
+mod waking;
 pub mod which_key;
 pub mod widgets;
 pub mod workspace;
@@ -94,25 +102,21 @@ use gpui::{App, AppContext, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 
 pub use stage::Stage;
-pub use workspace::{ActionAnswer, Workspace};
+pub use workspace::{ActionAnswer, Workspace, start_mode};
 
 use thiserror as _;
 use tracing as _;
 
 /// Initializes the components, then binds kyubi's keymap after theirs, so
-/// kyubi's bindings win at equal depth: the default keymap of `preset`,
-/// the resolved `keymap.preset`, which takes effect at startup. `delivery`
+/// kyubi's bindings win at equal depth: the default keymap of `keys`,
+/// the resolved `keymap` settings, which take effect at startup. `delivery`
 /// says whether desktop notifications reach the operating system:
 /// [`notify::Delivery::Withheld`] for an automation session,
 /// [`notify::Delivery::System`] otherwise.
-pub fn init(
-    cx: &mut App,
-    delivery: notify::Delivery,
-    preset: kyubi_settings::groups::KeymapPreset,
-) {
+pub fn init(cx: &mut App, delivery: notify::Delivery, keys: kyubi_settings::groups::Keymap) {
     gpui_component::init(cx);
     assets::add_fonts(cx);
-    keymap::bind_preset(cx, preset);
+    keymap::bind_preset(cx, keys);
     notify::init(cx, delivery);
 }
 
@@ -184,6 +188,7 @@ pub fn open_main_window(
             // The window bar is kyubi's own (`workspace::chrome`).
             titlebar: Some(TitleBar::title_bar_options()),
             app_owns_titlebar_drag: true,
+            app_id: Some(notify::DESKTOP_ID.to_owned()),
             ..WindowOptions::default()
         },
         move |window, cx| {

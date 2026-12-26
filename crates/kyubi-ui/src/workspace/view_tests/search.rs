@@ -8,10 +8,14 @@
 //! while more are found, where opening a message goes, and that neither
 //! view's snapshot or labels hold the room's address or ID.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext, px};
+use kyubi_core::account_state::AccountState;
+use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::OpenKind;
+use kyubi_core::message_search::Stretch;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::{AvatarKey, Face};
 use kyubi_matrix::account::links::LinkedEvent;
@@ -19,7 +23,7 @@ use kyubi_matrix::account::members::{Power, Role};
 use kyubi_matrix::account::room_info::{History, RoomDetails, RoomInfoCommand, RoomInfoEvent};
 use kyubi_matrix::account::rows::{Membership, Person, RoomKey, RowKey, UserKey};
 use kyubi_matrix::account::search::{
-    Found, Older, SearchCommand, SearchEvent, SearchResults, SearchScope,
+    Bounds, Found, MessageRef, Older, SearchCommand, SearchEvent, SearchResults, SearchScope,
 };
 use kyubi_matrix::account::spaces::JoinRule;
 use kyubi_matrix::storage::AcctId;
@@ -27,10 +31,11 @@ use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
 use super::super::context_menu_tests::{click, drawn};
+use super::super::reroute::{For, Next};
 use super::super::room_info::actions as info;
 use super::super::search::actions as search;
 use super::super::{PanelKind, SettingsOf, Workspace};
-use super::{workspace, workspace_in, workspace_of};
+use super::{vim_workspace as workspace, vim_workspace_of as workspace_of, workspace_in};
 use crate::a11y::Pressables;
 use crate::snapshot::ModelSnap;
 
@@ -45,6 +50,10 @@ struct Searching {
     /// Where messages found are asked for and the answers wait, when they
     /// are not to be given at once.
     late: Option<Late>,
+    /// Whether the account is paused, and hears nothing.
+    paused: Arc<AtomicBool>,
+    /// What the last query said of where and when to look.
+    bounds: Arc<Mutex<Bounds>>,
 }
 
 /// The questions where a message is that nobody answered yet.
@@ -56,12 +65,23 @@ impl AccountHandle for Searching {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if self.paused.load(Ordering::Relaxed) {
+            return Err(ActorGone);
+        }
         let said = match command {
             Command::Search(SearchCommand::Open { scope, .. }) => match scope {
                 SearchScope::Room(room) => format!("search room {}", room.0),
                 SearchScope::Account => "search account".to_owned(),
             },
-            Command::Search(SearchCommand::Query { asked, text, .. }) => {
+            Command::Search(SearchCommand::Query {
+                asked,
+                text,
+                bounds,
+                ..
+            }) => {
+                if let Ok(mut last) = self.bounds.lock() {
+                    *last = bounds;
+                }
                 format!("query {asked} {text}")
             }
             Command::Search(SearchCommand::Older { .. }) => "older".to_owned(),
@@ -96,11 +116,18 @@ impl AccountHandle for Searching {
 }
 
 fn fake() -> (Arc<dyn AccountHandle>, Heard) {
+    pausing(&Arc::default())
+}
+
+/// A fake that is paused while `paused` says so.
+fn pausing(paused: &Arc<AtomicBool>) -> (Arc<dyn AccountHandle>, Heard) {
     let heard = Heard::default();
     let handle = Arc::new(Searching {
         acct: AcctId::new_random(),
         heard: Arc::clone(&heard),
         late: None,
+        paused: Arc::clone(paused),
+        bounds: Arc::default(),
     });
     (handle, heard)
 }
@@ -130,6 +157,7 @@ fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelKi
 fn found(hit: u64, text: &str) -> Found {
     Found {
         hit,
+        message: MessageRef::of("!r:example.org", &format!("$m{hit}"), text).expect("IDs"),
         room: RoomKey(1),
         sender: Person {
             user: UserKey(1),
@@ -153,12 +181,27 @@ fn deliver(
     older: Older,
     hits: Vec<Found>,
 ) {
+    let found = hits.len();
+    answer(workspace, cx, 0, (asked, older, found), hits);
+}
+
+/// Hands the focused search `hits` as what `account` answers to query
+/// `asked`, of `found` it found.
+fn answer(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    account: usize,
+    (asked, older, found): (u64, Older, usize),
+    hits: Vec<Found>,
+) {
     workspace.update(cx, |ws, cx| {
-        let search = ws.search.number_of(ws.layout.focused_panel().raw());
+        let search = ws
+            .search
+            .number_of(ws.layout.focused_panel().raw(), account);
         let results = SearchResults {
             search,
             asked,
-            found: hits.len(),
+            found,
             hits,
             looked: 40,
             oldest: Some(1_690_000_000_000),
@@ -167,7 +210,7 @@ fn deliver(
             failed: false,
             older,
         };
-        ws.search_event(0, SearchEvent::Results(Box::new(results)), cx);
+        ws.search_event(account, SearchEvent::Results(Box::new(results)), cx);
     });
     cx.run_until_parked();
 }
@@ -271,10 +314,11 @@ fn a_slash_searches_the_room_and_the_keys_walk_what_is_found(cx: &mut TestAppCon
     assert_eq!(said(&heard), ["close"], "a closed panel's search ends");
 }
 
-/// `a` widens a room's search to every room of its account and back, with
-/// the same text; another account is asked nothing.
+/// `a` widens a room's search to every room of its account, then to every
+/// account, and back, with the same text; until then another account is asked
+/// nothing, and none is told of the others.
 #[gpui::test]
-fn a_search_widens_to_every_room_of_its_own_account(cx: &mut TestAppContext) {
+fn a_search_widens_to_every_room_and_every_account(cx: &mut TestAppContext) {
     let (first, heard) = fake();
     let (second, other) = fake();
     let (workspace, cx) = workspace_of(cx, vec![first, second]);
@@ -288,10 +332,410 @@ fn a_search_widens_to_every_room_of_its_own_account(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(said(&heard), ["close", "search account", "query 4 tea"]);
     assert_eq!(shown(&workspace, cx).map(|s| s.0), Some(None));
+    assert_eq!(said(&other), Vec::<String>::new());
     cx.simulate_keystrokes("a");
     cx.run_until_parked();
-    assert_eq!(said(&heard), ["close", "search room 1", "query 5 tea"]);
+    assert_eq!(said(&heard), ["close", "search account", "query 5 tea"]);
+    assert_eq!(said(&other), ["search account", "query 5 tea"]);
+    cx.simulate_keystrokes("a");
+    cx.run_until_parked();
+    assert_eq!(said(&heard), ["close", "search room 1", "query 6 tea"]);
+    assert_eq!(said(&other), ["close"]);
+}
+
+/// The focused search's rows: each message's accounts and the one it opens
+/// as; then how many were found, whether exactly so many, and how many
+/// accounts are left out.
+type Rows = (Vec<(u64, Vec<usize>, usize)>, usize, bool, usize);
+
+fn rows(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Rows {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Search {
+                found,
+                exact,
+                left_out,
+                results,
+                ..
+            }) => {
+                let rows = results.into_iter();
+                let rows = rows.map(|r| (r.result, r.accounts, r.opens_as)).collect();
+                (rows, found, exact, left_out)
+            }
+            _ => panic!("the focused panel is a search"),
+        }
+    })
+}
+
+fn at_time(mut found: Found, time: u64) -> Found {
+    found.time = time;
+    found
+}
+
+/// By the keyboard alone: `space /` searches every account; a message two of
+/// them hold alike stands once, with both, and one they hold differently
+/// twice; `enter` opens it as the search's own account, and after `shift-a`
+/// as the other.
+#[gpui::test]
+fn one_list_for_all_accounts_by_the_keyboard_alone(cx: &mut TestAppContext) {
+    let (first, heard) = fake();
+    let (second, other) = fake();
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    cx.simulate_keystrokes("space /");
+    cx.run_until_parked();
+    cx.simulate_input("tea");
+    cx.run_until_parked();
+    let asked = ["search account", "query 1 t", "query 2 te", "query 3 tea"];
+    assert_eq!(said(&heard), asked);
+    assert_eq!(said(&other), asked);
+
+    let done = (3, Older::Never, 3);
+    // Each account numbers what it finds by itself: only the message tells.
+    let shared = |hit: u64| Found {
+        hit,
+        ..at_time(found(1, "tea for all"), 30)
+    };
+    let changed = |hit: u64, text: &str| at_time(found(hit, text), 20);
+    let ours = vec![
+        shared(1),
+        changed(2, "tea at noon"),
+        at_time(found(3, "tea"), 5),
+    ];
+    answer(&workspace, cx, 0, done, ours);
+    let searching = shown(&workspace, cx).map(|s| s.2);
+    assert_eq!(searching, Some("searching"), "the other has not answered");
+    let theirs = vec![
+        shared(8),
+        changed(2, "tea at five"),
+        at_time(found(4, "tea"), 10),
+    ];
+    answer(&workspace, cx, 1, done, theirs);
+    assert_eq!(shown(&workspace, cx).map(|s| s.2), Some("shown"));
+    let one = |number, account| (number, vec![account], account);
+    assert_eq!(
+        rows(&workspace, cx),
+        (
+            vec![
+                (1, vec![1, 2], 1),
+                one(2, 1),
+                one(4, 2),
+                one(5, 2),
+                one(3, 1)
+            ],
+            5,
+            true,
+            0
+        ),
+        "the newest first"
+    );
+
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    said(&heard);
+    said(&other);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(said(&heard), ["locate 1"]);
     assert_eq!(said(&other), Vec::<String>::new());
+    assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(1)));
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.activate_panel(panel.raw(), window, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("shift-a");
+    assert_eq!(rows(&workspace, cx).0.first(), Some(&(1, vec![1, 2], 2)));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(said(&heard), Vec::<String>::new());
+    assert_eq!(said(&other), ["locate 8"], "by its own number");
+    assert_eq!(focused(&workspace, cx), PanelKind::Timeline(1, RoomKey(1)));
+}
+
+/// By the mouse alone, but for the text: a button over the field searches
+/// all accounts, and a click on an account's badge opens the message as that
+/// one.
+#[gpui::test]
+fn one_list_for_all_accounts_by_the_mouse_alone(cx: &mut TestAppContext) {
+    let (first, heard) = fake();
+    let (second, other) = fake();
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    in_room(&workspace, cx);
+    let at = drawn(cx, "kyubi.panel.timeline.", ".search");
+    click(cx, at);
+    let at = drawn(cx, "kyubi.panel.search.", ".scope.all");
+    click(cx, at);
+    let at = drawn(cx, "kyubi.panel.search.", ".field");
+    click(cx, at);
+    cx.simulate_input("tea");
+    cx.run_until_parked();
+    let asked = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.search.asked_of(ws.layout.focused_panel().raw())
+    });
+    let hit = vec![found(1, "tea now")];
+    answer(&workspace, cx, 0, (asked, Older::Never, 1), hit.clone());
+    answer(&workspace, cx, 1, (asked, Older::Never, 1), hit);
+    said(&heard);
+    said(&other);
+    let at = drawn(cx, "kyubi.panel.search.", ".result.1.as.2");
+    click(cx, at);
+    assert_eq!(said(&heard), Vec::<String>::new());
+    assert_eq!(said(&other), ["locate 1"]);
+    assert_eq!(focused(&workspace, cx), PanelKind::Timeline(1, RoomKey(1)));
+}
+
+/// How many were found is a bound where an account lists less than it found
+/// and another found some too.
+#[gpui::test]
+fn a_count_over_accounts_is_a_bound_where_they_may_share(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_of(cx, vec![fake().0, fake().0]);
+    cx.dispatch_action(search::InAllAccounts);
+    cx.run_until_parked();
+    cx.simulate_input("t");
+    answer(
+        &workspace,
+        cx,
+        0,
+        (1, Older::Never, 9),
+        vec![found(1, "tea")],
+    );
+    answer(&workspace, cx, 1, (1, Older::Never, 0), vec![]);
+    let counts = |cx: &mut VisualTestContext| {
+        let rows = rows(&workspace, cx);
+        (rows.1, rows.2)
+    };
+    assert_eq!(counts(cx), (9, true), "nothing is shared");
+    answer(
+        &workspace,
+        cx,
+        1,
+        (1, Older::Never, 1),
+        vec![found(1, "tea")],
+    );
+    assert_eq!(counts(cx), (9, false));
+}
+
+/// An account that is paused is left out, and said to be; it is
+/// searched again once it runs, and what an account that left found goes
+/// with it.
+#[gpui::test]
+fn an_account_that_does_not_run_is_left_out(cx: &mut TestAppContext) {
+    let (first, _heard) = fake();
+    let paused = Arc::new(AtomicBool::new(true));
+    let (second, other) = pausing(&paused);
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    cx.dispatch_action(search::InAllAccounts);
+    cx.run_until_parked();
+    cx.simulate_input("t");
+    let one = vec![found(1, "tea")];
+    answer(&workspace, cx, 0, (1, Older::Never, 1), one.clone());
+    assert_eq!(rows(&workspace, cx), (vec![(1, vec![1], 1)], 1, true, 1));
+    assert_eq!(shown(&workspace, cx).map(|s| s.2), Some("shown"));
+
+    paused.store(false, Ordering::Relaxed);
+    workspace.update(cx, |ws, cx| ws.searches_again(1, cx));
+    cx.run_until_parked();
+    assert_eq!(said(&other), ["search account", "query 1 t"]);
+    answer(&workspace, cx, 1, (1, Older::Never, 1), one.clone());
+    assert_eq!(rows(&workspace, cx), (vec![(1, vec![1, 2], 1)], 1, true, 0));
+
+    paused.store(true, Ordering::Relaxed);
+    cx.simulate_input("e");
+    cx.run_until_parked();
+    answer(&workspace, cx, 0, (2, Older::Never, 1), one);
+    assert_eq!(rows(&workspace, cx), (vec![(1, vec![1], 1)], 1, true, 1));
+
+    // Another query asks it again, in case it runs.
+    paused.store(false, Ordering::Relaxed);
+    cx.simulate_input("a");
+    cx.run_until_parked();
+    assert_eq!(said(&other), ["search account", "query 3 tea"]);
+    answer(
+        &workspace,
+        cx,
+        1,
+        (3, Older::Never, 1),
+        vec![found(5, "tea")],
+    );
+    workspace.update(cx, |ws, _| ws.forget_search_account(1));
+    assert_eq!(rows(&workspace, cx).0.len(), 1, "only the first's");
+}
+
+/// The words on where to look are for the core: the account gets what it is
+/// called and the days as moments.
+#[gpui::test]
+fn a_query_goes_out_with_its_days(cx: &mut TestAppContext) {
+    let bounds = Arc::<Mutex<Bounds>>::default();
+    let handle = Arc::new(Searching {
+        acct: AcctId::new_random(),
+        heard: Heard::default(),
+        late: None,
+        paused: Arc::default(),
+        bounds: Arc::clone(&bounds),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let name = workspace.update(cx, |ws, _| ws.accounts[0].label.clone());
+    in_room(&workspace, cx);
+    cx.dispatch_action(search::InRoom);
+    cx.run_until_parked();
+    let sent = || bounds.lock().expect("not poisoned").clone();
+    let hint = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.debug_a11y_tree_json())
+            .is_some_and(|tree| tree.contains("take a date such as"))
+    };
+    cx.simulate_accessibility_activation();
+    cx.simulate_input("before:20");
+    cx.run_until_parked();
+    assert!(hint(cx), "20 is no date");
+    let days = |stretch: Option<Stretch>| stretch.map(|s| (s.from.is_some(), s.until.is_some()));
+    assert_eq!(days(sent().stretch), Some((false, false)));
+    assert!(sent().names.contains(&name));
+    cx.simulate_input("25");
+    cx.run_until_parked();
+    assert!(!hint(cx));
+    assert_eq!(days(sent().stretch), Some((false, true)));
+}
+
+/// An account that pauses while it still answers leaves the search done with
+/// what the others found; one that could not read its messages is said to.
+#[gpui::test]
+fn a_search_waits_for_no_account_that_stopped(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_of(cx, vec![fake().0, fake().0]);
+    cx.dispatch_action(search::InAllAccounts);
+    cx.run_until_parked();
+    cx.simulate_input("t");
+    answer(
+        &workspace,
+        cx,
+        0,
+        (1, Older::Never, 1),
+        vec![found(1, "tea")],
+    );
+    let status = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            ws.search.status_of(ws.layout.focused_panel().raw())
+        })
+    };
+    assert!(status(cx).starts_with("Searching: 1 found"));
+    answer(
+        &workspace,
+        cx,
+        1,
+        (1, Older::Never, 1),
+        vec![found(1, "tea")],
+    );
+    assert_eq!(
+        status(cx),
+        "1 found in the messages of 2 accounts on this device, back to 2023-07-22; some could \
+         not be decrypted"
+    );
+    let layout = |mark: &'static str, cx: &mut VisualTestContext| {
+        cx.debug_bounds(mark).expect("drawn").center().y
+    };
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    let badge = format!("search-{panel}-1-as-1").leak();
+    let time = format!("search-{panel}-1-time").leak();
+    let apart = (layout(badge, cx) - layout(time, cx)).abs();
+    assert!(apart < px(1.), "the badge is {apart} off the line");
+    let next = |state| Next {
+        why: For::Change,
+        handle: fake().0,
+        policy: NetworkPolicy::Direct,
+        state,
+        enabled: state == AccountState::Starting,
+        held: false,
+        unsaved: false,
+    };
+    workspace.update(cx, |ws, cx| {
+        ws.take_over(1, next(AccountState::Paused), cx);
+    });
+    assert_eq!(
+        status(cx),
+        "1 found in the 40 messages on this device, back to 2023-07-22; 2 could not be \
+         decrypted. 1 account is paused or stopped, so it is not searched"
+    );
+
+    workspace.update(cx, |ws, cx| {
+        ws.take_over(1, next(AccountState::Starting), cx);
+        ws.searches_again(1, cx);
+        let panel = ws.layout.focused_panel().raw();
+        let results = SearchResults {
+            search: ws.search.number_of(panel, 1),
+            asked: 1,
+            hits: Vec::new(),
+            found: 0,
+            looked: 0,
+            oldest: None,
+            unreadable: 0,
+            running: false,
+            failed: true,
+            older: Older::Never,
+        };
+        ws.search_event(1, SearchEvent::Results(Box::new(results)), cx);
+    });
+    let said = status(cx);
+    assert!(said.starts_with("1 found in"), "{said}");
+    assert!(
+        said.ends_with(". The messages of 1 account could not all be read"),
+        "{said}"
+    );
+}
+
+/// The room's search without a room in focus is one of every room, and says
+/// so.
+#[gpui::test]
+fn without_a_room_every_room_is_searched(cx: &mut TestAppContext) {
+    let (handle, heard) = fake();
+    let (workspace, cx) = workspace(cx, handle);
+    cx.dispatch_action(crate::actions::OpenLog);
+    cx.run_until_parked();
+    cx.dispatch_action(search::InRoom);
+    cx.run_until_parked();
+    assert_eq!(said(&heard), ["search account"]);
+    let scope = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Search { scope, .. }) => scope,
+            _ => "none",
+        }
+    });
+    assert_eq!(scope, "account");
+}
+
+/// The search of an account that leaves the window ends in the others it
+/// asked, and a result that is no longer listed opens nothing else.
+#[gpui::test]
+fn what_is_gone_is_asked_nothing(cx: &mut TestAppContext) {
+    let (first, heard) = fake();
+    let (second, other) = fake();
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    cx.dispatch_action(search::InAllAccounts);
+    cx.run_until_parked();
+    cx.simulate_input("t");
+    answer(
+        &workspace,
+        cx,
+        0,
+        (1, Older::Never, 1),
+        vec![found(1, "tea")],
+    );
+    answer(&workspace, cx, 1, (1, Older::Never, 0), vec![]);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    said(&heard);
+    said(&other);
+    cx.dispatch_action(search::Open {
+        result: Some(7),
+        account: None,
+    });
+    cx.run_until_parked();
+    assert_eq!(said(&heard), Vec::<String>::new());
+    workspace.update(cx, |ws, _| ws.forget_search_account(0));
+    assert_eq!(said(&other), ["close"]);
 }
 
 /// `secondary-f` and `secondary-shift-f` work while the composer has the
@@ -340,7 +784,10 @@ fn a_message_found_opens_where_it_is(cx: &mut TestAppContext) {
         ws.activate_panel(panel.raw(), window, cx);
     });
     cx.run_until_parked();
-    cx.dispatch_action(search::Open { result: Some(9) });
+    cx.dispatch_action(search::Open {
+        result: Some(9),
+        account: None,
+    });
     cx.run_until_parked();
     assert_eq!(said(&heard), ["locate 9"]);
     assert!(
@@ -541,8 +988,8 @@ fn a_long_room_info_scrolls_by_key(cx: &mut TestAppContext) {
         .expect("a room info view is open")
     };
     let (start, longest) = place(cx);
-    assert_eq!(start, gpui::px(0.));
-    assert!(longest > gpui::px(0.), "it does not scroll");
+    assert_eq!(start, px(0.));
+    assert!(longest > px(0.), "it does not scroll");
     cx.simulate_keystrokes("j");
     let (line, _) = place(cx);
     assert!(line < start && line > -longest, "{line:?}");
@@ -625,13 +1072,14 @@ fn results_of_another_search_are_not_shown(cx: &mut TestAppContext) {
     let number = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             let ws = workspace.read(cx);
-            ws.search.number_of(ws.layout.focused_panel().raw())
+            ws.search.number_of(ws.layout.focused_panel().raw(), 0)
         })
     };
     let before = number(cx);
     assert_eq!(send(1, before, cx), Some(vec![]), "another account's");
     assert_eq!(send(0, before, cx), Some(vec![1]));
-    // Every room, and the one room again.
+    // Every room, every account, and the one room again.
+    cx.dispatch_action(search::ToggleScope);
     cx.dispatch_action(search::ToggleScope);
     cx.dispatch_action(search::ToggleScope);
     cx.run_until_parked();
@@ -650,6 +1098,8 @@ fn a_late_answer_moves_no_focus(cx: &mut TestAppContext) {
         acct: AcctId::new_random(),
         heard: Heard::default(),
         late: Some(Arc::clone(&late)),
+        paused: Arc::default(),
+        bounds: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     in_room(&workspace, cx);
@@ -667,7 +1117,10 @@ fn a_late_answer_moves_no_focus(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
 
     // Gone to another room.
-    cx.dispatch_action(search::Open { result: Some(1) });
+    cx.dispatch_action(search::Open {
+        result: Some(1),
+        account: None,
+    });
     cx.run_until_parked();
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(2), OpenKind::Target, window, cx);

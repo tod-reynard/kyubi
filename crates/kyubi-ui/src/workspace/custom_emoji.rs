@@ -48,19 +48,26 @@ pub(super) struct PacksUi {
     known: HashMap<At, Arc<[ImagePack]>>,
     /// What was asked for by drawing, which only reads the workspace.
     asked: RefCell<HashSet<At>>,
-    wants: mpsc::UnboundedSender<At>,
+    /// The rooms whose packs were looked for in what the account holds.
+    looked: RefCell<HashSet<At>>,
+    /// The asks, each with whether the homeserver may be asked too.
+    wants: mpsc::UnboundedSender<(At, bool)>,
 }
 
 impl PacksUi {
     /// No packs yet, with the task that carries the asks to the actors.
     pub(super) fn new(cx: &mut Context<'_, Workspace>) -> Self {
-        let (wants, mut asked) = mpsc::unbounded_channel::<At>();
+        let (wants, mut asked) = mpsc::unbounded_channel::<(At, bool)>();
         cx.spawn(async move |this, cx| {
-            while let Some(at) = asked.recv().await {
-                if this
-                    .update(cx, |this, _| this.load_packs(at, true))
-                    .is_err()
-                {
+            while let Some((at, further)) = asked.recv().await {
+                let load = |this: &mut Workspace| {
+                    if further {
+                        this.load_packs(at, true);
+                    } else {
+                        this.look_for_packs(at);
+                    }
+                };
+                if this.update(cx, |this, _| load(this)).is_err() {
                     break;
                 }
             }
@@ -69,16 +76,27 @@ impl PacksUi {
         Self {
             known: HashMap::new(),
             asked: RefCell::default(),
+            looked: RefCell::default(),
             wants,
         }
     }
 
     /// The packs of `at` as far as they are known, having asked for them if
     /// nothing did yet.
-    fn draw(&self, at: At) -> &[ImagePack] {
+    pub(super) fn draw(&self, at: At) -> &[ImagePack] {
         if self.asked.borrow_mut().insert(at) {
             // The task ends only with the workspace.
-            let _closed = self.wants.send(at);
+            let _closed = self.wants.send((at, true));
+        }
+        self.known.get(&at).map_or(&[], |packs| packs)
+    }
+
+    /// The same for what neither a message nor a setting names, such as a
+    /// most used reaction: having looked for them in what the account holds,
+    /// and asked no homeserver.
+    pub(super) fn held(&self, at: At) -> &[ImagePack] {
+        if !self.asked.borrow().contains(&at) && self.looked.borrow_mut().insert(at) {
+            let _closed = self.wants.send((at, false));
         }
         self.known.get(&at).map_or(&[], |packs| packs)
     }
@@ -87,12 +105,14 @@ impl PacksUi {
     /// too: it synced, and while it was away they came from its store alone.
     pub(super) fn ask_again(&mut self, of: usize) {
         self.asked.borrow_mut().retain(|at| at.0 != of);
+        self.looked.borrow_mut().retain(|at| at.0 != of);
     }
 
     /// Drops a removed account's packs.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.known.retain(|(of, _), _| *of != account);
         self.asked.borrow_mut().retain(|(of, _)| *of != account);
+        self.looked.borrow_mut().retain(|(of, _)| *of != account);
     }
 }
 
@@ -184,6 +204,8 @@ pub(super) struct ReactionKey {
     /// What it is called: an emoji or a text itself, a picture `:name:`.
     pub(super) name: SharedString,
     face: Face,
+    /// Whether it is a picture of somebody's, drawn or not.
+    custom: bool,
 }
 
 /// What of a reaction is drawn.
@@ -204,15 +226,42 @@ impl ReactionKey {
         let address = key
             .get(..4)
             .is_some_and(|start| start.eq_ignore_ascii_case(b"mxc:"));
-        let name = if reaction.image.is_some() || address {
-            NO_NAME.into()
+        if reaction.image.is_some() || address {
+            Self {
+                name: NO_NAME.into(),
+                face: Face::Text,
+                custom: true,
+            }
         } else {
-            reaction.key.clone().into()
-        };
+            Self::text(reaction.key.clone())
+        }
+    }
+
+    /// An emoji of Unicode's, or a text.
+    pub(super) fn text(name: impl Into<SharedString>) -> Self {
+        Self {
+            name: name.into(),
+            face: Face::Text,
+            custom: false,
+        }
+    }
+
+    /// The custom emoji `name`, of whose picture `shown` is there.
+    pub(super) fn custom(name: SharedString, shown: Shown) -> Self {
         Self {
             name,
-            face: Face::Text,
+            face: match shown {
+                Shown::Loading => Face::Coming,
+                Shown::Picture(picture) => Face::Picture(picture),
+                Shown::Held | Shown::TooLarge | Shown::Failed => Face::Text,
+            },
+            custom: true,
         }
+    }
+
+    /// Whether it is a picture of somebody's, drawn or not.
+    pub(super) const fn is_custom(&self) -> bool {
+        self.custom
     }
 
     /// Whether a picture is drawn, or on its way.
@@ -310,11 +359,19 @@ impl Workspace {
     /// Asks account `of`'s actor for the packs of a room, which answers
     /// with what it holds at once.
     pub(super) fn load_packs(&self, (account, room): At, drawn: bool) {
+        self.packs.asked.borrow_mut().insert((account, room));
         if let Some(model) = self.accounts.get(account).filter(|m| !m.removed) {
             // A stopped account's packs are asked for once it syncs.
             let _stopped = model
                 .handle
                 .command(Command::LoadImagePacks { room, drawn });
+        }
+    }
+
+    /// Asks for what account `of` holds of a room's packs alone.
+    fn look_for_packs(&self, (account, room): At) {
+        if let Some(model) = self.accounts.get(account).filter(|m| !m.removed) {
+            let _stopped = model.handle.command(Command::HeldImagePacks { room });
         }
     }
 
@@ -337,7 +394,6 @@ impl Workspace {
             return;
         }
         let at = (account, room);
-        self.packs.asked.borrow_mut().insert(at);
         if self
             .packs
             .known
@@ -370,15 +426,10 @@ impl Workspace {
         let Some(picture) = reaction.image else {
             return ReactionKey::named(reaction);
         };
-        let shown = self.pack_picture(account, room, picture);
-        ReactionKey {
-            name: self.picture_name(account, room, picture),
-            face: match shown {
-                Shown::Loading => Face::Coming,
-                Shown::Picture(picture) => Face::Picture(picture),
-                Shown::Held | Shown::TooLarge | Shown::Failed => Face::Text,
-            },
-        }
+        ReactionKey::custom(
+            self.picture_name(account, room, picture),
+            self.pack_picture(account, room, picture),
+        )
     }
 
     /// What is shown for a pack's `picture` in `room`, which is asked for if

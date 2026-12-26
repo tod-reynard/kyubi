@@ -30,16 +30,19 @@ language. The accounts, rooms and messages are made up.*
 
 ## Current state
 
-As of 2026-12-16, Kyubi is under active development in milestone
+As of 2026-12-23, Kyubi is under active development in milestone
 **M6 (first usable release)**
 ([docs/milestones.md](docs/milestones.md)). Milestones M0 through M5 are
 complete: the workspace, GPUI shell, verified layout tree, multi-account
 Matrix actors, scoped settings, Tor helper, network-leak harness, and
 end-to-end encryption stack are all built and tested in CI on Linux and
-Windows.
+Windows. Of M6, the features planned for the first release are built:
+threads, spaces, pins, polls, reporting, and panels that split, dock and
+come back after a restart.
 
-Kyubi is not packaged for daily end-user release yet, and several M6
-items remain open in [TODO.md](TODO.md).
+There is no installable package yet. What is still open before a first
+release is listed under
+[M6](docs/milestones.md#m6-first-usable-release).
 
 ## Screenshots
 
@@ -54,7 +57,7 @@ whose user ID its composer sends as.
 
 ![The same workspace in the light theme](docs/screenshots/workspace-light.png)
 
-### Keyboard-driven command palette
+### Command palette
 
 The command palette lists what you can do from where you are, in plain
 words with each command's keys. Every behaviour is also a named GPUI
@@ -81,10 +84,11 @@ change.
   swap, rotate, flip axis, collapse, zoom, resize, equalize, tabs, and
   directional focus movement. All layout state lives in `kyubi-core`;
   `kyubi-ui` reconciles GPUI entities from it.
-- **Full keyboard control.** A default keymap of single chords, with a
-  modal `vim-like` and a chord-only `standard` preset beside it,
-  fuzzy-ranked command palette (`:`), `which-key` overlay for pending
-  key sequences, and hint mode (`f`).
+- **Full keyboard control.** A default keymap of single chords with a
+  chord-only `standard` preset beside it, optional Vim keys with a modal
+  composer on top of either (`keymap.modal = "vim"`), fuzzy-ranked
+  command palette (`:`), `which-key` overlay for pending key sequences,
+  and hint mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
 - **Themes.** Built-in light and dark themes that follow the operating
   system's appearance or the `appearance.mode` setting, with their own
   bundled typefaces and contrast checked by the verified core.
@@ -124,7 +128,7 @@ change.
   revocation fetches are disallowed, per-hop redirect checks, and
   optional IPv4-only binding.
 - **Built-in Tor helper (`tor/kyubi-tor`, `tor/kyubi-socks`).** Separate
-  Cargo workspace embedding `arti-client` 0.48 behind a Verus-verified
+  Cargo workspace embedding `arti-client` 0.49 behind a Verus-verified
   local SOCKS5 bridge with per-account circuit isolation and fail-closed
   routing for `tor` and `tor-external` accounts.
 - **Wire parity and leak checks.** No kyubi-specific device name,
@@ -143,9 +147,12 @@ change.
 - **Three formats (`kyubi-settings`).** JSONC, TOML, and YAML files with
   lossless UI editing, JSON Schema validation, file watching, and
   security-ordered tightening rules enforced by `kyubi-core::settings`.
+- **One configuration for every system.** A block such as
+  `"[os=windows]"` holds settings for one system, and `os=macos` in
+  `when` does the same for an entry of your keyboard shortcuts file.
 - **CLI inspection.** `kyubi config check`, `path`, `defaults`,
-  `schema`, and `get <key> [--explain] [--profile <name>]` read and
-  validate settings without starting the GUI or network.
+  `schema`, `convert` and `get <key> [--explain] [--profile <name>]`
+  read and validate settings without starting the GUI or network.
 
 ### Modular features and MSCs
 
@@ -209,8 +216,9 @@ which depend on `vstd` alone and do no I/O:
 
 ## Still open
 
-Work remaining for M6 and beyond is tracked in [TODO.md](TODO.md) and
-[docs/open-questions.md](docs/open-questions.md). Notable gaps today:
+Work remaining for M6, M7 and beyond is tracked in [TODO.md](TODO.md)
+and [docs/open-questions.md](docs/open-questions.md). Notable gaps
+today:
 
 - Platform icons and mascot art, high-contrast themes, theme files, and
   showing images in the timeline.
@@ -222,9 +230,8 @@ Work remaining for M6 and beyond is tracked in [TODO.md](TODO.md) and
   ([Q131](docs/open-questions.md#settled-by-a-test-or-prototype); the
   flat-review gap is in [TODO.md](TODO.md#accessibility)).
 - User-configured HTTP/SOCKS proxy route wiring (currently refused
-  rather than falling back), passphrase fallback when no OS keyring is
-  available, HEIC/AVIF conversion via `ffmpeg`, and concealed clipboard
-  marking on macOS and Linux.
+  rather than falling back), HEIC/AVIF conversion via `ffmpeg`, and
+  concealed clipboard marking on macOS and Linux.
 - Post-first-release modules in
   [docs/features-and-mscs.md](docs/features-and-mscs.md#roadmap):
   MatrixRTC calls, image packs, live location, extended profiles, and
@@ -263,7 +270,7 @@ local/CI workflow and `just ctl-fetch`.
 
 | Path | What it is |
 |---|---|
-| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
+| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-decoder`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
 | `tor/` | Separate Cargo workspace for `kyubi-tor` (`arti-client`) and `kyubi-socks` (Verus-verified SOCKS5 parser) |
 | `fuzz/` | Nightly `cargo-fuzz` targets |
 | `lint-canary/` | Standalone crate checking that disallowed-method lints reject unauthorized network/sleep calls |

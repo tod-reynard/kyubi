@@ -75,6 +75,7 @@ use matrix_sdk_ui::timeline::Error;
 use tokio::sync::Semaphore;
 
 use super::actor::SendError;
+use super::long_messages::{self, TooLarge};
 use super::previews::PreviewPixels;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
@@ -195,7 +196,7 @@ pub enum PrepareError {
     #[error("the processing step stopped")]
     Stopped,
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 
@@ -332,14 +333,16 @@ impl Items {
     }
 
     /// The core's permit for the item `send` names in `room`, under
-    /// `policy`, with the item taken out when it is issued. A refusal keeps
-    /// the item, so the user can confirm and send again.
+    /// `policy`, with the item taken out when it is issued and its event
+    /// `fits` there. A refusal keeps the item, so the user can confirm, or
+    /// shorten the caption, and send again.
     pub(super) fn permit(
         &self,
         acct: AcctId,
         room: RoomKey,
         send: &AttachmentSend,
         policy: Unstrippable,
+        fits: impl FnOnce(&AttachmentPermit) -> bool,
     ) -> Result<(AttachmentPermit, Reviewed), SendError> {
         let mut items = self
             .0
@@ -357,6 +360,9 @@ impl Items {
             &send.confirmed,
             policy,
         )?;
+        if !fits(&permit) {
+            return Err(SendError::TooLarge(TooLarge::File));
+        }
         let held = items
             .remove(&send.item)
             .ok_or(SendError::NoSuchAttachment)?;
@@ -597,6 +603,7 @@ pub(super) async fn prepare(
 /// A small picture made of the bytes `prepared` uploads, so the review panel
 /// shows what is sent and not the file it was made from. `None` for what
 /// kyubi does not decode, and for a picture too large to.
+#[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
 fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
     prepared.dimensions()?;
     let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;
@@ -661,6 +668,7 @@ pub async fn upload(
     send: SendPermit,
     permit: AttachmentPermit,
     item: &Prepared,
+    mentions: Mentions,
 ) -> Result<SendHandle, SendError> {
     let bound = permit.acct().raw() == send.account().raw()
         && permit.dest() == UploadDest::Room(send.room())
@@ -672,6 +680,11 @@ pub async fn upload(
         .mime_type()
         .parse()
         .map_err(|_unparsable| SendError::PermitMismatch)?;
+    // The server refuses an event past Matrix's limit, and one that waits in
+    // the queue for that holds up those after it (D670).
+    if !long_messages::file_fits(room, permit.name(), permit.body(), &mentions) {
+        return Err(SendError::TooLarge(TooLarge::File));
+    }
     let caption = permit
         .filename()
         .map(|_| TextMessageEventContent::plain(permit.body()));
@@ -679,7 +692,7 @@ pub async fn upload(
         info: Some(declared(item)),
         caption,
         // Said even of nobody, as a text message says it (D410).
-        mentions: Some(Mentions::new()),
+        mentions: Some(mentions),
         reply,
         ..AttachmentConfig::default()
     };

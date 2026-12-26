@@ -50,7 +50,10 @@ impl AccountHandle for Quiet {
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(cx, kyubi_settings::groups::KeymapPreset::VimLike);
+        crate::keymap::bind_preset(
+            cx,
+            kyubi_settings::groups::Keymap::vim(kyubi_settings::groups::KeymapPreset::Standard),
+        );
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     super::contract_tests::hold(&workspace, cx);
@@ -66,9 +69,10 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             label: "Account 1".to_owned(),
             profile: "default".to_owned(),
             marker: Marker::default(),
-            muted: false,
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: std::collections::HashMap::new(),
+            levels: std::collections::HashMap::new(),
+            muted_by_level: false,
             homeserver: "https://hs.invalid".to_owned(),
             state: kyubi_matrix::account::actor::AccountState::Syncing,
             rooms: eyeball_im::Vector::new(),
@@ -79,9 +83,13 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             spaces: eyeball_im::Vector::new(),
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
+            out: Vec::new(),
             tab_rooms_for: Some(Tab::Outside),
             space_children: Vec::new(),
+            told: crate::accounts::Told::default(),
             own_profile: None,
+            most_used: Vec::new(),
+            gone: Vec::new(),
             user_id: None,
         };
         for (key, name) in [(1, "general"), (2, "random")] {
@@ -252,11 +260,8 @@ fn select_row_selects_a_listed_row_of_the_focused_timeline(cx: &mut TestAppConte
 
     cx.dispatch_action(crate::accounts::SelectRow { row: 99 });
     cx.run_until_parked();
-    assert_eq!(
-        selected(cx),
-        Some(RowKey(6)),
-        "an unlisted row moves nothing"
-    );
+    // What a press or a script does next is for the row it named (B615).
+    assert_eq!(selected(cx), None, "an unlisted row leaves none selected");
 }
 
 /// The centre's root split, by the name its dividers' IDs carry, and its

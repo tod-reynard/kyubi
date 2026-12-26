@@ -7,7 +7,7 @@
 //! hierarchy (MSC2946, `GET /v1/rooms/{roomId}/hierarchy`), both in spec
 //! v1.2.
 //!
-//! The module declares its gate, its flag, its event types, its actions and
+//! The module declares its gate, its event types, its actions and
 //! their default bindings. Its view, the space browser, is hosted in
 //! `kyubi-ui`, because it needs `kyubi-ui`'s list components and the
 //! workspace's panels; each action's handler, installed only where
@@ -39,30 +39,18 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
-use kyubi_settings::SettingGroup;
+use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 
-/// The module's ID: it names `features.spaces` and the `spaces::` action
-/// namespace.
+/// The module's ID: it names the `spaces::` action namespace. There is no
+/// `features.spaces`: the navigator, the settings of a space and a room's
+/// home space rest on spaces, so Kyubi is not whole without them and nothing
+/// turns them off (D650).
 pub const ID: ModuleId = ModuleId::new("spaces");
 
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Spaces;
-
-// `features.spaces`: on by default, as spaces are in a released spec
-// version (Maturity `Spec`, features-and-mscs.md, Flag tier).
-feature_flag! {
-    pub static SPACES_FLAG: spaces {
-        title: "Spaces",
-        description: "Browse a space's rooms and join them (MSC1772, MSC2946).",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-    }
-}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Spaces",
@@ -119,8 +107,6 @@ static EVENT_TYPES: [EventTypeSpec; 2] = [
         role: EventRole::Hidden,
     },
 ];
-
-static SETTINGS: [&SettingGroup; 1] = [&SPACES_FLAG];
 
 actions!(
     spaces,
@@ -409,6 +395,7 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
 }
 
 const WORKSPACE: &str = "Workspace && !Input";
+const OPENS: &str = "(Navigator || SpaceBrowser) && !Input";
 const BROWSER: &str = "SpaceBrowser && !Input";
 const CONFIRMING: &str = "SpaceBrowser && confirming && !Input";
 const PREVIEWING: &str = "SpaceBrowser && previewing && !Input";
@@ -421,11 +408,24 @@ const CHOOSING_HOME: &str = "SpaceBrowser && home && !Input";
 /// its `enter`, `o`, `l`, `j` and `k` win over the navigator's; and the
 /// join question's `y` and `enter`, listed after `Open`'s, win while it
 /// waits, as do the leave question's. While the leave question waits,
-/// `j` and `k` move through the rooms it lists. `space o b` is bound for
-/// the whole workspace, but acts only on a navigator or a browser, where
-/// the handler is.
-static BINDINGS: [KeyBindingSpec; 34] = [
-    bind(WORKSPACE, "space o b", "spaces::OpenBrowser"),
+/// `j` and `k` move through the rooms it lists. The keys that open a
+/// browser act only on a navigator or a browser, where the handler is:
+/// `b` there, a chord in the `standard` preset, which has no bare letters
+/// of the core's, and `space o b` with Vim's keys, bound for the whole
+/// workspace (D564).
+static BINDINGS: [KeyBindingSpec; 36] = [
+    KeyBindingSpec {
+        layer: Layer::Kyubi,
+        ..bind(OPENS, "b", "spaces::OpenBrowser")
+    },
+    KeyBindingSpec {
+        layer: Layer::Standard,
+        ..bind("Workspace", "secondary-shift-b", "spaces::OpenBrowser")
+    },
+    KeyBindingSpec {
+        layer: Layer::Vim,
+        ..bind(WORKSPACE, "space o b", "spaces::OpenBrowser")
+    },
     bind(BROWSER, "j", "spaces::SelectNext"),
     bind(BROWSER, "down", "spaces::SelectNext"),
     bind(BROWSER, "k", "spaces::SelectPrev"),
@@ -467,6 +467,7 @@ const fn bind(
     action: &'static str,
 ) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Every,
         context,
         keystrokes,
         action,
@@ -520,10 +521,6 @@ impl FeatureModule for Spaces {
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {
         &BINDINGS
-    }
-
-    fn settings(&self) -> &'static [&'static SettingGroup] {
-        &SETTINGS
     }
 }
 

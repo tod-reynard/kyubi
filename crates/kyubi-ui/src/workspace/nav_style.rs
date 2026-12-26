@@ -16,31 +16,49 @@
 //! spaces without their own follow. What is shown while an account carries
 //! changes out is the core's too (`kyubi_core::space_order`, SO-1 to SO-8).
 
-use gpui::{BorrowAppContext as _, Context};
-use kyubi_core::room_order::{RoomOrder, WriteScope, next_order, write_scope};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    BorrowAppContext as _, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Styled as _, TextOverflow, div, relative,
+};
+use kyubi_core::ids::UserId;
+use kyubi_core::room_order::{LatestNames, RoomOrder, WriteScope, next_order, write_scope};
 use kyubi_core::space_order::{ChangePlace, OrderNotice, SpaceOrder, change_place, offers_usual};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::latest::{Latest, LatestKind};
 use kyubi_matrix::account::room_settings::{RoomChange, SpaceSetting};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{Person, RoomKey};
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::{Navigator, RoomRows, RoomSort};
-use kyubi_settings::read::Section;
 use kyubi_settings::store::FileId;
 use kyubi_settings::write::{Edit, Target};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::Workspace;
-use super::navigator::Place;
+use super::head_line::on_line_baseline;
+use super::navigator::Placed;
 use super::rich_rows::spoiler_free;
 use super::status::StatusLine;
+use super::{Workspace, id_draw};
+use crate::accounts::UNNAMED_SENDER;
+use crate::assets::MONO;
 use crate::settings::SettingsGlobal;
+use crate::theme::scaled;
 
 /// How much of a message the line under a room's name takes, in
 /// characters: more than the widest navigator shows, and little enough
 /// that a very long message costs nothing.
 const LATEST_MAX: usize = 240;
+
+/// How much of that line a sender's name takes at most: the message always
+/// has the larger part, however narrow the list or long the name (D452).
+const WHO_MAX: f32 = 0.4;
+
+/// The least width of the message, in design pixels, beside a sender: in a
+/// list too narrow for both the name goes first (D452).
+const WHAT_MIN: f32 = 56.;
+/// The height of the line, in design pixels.
+const LINE: f32 = 19.;
 
 /// The core's name for an order.
 pub(super) fn room_order(sort: RoomSort) -> RoomOrder {
@@ -87,8 +105,8 @@ const OVERRULED: &str = "is saved, but a policy or a narrower setting still deci
 struct ShownOrder {
     sort: RoomSort,
     own: bool,
-    /// The selected entry.
-    place: Option<Place>,
+    /// The selected entry and its row.
+    place: Option<Placed>,
 }
 
 /// What the sort button says: the order now, and the one it goes on to.
@@ -128,38 +146,156 @@ pub(super) fn rows_label(rows: RoomRows) -> &'static str {
     }
 }
 
-/// A latest message on one line. A spoiler's text is not shown, since the
-/// line cannot mask it.
-pub(super) fn latest_line(latest: &Latest) -> String {
-    let what = match latest.kind {
-        LatestKind::Text => "",
-        LatestKind::Image => "Image",
-        LatestKind::Video => "Video",
-        LatestKind::Audio => "Audio",
-        LatestKind::File => "File",
-        LatestKind::Location => "Location",
-        LatestKind::LiveLocation => "Live location",
-        LatestKind::Sticker => "Sticker",
-        LatestKind::Poll => "Poll",
-        LatestKind::Call => "Call",
-        LatestKind::Other => "Message",
-        LatestKind::Invitation => return "Invitation".to_owned(),
-        LatestKind::Joined => return "You joined".to_owned(),
-        LatestKind::Knock => return "Someone asks to join".to_owned(),
-    };
-    let body = spoiler_free(latest.html.as_deref(), &latest.body);
-    let start: String = body.trim_start().chars().take(LATEST_MAX).collect();
-    let body = start.split_whitespace().collect::<Vec<_>>().join(" ");
-    let line = match (what.is_empty(), body.is_empty()) {
-        (true, _) => body,
-        (false, true) => what.to_owned(),
-        (false, false) => format!("{what}: {body}"),
-    };
-    if latest.own {
-        format!("You: {line}")
-    } else {
-        line
+/// A room's latest message on one line (D175, D452).
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct LatestLine {
+    /// Whom it names, if anybody.
+    who: Option<Who>,
+    /// What stands after the name: a colon before a message, nothing where
+    /// the name begins the sentence.
+    mark: &'static str,
+    /// What it says.
+    what: String,
+}
+
+/// Whom a latest message names.
+#[derive(Clone, PartialEq, Eq)]
+enum Who {
+    /// By their display name.
+    Name(String),
+    /// By the local part of their user ID, for want of a name: text to draw
+    /// only (D92).
+    Id(String),
+}
+
+impl LatestLine {
+    /// The line of `latest`. A spoiler's text is not shown, since the line
+    /// cannot mask it.
+    pub(super) fn of(latest: &Latest) -> Self {
+        let what = match latest.kind {
+            LatestKind::Text | LatestKind::Emote => "",
+            LatestKind::Image => "Image",
+            LatestKind::Video => "Video",
+            LatestKind::Audio => "Audio",
+            LatestKind::File => "File",
+            LatestKind::Location => "Location",
+            LatestKind::LiveLocation => "Live location",
+            LatestKind::Sticker => "Sticker",
+            LatestKind::Poll => "Poll",
+            LatestKind::Call => "Call",
+            LatestKind::Other => "Message",
+            LatestKind::Invitation => "Invitation",
+            LatestKind::Joined => "joined",
+            LatestKind::Knock => "asks to join",
+        };
+        let body = one_line(&spoiler_free(latest.html.as_deref(), &latest.body));
+        let what = match (what.is_empty(), body.is_empty()) {
+            (true, _) => body,
+            (false, true) => what.to_owned(),
+            (false, false) => format!("{what}: {body}"),
+        };
+        let named = latest.by.as_ref().map(who);
+        let (who, mark) = match latest.names {
+            LatestNames::Nobody => (None, ""),
+            LatestNames::Before => (named, ":"),
+            LatestNames::Begins => (named, ""),
+        };
+        Self { who, mark, what }
     }
+
+    /// The line as a label, the screen reader or a snapshot has it: in the
+    /// order it is drawn in, and never with a user ID (D92).
+    pub(super) fn said(&self) -> String {
+        let Self { who, mark, what } = self;
+        match who {
+            None => what.clone(),
+            Some(Who::Name(name)) => format!("{name}{mark} {what}"),
+            Some(Who::Id(_)) => format!("{UNNAMED_SENDER}{mark} {what}"),
+        }
+    }
+
+    /// The line as drawn: the name first, which takes at most two fifths of
+    /// the line and is cut there, and then the message, cut where the line
+    /// ends. `name` names the two for the tests.
+    ///
+    /// The two are children in the other order, from the right: where the
+    /// message would have less than its least width, the name wraps to a
+    /// second line, which is not seen, and the message has the first alone.
+    pub(super) fn draw(self, name: &str) -> Div {
+        let Self { who, mark, what } = self;
+        // The space is the name's, so it goes where the name goes.
+        let mark = format!("{mark} ");
+        let who = who.map(|who| {
+            let who_name = format!("{name}-who");
+            let by_id = matches!(who, Who::Id(_));
+            let text = match who {
+                Who::Name(name) => crate::emoji::text(format!("{name}{mark}")).into_any_element(),
+                Who::Id(id) => {
+                    let whole = 0..id.len();
+                    let drawn = id_draw::draw_ids(&format!("{id}{mark}"), &[whole]);
+                    let drawn = id_draw::styled(drawn, &[]);
+                    on_line_baseline(drawn, || format!("{who_name}-id")).into_any_element()
+                }
+            };
+            // A name that is cut keeps its colon after the ellipsis.
+            div()
+                .flex_none()
+                .max_w(relative(WHO_MAX))
+                .truncate()
+                .text_overflow(TextOverflow::Truncate(format!("…{mark}").into()))
+                .font_weight(FontWeight::MEDIUM)
+                // The colon and the ellipsis too, or the cut is measured in
+                // another face than it is drawn in.
+                .when(by_id, |d| d.font_family(MONO))
+                .debug_selector(|| who_name)
+                .child(text)
+        });
+        let what_name = format!("{name}-what");
+        div()
+            .min_w_0()
+            .h(scaled(LINE))
+            .line_height(scaled(LINE))
+            .overflow_hidden()
+            .flex()
+            .flex_row_reverse()
+            .flex_wrap()
+            .child(
+                div()
+                    .flex_grow_1()
+                    .flex_shrink_1()
+                    .flex_basis(scaled(WHAT_MIN))
+                    .min_w_0()
+                    .truncate()
+                    .debug_selector(|| what_name)
+                    .child(crate::emoji::text(what)),
+            )
+            .children(who)
+    }
+}
+
+/// `text` on one line, and no longer than the line under a name takes.
+fn one_line(text: &str) -> String {
+    let start: String = text.trim_start().chars().take(LATEST_MAX).collect();
+    start.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// How the line names `person`. A name that is all blanks counts as none.
+fn who(person: &Person) -> Who {
+    let name = person.display_name().map(one_line);
+    match name.filter(|name| !name.is_empty()) {
+        Some(name) => Who::Name(name),
+        None => Who::Id(local_part(person.user_id()).to_owned()),
+    }
+}
+
+/// The local part of a user ID, without its `@`; all of an ID the core
+/// cannot read.
+fn local_part(id: &str) -> &str {
+    UserId::parse(id)
+        .ok()
+        .and_then(|user| id.get(1..user.colon()))
+        .filter(|local| !local.is_empty())
+        .unwrap_or(id)
 }
 
 impl Workspace {
@@ -210,12 +346,12 @@ impl Workspace {
 
     /// The line under a room's name: its latest message, while the rows
     /// show it.
-    pub(super) fn nav_latest(&self, room: RoomKey) -> Option<String> {
+    pub(super) fn nav_latest(&self, room: RoomKey) -> Option<LatestLine> {
         if self.nav_style().rows != RoomRows::Preview {
             return None;
         }
         let latest = self.nav_entry(room)?.latest.as_ref()?;
-        Some(latest_line(latest))
+        Some(LatestLine::of(latest))
     }
 
     /// `navigator::NextSort`: lists the rooms in the order after this one
@@ -234,7 +370,7 @@ impl Workspace {
             ChangePlace::Space => self.change_space_order(Some(sort), cx),
             ChangePlace::File(scope) => {
                 let wanted = |style: &Navigator| style.sort == sort;
-                self.write_nav_style((SORT, sort_name(sort)), scope, &wanted, cx);
+                self.write_nav_style((SORT, Value::from(sort_name(sort))), scope, &wanted, cx);
             }
         }
     }
@@ -290,7 +426,7 @@ impl Workspace {
                     OrderNotice::Refused => {
                         let why = match answer {
                             Ok(Err(why)) => why.to_string(),
-                            _ => "the account has stopped".to_owned(),
+                            _ => "the account is not connected".to_owned(),
                         };
                         let said = format!("The order of this space was not saved: {why}");
                         ws.refuse_style(StatusLine::failed(said), cx);
@@ -369,7 +505,7 @@ impl Workspace {
         (index == self.nav.account && on_space).then(|| ShownOrder {
             sort: self.nav_style().sort,
             own: self.nav_order_is_own(),
-            place: self.nav_selected().map(|row| (row.room, row.parent)),
+            place: self.nav_place(),
         })
     }
 
@@ -386,29 +522,10 @@ impl Workspace {
         if sort != before.sort
             && let Some(place) = before.place
         {
-            self.keep_selected(place);
+            self.keep_selected(Some(place));
         }
         self.data_revision += 1;
         cx.notify();
-    }
-
-    /// Where the list has the entry at a place, or else its room.
-    fn nav_row_of(&self, (room, parent): Place) -> Option<usize> {
-        let rows = self.nav_rows();
-        rows.iter()
-            .position(|row| row.room == room && row.parent == parent)
-            .or_else(|| rows.iter().position(|row| row.room == room))
-    }
-
-    /// Keeps the entry at `place` selected where the list now has it. This is
-    /// no choice of an entry: whether another one had moved under the
-    /// selection stays as it was noted, so that an answer to an invitation
-    /// is still refused once (`membership.rs`).
-    fn keep_selected(&mut self, place: Place) {
-        if let Some(at) = self.nav_row_of(place) {
-            self.nav.selection = at;
-        }
-        self.note_strayed(Some(place));
     }
 
     fn scroll_to_selected(&self) {
@@ -431,7 +548,20 @@ impl Workspace {
         let wanted = |style: &Navigator| style.rows == rows;
         let (in_account, in_profile) = self.nav_style_set_in("navigator.rows", cx);
         let scope = write_scope(in_account, in_profile);
-        self.write_nav_style(("navigator.rows", rows_name(rows)), scope, &wanted, cx);
+        self.write_nav_style(
+            ("navigator.rows", Value::from(rows_name(rows))),
+            scope,
+            &wanted,
+            cx,
+        );
+    }
+
+    /// `navigator::ToggleFollow`: the setting is the profile's (D453).
+    pub(super) fn toggle_follow(&mut self, cx: &mut Context<'_, Self>) {
+        let on = !self.nav_style().follow_open_room;
+        let wanted = |style: &Navigator| style.follow_open_room == on;
+        let set = ("navigator.follow_open_room", Value::from(on));
+        self.write_nav_style(set, WriteScope::Profile, &wanted, cx);
     }
 
     /// Whether the browsed account's file sets `key`, and whether its
@@ -444,11 +574,12 @@ impl Workspace {
             return (false, false);
         };
         let set_in = |file: &FileId| {
+            let own = settings.0.own_section(file, key);
             settings
                 .0
                 .occurrences(key)
                 .iter()
-                .any(|(id, section)| id == file && *section == Section::top())
+                .any(|(id, section)| id == file && *section == own)
         };
         (
             set_in(&FileId::Account(model.acct.to_string())),
@@ -456,13 +587,13 @@ impl Workspace {
         )
     }
 
-    /// Writes one of the two settings to the file `scope` names (RO-8),
+    /// Writes one of the navigator's settings to the file `scope` names (RO-8),
     /// reads them again and keeps the selected room selected. `wanted` says
     /// whether what was read is what was written: where something else
     /// still decides the setting, the status line says so.
     fn write_nav_style(
         &mut self,
-        (key, value): (&'static str, &'static str),
+        (key, value): (&'static str, Value),
         scope: WriteScope,
         wanted: &dyn Fn(&Navigator) -> bool,
         cx: &mut Context<'_, Self>,
@@ -480,10 +611,7 @@ impl Workspace {
             self.refuse_style("Refused: there are no settings to write", cx);
             return;
         }
-        let selected = self
-            .nav_rows()
-            .get(self.nav.selection)
-            .map(|row| (row.room, row.parent));
+        let selected = self.nav_place();
         let written = cx.update_global::<SettingsGlobal, _>(|settings, _| {
             settings.0.write(&Edit {
                 target: match scope {
@@ -492,7 +620,7 @@ impl Workspace {
                 },
                 condition: None,
                 key: key.to_owned(),
-                op: EditOp::Set(Value::from(value)),
+                op: EditOp::Set(value),
             })
         });
         if let Err(error) = written {
@@ -508,8 +636,8 @@ impl Workspace {
             self.status = Some(format!("{key} {OVERRULED}").into());
         }
         match selected {
-            Some(place) => {
-                self.keep_selected(place);
+            Some(_) => {
+                self.keep_selected(selected);
                 self.scroll_to_selected();
                 self.data_revision += 1;
                 cx.notify();
@@ -526,24 +654,79 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use kyubi_core::room_order::LatestNames;
     use kyubi_matrix::account::latest::{Latest, LatestKind};
+    use kyubi_matrix::account::rows::{Person, UserKey};
 
-    use super::latest_line;
+    use super::{LatestLine, Who, local_part};
+
+    fn person(name: Option<&str>) -> Person {
+        let id = "@hana:example.org".to_owned();
+        Person {
+            user: UserKey(1),
+            name: name.map_or_else(|| id.clone(), ToOwned::to_owned),
+            id: name.map(|_| id),
+            face: kyubi_matrix::account::avatars::Face::default(),
+        }
+    }
+
+    fn latest(kind: LatestKind, names: LatestNames, body: &str) -> Latest {
+        Latest {
+            kind,
+            by: Some(person(Some("Hana"))),
+            names,
+            body: body.to_owned(),
+            html: None,
+        }
+    }
 
     /// D175: the line cannot mask a spoiler, so it leaves its text out,
     /// from a formatted message and from an attachment's caption.
     #[test]
     fn a_spoilers_text_is_not_in_the_line() {
         let html = "It was <span data-mx-spoiler>the gardener</span> all along";
-        for kind in [LatestKind::Text, LatestKind::Image] {
-            let line = latest_line(&Latest {
-                own: false,
-                kind,
-                body: "It was the gardener all along".to_owned(),
-                html: Some(html.to_owned()),
-            });
+        for kind in [LatestKind::Text, LatestKind::Emote, LatestKind::Image] {
+            let mut spoiler = latest(kind, LatestNames::Before, "It was the gardener all along");
+            spoiler.html = Some(html.to_owned());
+            let line = LatestLine::of(&spoiler).said();
             assert!(!line.contains("gardener"), "{line}");
             assert!(line.contains("spoiler"), "{line}");
         }
+    }
+
+    /// D452: who and what, each once and in that order.
+    #[test]
+    fn the_line_says_who_and_what() {
+        use LatestKind::{Emote, Image, Invitation, Joined, Knock, Poll, Sticker, Text};
+        use LatestNames::{Before, Begins, Nobody};
+        for (kind, names, body, said) in [
+            (Text, Before, "see  you\nthere", "Hana: see you there"),
+            (Text, Nobody, "see you there", "see you there"),
+            (Emote, Begins, "waves", "Hana waves"),
+            (Image, Before, "", "Hana: Image"),
+            (Image, Before, "the garden", "Hana: Image: the garden"),
+            (Sticker, Nobody, "", "Sticker"),
+            (Poll, Before, "Tea?", "Hana: Poll: Tea?"),
+            (Joined, Begins, "", "Hana joined"),
+            (Knock, Begins, "", "Hana asks to join"),
+            (Invitation, Nobody, "", "Invitation"),
+        ] {
+            assert_eq!(LatestLine::of(&latest(kind, names, body)).said(), said);
+        }
+    }
+
+    /// D452, D92: without a display name the local part of the user ID is
+    /// drawn, and no label has it.
+    #[test]
+    fn a_sender_without_a_name_is_drawn_by_the_local_part() {
+        for name in [None, Some(" \n ")] {
+            let mut message = latest(LatestKind::Text, LatestNames::Before, "hello");
+            message.by = Some(person(name));
+            let line = LatestLine::of(&message);
+            assert!(line.who == Some(Who::Id("hana".to_owned())));
+            assert_eq!(line.said(), "A sender without a display name: hello");
+        }
+        assert_eq!(local_part("@:example.org"), "@:example.org");
+        assert_eq!(local_part("no user ID"), "no user ID");
     }
 }

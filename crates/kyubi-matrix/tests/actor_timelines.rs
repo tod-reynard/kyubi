@@ -8,7 +8,7 @@
 //! tests send the actor the UI's commands and read what reaches the
 //! homeserver. Every identifier is synthetic.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,28 +23,34 @@ use kyubi_matrix::account::actor::{
 };
 use kyubi_matrix::account::attachments::{self, NotSent, Reviewed, ReviewedFile, RoomAttachments};
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
+use kyubi_matrix::account::crypto::{CryptoError, InviteKey, Invitee};
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
-use kyubi_matrix::account::links::{LinkCommand, LinkError};
+use kyubi_matrix::account::levels::Levels;
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkedEvent, Reach};
+use kyubi_matrix::account::mentions::{DraftText, ReadAs};
+use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
     url_parts,
 };
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use kyubi_media::Prepared;
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, user_id};
+use matrix_sdk::ruma::{EventId, RoomId, event_id, mxc_uri, owned_device_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
-use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -58,6 +64,18 @@ pub(crate) const STEP: Duration = Duration::from_secs(60);
 /// How long the actor's events must stay quiet for a step to count as
 /// settled.
 const QUIET: Duration = Duration::from_millis(750);
+
+/// The event that turns the room's encryption on.
+fn encryption() -> Value {
+    json!({
+        "type": "m.room.encryption",
+        "event_id": "$encryption:hs.test",
+        "sender": "@alice:hs.test",
+        "origin_server_ts": 2,
+        "state_key": "",
+        "content": { "algorithm": "m.megolm.v1.aes-sha2" },
+    })
+}
 
 /// The room's `m.room.create`.
 pub(crate) fn create() -> Value {
@@ -105,28 +123,39 @@ struct History;
 
 impl Respond for History {
     fn respond(&self, request: &Request) -> ResponseTemplate {
-        let mut top = 0_u64;
-        let mut limit = 10_u64;
-        for (name, value) in request.url.query_pairs() {
-            match &*name {
-                "from" => {
-                    top = value
-                        .strip_prefix('t')
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                }
-                "limit" => limit = value.parse().unwrap_or(10),
-                _ => {}
-            }
-        }
-        let bottom = top.saturating_sub(limit);
-        let chunk: Vec<Value> = (bottom + 1..=top).rev().map(message).collect();
-        let mut body = json!({ "start": format!("t{top}"), "chunk": chunk });
-        if bottom > 0 {
-            body["end"] = json!(format!("t{bottom}"));
-        }
-        ResponseTemplate::new(200).set_body_json(body)
+        let (top, limit) = asked_page(request);
+        ResponseTemplate::new(200).set_body_json(page_below(top, limit))
     }
+}
+
+/// The `k` of the token `t<k>` a request for a page names, and its limit.
+fn asked_page(request: &Request) -> (u64, u64) {
+    let mut top = 0_u64;
+    let mut limit = 10_u64;
+    for (name, value) in request.url.query_pairs() {
+        match &*name {
+            "from" => {
+                top = value
+                    .strip_prefix('t')
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+            }
+            "limit" => limit = value.parse().unwrap_or(10),
+            _ => {}
+        }
+    }
+    (top, limit)
+}
+
+/// The page of `limit` messages from message `top` down.
+fn page_below(top: u64, limit: u64) -> Value {
+    let bottom = top.saturating_sub(limit);
+    let chunk: Vec<Value> = (bottom + 1..=top).rev().map(message).collect();
+    let mut body = json!({ "start": format!("t{top}"), "chunk": chunk });
+    if bottom > 0 {
+        body["end"] = json!(format!("t{bottom}"));
+    }
+    body
 }
 
 /// The sliding-sync endpoint, which both of the SDK's connections share.
@@ -211,6 +240,7 @@ pub(crate) async fn client_and_writer(
         ipv4_only: false,
         require_tor: false,
         detect_environment: true,
+        key_exchange: kyubi_matrix::account::KeyExchange::default(),
         backup_download: BackupDownload::Once,
         receive_from: ReceiveFrom::CrossSignedOrLegacy,
         send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -264,8 +294,10 @@ pub(crate) struct Account {
     pub(crate) packs: Vec<Vec<ImagePack>>,
     /// The same of other rooms.
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
-    /// Whether the actor listed a space.
-    pub(crate) spaces: bool,
+    /// The reactions the account sent most, as each report gave them.
+    pub(crate) uses: Vec<Vec<String>>,
+    /// The spaces the actor lists.
+    pub(crate) spaces: Vector<SpaceTab>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
 }
@@ -342,12 +374,13 @@ impl Account {
             room,
             rows: Vector::new(),
             thread_rows: Vector::new(),
+            uses: Vec::new(),
             rights: Vec::new(),
             held: None,
             listed,
             packs: Vec::new(),
             other_packs: Vec::new(),
-            spaces: false,
+            spaces: Vector::new(),
             resets: Vec::new(),
         }
     }
@@ -364,7 +397,6 @@ impl Account {
         {
             self.held = *held;
         }
-        self.spaces |= matches!(event, AccountEvent::Spaces(_));
         let (room, diffs) = match event {
             AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
             AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {
@@ -377,6 +409,17 @@ impl Account {
                 for diff in diffs {
                     diff.apply(&mut self.listed);
                 }
+                return;
+            }
+            AccountEvent::Spaces(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut self.spaces);
+                }
+                return;
+            }
+            AccountEvent::ReactionUses(uses) => {
+                let uses = uses.iter().map(ToString::to_string);
+                self.uses.push(uses.collect());
                 return;
             }
             AccountEvent::ImagePacks { room, packs } => {
@@ -393,7 +436,8 @@ impl Account {
             return;
         }
         if resets_list(&diffs) {
-            let mut fresh = Vector::new();
+            // Changes to the rows before may come ahead of the reset.
+            let mut fresh = self.rows.clone();
             for diff in diffs.iter().cloned() {
                 diff.apply(&mut fresh);
             }
@@ -732,6 +776,63 @@ async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
     account.stop().await;
 }
 
+/// Bug B377: a live timeline can hold more rows than it has handed to the
+/// UI, as after a sync of many messages. A message among those is no row the
+/// UI could go to, so it is not said to be there until the pages before it
+/// have come, from the store.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_reached_only_once_its_row_is_here() {
+    const HISTORY: u64 = 200;
+    const SYNCED: u64 = 150;
+    const WANTED: u64 = 80;
+    let ids = ProfileIds::default();
+    let options = Options {
+        notify: Some(ids.clone()),
+        ..Options::default()
+    };
+    let mut account = Account::start_with("reach", HISTORY, SYNCED, options).await;
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    // Another claim set builds the timeline anew, over what the event cache
+    // has read by now: all of it, of which the UI is given the newest.
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    assert!(!account.shown().contains(&WANTED), "it is not here yet");
+    let asked = account.messages_requests().await;
+
+    let name = |n: u64| EventId::parse(format!("$m{n}:hs.test")).expect("an event ID");
+    let room = RoomId::parse(ROOM).expect("a room ID");
+    let event = ids.event(&room, &name(WANTED));
+    let (done, answer) = oneshot::channel();
+    account.command(Command::Links(LinkCommand::Locate {
+        room: account.room,
+        event,
+        done,
+    }));
+    let found = account.answer(answer).await;
+    assert!(
+        matches!(found, Some(LinkedEvent::NotLoaded(_))),
+        "{found:?}"
+    );
+
+    let (done, answer) = oneshot::channel();
+    account.command(Command::Reach(Reach {
+        room: account.room,
+        thread: None,
+        event,
+        done,
+    }));
+    let found = account.answer(answer).await;
+    let Some(LinkedEvent::Row(row)) = found else {
+        panic!("the message is reached: {found:?}");
+    };
+    account.settle().await;
+    let here = account.rows.iter().find(|held| held.key == row);
+    assert_eq!(here.and_then(number), Some(WANTED));
+    assert_eq!(account.messages_requests().await, asked, "from the store");
+    account.stop().await;
+}
+
 /// D136: `Command::FetchSentEvent` asks the account's homeserver for the
 /// event of the row it names, in the open timeline's room, and answers
 /// with the server's JSON; a room whose timeline is not open, or a row the
@@ -965,6 +1066,9 @@ async fn every_send_goes_out_as_markdown() {
 /// thread whose panel is closed is refused and gets nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
+    use kyubi_matrix::account::mentions::{DraftMention, MentionTo};
+    use kyubi_matrix::account::rows::UserKey;
+
     let mut account = Account::start("broadcast", 3, 3).await;
     account
         .server
@@ -1000,17 +1104,18 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     let (done, resolved) = oneshot::channel();
     account.command(Command::Threads(ThreadCommand::Resolve { room, row, done }));
     let root = account.answer(resolved).await.expect("a thread's root");
-    let send = |thread, done| {
+    let send_text = |thread, body, done| {
         Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
             send_as,
             room,
             thread,
-            body: "**hello**".to_owned(),
+            body,
             file: None,
             again: false,
             done,
         }))
     };
+    let send = |thread, done| send_text(thread, "**hello**".into(), done);
 
     // Neither the room nor its threads ask before a send here.
     let places = vec![(room, LookupFor::Room), (room, LookupFor::Thread)];
@@ -1035,7 +1140,46 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         account.command(send(thread, done));
         account.answer(sent).await.expect("the server has it");
     }
-    let sent: Vec<Value> = account
+    // A forwarded text says itself how it is read (D235).
+    let typed = DraftText {
+        read_as: ReadAs::Typed,
+        ..DraftText::from("**hello**")
+    };
+    let (done, sent) = oneshot::channel();
+    account.command(send_text(None, typed, done));
+    account.answer(sent).await.expect("the server has it");
+    // Whom a message mentions by this account's keys becomes links, which
+    // any account can send (D236); a custom emoji becomes its name (D512).
+    let sender = account.rows.iter().find_map(|r| r.sender).expect("a key");
+    let mention = |range, to| DraftMention { range, to };
+    let draft = DraftText {
+        mentions: vec![
+            mention(4..10, MentionTo::User(sender)),
+            mention(11..18, MentionTo::Room(room)),
+            mention(19..24, MentionTo::Everyone),
+            mention(25..31, MentionTo::Emoji("mxc://hs.test/wave".to_owned())),
+            mention(32..36, MentionTo::User(UserKey(u64::MAX))),
+        ],
+        ..DraftText::from("ask @Carol #garden @room :wave: @Bob")
+    };
+    assert!(draft.has_keys() && draft.calls_room());
+    assert_eq!(draft.people(), 2);
+    let (done, carried) = oneshot::channel();
+    let asked = BroadcastCommand::Carry { draft, done };
+    account.command(Command::Broadcast(asked));
+    let carried = account.answer(carried).await;
+    assert!(!carried.has_keys() && carried.calls_room());
+    assert_eq!(carried.people(), 1);
+    // Neither the emoji nor a key the account does not know.
+    assert!(
+        carried.mentions[3..]
+            .iter()
+            .all(|m| m.to == MentionTo::Nobody)
+    );
+    let (done, sent) = oneshot::channel();
+    account.command(send_text(None, carried, done));
+    account.answer(sent).await.expect("the server has it");
+    let mut sent: Vec<Value> = account
         .server
         .server()
         .received_requests()
@@ -1045,11 +1189,120 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .filter(|r| r.url.path().contains("/send/m.room.message/"))
         .filter_map(|r| serde_json::from_slice(&r.body).ok())
         .collect();
-    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    let calls = sent.pop().expect("the last");
+    assert_eq!(calls["body"], "ask @Carol #garden @room :wave: @Bob");
+    assert_eq!(calls["m.mentions"]["room"], true);
+    let people = calls["m.mentions"]["user_ids"].as_array().expect("people");
+    assert_eq!(people.len(), 1, "{calls}");
+    let person = people[0].as_str().expect("a user ID");
+    let html = calls["formatted_body"].as_str().expect("HTML");
+    assert!(
+        html.contains(&format!(
+            "<a href=\"https://matrix.to/#/{person}\">@Carol</a>"
+        )),
+        "{html}"
+    );
+    assert!(html.contains(">#garden</a>"), "{html}");
+    assert!(html.contains(":wave:") && !html.contains("mxc:"), "{html}");
     assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
+    let formatted = |at: usize| sent[at].get("formatted_body").is_some();
+    assert_eq!([0, 1, 2].map(formatted), [true, true, false]);
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
     assert_eq!(sent[1].get("m.relates_to"), None);
+    account.stop().await;
+}
+
+/// An invitation's reason is kept while the invitation waits for the user's
+/// choice, and goes out with either choice (D463, Q70). Where the history
+/// is shared it follows the SDK's own request, and is tried once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_invitation_keeps_its_reason() {
+    // The sync says that the room is encrypted, as a homeserver does. The SDK
+    // takes a room for unencrypted when an answer that it asked for the
+    // encryption event has none, and the invitation then shares no history.
+    // The room is listed a moment before the SDK keeps what the answer says,
+    // so the request below is answered too.
+    let mut first = first_sync(1, 1);
+    first["rooms"][ROOM]["required_state"] = json!([create(), encryption()]);
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let options = Options::default();
+    let mut account = Account::start_over("invite-why", syncs, options, async |_| {}).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .encrypted()
+        .mount()
+        .await;
+    // Which of the requests the homeserver refuses, first to last.
+    let refused = Mutex::new(VecDeque::from([
+        true, false, false, true, false, false, true,
+    ]));
+    let answers = move |_: &Request| {
+        if refused.lock().expect("lock").pop_front() == Some(true) {
+            ResponseTemplate::new(403)
+                .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" }))
+        } else {
+            ResponseTemplate::new(200).set_body_json(json!({}))
+        }
+    };
+    Mock::given(path_regex(r"^/_matrix/client/v3/rooms/.*/invite$"))
+        .respond_with(answers)
+        .mount(account.server.server())
+        .await;
+    let room = account.room;
+    let invite = |done| Command::Invite {
+        room,
+        user: Invitee(user_id!("@bob:hs.test").to_owned()),
+        reason: Reason::given("for the plans"),
+        done,
+    };
+    let failed = |outcome: Result<(), CryptoError>| -> InviteKey {
+        match outcome {
+            Err(CryptoError::InviteFailed(key)) => key,
+            other => unreachable!("the invitation fails: {other:?}"),
+        }
+    };
+
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let key = failed(account.answer(answer).await);
+    let (done, answer) = oneshot::channel();
+    account.command(Command::RetryInvite { invite: key, done });
+    account.answer(answer).await.expect("it goes out");
+
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let key = failed(account.answer(answer).await);
+    let (done, answer) = oneshot::channel();
+    account.command(Command::InviteWithoutHistory { invite: key, done });
+    account.answer(answer).await.expect("it goes out");
+
+    // Invited, but the reason is refused: nothing waits for a choice.
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let outcome = account.answer(answer).await;
+    assert!(
+        matches!(outcome, Err(CryptoError::ReasonNotSent)),
+        "{outcome:?}"
+    );
+
+    let sent: Vec<bool> = account
+        .server
+        .server()
+        .received_requests()
+        .await
+        .expect("recorded")
+        .iter()
+        .filter(|r| r.url.path().ends_with("/invite"))
+        .filter_map(|r| serde_json::from_slice::<Value>(&r.body).ok())
+        .map(|body| body["reason"] == "for the plans")
+        .collect();
+    assert_eq!(sent, [false, false, true, false, true, false, true]);
     account.stop().await;
 }
 
@@ -1079,7 +1332,7 @@ async fn a_stopped_account_keeps_a_broadcasts_message() {
         send_as: SendAs::new(account.handle.acct()),
         room: account.room,
         thread: None,
-        body: "hello".to_owned(),
+        body: "hello".into(),
         file: None,
         again: false,
         done,
@@ -1104,6 +1357,8 @@ async fn a_stopped_account_keeps_a_broadcasts_message() {
     let told = sent.try_recv().expect("answered before the stop is");
     assert!(matches!(told, Err(BroadcastError::StillQueued)), "{told:?}");
     assert!(!queue.is_enabled(), "nothing starts the queue again");
+    // The stop closed the databases. Opened again, they still hold it.
+    account.client.resume().await.expect("the databases open");
     assert_eq!(queue.subscribe().await.expect("the queue").0.len(), 1);
     let _removed = std::fs::remove_dir_all(&account.dir);
 }
@@ -1152,6 +1407,37 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
         }
     });
     route
+}
+
+/// Two accounts of one profile name the room they are both in alike, and as
+/// the profile names its events, whatever each calls it by itself (D830). A
+/// room an account does not know has no number, nor has any before its actor
+/// runs or without a profile.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_of_a_profile_number_a_room_alike() {
+    let ids = ProfileIds::default();
+    // So that the profile's numbers are not the accounts' own.
+    let _another = ids.room(room_id!("!another:hs.test"));
+    let options = || Options {
+        notify: Some(ids.clone()),
+        ..Options::default()
+    };
+    let (one, two, alone) = tokio::join!(
+        Account::start_with("numbers-one", 1, 1, options()),
+        Account::start_with("numbers-two", 1, 1, options()),
+        Account::start("numbers-alone", 1, 1),
+    );
+    let number = one.handle.shared_room(one.room);
+    let id = one.client.joined_rooms()[0].room_id().to_owned();
+    assert_eq!(number, Some(ids.room(&id)));
+    assert_eq!(two.handle.shared_room(two.room), number);
+    assert_eq!(one.handle.shared_room(RoomKey(u64::MAX)), None);
+    assert_eq!(alone.handle.shared_room(alone.room), None);
+    let (waiting, _pending, _events) = actor::prepare(AcctId::new_random());
+    assert_eq!(waiting.shared_room(one.room), None);
+    for account in [one, two, alone] {
+        account.stop().await;
+    }
 }
 
 /// A file reviewed once goes to a room and to a thread of it, each with an
@@ -1230,7 +1516,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             send_as,
             room,
             thread,
-            body: "as **agreed**".to_owned(),
+            body: "as **agreed**".into(),
             file: Some(ReviewedFile {
                 item: item.clone(),
                 keep_name: false,
@@ -1342,6 +1628,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         account.command(Command::React {
             send_as,
             room,
+            thread: None,
             row,
             target: Target { acct, room },
             key: "+".to_owned(),
@@ -1362,6 +1649,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         account.command(Command::Links(LinkCommand::Open {
             href: "https://matrix.to/#/@stranger:hs.test".into(),
             confirmed: true,
+            reason: None,
             done,
         }));
         let link = account.answer(link).await;
@@ -1374,7 +1662,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
                 send_as,
                 room,
                 thread: None,
-                body: "hello".to_owned(),
+                body: "hello".into(),
                 file: None,
                 again: false,
                 done,
@@ -1412,6 +1700,211 @@ async fn a_read_only_account_s_actor_sends_nothing() {
     account.stop().await;
 }
 
+/// The room's `/messages` as [`History`] answers them, with every message
+/// above `last` a reply in the thread of the first one.
+struct Threaded {
+    last: u64,
+}
+
+/// `message`, the room's `n`th, as a reply in the thread of the first one.
+fn in_thread(mut message: Value) -> Value {
+    message["content"]["m.relates_to"] = json!({
+        "rel_type": "m.thread",
+        "event_id": "$m1:hs.test",
+        "is_falling_back": true,
+        "m.in_reply_to": { "event_id": "$m1:hs.test" },
+    });
+    message
+}
+
+impl Respond for Threaded {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let (from, limit) = asked_page(request);
+        let mut body = page_below(from, limit);
+        if let Some(chunk) = body["chunk"].as_array_mut() {
+            for (event, n) in chunk.iter_mut().zip((1..=from).rev()) {
+                if n > self.last {
+                    *event = in_thread(event.take());
+                }
+            }
+        }
+        ResponseTemplate::new(200).set_body_json(body)
+    }
+}
+
+/// B709: a room whose newest messages are all replies in a thread, more of
+/// them than a first screen loads, goes on loading until it has a message of
+/// its own to show, and asks for no more than that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
+    let mut first = first_sync(200, 5);
+    for event in first["rooms"][ROOM]["timeline"]
+        .as_array_mut()
+        .expect("events")
+    {
+        *event = in_thread(event.take());
+    }
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account =
+        Account::start_over("threaded", syncs, Options::default(), async |_| {}).await;
+    Mock::given(path_regex("/messages$"))
+        .respond_with(Threaded { last: 100 })
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    account.command(Command::Threads(ThreadCommand::HideThreaded { hide: true }));
+    account.open(TimelineClaims::none()).await;
+    account.until(|a| !a.shown().is_empty()).await;
+    account.settle().await;
+    let shown = account.shown();
+    assert_eq!(shown.last(), Some(&100), "the newest message of the room");
+    // 95 replies are left out by the sync, 30 are asked for at a time, and
+    // a page may be on its way when the message comes.
+    let asked = account.messages_requests().await;
+    assert!((4..=5).contains(&asked), "{asked} pages");
+    account.stop().await;
+}
+
+/// D516: a reaction the account sends is counted by its plain key, one it
+/// takes back is not, nor one sent where its setting is 0, and the counts go
+/// where that is the account's. They are told after each change.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reactions_an_account_sends_are_counted() {
+    /// What is set for the account and for the room.
+    static MOST: Mutex<(u64, u64)> = Mutex::new((3, 3));
+    let set = |most| *MOST.lock().expect("one test") = most;
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let (account, room) = *MOST.lock().expect("one test");
+            let most = if lookup.room_id.is_some() {
+                room
+            } else {
+                account
+            };
+            let answers = lookup.keys.iter().map(|key| match key.as_str() {
+                "timeline.most_used_reactions" => Some(json!(most)),
+                "composer.confirm_send" => Some(json!("never")),
+                READ_ONLY => Some(json!(false)),
+                _ => None,
+            });
+            let _answered = lookup.reply.send(answers.collect());
+        }
+    });
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
+    };
+    let mut account = Account::start_with("uses", 3, 3, options).await;
+    let server = &account.server;
+    let encryption = server.mock_room_state_encryption();
+    encryption.ignore_access_token().plain().mount().await;
+    let sends = server.mock_room_send().ignore_access_token();
+    sends.ok(event_id!("$sent:hs.test")).mount().await;
+    let redacts = server.mock_room_redact().ignore_access_token();
+    redacts.ok(event_id!("$gone:hs.test")).mount().await;
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    let (room, acct) = (account.room, account.handle.acct());
+    let messages = account.rows.iter();
+    let messages = messages.filter(|row| matches!(row.content, RowContent::Message { .. }));
+    let rows: Vec<_> = messages.map(|row| row.key).collect();
+    let press = async |account: &mut Account, row: usize, key: &str| {
+        let (done, answer) = oneshot::channel();
+        account.command(Command::React {
+            send_as: SendAs::new(acct),
+            room,
+            thread: None,
+            row: rows[row],
+            target: Target { acct, room },
+            key: key.to_owned(),
+            confirmed: false,
+            done,
+        });
+        account.answer(answer).await.expect("queued");
+        account.settle().await;
+        std::mem::take(&mut account.uses)
+    };
+    let (party, thumb) = ("\u{1f389}", "\u{1f44d}");
+    let told = |uses: &[&str]| vec![uses.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>()];
+    let none = Vec::<Vec<String>>::new();
+    assert_eq!(press(&mut account, 0, ":tada:").await, told(&[party]));
+    assert_eq!(press(&mut account, 0, thumb).await, told(&[thumb, party]));
+    assert_eq!(press(&mut account, 0, thumb).await, none, "taken back");
+    assert_eq!(
+        press(&mut account, 0, "see you there").await,
+        none,
+        "a text"
+    );
+    set((3, 0));
+    assert_eq!(
+        press(&mut account, 1, party).await,
+        none,
+        "not in this room"
+    );
+    set((3, 3));
+    assert_eq!(press(&mut account, 2, party).await, told(&[party, thumb]));
+
+    // The settings changed, and still count them.
+    account.command(Command::LookAtReactionUses);
+    account.settle().await;
+    assert_eq!(std::mem::take(&mut account.uses), told(&[party, thumb]));
+    set((0, 3));
+    account.command(Command::LookAtReactionUses);
+    account.settle().await;
+    assert_eq!(std::mem::take(&mut account.uses), told(&[]));
+    assert_eq!(press(&mut account, 1, thumb).await, none, "nor in any room");
+    account.stop().await;
+}
+
+/// D516: at its start an account set to 0 deletes counts it still has, also
+/// what does not open, and one whose setting cannot be read deletes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_deletes_the_counts_that_are_off() {
+    const USES: &[u8] = b"reactions.uses.v1";
+    for (name, most) in [
+        ("uses-off", Some(0)),
+        ("uses-unread", None),
+        ("uses-on", Some(3)),
+    ] {
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        tokio::spawn(async move {
+            while let Some(request) = asked.recv().await {
+                let Some(lookup) = request.into_lookup() else {
+                    continue;
+                };
+                let answers = lookup.keys.iter().map(|key| {
+                    let most = most.map(|most: u64| json!(most));
+                    most.filter(|_| key == "timeline.most_used_reactions")
+                });
+                let _answered = lookup.reply.send(answers.collect());
+            }
+        });
+        let options = Options {
+            room_settings: Some(route),
+            ..Options::default()
+        };
+        let syncs = Syncs {
+            first: Mutex::new(Some(first_sync(1, 1))),
+        };
+        let earlier = async |client: &Client| {
+            let store = client.state_store();
+            let kept = store.set_custom_value(USES, b"no counts".to_vec()).await;
+            kept.expect("written");
+        };
+        let mut account = Account::start_over(name, syncs, options, earlier).await;
+        account.settle().await;
+        let held = account.client.state_store().get_custom_value(USES).await;
+        assert_eq!(held.expect("readable").is_none(), most == Some(0), "{name}");
+        account.stop().await;
+    }
+}
+
 /// D340: the mutes are told before the account reports anything a sync
 /// brought. A mute is kept in the account's store, and then its actor
 /// starts.
@@ -1439,6 +1932,8 @@ async fn the_mutes_come_before_what_a_sync_brings() {
         keys: Keys::default(),
         ids: None,
         lookups: None,
+        levels: Levels::new(client.clone(), writer.acct, None),
+        threads: ThreadsActive::default(),
         events: kept,
         key: Arc::clone(&writer.key),
     })

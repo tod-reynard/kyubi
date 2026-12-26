@@ -36,9 +36,9 @@ mod session_file;
 mod window_place;
 
 use session_file::{
-    Contexts, LastShown, LinksFile, Loaded, NodeFile, NodePath, PanelFile, RegionFile, RegionName,
-    RegionsFile, RoleFile, SavedLayouts, TabsFile, VisibilityFile, WindowFile, Windows,
-    WindowsFile,
+    Contexts, Dismissals, Homes, KeptTasks, LastShown, LinksFile, Loaded, NodeFile, NodePath,
+    PanelFile, RegionFile, RegionName, RegionsFile, RoleFile, SavedLayouts, TabsFile,
+    VisibilityFile, WindowFile, Windows, WindowsFile,
 };
 
 /// Three views: the start panel, a navigator, and a timeline of the one
@@ -133,6 +133,9 @@ fn fallback() -> kyubi_core::layout::LayoutDesc {
         navigator: Vec::new(),
         window: None,
         layouts: SavedLayouts::default(),
+        dismissed: Dismissals::default(),
+        tasks: KeptTasks::default(),
+        homes: Homes::default(),
     };
     session_file::to_desc(&start, &mut Views).0
 }
