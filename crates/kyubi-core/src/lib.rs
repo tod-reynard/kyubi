@@ -131,7 +131,9 @@
 //! ([`lock`]); and what a log file is by its first bytes, which of its frames
 //! is read next, and what a run does with its own ([`log_file`]). For the
 //! reactions to a message: which keys are shown as one, who is counted for it,
-//! and what a press on one does ([`reactions`]).
+//! and what a press on one does ([`reactions`]). For a group with more tabs
+//! than fit: which of them are hidden, and whether its row has the button that
+//! lists them ([`tab_row`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -343,6 +345,8 @@ pub mod switch;
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod tab_row;
 
 pub mod text_file;
 

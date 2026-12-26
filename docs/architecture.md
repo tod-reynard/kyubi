@@ -13362,3 +13362,72 @@ as before, threads by
 Reason: D960 with a tab bar that fills beside the room is half of what
 was asked. The thread place is the place beside a room already, and a
 second kind of place next to it would put two columns beside one room.
+
+### D962. A setting says what tabs do when they don't fit (accepted; the choices listed as proposed are proposed)
+
+Until now a tab bar with more tabs than fit scrolled sideways, and
+nothing said that there were more. The owner asked on 2026-12-26 for an
+option for it.
+
+- **`tabs.overflow`**, the profile's at the narrowest, is `scroll`, the
+  default and what Kyubi did: one row that scrolls. With `shrink` the
+  tabs get narrower first, down to their avatar and a few letters, and
+  the row scrolls once that isn't enough; the tab that is shown keeps
+  its name. With `wrap` the tabs go on in up to three rows, which then
+  scroll.
+- **Whichever it is, the shown tab is in view**, and while others are
+  out of it a button at the end of the row says how many, with what is
+  unread in them: "6 more". It opens a list of all the group's tabs,
+  each with its avatar, name and mark. A cut tab counts, except the
+  shown one. The core says which tabs are out of view and whether the
+  button is needed (component 169), so the button never decides by its
+  own width whether it stands there.
+- **The list opens by key too**, `tab_group::ListTabs`, also where all
+  tabs fit (**proposed**: `P-t`, and `space t l` in the `vim` preset).
+- **A wider choice stays out** (**proposed**): no setting for the number
+  of rows or the narrowest width.
+
+Reason: people differ in this, as browsers and editors do: some never
+want to scroll, some never want a second row. The three choices are the
+ones other programs have, and the list covers what each hides.
+
+### D963. Pinned tabs, and "Keep open" for a preview (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for tabs that sort first, show their icon
+only and don't close easily.
+
+- **`panel::TogglePin`** pins a tab of the centre or unpins it; the
+  tab's menu says "Pin tab" or "Unpin tab". Pinned tabs stand before the
+  others of their group, in the order the user gives them. Pinning a
+  preview keeps it open. A panel in a dock is not pinned: a dock's
+  panels stay anyway. The start panel cannot be pinned either.
+- **It shows its avatar only**, with its unread mark, and its name as
+  its tooltip and to a screen reader. `tabs.pinned_names`, off by
+  default, shows the name too (**proposed**).
+- **It does not close easily.** The close key and a middle click leave
+  it and say so, and it has no X. "Close other tabs", "Close other
+  groups" and "Close group" leave it as well (the last is **proposed**).
+  "Close" in its own menu closes it, and so does the close key after
+  unpinning. What Kyubi itself closes, such as a room that was left,
+  goes as before.
+- **It stays pinned** through moves between groups, undo, a restart and
+  a layout saved with its rooms. A tab that is closed and opened again
+  is an ordinary one (**proposed**).
+- **While tabs don't fit** pinned ones stay before the row that scrolls,
+  on half the bar at most (**proposed**); with `wrap` they are the first
+  of the rows.
+- **The layout knows no pins.** The shell keeps the pinned panels beside
+  it and hands them to the core, as it does the docks a closed panel
+  goes back to ([D780](#decision-records)): `settle_pins` puts them
+  first and is no step to undo, and `close_unpinned` closes the rest
+  (component 169, TO-4 to TO-7). A panel's number is never used again in
+  one layout, so a pin of a closed panel names nothing until an undo
+  brings the panel back.
+- **"Pin" means this only.** What makes a preview an ordinary tab was
+  called "the pin" in places; it is "Keep open" everywhere, as its
+  action already was.
+
+Reason: what stays open for days, such as one's team's room, should
+neither move nor close by accident, and take little room. A mark in
+every panel of the layout would have changed the contract of each edit
+that makes a panel, to say what two edits and a list say.

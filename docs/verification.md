@@ -272,6 +272,7 @@ attempt, successful or not, is recorded in
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 169 | Tabs that don't fit, and pinned tabs | `kyubi-core::tab_row`, `kyubi-core::layout` | TO-1 to TO-7 | Of the tabs that don't fit, exactly those out of view are counted, never the shown one, and the button that counts them does not decide whether it is needed; pinned tabs stand before the others with the shown tab still shown, and an edit that closes panels closes exactly the ones that are not pinned |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -38637,6 +38638,119 @@ timer) fail both contracts.
   badge takes a key, a click or the focus.
 
 **Effort.** The ledger entry gives it.
+
+### 169. Tabs that don't fit, and pinned tabs
+
+**Purpose.** Which tabs of a group are out of view, so that a button can
+say how many and list them all
+([D962](architecture.md#decision-records)); and what a pinned tab
+changes: where it stands, and which closes leave it
+([D963](architecture.md#decision-records)). The first is
+`kyubi-core::tab_row`. The second is `kyubi-core::layout`'s `pinned`
+module, with [component 148](#148-where-a-closed-panel-goes)'s
+`close_plan`, which takes the pinned panels as well. No invariant of
+component 1 changes: `Layout` knows no pins, and the shell hands them
+in.
+
+**Status.** Verified on 2026-12-26, TO-1 to TO-7. The independent
+property test and mutation pass are open ([TODO.md](../TODO.md)).
+
+*Sketch:*
+
+```rust
+// tab_row
+pub struct Span { pub from: i32, pub to: i32 }
+pub struct Place { pub across: Span, pub down: Span }
+pub fn hidden_tabs(tabs: &Vec<Place>, view: Place, button: u32, shown: usize)
+    -> (r: Option<Vec<usize>>);
+
+// layout
+impl Layout {
+    pub fn is_pinned(&self, pins: &[PanelId], p: PanelId) -> (r: bool);
+    pub fn settle_pins(&mut self, pins: &[PanelId]);
+    pub fn close_unpinned(&mut self, what: Closing, pins: &[PanelId])
+        -> (r: Result<(), EditError>);
+    pub fn close_plan(&self, what: Closing, homes: &[ViewHome], pins: &[PanelId])
+        -> (r: ClosePlan);
+}
+```
+
+**The caller** is `kyubi-ui`'s workspace, in the same feature. What it
+is to do:
+
+- It measures the tabs and what shows them in the last frame, in whole
+  pixels, and draws another frame when this one has them elsewhere. The
+  button has one width whatever it says.
+- Where pinned tabs stand in a part of their own, it asks `hidden_tabs`
+  for each part and shows the button when either needs it, with `button`
+  0 for the pinned part, which the button takes nothing from.
+- It keeps the pinned panels of the workspace shown, in no order that
+  matters, and adds one only by the user's action or from a saved
+  layout. It ends a preview's or thread's mark when it pins the panel.
+- It calls `settle_pins` after every change of the layout: an edit, an
+  undo, a load.
+- Each edit by which the user closes panels is `close_unpinned`, after
+  `close_plan` with the same pins; the entry in a pinned tab's own menu
+  is `close`. What kyubi closes itself does not ask.
+
+**Properties.**
+
+- TO-1. In view. A tab is in view when the whole of it is, along both
+  axes, give or take one pixel at each end for the shell's rounding.
+- TO-2. The button. It is needed exactly when the tabs, from the first
+  one's beginning to the last one's end, take more than the row would
+  have without the button. Second statements:
+  `lemma_to2_the_button_does_not_decide`, that a row needs it just as
+  much while it is drawn as while it is not, so it cannot flicker; and
+  `lemma_to2_all_in_view_needs_no_button`.
+- TO-3. The hidden tabs. While the button is needed, the answer is the
+  places of the tabs that are not in view, each once and in order,
+  without the one whose panel is shown, which is before the user's eyes
+  even where its tab is cut. Second statement: `lemma_to3_an_example`.
+- TO-4. What is pinned. A live panel of the centre that is among the
+  pins and is no start panel. A pin of a panel in a dock, or of one that
+  is gone, says nothing and does no harm.
+- TO-5. Pinned tabs stand first. `settle_pins` puts the pinned tabs of
+  every group before the others, both in the order they had. Every group
+  keeps its panels and shows the one it showed; the focus, the trees,
+  the links and everything else are as they were; it pushes nothing to
+  undo and keeps what could be redone; and where the tabs stand so
+  already the whole workspace is as it was. Second statements: the
+  literal clauses on each group's tabs,
+  `lemma_to5_settling_twice_is_settling_once` and
+  `lemma_to5_an_example`.
+- TO-6. What closes. `close_unpinned` closes exactly the panels the edit
+  would close (HM-1) that are not pinned, one after another by `close`'s
+  rules (LT-4), group by group in reading order and tab by tab, in one
+  step to undo. With none it changes nothing at all. The others stay
+  where they are, and other regions are as they were. A stale name is
+  refused as for the edit. Closing all but a live group or tab is never
+  refused, and no close is refused for being the centre's last while a
+  tab is pinned. Second statements: the clauses on single panels, the
+  one that a pinned tab is pinned still, the one for the close key on a
+  pinned tab, and `lemma_to6_an_example`.
+- TO-7. Nothing pinned goes back to a dock. In `close_plan` the panels
+  that HM-1 to HM-5 speak of are those that are not pinned.
+
+**Readings chosen**, where D962 and D963 are silent:
+
+1. A tab of which any part is out of view is hidden, also where most of
+   its name can be read. The shown one never is.
+2. "Close group" leaves the group with its pinned tabs, where it has
+   any.
+3. The order in which `close_unpinned` closes, and so the order in which
+   "Reopen closed" brings back, is that of the edits it stands in for.
+4. An unpinned tab moved before a pinned one is put behind the pinned
+   ones again, and a pinned one that is moved to another group is pinned
+   there.
+
+**Not proved.**
+
+- That the shell measures and calls as said above. View tests hold it
+  ([Property tests in the shell](#property-tests-in-the-shell)).
+- That `close_unpinned` without pins is the very edit it stands in for.
+  Both close the same panels by the same steps, but the focus history of
+  the two is not compared.
 
 ## Order of work
 

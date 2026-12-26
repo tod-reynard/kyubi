@@ -49,6 +49,7 @@ mod moves;
 mod open;
 mod ops;
 mod pick;
+mod pinned;
 mod profile;
 mod props;
 mod read;

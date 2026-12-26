@@ -9731,3 +9731,20 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// The tabs of a group (TO-1 to TO-3): pixels of the window, which name
+// nothing.
+impl fmt::Debug for crate::tab_row::Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}..{}", self.from, self.to)
+    }
+}
+
+impl fmt::Debug for crate::tab_row::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("across", &self.across)
+            .field("down", &self.down)
+            .finish()
+    }
+}
