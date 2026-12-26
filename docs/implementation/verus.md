@@ -340,6 +340,9 @@ token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
+`RemovalPermit` is one more: it takes the name of an account's device
+away, and its `RemovalRequest`s are the two renames that do it.
+
 **The Rust subset** is
 [Rust subset inside `verus!{}`](../verification.md#rust-subset-inside-verus)
 (**proposed**). The kyubi-specific points:
@@ -1786,6 +1789,9 @@ that every other statement named. What that means in kyubi:
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
+
+Component 5 (device names) is on it with DN-17 too, and with DN-18 to
+DN-21, taking a name away.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
