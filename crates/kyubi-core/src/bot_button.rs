@@ -2215,6 +2215,7 @@ pub proof fn lemma_bb6_a_form_only_turns_into_sending(
     facts: PressFacts,
 )
     requires
+        parameters.len() <= usize::MAX,
         given.len() > 0,
         spec_is_filled(parameters, given),
         facts.same_revision,

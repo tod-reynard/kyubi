@@ -64566,3 +64566,31 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   that is all `lemma_bb8_what_opens_is_not_refused` needs. `press` asks
   `kept` twice for a command, once for the number of fields and once in
   `filled`; a command has few parameters.
+
+### 2026-12-26, Bot buttons, verified
+
+- **Component and properties**:
+  [170. Bot buttons](verification.md#170-bot-buttons), BB-1 to BB-12,
+  whole: `lemma_bb6_a_form_only_turns_into_sending`, which "Bot buttons,
+  one lemma not verified" left failing, has
+  `parameters.len() <= usize::MAX` in its `requires`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in that entry.
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  shell, which is neither the specifier nor the prover. It took over the
+  precondition the prover had proposed and tried; a specifier has not
+  looked at it again.
+- **Size**: one line.
+- **Effort**: one run of the module (`focus`), without an error.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: all proved.
+- **Mutants**: planned in "Bot buttons, not verified", not run (D84).
+- **Second check**: missing, an open item of `TODO.md` (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: no contract of a function changed. A slice has never
+  more elements than `usize::MAX`, so no call is left out.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 170 lists under *Not proved*.
+- **Notes**: none.
