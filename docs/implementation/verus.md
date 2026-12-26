@@ -320,21 +320,22 @@ The rules in
 `SendPermit` (message), `ReceiptPermit` (receipt or typing notice; the
 account's actor turns it into the `OwnReceipt` its calls take),
 `TypingStop` (the end of a typing notice), `RequestPermit` (a step of a
-verification request), `GateOpening` (the opening of a Tor account's
-connect gate), `EgressPermit` (a route off the machine),
-`AttachmentPermit` (an upload), `FilePermit` (one use of a received
-file's bytes), `Plan` (a message to several rooms, in `broadcast`),
-`HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
-edit of a space's children), `LeavePermit` (leaving one room, one way),
-`ActPermit` (one act on one person in one room), `EditPermit` (one edit
-of a room's settings), `LevelsPermit` (one edit of its power levels),
-`AclPermit` (one server access list for one room), `RevealPermit`
-(something the automation endpoint shows in clear), `ReplacePermit` (the
-rename of an encrypted copy over its database) and `Authorized` (a SOCKS
-connection). Each has private fields, no public constructor other than
-its verified decision function and no `Clone`, and the shell's effect
-function takes it by value. The core cannot make the shell ask for a
-token, so a shell integration test checks each effect path
+verification request), `ReachPermit` (an invite or a direct chat to one
+user), `GateOpening` (the opening of a Tor account's connect gate),
+`EgressPermit` (a route off the machine), `AttachmentPermit` (an
+upload), `FilePermit` (one use of a received file's bytes), `Plan` (a
+message to several rooms, in `broadcast`), `HierarchyPermit` (a page of
+a space's hierarchy), `SpaceEditPermit` (an edit of a space's children),
+`LeavePermit` (leaving one room, one way), `ActPermit` (one act on one
+person in one room), `EditPermit` (one edit of a room's settings),
+`LevelsPermit` (one edit of its power levels), `AclPermit` (one server
+access list for one room), `RevealPermit` (something the automation
+endpoint shows in clear), `ReplacePermit` (the rename of an encrypted
+copy over its database) and `Authorized` (a SOCKS connection). Each has
+private fields, no public constructor other than its verified decision
+function and no `Clone`, and the shell's effect function takes it by
+value. The core cannot make the shell ask for a token, so a shell
+integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1760,26 +1761,27 @@ that every other statement named. What that means in kyubi:
   decisions), 17 (attachment decisions), 19 (data root and automation
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24
   (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
-  between own accounts), 49 (sending to several rooms), 82 (image
-  previews), 86 (copied text: a masked spoiler is never copied as text),
-  111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
-  a person, PV-18 to PV-22, which other accounts are looked through and
-  what each asks, and PV-8 to PV-12 and PV-16, which devices are said to
-  read), 92 (profiles: PF-1, what launch connects, and PF-15, capture
-  during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
-  AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
-  login page and a proxy's address, and AA-11, when OAuth may be used),
-  95 (joining and leaving a room), 115 (moderation) and 96 (what a
-  re-encoded picture is written with) and 102 (wrong-account guards) and
-  114 (the command language: CL-8, what is refused before a command
-  acts, CL-18, whom a pattern names, and CL-22, whom a word names), 121
-  (editing an account: AE-1 to AE-3, with which policy an account starts
-  again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
-  when a request that cannot be undone is sent and what is said of its
-  end) and 130 (encrypted databases: DB-1 to DB-6) and 136 (the lock:
-  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
-  what leaves the machine, what is shown in clear, or what is kept
-  secret joins the list.
+  between own accounts, and KV-23 to KV-25, an invite between them), 49
+  (sending to several rooms), 82 (image previews), 86 (copied text: a
+  masked spoiler is never copied as text), 111 (person panel: PV-1 to
+  PV-4, what is asked of the homeserver about a person, PV-18 to PV-22,
+  which other accounts are looked through and what each asks, and PV-8
+  to PV-12 and PV-16, which devices are said to read), 92 (profiles:
+  PF-1, what launch connects, and PF-15, capture during a switch), 106
+  (identity reset), 98 (adding an account: AA-1 to AA-3, what an add
+  undoes and leaves on the server, AA-7 to AA-9, the login page and a
+  proxy's address, and AA-11, when OAuth may be used), 95 (joining and
+  leaving a room), 115 (moderation) and 96 (what a re-encoded picture is
+  written with) and 102 (wrong-account guards) and 114 (the command
+  language: CL-8, what is refused before a command acts, CL-18, whom a
+  pattern names, and CL-22, whom a word names), 121 (editing an account:
+  AE-1 to AE-3, with which policy an account starts again, AE-4 to AE-6,
+  which devices are signed out, and AE-8 to AE-12, when a request that
+  cannot be undone is sent and what is said of its end) and 130
+  (encrypted databases: DB-1 to DB-6) and 136 (the lock: LK-1) and 137
+  (log files: LE-1 to LE-6). A new component that decides what leaves
+  the machine, what is shown in clear, or what is kept secret joins the
+  list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
