@@ -5502,7 +5502,12 @@ document in brackets at the end of an entry is the one that raised it.
   Keeping them would mean one more sealed value in each account's store,
   holding message text or the event's place. Recommended: leave it in
   memory, and look for the mentions of an unread room in the event cache
-  instead, which already holds them. [ui-and-keyboard.md]
+  instead, which already holds them. [ui-and-keyboard.md] *Answered
+  2026-12-23 by [D433 and D434](architecture.md#decision-records), for
+  the owner's wish that the inbox lists the messages and not just the
+  rooms:* nothing is kept, and after a start the messages that wait are
+  looked up in the event cache, and where it does not reach back to the
+  account's receipt, on the homeserver.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): in memory only, as
