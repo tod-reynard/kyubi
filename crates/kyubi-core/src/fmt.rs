@@ -9789,7 +9789,7 @@ impl fmt::Debug for crate::decoding::Starts {
     }
 }
 
-// The playing process (PL-1 to PL-8): what it is asked for and what it sent,
+// The playing process (PL-1 to PL-9): what it is asked for and what it sent,
 // as sizes and counts. None names an account, a room or a file.
 impl fmt::Debug for crate::playing::Asked {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -9841,6 +9841,14 @@ impl fmt::Debug for crate::playing::Share {
             Self::NoMore => f.write_str("NoMore"),
             Self::Wait => f.write_str("Wait"),
         }
+    }
+}
+
+impl fmt::Debug for crate::playing::Patience {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Patience")
+            .field("ends_at_ms", &self.ends_at_ms())
+            .finish_non_exhaustive()
     }
 }
 

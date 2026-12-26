@@ -15,16 +15,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kyubi_core::decoding::{Starts, Unfit, started, wait_ms};
-use kyubi_core::playing::{Asked, Heard, Playing, Step};
+use kyubi_core::playing::{Asked, Heard, MOST_WORK_MS, Patience, Playing, Step, side_to_ask};
 use kyubi_decoder::process::Process;
 
 use crate::wire::{About, Ask, CHANNELS, Reply, Size};
 use crate::{ALLOWANCE, log_events};
-
-/// How long the process may work on one answer, without the time it waits for
-/// bytes of its file. The next picture after a jump can take a while: all from
-/// the last whole one are decoded.
-const TO_ANSWER: Duration = Duration::from_secs(10);
 
 /// Why a file doesn't play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -65,7 +60,8 @@ pub enum Next {
     Sound(Sound),
     /// There is no more.
     End,
-    /// It stopped, since its bytes gave [`Given::Interrupted`].
+    /// It stopped, since its bytes gave [`Given::Interrupted`]. Where it is
+    /// now is unknown, so that nothing else comes until a jump.
     Interrupted,
 }
 
@@ -110,8 +106,7 @@ pub enum Jumped {
     There,
     /// Nowhere: the file can't go there, and goes on from where it was.
     Nowhere,
-    /// It stopped, since its bytes gave [`Given::Interrupted`]. Where it is
-    /// now is unknown until the next jump.
+    /// It stopped, as [`Next::Interrupted`] says.
     Interrupted,
 }
 
@@ -121,7 +116,7 @@ pub enum Jumped {
 pub struct Players {
     program: PathBuf,
     args: Vec<OsString>,
-    to_answer: Duration,
+    limit_ms: u64,
     since: Instant,
     starts: Arc<Mutex<Starts>>,
 }
@@ -145,7 +140,7 @@ impl Players {
         Self {
             program: path,
             args: Vec::new(),
-            to_answer: TO_ANSWER,
+            limit_ms: MOST_WORK_MS,
             since: Instant::now(),
             starts: Arc::new(Mutex::new(Starts::none())),
         }
@@ -161,8 +156,8 @@ impl Players {
     /// The same with another limit on how long an answer may take, for a test
     /// that waits for it.
     #[must_use]
-    pub const fn with_limit(mut self, limit: Duration) -> Self {
-        self.to_answer = limit;
+    pub const fn with_limit(mut self, limit_ms: u64) -> Self {
+        self.limit_ms = limit_ms;
         self
     }
 
@@ -181,8 +176,7 @@ impl Players {
     ) -> Result<(Player, About), NotPlayed> {
         let (process, talk) = self.start().ok_or(NotPlayed::Unavailable)?;
         // Kyubi's own lack of a thread says nothing of the file.
-        let watch =
-            Watch::over(&process, self.to_answer).map_err(|_none| NotPlayed::Unavailable)?;
+        let watch = Watch::over(&process, self.limit_ms).map_err(|_none| NotPlayed::Unavailable)?;
         let mut player = Player {
             process,
             talk,
@@ -251,13 +245,18 @@ enum Answer {
 }
 
 impl Player {
-    /// The next picture, no larger than `fit`, or the next sound.
+    /// The next picture, no larger than `fit` (or two pixels each way), or
+    /// the next sound.
     ///
     /// # Errors
     ///
     /// [`NotPlayed::Refused`] once the process is gone. Nothing more comes of
     /// this one.
     pub fn next(&mut self, fit: Size) -> Result<Next, NotPlayed> {
+        let fit = Size {
+            width: side_to_ask(fit.width),
+            height: side_to_ask(fit.height),
+        };
         let asked = Asked::Next {
             width: fit.width,
             height: fit.height,
@@ -284,10 +283,18 @@ impl Player {
     /// Asks one question and gives the answer.
     fn ask(&mut self, asked: Asked, ask: Ask) -> Result<Answer, NotPlayed> {
         if !self.talk.ask(asked) {
-            return Err(NotPlayed::Refused);
+            // Only a jump comes after a question that was called off.
+            return if self.talk.is_over() {
+                Err(NotPlayed::Refused)
+            } else {
+                Ok(Answer::Next(Next::Interrupted))
+            };
         }
         let answer = self.exchange(ask);
         let late = self.watch.rest();
+        if self.talk.is_over() {
+            self.watch.end();
+        }
         answer.map_err(|e| {
             let reason = if late {
                 "took_too_long"
@@ -297,6 +304,7 @@ impl Player {
                 "ended"
             };
             tracing::warn!(name: log_events::PLAYER_ENDED, reason);
+            self.talk.gone();
             self.watch.end();
             NotPlayed::Refused
         })
@@ -348,7 +356,7 @@ impl Player {
         self.watch.go_on();
         let input = &mut self.process.input;
         match given {
-            Given::Bytes(bytes) => {
+            Given::Bytes(bytes) if self.talk.given() => {
                 let len = u32::try_from(bytes.len())
                     .ok()
                     .filter(|len| (1..=most).contains(len))
@@ -356,10 +364,10 @@ impl Player {
                 Ask::Bytes { len }.write(input)?;
                 input.write_all(&bytes)
             }
-            Given::NoMore => Ask::NoMore.write(input),
+            Given::NoMore if self.talk.given() => Ask::NoMore.write(input),
             Given::Interrupted if self.talk.interrupt() => Ask::Interrupt.write(input),
             // Nobody waits for the file to open: its process ends.
-            Given::Interrupted => Err(io::ErrorKind::Interrupted.into()),
+            _ => Err(io::ErrorKind::Interrupted.into()),
         }
     }
 
@@ -418,44 +426,55 @@ fn samples(bytes: &[u8]) -> Vec<f32> {
 /// as long as the file is open.
 struct Watch {
     shared: Arc<(Mutex<Watched>, Condvar)>,
-    limit: Duration,
+    since: Instant,
+    limit_ms: u64,
 }
 
 /// What a [`Watch`] knows.
 #[derive(Default)]
 struct Watched {
-    /// When the process must have answered, while it works.
-    until: Option<Instant>,
+    /// What time is left for the question that is open.
+    patience: Option<Patience>,
     /// When the watch looks again by itself, if it does.
-    wakes: Option<Instant>,
-    /// What was left of its time when it began to wait for bytes.
-    left: Duration,
+    wakes: Option<u64>,
     /// Whether it was ended for taking too long.
     late: bool,
     /// Whether the process is to be ended, and the watch with it.
     over: bool,
 }
 
+impl Watched {
+    /// When the process is to be ended, in the watch's milliseconds.
+    fn ends_at(&self) -> Option<u64> {
+        self.patience.and_then(Patience::ends_at_ms)
+    }
+}
+
+/// The milliseconds since `since`.
+fn ms(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
 impl Watch {
-    fn over(process: &Process, limit: Duration) -> io::Result<Self> {
+    fn over(process: &Process, limit_ms: u64) -> io::Result<Self> {
         let shared = Arc::new((Mutex::new(Watched::default()), Condvar::new()));
-        let (watched, kill) = (Arc::clone(&shared), process.killer());
+        let (watched, kill, since) = (Arc::clone(&shared), process.killer(), Instant::now());
         std::thread::Builder::new()
             .name("player-watch".to_owned())
             .spawn(move || {
                 let (state, changed) = &*watched;
                 let mut state = lock(state);
                 while !state.over {
-                    let now = Instant::now();
-                    state.wakes = state.until;
-                    state = match state.until {
-                        Some(until) if until <= now => {
+                    let now = ms(since);
+                    state.wakes = state.ends_at();
+                    state = match state.wakes {
+                        Some(at) if at <= now => {
                             state.late = true;
                             state.over = true;
                             state
                         }
-                        Some(until) => changed
-                            .wait_timeout(state, until - now)
+                        Some(at) => changed
+                            .wait_timeout(state, Duration::from_millis(at - now))
                             .map_or_else(|e| e.into_inner().0, |(state, _)| state),
                         None => changed.wait(state).unwrap_or_else(PoisonError::into_inner),
                     };
@@ -463,45 +482,57 @@ impl Watch {
                 drop(state);
                 kill();
             })?;
-        Ok(Self { shared, limit })
+        Ok(Self {
+            shared,
+            since,
+            limit_ms,
+        })
     }
 
-    /// The process works from now on. The watch looks again only when its
-    /// time is up earlier than it thought, so that a picture costs no wake.
-    fn work(&self, left: Duration) {
+    /// Notes what the core makes of the time now. The watch is woken only
+    /// when it has to look earlier than it thought, so that a picture costs
+    /// no wake.
+    fn note(&self, next: impl FnOnce(Option<Patience>, u64) -> Patience) {
         let (state, changed) = &*self.shared;
         let mut state = lock(state);
-        let until = Instant::now() + left;
-        state.until = Some(until);
-        let too_late = state.wakes.is_none_or(|wakes| wakes > until);
+        let patience = next(state.patience, ms(self.since));
+        state.patience = Some(patience);
+        let earlier = state
+            .ends_at()
+            .is_some_and(|at| state.wakes.is_none_or(|wakes| wakes > at));
         drop(state);
-        if too_late {
+        if earlier {
             changed.notify_one();
         }
     }
 
+    /// The process was asked something.
     fn start(&self) {
-        self.work(self.limit);
+        self.note(|_, now| Patience::asked(self.limit_ms, now));
     }
 
     /// The process waits.
     fn pause(&self) {
-        let mut state = lock(&self.shared.0);
-        state.left = state.until.map_or(Duration::ZERO, |until| {
-            until.saturating_duration_since(Instant::now())
+        self.note(|patience, now| {
+            patience
+                .unwrap_or_else(|| Patience::asked(self.limit_ms, now))
+                .waits(now)
         });
-        state.until = None;
     }
 
+    /// The process works on.
     fn go_on(&self) {
-        let left = lock(&self.shared.0).left;
-        self.work(left);
+        self.note(|patience, now| {
+            patience
+                .unwrap_or_else(|| Patience::asked(self.limit_ms, now))
+                .works(now)
+        });
     }
 
     /// The process has answered, or is gone. Says whether it took too long.
     fn rest(&self) -> bool {
         let mut state = lock(&self.shared.0);
-        state.until = None;
+        state.patience = None;
         state.late
     }
 

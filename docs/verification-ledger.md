@@ -64070,7 +64070,69 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: none yet; the audit follows.
+- **Spec review**: the audit, in the entry below.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-26, The playing process, audited, revised and proved
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  PL-1 to PL-9, in `kyubi-core::playing`. PL-9 and the functions
+  `side_to_ask`, `given`, `gone` and `is_over` are new. Proved: all.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit `claude-fable-5-2` as the
+  verus-auditor, at `high`. The revision and its proofs
+  `claude-opus-5-6`, the session that builds the shell, at 8.
+
+- **Size**: EIZE
+
+- **Effort**: one session after the audit. RUNS
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: MUTANTS
+
+- **Second check**: `kyubi-player`'s tests with a process that lies and
+  with real files (`tests/it/hostile.rs`, `tests/it/files.rs`): their
+  expected results come from D851 and the plan.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the auditor found no way in which a hostile answer is
+  believed that D851 rules out. Its findings and the answers: (1) wrong:
+  a picture could be asked for with a side of one pixel, for which the
+  player makes two, so that an honest process was ended: accepted, 2
+  pixels at least, and `side_to_ask`. (2) Wrong: `share` told a caller
+  that asked for no bytes that the file ends: accepted, it waits. (3)
+  Weak: the plan has the core say when a silent process is ended, and
+  the shell did: accepted, PL-9 and `Patience`. (4) Weak: a question
+  could be called off while the process works, against the reading that
+  it waits: accepted, the talk knows whose turn it is. (5) Weak: the
+  shell could not see that a talk is over, and did not end a process
+  that said it can't go on: accepted, `is_over`. (6) Weak: `share` knows
+  nothing of a hash that did not match: left to the loading's component,
+  and said so under *Not proved*. (7) Doubt: after a question that was
+  called off the next picture could be asked for, though its place is
+  unknown: accepted, only a jump. (8) Doubt: D850 asks once more for a
+  picture whose process ended: not for a video, now a reading. (9)
+  Doubt: files over 512 MiB: Q1142, for the loading's component. The
+  revision was not audited again.
 
 - **Upgrade breakage**: none.
 

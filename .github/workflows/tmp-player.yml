@@ -1,0 +1,55 @@
+name: tmp-player
+on:
+  push:
+    branches: [claude/project-thread-txn33k]
+    paths: [.github/workflows/tmp-player.yml]
+permissions:
+  contents: read
+concurrency:
+  group: tmp-player
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      KYUBI_FFMPEG: ${{ github.workspace }}\..\ffmpeg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Tools
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress
+          pip install meson ninja
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed make diffutils"
+          Rename-Item C:\msys64\usr\bin\link.exe msys-link.exe
+      - id: recipe
+        shell: pwsh
+        run: '"recipe=$(python scripts/ffmpeg.py --recipe)" >> $env:GITHUB_OUTPUT'
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}\..\ffmpeg
+          key: tmp-ffmpeg-windows-${{ steps.recipe.outputs.recipe }}
+      - name: FFmpeg
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          set PATH=%PATH%;C:\Program Files\NASM;C:\msys64\usr\bin
+          python scripts\ffmpeg.py %KYUBI_FFMPEG%
+      - name: The log
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content -Tail 60 $env:KYUBI_FFMPEG\work\log
+          Get-Content -Tail 60 $env:KYUBI_FFMPEG\work\ffmpeg-9.1\ffbuild\config.log -ErrorAction SilentlyContinue
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457
+        with:
+          tool: cargo-nextest
+      - shell: pwsh
+        run: |
+          rustup show
+          cargo nextest run --no-fail-fast -p kyubi-player -p kyubi-decoder -p kyubi-platform

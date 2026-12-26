@@ -63,7 +63,7 @@ fn what_does_not_answer_the_question_ends_it() {
         "stops",
         "asks-for-none",
     ] {
-        let players = players(mode).with_limit(Duration::from_secs(2));
+        let players = players(mode).with_limit(2_000);
         let from = Instant::now();
         let next = first(&players, || Given::NoMore);
         assert_eq!(next, Err(NotPlayed::Refused), "{mode}");
@@ -93,12 +93,12 @@ fn a_speaker_gets_numbers_it_can_take() {
 /// and more, and not for the time it waited for bytes.
 #[test]
 fn one_that_takes_too_long_is_ended() {
-    let limit = Duration::from_millis(400);
+    let limit_ms = 400;
     for mode in ["hangs", "greedy"] {
         let from = Instant::now();
-        let next = first(&players(mode).with_limit(limit), || Given::NoMore);
+        let next = first(&players(mode).with_limit(limit_ms), || Given::NoMore);
         assert_eq!(next, Err(NotPlayed::Refused), "{mode}");
-        assert!(from.elapsed() >= limit, "{mode}");
+        assert!(from.elapsed() >= Duration::from_millis(limit_ms), "{mode}");
         assert!(from.elapsed() < Duration::from_secs(8), "{mode}");
     }
 }
