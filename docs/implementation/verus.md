@@ -75,19 +75,19 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Long messages (component 135) are
-`long_message`'s. Beyond the two crates,
+`account_edit`, `reactions`, `taskbar`, `bot_command`, `bot_button`,
+plus `trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. Long messages
+(component 135) are `long_message`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -269,6 +269,8 @@ From
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`BO-`** is the prefix of bot commands (component 160).
+- **`BB-`** is the prefix of bot buttons (component 170).
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
@@ -889,7 +891,10 @@ to KT-18; each is in its ledger entry.
   that module: `theme` reads `rich_text`'s luminance through two lemmas
   added there, and the lemma of PL-21 needs `timing`'s lemmas of TM-1
   and TM-9, though the exec function gets the same facts from
-  `delay_in`'s `ensures`.
+  `delay_in`'s `ensures`. Values are the other case: for a
+  `compute_only` lemma here over a function of that module, the function
+  is made `pub open(crate)`, as `bot_command`'s `spec_kept` is for
+  `bot_button`.
 - **A ghost enum with `nat` fields** serves as the event of a run for a
   lemma over every run of a state machine's steps
   (`poll::BackfillEvent`, `spec_backfill_run`); it exists in the plain
@@ -1789,6 +1794,15 @@ it, and MX-9, which kind a tag is.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
+
+Component 160 (bot commands) is on it too: BO-10, which command a name
+runs, BO-3 to BO-5, which values it is sent with and what the hint says
+of them, BO-7, what a word is read as, and BO-12, what the menu writes.
+
+Component 170 (bot buttons) is on it too: BB-4 to BB-6, when a press
+sends something, BB-8, which addresses a button opens, and BB-9 and
+BB-10, what a form sends; and BB-12, when what it sent stands in the way
+of the next no more.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
