@@ -7208,6 +7208,7 @@ impl fmt::Debug for crate::inbox::Row {
                 .field("account", account)
                 .field("room", room)
                 .finish(),
+            Self::Bans => f.write_str("Bans"),
         }
     }
 }
@@ -7259,6 +7260,27 @@ impl fmt::Debug for crate::inbox::removal::Stepped {
             .field("list", &self.list)
             .field("told", &self.told)
             .field("notifies", &self.notifies)
+            .finish()
+    }
+}
+
+// The bans from rooms an account was never in (IB-30, IB-31): as above.
+impl fmt::Debug for crate::inbox::other_bans::Sorted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sorted")
+            .field("told", &self.told)
+            .field("quiet", &self.quiet)
+            .field("notifies", &self.notifies)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::other_bans::OtherBan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OtherBan")
+            .field("at", &self.at)
+            .field("seen", &self.seen)
+            .field("muted", &self.muted)
             .finish()
     }
 }

@@ -34,7 +34,7 @@ verus! {
 /// or another account of its profile did never is. A ban is, unless the account
 /// was banned before or the client does not know the room. Without a ban it is
 /// where the account was in the room.
-pub closed spec fn spec_put_out(heard: Heard) -> Option<How> {
+pub open(super) spec fn spec_put_out(heard: Heard) -> Option<How> {
     match (heard.now, heard.before, heard.by) {
         (_, _, Hand::Own) | (_, _, Hand::Profile) => None,
         (Membership::Banned, Some(Membership::Banned), _) => None,
@@ -47,32 +47,32 @@ pub closed spec fn spec_put_out(heard: Heard) -> Option<How> {
 
 /// IB-26. Whether a change lifts a ban: the account was banned and now is not,
 /// whoever did it and whatever it is now.
-pub closed spec fn spec_lifts(heard: Heard) -> bool {
+pub open(super) spec fn spec_lifts(heard: Heard) -> bool {
     heard.before == Some(Membership::Banned) && !(heard.now is Banned)
 }
 
 /// IB-26. Whether a change makes the room's entry void: the account itself, or
 /// another account of its profile, took it out of the room or banned it. What
 /// was told before is then no longer why the account is not there.
-pub closed spec fn spec_voids(heard: Heard) -> bool {
+pub open(super) spec fn spec_voids(heard: Heard) -> bool {
     &&& heard.by is Own || heard.by is Profile
     &&& heard.now is Banned || heard.now is Left && heard.before != Some(Membership::Banned)
 }
 
 /// IB-27. Whether an entry of the room is of this very change.
-pub closed spec fn spec_has(list: Seq<Removal>, room: u64, event: u64) -> bool {
+pub open(super) spec fn spec_has(list: Seq<Removal>, room: u64, event: u64) -> bool {
     exists|i: int|
         0 <= i < list.len() && (#[trigger] list[i]).room == room && list[i].event == event
 }
 
 /// IB-26 and IB-27. Whether a change is told: it is one that is, and the list
 /// does not have it already.
-pub closed spec fn spec_told(list: Seq<Removal>, heard: Heard) -> bool {
+pub open(super) spec fn spec_told(list: Seq<Removal>, heard: Heard) -> bool {
     spec_put_out(heard) is Some && !spec_has(list, heard.room, heard.event)
 }
 
 /// IB-27. The list without the room's entries.
-pub closed spec fn spec_without(list: Seq<Removal>, room: u64) -> Seq<Removal> {
+pub open(super) spec fn spec_without(list: Seq<Removal>, room: u64) -> Seq<Removal> {
     list.filter(|entry: Removal| entry.room != room)
 }
 
@@ -91,7 +91,7 @@ pub closed spec fn spec_last_seen(list: Seq<Removal>, upto: int) -> Option<int>
 
 /// IB-27. The list cut to `MAX_REMOVALS`: as long as it is longer, its last
 /// entry that is seen goes, and its last entry where none is.
-pub closed spec fn spec_cut(list: Seq<Removal>) -> Seq<Removal>
+pub open(super) spec fn spec_cut(list: Seq<Removal>) -> Seq<Removal>
     decreases list.len(),
 {
     if list.len() <= MAX_REMOVALS {
@@ -109,12 +109,12 @@ pub closed spec fn spec_cut(list: Seq<Removal>) -> Seq<Removal>
 }
 
 /// IB-27. The entry of a change that is told.
-pub closed spec fn spec_entry(heard: Heard, how: How) -> Removal {
+pub open(super) spec fn spec_entry(heard: Heard, how: How) -> Removal {
     Removal { room: heard.room, event: heard.event, at: heard.at, how, seen: false, lifted: false }
 }
 
 /// IB-26 and IB-27. The list once the user has seen the room's entry.
-pub closed spec fn spec_seen(list: Seq<Removal>, room: u64) -> Seq<Removal> {
+pub open(super) spec fn spec_seen(list: Seq<Removal>, room: u64) -> Seq<Removal> {
     Seq::new(
         list.len(),
         |i: int|
@@ -127,7 +127,7 @@ pub closed spec fn spec_seen(list: Seq<Removal>, room: u64) -> Seq<Removal> {
 }
 
 /// IB-26 and IB-27. The list once the room's ban was lifted.
-pub closed spec fn spec_lifted(list: Seq<Removal>, room: u64) -> Seq<Removal> {
+pub open(super) spec fn spec_lifted(list: Seq<Removal>, room: u64) -> Seq<Removal> {
     Seq::new(
         list.len(),
         |i: int|
@@ -144,7 +144,7 @@ pub closed spec fn spec_lifted(list: Seq<Removal>, room: u64) -> Seq<Removal> {
 /// nothing; one that is the user's own doing takes the room's entry out; a ban
 /// that is lifted and the way back in mark it; and anything else changes
 /// nothing.
-pub closed spec fn spec_stepped(list: Seq<Removal>, heard: Heard) -> Seq<Removal> {
+pub open(super) spec fn spec_stepped(list: Seq<Removal>, heard: Heard) -> Seq<Removal> {
     match spec_put_out(heard) {
         Some(how) => if spec_has(list, heard.room, heard.event) {
             list
@@ -170,7 +170,7 @@ pub closed spec fn spec_stepped(list: Seq<Removal>, heard: Heard) -> Seq<Removal
 
 /// IB-27, in literal terms, for the clauses of [`step`] and [`seen`]: no two
 /// entries are of one room.
-pub closed spec fn spec_one_a_room(list: Seq<Removal>) -> bool {
+pub open(super) spec fn spec_one_a_room(list: Seq<Removal>) -> bool {
     forall|i: int, j: int|
         0 <= i < j < list.len() ==> (#[trigger] list[i]).room != (#[trigger] list[j]).room
 }
@@ -211,7 +211,7 @@ pub closed spec fn spec_notice(
 
 /// IB-28. Whether an entry offers to join again: unless it is a ban that still
 /// holds.
-pub closed spec fn spec_rejoins(entry: Removal) -> bool {
+pub open(super) spec fn spec_rejoins(entry: Removal) -> bool {
     entry.how is Banned ==> entry.lifted
 }
 
@@ -347,7 +347,7 @@ pub struct Stepped {
 }
 
 /// Whether the list has the room's entry of this event.
-fn has(list: &[Removal], room: u64, event: u64) -> (answer: bool)
+pub(super) fn has(list: &[Removal], room: u64, event: u64) -> (answer: bool)
     ensures
         answer == spec_has(list@, room, event),
 {
@@ -368,7 +368,7 @@ fn has(list: &[Removal], room: u64, event: u64) -> (answer: bool)
 }
 
 /// How a change puts the account out of the room, where that is told.
-fn put_out(heard: &Heard) -> (how: Option<How>)
+pub(super) fn put_out(heard: &Heard) -> (how: Option<How>)
     ensures
         how == spec_put_out(*heard),
 {
@@ -396,7 +396,7 @@ fn voids(heard: &Heard) -> (answer: bool)
 }
 
 /// Puts the entries of the other rooms after what `next` has.
-fn others(list: &[Removal], room: u64, next: &mut Vec<Removal>)
+pub(super) fn others(list: &[Removal], room: u64, next: &mut Vec<Removal>)
     ensures
         final(next)@ == old(next)@ + spec_without(list@, room),
 {
@@ -1066,7 +1066,7 @@ proof fn lemma_cut(list: Seq<Removal>)
 }
 
 /// What the list is once a change is told.
-proof fn lemma_told_in_full(list: Seq<Removal>, heard: Heard, how: How)
+pub(super) proof fn lemma_told_in_full(list: Seq<Removal>, heard: Heard, how: How)
     requires
         !spec_has(list, heard.room, heard.event),
     ensures
