@@ -3357,6 +3357,22 @@ What M6 built is under Done. What is left of the rules in
       and passes on the proved bodies, and each surviving mutant is
       fixed or explained.
 
+- [ ] The property test of strengthened colour schemes, component 172
+      (HC-1 to HC-7;
+      [verification.md §172](docs/verification.md#172-strengthened-colour-schemes),
+      [D1003](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      specified since 2026-12-26 and not proved yet. Left: the test that
+      the row "Strengthened colour schemes" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions (D77), and the mutants that the ledger
+      entry "Strengthened colour schemes, not verified" plans. Done when
+      the test fails on the stub of the frozen specification and passes
+      on the proved body, and each surviving mutant is fixed or
+      explained.
+
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
       it with several of the layout's edits, so the undo stack gets

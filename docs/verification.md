@@ -150,6 +150,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
   - [156. Theme lookup](#156-theme-lookup)
+  - [172. Strengthened colour schemes](#172-strengthened-colour-schemes)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -279,6 +280,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 156 | Theme lookup | `kyubi-core::theme_lookup` | TK-1 to TK-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
 | 171 | See-through surfaces | `kyubi-core::see_through` | SU-1 to SU-8 | A window is see-through only where that is asked for, high contrast is off, the system's transparency is not off and the system can draw it; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every colour behind and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do ([D883, D884, D885](architecture.md#decision-records)); specified and proved 2026-12-26 |
+| 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and frozen 2026-12-26, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -600,6 +602,7 @@ existing one:
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
 | Which themes give a part of the interface its values and in which order, why a theme's chain stopped early, which layer's value wins, the nearest colour that has a contrast on given backgrounds, and the colour a security mark is drawn in | [156. Theme lookup](#156-theme-lookup) | [D881, D883, D885](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#which-value-wins) |
+| What colours a high-contrast scheme has that is made from an ordinary one | [172. Strengthened colour schemes](#172-strengthened-colour-schemes) | [D1003](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
@@ -39278,6 +39281,152 @@ The proof needs that a higher channel never has a lower luminance, and
 TK-7's three ratios written out, which are private to `rich_text` and
 `theme_lookup`.
 
+### 172. Strengthened colour schemes
+
+([D1003](architecture.md#decision-records),
+[D883 and D400](architecture.md#decision-records)). A theme may leave
+its high-contrast schemes out. This component makes one from the theme's
+ordinary scheme of the same brightness, and holds that everything in it
+can be read, whatever colours the theme has. It is
+`kyubi-core::strong_scheme`.
+
+**Status.** Specified and frozen 2026-12-26. Neither audited
+([D89](architecture.md#decision-records)) nor proved yet.
+
+*Sketch:*
+
+```rust
+pub const SHARE: u32 = 170;
+pub struct Filled { pub colours: Vec<Rgb>, pub ink: Rgb }
+pub struct SchemeColours {
+    pub grounds: Vec<Rgb>, pub texts: Vec<Rgb>, pub lines: Vec<Rgb>, pub fills: Vec<Filled>,
+}
+
+pub fn strengthen(scheme: &SchemeColours, mode: ThemeMode) -> (r: SchemeColours);
+```
+
+The mix and the search for a readable colour are
+[component 156](#156-theme-lookup)'s (TK-6 to TK-8), and `ThemeMode` is
+[component 12](#12-appearance-resolution)'s.
+
+**The caller** is to be `kyubi-ui`'s theme loader (`theme/library.rs`),
+in the same milestone. It is not written yet. What it is to do:
+
+- It sorts the colours of the ordinary scheme by what they are for, asks
+  `strengthen` once when a look is made, and puts each answer back at
+  its place.
+- Grounds: `background`, `surface`, `surface_raised`, `overlay`,
+  `selection`, `hover`, `mention_highlight`, `own_message`,
+  `code_background`, `unread_badge` and `spoiler`. Everything that
+  `text` or another of the texts is drawn on is one of them.
+- Texts: `text`, `text_muted`, `link`, `danger`, `warning`, `success`
+  and the identity colours. Lines: `border` and `focus_ring`.
+- Fills: `accent` and `highlight_badge` together, with `on_accent` as
+  their one ink, and `hint_label_background` with `hint_label_text`. An
+  ink that is written on two colours has to be given with both at once.
+- A colour that is both a text or a line and a fill, as the accent is,
+  is given as a fill. A text and a fill of one colour get one answer.
+- `divider` and `text_disabled` are of no kind here. Nothing is read on
+  or by the first, and WCAG exempts the second. D1003 leaves open what
+  colour they get.
+- The contrast holds between the colours of one answer. A value taken
+  from anywhere else is not covered: see "Not proved".
+
+**Properties.**
+
+- HC-1. The grounds. Each is mixed 170 of 255 steps (TK-6), two thirds
+  of the way, with white in a light scheme and with black in a dark one.
+  So no channel of a light scheme's ground is below 170 and none of a
+  dark one's above 85. Second statements: the clause of `strengthen` in
+  thirds (`spec_a_third_is_left`), `lemma_hc1_grounds_in_values`, and
+  `lemma_hc1_a_ground_is_light_or_dark`.
+- HC-2. Texts. Each becomes TK-8's colour for 7:1 on all the new
+  grounds: itself where it has that, else the mix with white or black
+  after the fewest steps. Each is moved by itself. Second statements:
+  the clause with `spec_all_have` at 70 tenths, which says the contrast
+  in luminances; the one with `spec_all_as_little`; and
+  `lemma_hc5_the_hardest_grounds_in_values`.
+- HC-3. Lines. As HC-2, at 4.5:1. Second statements: the same clauses at
+  45 tenths, and the same lemma.
+- HC-4. Fills. Each colour that fills something is moved as a text is,
+  to 7:1 on all the new grounds. The ink of a fill then becomes TK-8's
+  colour for 7:1 on every new colour of that fill, and the grounds have
+  no say in it. Second statements: the four clauses on `r.fills`, and
+  the same lemma.
+- HC-5. It always works. Whatever the colours are, as long as there is
+  one ground, every text, line, fill and ink has an answer, so each has
+  the contrast that HC-2 to HC-4 name. Black has at least 9.04:1 on
+  every ground of a light scheme, and white at least 7.45:1 on every one
+  of a dark scheme. What has 7:1 on a light scheme's ground is so dark
+  that white has 7:1 on it, and the other way round, so an ink has an
+  answer on any number of fills at once. Second statements: the clauses
+  of `strengthen` with `spec_all_have`, none of which goes through the
+  search, `lemma_hc5_black_or_white_reads_on_the_grounds` and
+  `lemma_hc5_white_or_black_reads_on_the_fills`.
+- HC-6. Places. The answer has as many colours of each kind, and as many
+  fills with as many colours each, as were given, each at its place.
+  Second statement: the clauses place by place, `spec_a_third_is_left`
+  and `spec_all_as_little`.
+- HC-7. Totality. The function has no precondition, changes nothing and
+  never panics. Without a ground, texts, lines and fills stay, and an
+  ink is TK-8's colour for 7:1 on its fill where any mix has that, and
+  stays where none has. Second statements: the last clause of
+  `strengthen` and `lemma_hc7_without_a_ground_in_values`.
+
+**Readings chosen**, where D1003 is silent:
+
+1. "Two thirds" is 170 of 255 steps, which is exact, and each channel is
+   then rounded to the nearest (TK-6).
+2. All texts are held to all grounds, although some are never drawn on
+   some. D1003 says "on every ground".
+3. The fills are moved after the grounds and the inks after the fills,
+   so each is held to what is drawn and not to what the theme had.
+4. An ink on several fills is one colour that serves them all.
+5. The ink of a fill is a text, so it too is moved by the fewest steps.
+   D1003 says only that it has 7:1.
+6. A colour that has its contrast already stays (D883), though the
+   grounds under it have changed.
+7. The core does not know the tokens. Which colour is of which kind is
+   the caller's to say, and a kind may be empty.
+8. Where there is no ground nothing is asked of a fill, and an ink that
+   cannot reach 7:1 stays rather than going to 4.5:1. The shell always
+   has grounds.
+
+**How much room there is.** By a scratch model with HS-7's table, the
+least share with which HC-5 holds for every theme is 149 of 255 steps in
+a light scheme and 166 in a dark one. D1003's two thirds can hardly be
+made smaller for dark schemes.
+
+**Not proved.**
+
+- **That a look is made of one answer.** D1003 looks up each value by
+  itself, so a colour of the user's own, of a high-contrast scheme that
+  a theme has in part, or of Kyubi's own such scheme can stand among
+  strengthened ones, and nothing holds the two together. A theme that
+  sets no more than a middle grey `surface` in its light scheme gets
+  `#d5d5d5` there, on which Kyubi's own high-contrast `accent` has
+  5.56:1 and its `danger` 6.84:1 (the same model). It holds for the
+  whole look where the caller gives a whole scheme, with Kyubi's
+  ordinary values in the places the theme leaves out, and takes every
+  colour from the answer.
+- That grounds can still be told from one another. What is left between
+  two is about a third. Kyubi's own `selection` has 1.17:1 to its
+  `surface` in the light scheme and 1.30:1 in the dark one, and 1.05:1
+  in both once made stronger; Kyubi's own high-contrast schemes have
+  1.24:1 and 1.43:1. So a chosen row needs a mark that is a line or a
+  text.
+- That every colour is given, and as the kind it is; that what is drawn
+  faint elsewhere is drawn in full (D400); and that a grown identity
+  palette keeps 7:1 on the rows' grounds: PX-4 holds what is grown to
+  the anchors' contrast on the four surfaces alone.
+- That a colour can still be told by its hue. It keeps that but for
+  rounding (D883), but on a dark scheme's lightest grounds a red has to
+  become almost white, `#fff6f6`.
+
+**Effort.** 60 to 100 exec lines and 250 to 450 proof lines. The larger
+part is the worked examples and the loop over the fills; HC-5 itself
+follows from the two bounds of `lemma_hc1_a_ground_is_light_or_dark`.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -39518,6 +39667,7 @@ island lands.
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TK-1 to TK-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
 | See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, the plan's table and the prose of SU-1 to SU-8: `window_effect` over all 96 inputs, built through a `match` with no wildcard, against the plan's table; `cover` over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100 |
+| Strengthened colour schemes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of strengthened colour schemes"). By neither Verus role and by somebody who has not read `strong_scheme`'s specification functions ([D77](architecture.md#decision-records)), from D1003, D883 and the prose of HC-1 to HC-7: `strengthen` over random schemes, light and dark, of one to twelve grounds, up to eight texts and lines and up to three fills of one to three colours, with black, white, middle greys and equal colours frequent among them. Held against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open: 7:1 of each text and fill on each ground and of each ink on each colour of its fill, and 4.5:1 of each line; each ground against two thirds of the way in floating point; each moved colour against a walk over all 511 mixes; lengths and places; and no ground at all. That a whole look of every bundled theme, made by the loader in high contrast, holds 7:1 and 4.5:1 is a test of the loader |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |

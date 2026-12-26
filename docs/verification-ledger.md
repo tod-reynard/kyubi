@@ -64862,6 +64862,109 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   least a tenth of white's away from it. `cover` tries each percentage
   from the one wanted up, so it looks at every ink at most 100 times.
 
+### 2026-12-26, Strengthened colour schemes, not verified
+
+- **Component and properties**:
+  [172. Strengthened colour schemes](verification.md#172-strengthened-colour-schemes),
+  in `kyubi-core::strong_scheme`, a new module and a new component, for
+  [D1003](architecture.md#decision-records). Attempted: HC-1 to HC-7
+  (the grounds, texts, lines, fills and the text on them, that it always
+  works, places, totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are to be separate agents.
+- **Size**: one file, `strong_scheme.rs`: two types, one constant, one
+  public function with a stub body, 12 specification functions and six
+  lemmas with empty bodies. Of the rest of the crate only `lib.rs`
+  changed, by the module's name.
+- **Effort**: one session. The module type-checked on its first run, in
+  the container and only this module (2 min 4 s): 1 verified and 7
+  errors. The errors are the stub and the six lemmas, all expected.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: HC-1 the clause of `strengthen` over
+  `spec_a_third_is_left`, `lemma_hc1_grounds_in_values` and
+  `lemma_hc1_a_ground_is_light_or_dark`; HC-2 and HC-3 the clauses over
+  `spec_all_have` and `spec_all_as_little`, and
+  `lemma_hc5_the_hardest_grounds_in_values`; HC-4 the four clauses over
+  the same two (and `spec_as_little` for the ink) on `r.fills`, and the
+  same lemma; HC-5 the clauses over `spec_all_have`,
+  `lemma_hc5_black_or_white_reads_on_the_grounds` and
+  `lemma_hc5_white_or_black_reads_on_the_fills`; HC-6 the clauses place
+  by place; HC-7 the last clause of `strengthen` and
+  `lemma_hc7_without_a_ground_in_values`.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings (M), each applied to the specification function and
+  the body together, and slips in the body (S):
+  - HC-1. M: two thirds of the ground stay (`SHARE` is 85): the clause
+    in thirds, both lemmas of HC-1, and those of HC-5. M: white and
+    black change places in `spec_pole`: the same. M: two thirds of 256
+    (`SHARE` is 171): the clause in thirds. S: one ground is left out of
+    the mix. S: one channel is mixed the other way.
+  - HC-2. M: a text is held to 4.5:1 (`Contrast::FourAndAHalf` for the
+    texts, in the contract's first clause and the body): the clause at
+    70 tenths. M: a text is held to the theme's own grounds
+    (`scheme.grounds` for `r.grounds`): the same. M: a text always goes
+    to black or white: the clauses over `spec_all_as_little`, and the
+    red text. M: black before white on a tie needs a change in
+    `theme_lookup` and is TK-8's. S: the search leaves out the last
+    ground.
+  - HC-3. M: a line is held to 3:1, as in an ordinary scheme: the clause
+    at 45 tenths. M: to 7:1: the clause over `spec_all_as_little`, and
+    `#3f3f3f`. S: lines and texts change places in the answer.
+  - HC-4. M: a fill is held to 4.5:1, as something that is no text: its
+    clause at 70 tenths. M: the ink is held to the theme's own fill: the
+    clause on the ink. M: the ink is held to the grounds as well: the
+    clause over `spec_as_little`. M: the ink is held to the first colour
+    of its fill alone: the clause on the ink. S: every ink is moved for
+    the first fill.
+  - HC-5. M: half of the way is enough (`SHARE` is 128): the lemmas of
+    HC-5 and the clauses over `spec_all_have`. M: where no mix has the
+    contrast the answer is white (in `spec_moved`): the last lemma, of
+    HC-7. S: a colour that reaches it only after 255 steps is left as it
+    was.
+  - HC-6. S: a colour that comes up twice is given once. S: the answer's
+    fills are in the reverse order.
+  - HC-7. M: without a ground texts go to the end they would have in
+    that mode: the last clause.
+- **Second check**: none yet; the row "Strengthened colour schemes" of
+  *Property tests in the shell* describes it, and it is an open item of
+  `TODO.md`.
+- **Human help**: none. The shape of the interface and the arithmetic of
+  HC-5 were suggested by the agent that ordered the specification.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D1003, D883 and D400,
+  and against `Tokens` in `kyubi-ui`, where `on_accent` is written on
+  two colours, so a fill takes several. A scratch model in Python, not
+  committed, with HS-7's table read from `rich_text.rs`: over all 256
+  values of a channel the clause in thirds is what 170 steps give, and
+  the bounds are 170 (luminance 40,200,000) and 85 (9,080,000); on 3,000
+  random schemes with one to four grounds and one to three fills under
+  one ink, with channels of 0, 128 and 255 frequent, every search had an
+  answer and white, or black, had 7:1 on every fill; and it gave the
+  values of the lemmas in values. By hand: 45.2 over 5 is 9.04 and 105
+  over 14.08 is 7.457; what has 7:1 on a ground of a light scheme has,
+  with the 0.05, at most 105 / 7 = 15 hundredths of luminance, and in a
+  dark one at least 7 * 5 = 35, and 105 / 15 and 35 / 5 are both exactly
+  7. The model also found what section 172 says under "How much room
+  there is" and "Not proved". No caller is written yet; section 172
+  says what it is to do. The verus-auditor's audit (D89) is due
+  before the proof. Not reviewed by a person. The component is not on
+  the high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemmas, the prover's; and what
+  section 172 lists under "Not proved".
+- **Notes**: `HC-` was free. A light scheme's ink ends at white and a
+  dark one's at black, the opposite of its texts. For the prover:
+  `readable`'s own contract gives the clauses over `spec_all_as_little`,
+  and the bounds need `lemma_hs7_luminance_rises` and the linear values
+  of 85 and 170 (908 and 4020), the second of which no lemma of
+  `rich_text` gives yet.
+
 ### 2026-12-23, The taskbar's icon, not verified
 
 - **Component and properties**:

@@ -348,6 +348,8 @@ pub mod status_bar;
 
 pub mod storage;
 
+pub mod strong_scheme;
+
 pub mod switch;
 
 pub mod switcher;
