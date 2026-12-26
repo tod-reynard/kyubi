@@ -8445,6 +8445,90 @@ impl fmt::Debug for crate::message_heads::Row {
     }
 }
 
+// When a message was sent or arrived (TI-2). It says when somebody wrote, so
+// neither the time nor the day is printed.
+impl fmt::Debug for crate::message_times::Moment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Moment").finish_non_exhaustive()
+    }
+}
+
+// A message, as its time is read (TI-2): whether there are times, never one
+// of them.
+impl fmt::Debug for crate::message_times::Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Message")
+            .field("server", &self.server)
+            .field("timed", &self.sent.is_some())
+            .field("reached", &self.reached.is_some())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::message_times::What {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Day(_) => f.write_str("Day"),
+            Self::Message(message) => f.debug_tuple("Message").field(message).finish(),
+            Self::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::message_times::Row {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Row")
+            .field("drawn", &self.drawn)
+            .field("what", &self.what)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::message_times::RowTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RowTime")
+            .field("late", &self.late)
+            .field("dated", &self.dated)
+            .field("rule", &self.rule)
+            .finish()
+    }
+}
+
+// Since when this device has been connected (TI-14). It says when the computer
+// was on, so neither time is printed.
+impl fmt::Debug for crate::message_arrivals::Link {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Link").finish_non_exhaustive()
+    }
+}
+
+// When an event came in (TI-15), without the time, for the same reason.
+impl fmt::Debug for crate::message_arrivals::Came {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Came")
+            .field("live", &self.live)
+            .finish_non_exhaustive()
+    }
+}
+
+// An event a room's record holds (TI-17), without the hash of its ID.
+impl fmt::Debug for crate::message_arrivals::Known {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Known")
+            .field("came", &self.came)
+            .finish_non_exhaustive()
+    }
+}
+
+// An event of an answer (TI-15), without the hash of its ID or its time.
+impl fmt::Debug for crate::message_arrivals::Event {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Event")
+            .field("timed", &self.sent.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 // Where an address stands in a message's text (MT-1): two places, no text.
 impl fmt::Debug for crate::message_text::Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

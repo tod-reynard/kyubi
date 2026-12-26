@@ -8818,6 +8818,84 @@ looks for a grid behind a smiling face beside the text field.
 Reason: a draft lost to a closed tab or a restart is lost work, and two
 drafts of one room in one window overwrite each other once stored.
 
+### D413. A completion replaces the whole word it is taken in (accepted; adds to D410; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-26, after completing a name with the
+caret in the middle of it had left the rest of the old word behind the
+mention.
+
+- **What is replaced.** An entry of the completion menu replaces the
+  word from its sign up to the word's end, not only what stands before
+  the caret. The menu still filters by what stands before the caret,
+  since that is what the user points at. It holds for people, rooms,
+  emoji, commands and what a command takes.
+- **Where the word ends** (**proposed**). At a space, a mention, a
+  bracket, a quotation mark or apostrophe, a comma, a semicolon, an
+  exclamation or question mark, a slash, an equals sign, or a mark of
+  Markdown; and at a dash, an emoji, or a Chinese or Japanese character,
+  whose text has no spaces that would say where the word ends. A full
+  stop, a colon, a hyphen and an underscore belong to the word only
+  where more of it follows, so the server's name in a typed user ID is
+  replaced and the full stop that ends a sentence stays. The colon that
+  closes an emoji's short code is replaced with it.
+- **Taking it back.** One `undo` brings the old word back as it was.
+
+Reason: a name that was typed whole is one word to the person who
+completes it, so half of it left over is always wrong, and code editors
+have a replacing completion for the same reason. The other way round, an
+entry taken directly before a word that was meant to stay takes that
+word too; it is rarer, since a space usually stands between, and one
+`undo` mends it.
+
+### D414. Dimming follows the focus everywhere, its setting is `focus_mark`, and a setting's choices end with "off" (accepted; supersedes the rules of D493 for high contrast and for a dock; the choices listed as proposed are proposed)
+
+2026-12-26. The owner asked for all three.
+
+- **The setting is `appearance.focus_mark`.** It was `focus_border`,
+  which does not fit a value that dims and one that does nothing. The
+  settings editor calls it "How the focused panel stands out"
+  (**proposed**). A file may go on using the old name: it is read as the
+  new one, and an edit or a reset changes the line where it stands
+  (`kyubi_settings::RENAMED`). Setting both names in one place counts as
+  setting it twice.
+- **`dim` means the same in every theme.** The centre's other groups are
+  dimmed in a high-contrast theme as in any other, and no frame takes
+  the dimming's place. This is an exception to D400, for this setting
+  alone: everything else that is drawn faint in an ordinary theme stays
+  in full there. Whoever finds the dimmed groups hard to read has four
+  other choices, and the focused group keeps the theme's whole contrast,
+  so the step between it and the others grows.
+- **`dim` dims every group of the centre that has not the focus.** With
+  the focus in a dock, the navigator's for one, that is all of them, and
+  the one group of a centre that is not split too (**proposed**).
+  Nothing was dimmed then, so the brightest thing in the window was not
+  where the keys went. A dock is never dimmed, whichever group has the
+  focus. A dialog, a menu or the palette belongs to the panel it was
+  opened from and changes nothing.
+- **How readable a dimmed group stays**, under D493's veil of 35%
+  (computed 2026-12-26 from the two high-contrast themes): text has
+  6.3:1 on the light one and 8.3:1 on the dark one, and the muted text
+  4.0:1 and 5.9:1, more than in the ordinary themes.
+- **The choices of a setting stand from the most to the least**, and
+  "off", "never", "none" or "paused" comes last: Room, Accent, Neutral,
+  Dim, Off for this one. A choice that is only a different kind, such as
+  a preset or a file type, keeps the order of its list, and a list that
+  begins with "system" still does. The settings editor and the generated
+  schemas take the order from the enum. An enum with a safety order has
+  to list its variants from the safest, so where that puts "never"
+  first, its schema is turned round (`schema::off_last`) and the safety
+  order stays.
+
+Reordered for the last rule: `keymap.modal`, `composer.confirm_send`,
+`notifications.flash`, `threads.notify`, and by `off_last`
+`accounts.start_mode`, `privacy.media.autoload` and
+`privacy.media.check_own`. No value, default or stored setting changes.
+
+The rule was weighed against a room that is only looked at from the
+navigator, as a preview without the focus: it is dimmed as well while
+one walks down the list, readable but fainter. Leaving it bright would
+say that the keys go there.
+
 ### D420. The status bar says where you are, what just happened and how each account is, and every part of it can be clicked (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for work on the status bar, by the design
@@ -9294,7 +9372,7 @@ it did to the layout.
   first with room for the whole menu and its tip. Where no side has
   room, it stays inside the window and has no tip.
 
-### D493. The focused group may go without a frame, or dim the others (accepted)
+### D493. The focused group may go without a frame, or dim the others (accepted; the setting's name and what `dim` does in high contrast and with the focus in a dock superseded by D414 on 2026-12-26)
 
 2026-12-23. The owner asked for both. `appearance.focus_border` gets two
 more values beside `room`, `accent` and `neutral` (D117, D141):
@@ -13893,6 +13971,69 @@ of D412 stands.
 
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
+
+### D701. A message out of its time says so (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the full date and time on hover, for
+the time a message arrived where that differs, for the date in the row
+of a message that arrives about a day late, and for a mark on one that
+arrives late on the same day.
+
+A timeline stands in the order the homeserver gives, never in the order
+of the times. A message held up between servers stands at the end with
+an older time, which reads as a mistake. The time is the claim of the
+sender's server.
+
+- **What is late.** Where it is known when a message reached this
+  device, that alone decides: it is late when it came five minutes or
+  more after it was sent, and never otherwise, whatever stands above it.
+  Where it is not known the order decides: the message is late when a
+  message above it that is believed was sent five minutes or more after
+  it. Five minutes is also what D264 calls near, and hides the small
+  differences between servers' clocks (**proposed**).
+- **What came while the device was away is not late.** The time of
+  arrival counts only for an event that continued a timeline this device
+  already held without a gap, while the account was connected and caught
+  up. For every other message there is none: a joined room's first
+  batch, a response with a gap before it, the first response after a
+  wake or a reconnect, and history loaded later.
+- **Whose time is not believed.** One time in the future must not make
+  each later message late, and matrix-sdk-ui passes on what the server
+  claimed. So a time later than the device's clock says nothing about
+  other messages, and neither does one five minutes or more after the
+  message had arrived, for good.
+- **Servers are counted, not people.** Everybody on one server shares
+  its clock, and one server can have any number of accounts. In a list
+  of three servers or more, a time is believed only when another server
+  agrees, by not having written five minutes or more before it: one
+  above, with a message that is believed itself, or one of the first two
+  others to write below. Otherwise it stands alone. So a mark may come
+  once somebody else has written, and then stays. In a list of at most
+  two servers nobody can say whose clock is wrong, so there each is
+  believed; a third server's first message can take marks away.
+- **The mark.** A late message has a small clock with an arrow beside
+  its time, muted, whose tooltip and label say that it arrived late, and
+  both times where both are known. It always has a head, so its time is
+  in sight (D264).
+- **The date.** A late message has the date before its time, "2026-12-22
+  23:10", and the mark too, where it was sent on an earlier local day
+  than a believed message above it, or than the day it arrived, where
+  that is known (**proposed**: the mark says why). So a message a day
+  late in a quiet room has it with nothing newer above.
+- **Rules between days.** matrix-sdk-ui puts a rule with the day before
+  such a message and another one after it. Where every message between a
+  rule and the next one has its date in its row, or none is drawn there,
+  the rule is not drawn, nor is one that names the day already named
+  above it. So no message without a date stands under another day's
+  rule.
+- **The order stays the homeserver's.** Sorting by time would put
+  messages above what was read, and let a wrong clock put them anywhere.
+
+The core decides, for the whole list at once
+(`kyubi-core::message_times`, component 140).
+
+Reason: the order cannot tell a reader why a message stands where it
+does, and a time of day alone misleads when the day is another.
 
 ### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
 

@@ -148,6 +148,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [137. Log files](#137-log-files)
   - [138. Background tasks](#138-background-tasks)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
+  - [140. Message times](#140-message-times)
   - [144. Asking to join](#144-asking-to-join)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
   - [146. When an account is connected](#146-when-an-account-is-connected)
@@ -222,7 +223,7 @@ attempt, successful or not, is recorded in
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 | 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin sends the room's whole list of pinned events with the event added at its end, an unpin sends it without any entry of the event, the other entries keep their order and their repeats, and nothing is sent when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events), [D380](architecture.md#decision-records)); specified and proved 2026-12-14; specified again for an unpin that removes every entry (D380), and proved 2026-12-22; `kyubi-matrix` asks it for a pin since 2026-12-14 and for an unpin since 2026-12-22 |
 | 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16; RT-8 with the tab of direct messages ([D176](architecture.md#decision-records)) verified 2026-12-22 |
-| 42 | User colours | `kyubi-core::theme`, `kyubi-core::identity` | UC-1 to UC-14 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16. Widened by D116 (UC-7 to UC-11): a seed is a hue with levels of relative lightness and chroma, and in a palette grown from its anchors the colour whose point is nearest wins, the hue counting most, while the anchors alone, or a grown palette of one lightness and chroma, give the nearest hue as before; the focused group's frame (UC-12, D117) and an element's colour by its switch (UC-13); specified and verified 2026-12-20. Widened by D493: the frame may be off, or give way to dimming the centre's other groups while one of them has the focus, never in a high-contrast theme (UC-12 amended, UC-14; specified and proved 2026-12-23) |
+| 42 | User colours | `kyubi-core::theme`, `kyubi-core::identity` | UC-1 to UC-14 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16. Widened by D116 (UC-7 to UC-11): a seed is a hue with levels of relative lightness and chroma, and in a palette grown from its anchors the colour whose point is nearest wins, the hue counting most, while the anchors alone, or a grown palette of one lightness and chroma, give the nearest hue as before; the focused group's frame (UC-12, D117) and an element's colour by its switch (UC-13); specified and verified 2026-12-20. Widened by D493: the frame may be off, or give way to dimming every group of the centre that has not the focus, in every theme and from a dock too since [D414](architecture.md#decision-records) (UC-12 amended, UC-14; specified and proved 2026-12-23, amended and proved again 2026-12-26) |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
 | 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified and verified on 2026-12-17 |
 | 45 | Sync restarts | `kyubi-core::sync_restart` | SY-1 to SY-10 | An account whose sync stopped on an error or a lost network starts it again after a delay drawn from its own seed in a window that doubles with each failure since its room list last reported `Running`, from 1–2 s to 30–60 s, never at once for any bounds, and never stops trying; a wake restarts it within 0–5 s; a restart is due only for an account that is syncing, offline or stopped on an error, never one signed out, paused, locked, stopped, unsupported or waiting for its Tor bridge ([D107](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-18, amended after its audit and verified the same day |
@@ -253,7 +254,7 @@ attempt, successful or not, is recorded in
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
-| 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-13 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends at the caret; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-14 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends with the word the caret stands in, before a comma, a bracket or a full stop behind it; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412, D413](architecture.md#decision-records)); specified and proved 2026-12-22, CM-14 on 2026-12-26 |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified and proved 2026-12-23 |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-29 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions, newest first by the messages' own times; a message is read by a receipt that covers it, and by nothing that is only counted; of a full list the oldest read message goes first; an (account, room) has at most one group, for messages the filter wants or older messages not looked for, and lists five messages, or all on demand; its heading opens the newest unread mention, or else the first message; invitations are listed by themselves, on a tab of their own, the latest first; one step decides the tab, the filter and "Show read" after a key or a click, so that a filter by name brings its tab with it and a step through the filters does nothing on another tab; rooms with an unread mention stand first, then the other unread rooms and the rest; each tab says how many wait on it, a muted invitation not counted, and the status bar's button has the sum; when rows leave, the selection goes to the next row still there; and after a start, which rooms are looked through for what waits, what is unread there by the account's receipts, and when the look ends; which removals and bans from a room are told, once each, what the list of them keeps, what a panel of the room says, and what the homeserver is asked after connecting ([D430, D431, D433, D434, D437, D438, D500](architecture.md#decision-records)); specified and verified on 2026-12-22 for D430; changed, audited, frozen and verified on 2026-12-23 for D433 and D434; IB-15 and IB-18 changed again, audited, frozen and verified the same day for D500; IB-7, IB-8, IB-11 and IB-20 changed and IB-23 to IB-25 added the same day for D437, audited, frozen again and verified; IB-26 to IB-29 added and frozen on 2026-12-26 for D438, not verified yet |
 | 94 | Message heads | `kyubi-core::message_heads` | MH-1 to MH-6 | A message drawn without its sender's name and avatar stands under a head that names its own sender, drawn alike, with nothing drawn between the two but messages of that sender; it has none exactly when it shows no quote and is no thread's reply among the room's messages, and the nearest drawn row above it is a message of the same sender, drawn alike and at most five minutes apart in either order, that is neither such a thread's reply nor a thread's root with its line about the thread; the first drawn row has a head; and a row that is not drawn changes nothing for the others ([D264](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-22 |
@@ -283,6 +284,7 @@ attempt, successful or not, is recorded in
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
 | 138 | Background tasks | `kyubi-core::tasks` | BT-1 to BT-18 | A task is one step for each person, room or setting; a step whose end is known never changes again, and one that the task was told is on its way is never said not to have been sent; the task is over exactly when no step waits or is on its way, and says how; it offers to pause, go on, cancel and try again only where that does something, and says that it is paused only once nothing is on its way; no request begins while it is paused, after it was cancelled, once it is over, or before the pause the homeserver asked for has passed, up to an hour; one that was cut off, by a stop or by a restart, says so, and nothing of it goes on by itself; what is left to ask about leaves out what was done, what the rules refused and a message that may still go out by itself; only commands on more than one person or room are kept over a restart; a slow task is listed after five seconds and for two at least, others at once and until cleared, fifty at most beside those that were cut off ([D680, D681, D682](architecture.md#decision-records)); specified, audited, revised, frozen again and verified 2026-12-23; `kept` (BT-17) narrowed after a second audit the same day and proved again. A run of a broadcast (component 49) can be paused and go on: while it is held no target is asked for, going on asks for the next one of each account that is sending to none, and a run held with targets left has not ended ([D681](architecture.md#decision-records)): BR-16 to BR-18, with BR-9 to BR-11 amended, specified, audited and verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 140 | Message times | `kyubi-core::message_times`, `kyubi-core::message_arrivals` | TI-1 to TI-24 | A message is marked as late exactly when it reached this device five minutes or more after it was sent or, where that is not known, a believed message above it was sent five minutes or more after it, so one known to have come on time never is; a time later than the device's clock changes no other message, and in a list of three servers or more one server whose clock is ahead makes nobody late, and no mark goes again as others write; a late message has its date exactly when it arrived on a later day or a believed message above it is of a later day, and a message without a date is read under a rule that names the day the list gave it ([D701](architecture.md#decision-records)); specified, audited and verified 2026-12-23. An event has a time of arrival exactly when it came as something new, never in a first batch, after a gap or as history, and what is noted of it stays while it is in the record; the time decides about the mark only where the server's answers came without a pause of more than 90 seconds since the event says it was sent ([D709](architecture.md#decision-records)); TI-14 to TI-24 specified 2026-12-25, their four functions not yet proved |
 | 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
@@ -643,6 +645,8 @@ existing one:
 | Where the lines of a text file wrap in a window, which line a row is of, and what the timeline's card shows of it | [124. Text files](#124-text-files), TF-13 to TF-16, TF-18 | [D570](architecture.md#decision-records) |
 | Whether a Markdown file is rendered or shown as source alone, and which lines of a file are highlighted | [124. Text files](#124-text-files), TF-20, TF-21 | [D570, D571](architecture.md#decision-records) |
 | Which rows of a timeline are drawn without their sender's avatar, name and user ID, because they continue the message above them | [94. Message heads](#94-message-heads) | [ui-and-keyboard.md](ui-and-keyboard.md#successive-messages-of-one-person), [D264](architecture.md#decision-records) |
+| Which messages of a timeline are marked as late, which of those have the date, and which rules between days are drawn | [140. Message times](#140-message-times) | [D701](architecture.md#decision-records) |
+| Which events have a time of arrival, whether it decides if a message is late, what the record of a room keeps, and when a tooltip says "Received" | [140. Message times](#140-message-times), TI-14 to TI-24 | [D709](architecture.md#decision-records) |
 | Where the web addresses stand in a message's text, which text of a formatted body is looked through for them, and whether a text is only emoji | [112. Message text](#112-message-text) | [D266](architecture.md#decision-records) |
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
@@ -24388,12 +24392,19 @@ covers them) and are UC-12 and UC-13.
 
 **Widened by [D493](architecture.md#decision-records)** (specified
 2026-12-23 by the verus-specifier; audited and proved the same day). The
-setting `appearance.focus_border` has two more values, `off` and `dim`.
-`focus_frame` takes two more facts, whether a group of the centre has
-the focus and whether the theme is a high-contrast one, and has one more
-answer, `Dimmed`. It is one function with one answer, so that no group
-can have both a frame and a dimming. UC-12 is amended and UC-14 is new;
-what `room`, `accent` and `neutral` give stays as it was proved.
+setting `appearance.focus_border`, `appearance.focus_mark` since D414,
+has two more values, `off` and `dim`. `focus_frame` takes two more
+facts, whether a group of the centre has the focus and whether the theme
+is a high-contrast one, and has one more answer, `Dimmed`. It is one
+function with one answer, so that no group can have both a frame and a
+dimming. UC-12 is amended and UC-14 is new; what `room`, `accent` and
+`neutral` give stays as it was proved.
+
+**Amended for [D414](architecture.md#decision-records)** (2026-12-26):
+`dim` dims in a high-contrast theme too, and dims every group of the
+centre while the focus is in a dock. So `focus_frame` no longer asks for
+the theme's contrast or whether a group of the centre has the focus.
+What the other four settings give is unchanged.
 
 *Sketch (as frozen):*
 
@@ -24409,11 +24420,10 @@ pub fn identity_colour(seed: u64, palette: &Palette) -> (place: Option<usize>)
     ensures place is None <==> palette@.len() == 0,
             place matches Some(at) ==> at < palette@.len()
                 && spec_identity_colour(seed, palette@, palette.grown(), at as int);
-pub enum FocusBorder { Room, Accent, Neutral, Off, Dim }
+pub enum FocusMark { Room, Accent, Neutral, Dim, Off }
 pub enum Frame { Clear, Accent, Neutral, Identity(u64), Dimmed }
 pub fn focus_frame(in_centre: bool, centre_groups: usize, focused: bool,
-                   centre_focused: bool, border: FocusBorder, room: Option<u64>,
-                   high_contrast: bool) -> (frame: Frame);
+                   mark: FocusMark, room: Option<u64>) -> (frame: Frame);
 pub enum Paint { Identity(u64), Theme }
 pub fn element_paint(on: bool, seed: Option<u64>) -> (paint: Paint);
 ```
@@ -24478,16 +24488,15 @@ pub fn element_paint(on: bool, seed: Option<u64>) -> (paint: Paint);
 - UC-11. Totality. `Palette::new`, `Palette::colours` and
   `identity_colour` have no precondition and never panic; `None` exactly
   for an empty palette.
-- UC-12. The focused frame (D117; amended 2026-12-23 for D493). Only the
-  focused group of a centre of two or more groups has a frame. The frame
-  is the accent or the neutral border as `appearance.focus_border` says,
-  or, by default (`room`), the identity colour of the room its active
-  tab shows, and the accent when that tab shows no room, in every theme.
-  With `off` no group has a frame. With `dim` none has one either, but
-  in a high-contrast theme, where the focused group has the accent. A
-  lone centre group and a group in a dock have no frame, as the built
-  shell draws it since `180f62839`
-  ([configuration.md](configuration.md), `appearance.focus_border`).
+- UC-12. The focused frame (D117; amended 2026-12-23 for D493 and
+  2026-12-26 for D414). Only the focused group of a centre of two or
+  more groups has a frame. The frame is the accent or the neutral border
+  as `appearance.focus_mark` says, or, by default (`room`), the identity
+  colour of the room its active tab shows, and the accent when that tab
+  shows no room, in every theme. With `off` and with `dim` no group has
+  a frame. A lone centre group and a group in a dock have no frame, as
+  the built shell draws it since `180f62839`
+  ([configuration.md](configuration.md), `appearance.focus_mark`).
   Second statement: the first clauses say exactly when there is a frame
   and which each setting gives the focused group; the last clause,
   "UC-12 and UC-14 again", gives the answer by the setting for every
@@ -24497,15 +24506,14 @@ pub fn element_paint(on: bool, seed: Option<u64>) -> (paint: Paint);
   when its switch is on and its seed is known, and in the theme's colour
   otherwise. Second statement: the literal cases; an exhaustive test is
   the second check.
-- UC-14. The dimmed groups (D493, added 2026-12-23). A tab group is
-  dimmed exactly when the setting is `dim`, the theme is not a
-  high-contrast one, the centre has two or more groups, one of them has
-  the focus, and this group is another of them. So the focused group is
-  never dimmed, a group in a dock is not, and with the focus in a dock
-  nothing is. That no group has both a frame and a dimming is the
-  type's: the answer is one value. Second statement: the last clause of
-  `focus_frame`, by the setting, shared with UC-12. An exhaustive test
-  is the second check.
+- UC-14. The dimmed groups (D493, added 2026-12-23; D414). A tab group
+  is dimmed exactly when the setting is `dim`, the group is in the
+  centre and it has not the focus. So the focused group is never dimmed,
+  a group in a dock is not, and with the focus in a dock every group of
+  the centre is, a lone one too. That no group has both a frame and a
+  dimming is the type's: the answer is one value. Second statement: the
+  last clause of `focus_frame`, by the setting, shared with UC-12. An
+  exhaustive test is the second check.
 
 **Readings chosen**, where D116, D117 and the mockup are silent or the
 mockup's floating point needs an integer form:
@@ -24547,12 +24555,9 @@ mockup's floating point needs an integer form:
 - For D493: the centre's groups are counted as UC-12 counted them,
   collapsed ones too, and a collapsed group is dimmed as any other is.
   While a group is zoomed it is the focused one and alone on screen, so
-  nothing dimmed is to be seen. `dim` in a high-contrast theme gives the
-  accent also where the panel shows a room. How strong the dimming is
-  (35%, proposed) is the shell's. The two facts about the focus can
-  contradict each other in a call, though not in a layout: a group of
-  the centre that is told to be the focused one is never dimmed,
-  whatever `centre_focused` says.
+  nothing dimmed is to be seen. How strong the dimming is (35%,
+  proposed) is the shell's. A preview that is looked at from the
+  navigator has not the focus, so it is dimmed.
 - An element's switch and seed are the only inputs of UC-13: which theme
   colour an element keeps with its switch off (text, muted text, accent,
   link, the raised tile; the account marker's colour until D140) is the
@@ -24569,14 +24574,13 @@ mockup's floating point needs an integer form:
 UC-7 describes, from the ninth byte of the same digest, and sends no
 more of it; that no seed reaches a log, a snapshot, an accessible label
 or a `Debug`; that an @-mention pill's seed is made the same way; that
-the shell passes the centre's group count, the focus, whether it is in
-the centre and the active tab's room as the layout has them, and the
-theme's contrast; that it draws a dimmed group as D493 describes, in a
-veil that takes no press; that `Palette::new` is given the palette
-`expand_palette` returned and the number of anchors it was given; that
-an orange room stays orange across themes and palette sizes (D116's
-aim), which holds only as far as each palette has a colour near the
-seed's point.
+the shell passes the centre's group count, the focus and the active
+tab's room as the layout has them; that it draws a dimmed group as D493
+and D414 describe, in a veil that takes no press; that `Palette::new` is
+given the palette `expand_palette` returned and the number of anchors it
+was given; that an orange room stays orange across themes and palette
+sizes (D116's aim), which holds only as far as each palette has a colour
+near the seed's point.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -31900,6 +31904,8 @@ pub enum StoreStep { Nothing, Later, WriteNow, ClearNow }
 pub enum MirrorStep { Leave, Held, Wait, Write }
 pub fn completion_at(text: &[u8], caret: usize, mentions: &[Mention],
     editing: bool, asked: bool) -> Option<Trigger>;
+pub fn word_end(text: &[u8], caret: usize, mentions: &[Mention],
+    kind: Completes) -> usize;
 pub fn menu_move(entries: usize, selected: usize, step: MenuStep) -> usize;
 pub fn space_after(text: &[u8], caret: usize) -> bool;
 pub fn grid_move(rows: &[usize], at: GridPlace, step: GridStep) -> GridPlace;
@@ -31909,8 +31915,8 @@ pub fn store_step(settled: bool, empty: bool, stored_same: bool,
 pub fn mirror_step(editing: bool, composing: bool, same: bool) -> MirrorStep;
 ```
 
-`Mention` is component 32's. An entry taken replaces `start..caret`, and
-the entries are filtered by `query..caret`.
+`Mention` is component 32's. An entry taken replaces `start` up to
+`word_end(..)`, and the entries are filtered by `query..caret`.
 
 **What the shell supplies**, and what is assumed of gpui-base, read in
 its source at 1.0.0 on 2026-12-22:
@@ -31983,10 +31989,11 @@ its source at 1.0.0 on 2026-12-22:
   function counts modulo the entries, and `lemma_cm6_a_step_and_back`.
 - CM-7. The space behind. A completion gets one unless a space, a tab, a
   line feed, a carriage return or one of `)`, `]`, `}`, `>`, `"`, `'`,
-  `,`, `.`, `;`, `:`, `!`, `?`, `*`, `_`, `~`, `|`, a backtick, `-` and
-  `/` stands there: a space before the `**` that ends bold text would
-  leave the text plain. Second statements: the literal clause and
-  `lemma_cm7_in_values`.
+  `,`, `.`, `;`, `:`, `!`, `?`, `*`, `_`, `~`, `|`, a backtick, `-`, `/`
+  and `=` stands there: a space before the `**` that ends bold text
+  would leave the text plain, and one before the `=` behind a flag's
+  name would take its value away (added 2026-12-26, with CM-14). Second
+  statements: the literal clause and `lemma_cm7_in_values`.
 - CM-8. `Left` and `Right` in the grid go to the cell beside, and from a
   row's end to the nearest cell of the nearest row that has one; at the
   grid's ends they stay. Second statements: the literal clauses, and
@@ -32012,8 +32019,23 @@ its source at 1.0.0 on 2026-12-22:
   draft is left, one with an open composition takes it when that ends,
   and any other shows it now. Second statements: a literal clause for
   each answer, and `lemma_cm12_in_values`, all eight inputs.
-- CM-13. Totality. The seven functions have no precondition and never
+- CM-13. Totality. The eight functions have no precondition and never
   panic.
+- CM-14. Where the replaced bytes end
+  ([D413](architecture.md#decision-records), added 2026-12-26). Behind
+  the word the caret stands in: it goes on up to a mention, one of
+  CM-1's white space, one of `(`, `)`, `[`, `]`, `{`, `}`, `<`, `>`,
+  `"`, `'`, a backtick, `,`, `;`, `!`, `?`, `/`, `=`, `*`, `~` and `|`,
+  a character of U+0080 to U+00BF, of U+2000 to U+9FFF or of U+F000 and
+  up, or the draft's end; and of what stands directly before that, `.`,
+  `:`, `-` and `_` are not of the word. An emoji's word goes on as far
+  as CM-2's letters of a short code do, with `-` and `_` at its end left
+  as in any word, and a `:` right behind the letters goes with it. For
+  what CM-5 refuses it is the caret. Second statements: the literal
+  clauses, on what is never replaced and on ending between two
+  characters; `lemma_cm14_in_values`; `lemma_cm14_of_a_short_code`;
+  `lemma_cm14_beside_a_mention`; and
+  `lemma_cm14_a_letter_goes_with_its_word`.
 
 Each contract determines its answer. Each stub of the frozen spec fails
 it: no menu opens, the selection and the place stay, no space is put in,
@@ -32045,6 +32067,28 @@ and no draft is shown, stored or mirrored.
   bytes is not completed from its middle.
 - A selection past the menu's end is no selection, as SL-12 has it for
   `enter`, and not the first entry; the two differ for `Next` alone.
+- An apostrophe ends the word behind the caret (CM-14), though CM-4 has
+  one in the middle of the word before it: in `@ca|r's`, with `|` for
+  the caret, the `'s` is the sentence's. So an entry taken in the first
+  letter of `o'brien` leaves `'brien`.
+- Outside ASCII, CM-14 goes by a character's first byte: C2, E2 to E9
+  and EF to F4 end a word. That has the no-break space, guillemets,
+  dashes, curly quotation marks, Chinese, Japanese and emoji. It ends a
+  word too early at a zero-width joiner or non-joiner, which Persian and
+  Indic words can hold, and in the few scripts of those ranges that have
+  spaces: the rest of the word then stays, as before CM-14. It ends too
+  late at a comma or a full stop of the Arabic and Indic scripts, which
+  is replaced, and in Thai, Lao, Khmer and Burmese, which have no
+  spaces: an entry taken there replaces the text up to the next one. One
+  `undo` mends either. Korean has spaces, and its words are replaced
+  whole.
+- A Chinese or Japanese name with the caret in it keeps its rest, since
+  where it ends cannot be told.
+- `/` and `=` end a word although a user ID may hold them, as some
+  bridges' do: a slash stands between two words more often, and `=`
+  before a flag's value.
+- The word behind the caret has no bound of 128 bytes. One that long is
+  an address or a key, and an entry taken in it was meant for it.
 - `space_after` knows closing marks of ASCII alone: before `」` or `。`
   it puts a space in, which one keystroke takes away.
 - `space_after` for a caret past the end answers as at the end. The
@@ -40519,6 +40563,455 @@ inductions over runs, one list. Every lemma and body was tried on a copy
 that was thrown away, and proved anew against the frozen spec; the two
 ledger entries give what was measured.
 
+### 140. Message times
+
+**Purpose.** A timeline stands in the homeserver's order, so a message
+that was held up between servers stands under newer ones with an older
+time ([D701](architecture.md#decision-records)). Which messages are
+marked as late, which of those have the date beside their time, and
+which rules between days are drawn are choices over plain data, and
+under D15 the core's. What the answer must rule out is a message that
+reads as sent on another day, so that is a property of its own (TI-6),
+stated over the answer and the list and not over the rule; that one
+wrong clock marks everybody else's messages (TI-8, TI-9); and that any
+clock marks a message known to have come on time (TI-12). The component
+is `kyubi-core::message_times`, specified on 2026-12-23 by the
+verus-specifier, audited, and frozen again the same day with what the
+audit led to. The spec is frozen with a stub for its body and not
+proved.
+
+*Sketch (as frozen):*
+
+```rust
+pub const LATE_MS: u64 = 300_000;
+pub struct Moment { pub at: u64, pub day: i64 }
+pub struct Message {
+    pub server: u64,
+    pub sent: Option<Moment>,
+    pub reached: Option<Moment>,
+}
+pub enum What { Day(i64), Message(Message), Other }
+pub struct Row { pub drawn: bool, pub what: What }
+pub struct RowTime { pub late: bool, pub dated: bool, pub rule: bool }
+pub fn row_times(rows: &[Row], now: u64) -> (times: Vec<RowTime>)
+    ensures
+        times@.len() == rows@.len(),
+        forall|at: int| 0 <= at < rows@.len() ==> times@[at] == (RowTime {
+            late: spec_late(rows@, now, at),
+            dated: spec_dated(rows@, now, at),
+            rule: spec_rule(rows@, now, at),
+        }),
+        /* and the clauses below */;
+```
+
+**What the shell supplies.** The caller is the timeline panel of
+`kyubi-ui`, planned for the same feature. It gives the device's clock
+and every row of the panel's list, in order:
+
+- `now`: the device's clock, in milliseconds since the epoch.
+- `drawn`: whether the panel draws anything for the row, as for
+  [message heads](#94-message-heads); for a rule between days, whether
+  it would by itself, since the answer says whether it does.
+- `what`: `Message` for every row of an event, a change of the room
+  among them, since each has a time that can mislead; `Day` for a rule
+  between days; `Other` for the read marker and the start of the room.
+- `server`: a key for the server name in the sender's user ID, never the
+  name. Two server names never share a key, and everybody on one server
+  has the same.
+- `sent`: the event's `origin_server_ts`, and the day of it in the zone
+  the rows' times are drawn in, as a number that grows by one a day.
+  Another server sets it, so any value may come, also one in the future:
+  the time of a timeline's item (`EventTimelineItem::timestamp`) is the
+  event's own, as `add_event` of matrix-sdk-ui passes it on
+  (`timeline/controller/state_transaction.rs`, line 893, read at 0.20.1
+  on 2026-12-23). It is `None` for a message of one's own that has not
+  come back from the server: nobody has received it, so it is not late,
+  however long it waits.
+- A rule's `Day` is counted the same way, from the time matrix-sdk-ui
+  gives it (`VirtualTimelineItem::DateDivider`).
+- `reached`: the time of arrival D702 records and its day, counted as
+  that of `sent`, only for an event that continued a timeline this
+  device already held without a gap, while the account was connected and
+  caught up. It is `None` for an event of a joined room's first batch,
+  of a limited response (one with a gap before it), of the first
+  response after a wake or a reconnect, and of history that is loaded
+  later. Such an event may have waited for this device and not for its
+  server. So the stored time needs a flag beside it that says which of
+  the two it was, since D702 stores the time of arrival of both.
+
+**Properties.**
+
+- TI-1. One answer for each row, in the order of the rows. Only a drawn
+  message whose time is known is late or has a date, and only a rule
+  between days that the panel would draw is drawn as one. The clauses on
+  the length, on a row that is late or dated and on a row with a rule
+  name no specification function.
+- TI-2. What is late: a message that reached this device five minutes or
+  more after it was sent; or, where its time of arrival is not known,
+  one with a believed message (TI-3) above it that was sent five minutes
+  or more after it. Second statements: the literal clause that the
+  arrival alone is enough; the literal clause that a late message
+  without one has such a message above it, whose time counts; both write
+  the five minutes as 300,000 and as a difference where the rule adds;
+  and `lemma_ti2_late_in_values`, to the millisecond and at both ends of
+  the clock.
+- TI-3. Whose time is believed. A time *counts* unless it is not known,
+  lies later than `now`, or lies five minutes or more after the message
+  had reached this device. In a list whose times that count are of at
+  most two servers, each of them is believed. In a list of three servers
+  or more, one is when another server agrees, by not having written five
+  minutes or more before it: a server above, with a message that is
+  itself believed, or one of the first two other servers to write below,
+  with the first message of theirs there. The rule is well founded,
+  since only what stands above is asked whether it is believed. Second
+  statements, over the answer (`spec_heeded`) and a literal copy of what
+  counts (`spec_claims`): the clause that a message is believed where
+  all the others are of one server, as in a room of two; the clause that
+  two servers who wrote at about one time, one after the other, are both
+  believed; the clause that in a list of three servers a late message
+  without a time of arrival has one above it that another server did not
+  write well before; `lemma_ti3_who_is_believed_in_values`, with a case
+  for each word of the rule; and TI-9.
+- TI-4. The date: a late message has it exactly when it reached this
+  device on a later day than it was sent on, or a believed message above
+  it was sent on a later day. Second statements: the literal clause that
+  the day of arrival is enough; the literal clause that a message with
+  the date has one of the two reasons; what `spec_heeded` says of the
+  date in TI-3's clauses; and `lemma_ti4_dates_in_values`.
+- TI-5. Rules between days: one is drawn exactly when the panel would
+  draw it, a drawn message between it and the next rule has no date, and
+  the last rule drawn above it names another day. A rule with no drawn
+  message under it is not drawn. Second statements: the two clauses that
+  say this of the answer itself, of a rule that is not drawn and of one
+  that is, where the rule (`spec_rule`) goes through the nearest
+  *needed* rule above; and `lemma_ti5_rules_in_values`, twenty-two rows
+  with their answers, and a quiet room.
+- TI-6. No message under another day's rule: where the nearest rule
+  above a drawn message without a date, in the list the shell gave,
+  names a day, that message is read under a drawn rule that names the
+  same day. The clause reads the list and the answer (`spec_read_under`)
+  and nothing of the rule, so it is itself a second statement of TI-4
+  and TI-5.
+- TI-7. A list in order: where no message arrived five minutes or more
+  after it was sent, and none without a time of arrival was sent five
+  minutes or more before one above it whose time counts, nothing is late
+  and nothing has a date, and of the rules with a message under them
+  each is drawn but one that names the day of the one before it.
+  `lemma_ti7_a_list_in_order`, whose hypotheses are literal.
+- TI-8. A message whose time does not count changes no other message in
+  any way: two lists that differ only in rows that are such messages,
+  are no message or are not drawn have the same late messages and dates
+  at every other row, so it might hold any such time or not be there.
+  `lemma_ti8_a_time_that_does_not_count`; second statement:
+  `lemma_ti8_what_says_nothing_in_values`.
+- TI-9. One server whose clock is ahead: where every message of one
+  server that counts was sent five minutes or more after every one of
+  the others, two other servers wrote anywhere in the list, and the rest
+  is in order as in TI-7, nothing is late and nothing has a date,
+  however many people write from it and wherever they stand.
+  `lemma_ti9_one_server_ahead`, whose hypotheses are literal; second
+  statement: the cases of `lemma_ti3_who_is_believed_in_values` with
+  several messages of server 2.
+- TI-10. A row that is not drawn changes nothing for the others. Two
+  relational lemmas, `lemma_ti10_an_undrawn_row_may_hold_anything` and
+  `lemma_ti10_an_undrawn_row_may_go`. Second statement: rows 13 and 19
+  of `lemma_ti5_rules_in_values`.
+- TI-11. Totality. The function has no precondition, never panics, and
+  no sum or difference of times overflows.
+- TI-12. Known to have come on time: a message known to have reached
+  this device less than five minutes after it was sent is never late and
+  has no date, whatever the list holds. A literal clause over the
+  answer; second statement: `lemma_ti12_known_on_time_in_values`.
+- TI-13. A mark stays: in a list of three servers or more, neither rows
+  that join the list above and below nor the passing of time take a mark
+  or a date away. Two relational lemmas,
+  `lemma_ti13_a_mark_stays_when_rows_join` and
+  `lemma_ti13_a_mark_stays_as_time_passes`; second statement: the case
+  of 23:00 and 23:10 in `lemma_ti4_dates_in_values`.
+
+A script outside the tree wrote the rule, a linear way to compute it and
+the literal clauses again in Python. On 660,000 random lists of up to
+nine rows the two ways agreed, and the clauses and the lemmas TI-7 to
+TI-10 and TI-13 held; so did every answer of the values lemmas, read
+from the module's own text. Each of 41 misreadings of the rule failed a
+clause or a lemma there. The stub, which marks nothing and draws no
+rule, fails TI-2, TI-3, TI-4, TI-5 and TI-6.
+
+**When a mark goes again.** Only in a list of at most two servers, when
+a third one's first time that counts joins it, at either end or because
+the clock has come to it. Until then each time was believed, since
+nobody could tell which of the two clocks is wrong; from then on another
+server has to agree. Any rule that marks something in a room of two and
+asks more than two servers for agreement has this one change. A mark can
+also go when a row leaves the list or an event is changed in place,
+which TI-13 does not speak of.
+
+**Readings chosen**, where D701 is silent:
+
+- **One other server is enough to agree**, once it wrote near the
+  message or later, and the second need not have written yet. Whoever is
+  second cannot change that answer. To wait for both would say the same
+  as soon as both have written, and would take a mark away when history
+  of a third server is loaded above two that agree: with one row added
+  at an end of 80,000 random lists, 13,554 marks went where both are
+  needed, 12,199 here, and in lists of three servers none in either.
+- **Later counts as agreeing.** A message that says 11:05 at 10:05 has a
+  message of 10:40 under it marked when another server writes at 11:20,
+  where no time of arrival is known. The list alone cannot tell this
+  from a message of 10:40 that was held up.
+- **A time that does not count is read for no other message**, neither
+  to make one late, nor to say whether a third is believed, nor to count
+  the servers.
+- **A message whose time does not count can itself be late** by its
+  arrival, and one whose time is later than `now` cannot be by the
+  order.
+- **A message known to be late says something about others.** Its
+  server's clock is not in doubt, so its time counts as any other.
+- **A message known to have come on time is not believed for that
+  alone.** Known arrivals decide about the message itself.
+- **Exactly five minutes is late**, as D701's "five minutes or more"
+  says. [D264](architecture.md#decision-records) calls exactly five
+  minutes near, so the two meet there: a message sent exactly five
+  minutes before the one above it would continue it, and is late. A late
+  message always has a head, so the shell gives it one.
+- **Each message is asked by itself.** Other messages of its server
+  count neither for it nor against it.
+- **The date needs any believed message above of a later day**, not the
+  one that made the message late. A message that arrived late and was
+  sent four minutes before one of the next day has its date.
+- **A day is compared as the number the shell gives**, not worked out
+  from the times.
+- **A rule is asked for by what the panel would draw.** One it would not
+  draw ends no section. A message with no known time is never late, so
+  it has no date and keeps its rule.
+
+**Cost.** The shell asks once a frame over several thousand rows, so the
+function must be linear in the rows, which its comment says and Verus
+does not check. One pass says whether there are three servers; one
+upward can keep the first messages of the three nearest servers below;
+and one downward the latest believed time of two servers and the latest
+believed day above, which is what late, dated and the agreement from
+above all need. A last pair of passes, up and down, does the rules.
+
+**Not proved.** That the shell gives one record for each row in order,
+with the facts above; that the cost is linear; that it draws by the
+answer and measures the changed rows again. What is said of the SDK
+above. That the list's rules name the days of the messages under them:
+TI-6 says that a message is read under the day the list gave it,
+whichever that is. Three things no property here covers have tests that
+are still to be written, or an item of their own, all in
+[TODO.md](../TODO.md):
+
+- **A late message always has a head, and a rule that is not drawn is
+  not drawn for the heads either.** [Message heads](#94-message-heads)
+  are asked after the message times: the shell gives a late message as
+  one that opens, and a rule the answer leaves out as a row that is not
+  drawn. A shell test of the two together, in "The tests of message
+  times".
+- **`reached` is given only for an event that continued a held
+  timeline.** A shell test with a mock server, one case for each of the
+  five above that give none and one that gives it, in "The tests of
+  message times".
+- **From when "Received" is said** is TI-22, below.
+
+#### When a message came in (TI-14 to TI-24)
+
+**Purpose.** Matrix says only when a message was sent, so Kyubi notes
+itself when each one came in ([D709](architecture.md#decision-records)).
+Which events have such a time, whether it may decide that a message is
+late, what the record of a room keeps, and when the tooltip says
+"Received" are choices over plain data. "Received" is read as a fact
+about this computer, so three things are properties of their own, stated
+over what comes in and goes out: history and first batches have no time
+(TI-18), what is noted of an event stays (TI-19), and an event sent
+before the connection began never came live (TI-20). The module is
+`kyubi-core::message_arrivals`, specified on 2026-12-25 by the
+verus-specifier. Its four functions are stubs and not proved; its lemmas
+are.
+
+*Sketch (as frozen):*
+
+```rust
+pub const PAUSE_MS: u64 = 90_000;
+pub const KEPT: usize = 1_000;
+pub const RECEIVED_MS: u64 = 60_000;
+pub struct Link { pub since: u64, pub last: u64 }
+pub struct Came { pub at: u64, pub live: bool }
+pub struct Known { pub event: u64, pub came: Option<Came> }
+pub struct Event { pub event: u64, pub sent: Option<u64> }
+pub fn answered(link: Option<Link>, now: u64) -> (after: Link)
+    ensures after == spec_answered(link, now), /* and in literal terms */;
+pub fn arrived(record: &[Known], link: Link, limited: bool, events: &[Event])
+    -> (after: Vec<Known>)
+    ensures after@ == spec_arrived(record@, link, limited, events@),
+        /* and the clauses below */;
+pub fn says_received(sent: Option<u64>, at: u64) -> (yes: bool)
+    ensures yes == spec_says_received(sent, at), /* and in literal terms */;
+pub fn reached(came: Option<Came>) -> (at: Option<u64>)
+    ensures at == spec_reached(came), /* and in literal terms */;
+```
+
+**What the shell supplies.** The caller is planned for the same feature,
+a task of the account in `kyubi-matrix`; the tooltip and `row_times` are
+asked in `kyubi-ui`.
+
+- `now`: this device's wall clock when the answer is handled, in
+  milliseconds since the epoch. `answered` is called for every answer,
+  also an empty one, with the connection it gave last, or `None` when
+  the account starts. The answers come from
+  `Client::subscribe_to_all_room_updates`. matrix-sdk 0.20.1 sends one
+  there for every answer of *every* sliding sync of the client
+  (`call_sync_response_handlers` in `src/sync.rs`, from
+  `process_and_take_response` in `src/sliding_sync/client.rs`, read on
+  2026-12-25): also for the encryption sync's, which holds no rooms, and
+  for Kyubi's own short syncs. So TI-14 and TI-20 speak of the server's
+  answers and not of the room list's. While the encryption sync is
+  answered and the room list's request hangs, the connection counts as
+  unbroken. The SDK gives up on a request after 60 seconds and three
+  retries (`src/sliding_sync/mod.rs`, lines 593 and 594) and then stops
+  both, about four minutes in all, so a message would come less than
+  five minutes late for this reason alone. The shell should count the
+  room list's answers only, if it can tell them apart.
+- `record`: what `arrived` gave for the room last, read back after a
+  restart; empty where there is none. The answers of a room are given in
+  the order they came, each once.
+- `limited`: `Timeline::limited` of the room's update, as the server
+  sent it.
+- `events`: every event of the room's timeline in the answer, in its
+  order, by a hash of its ID. Two events of a room must not share a
+  hash, or the second is taken for the first, and somebody else can
+  choose an ID. So the hash is one that nobody can aim at (keyed, or
+  part of a cryptographic one). It must give the same number after a
+  restart and in the next version of Kyubi, or the record is thrown away
+  with the change: a record whose hashes match nothing still says that
+  the room was known.
+- `sent`: the event's `origin_server_ts`, which the sender's server
+  claims.
+
+**Properties.**
+
+- TI-14. The connection: `last` is the time of the answer, and `since`
+  is kept exactly when there was an answer before, at most 90 seconds
+  earlier and not later than `now`; otherwise it is the time of the
+  answer. Second statements: the literal clauses of `answered`;
+  `lemma_ti14_the_connection_in_values`, to the millisecond, with a
+  clock set back and both ends of the clock; and
+  `lemma_ti14_since_when_without_a_pause`, over any number of answers:
+  `since` is the time of an answer from which on none came late, and
+  that one is the first or came after a pause.
+- TI-15. Which events have a time: one the record does not know has one
+  exactly when the record knows some event, the server left nothing out,
+  and no event after it in the answer is known. It is the time of the
+  answer. Second statements: the last clause of `arrived` and the
+  clauses of TI-18, which say it in literal terms over what came in; and
+  `lemma_ti15_a_room_in_values`, six answers with the records they give.
+- TI-16. Which came live: those whose time of sending is known and does
+  not lie before `since`. Second statements: the last clause of
+  `arrived`, case by case; `lemma_ti16_live_in_values`; and TI-20's
+  lemma.
+- TI-17. The record: the old one, then the new events in the order of
+  the answer, each event once, at its first place; of more than 1,000
+  the last 1,000 stay. So of two events the later one never goes while
+  the earlier one stays. Second statements: the clauses of `arrived`
+  that no event stands twice, that there are at most 1,000, that below
+  1,000 nothing is missing, and that nothing else stands there;
+  `lemma_ti17_the_newest_stay`, over the names alone; and
+  `lemma_ti17_a_full_record_in_values`, a full record and a first batch
+  of 1,200.
+- TI-18. Nothing is made up: where no event of the room was known, or
+  the server left something out, nothing in the answer gets a time, and
+  neither does an event with a known one after it. Two literal clauses
+  of `arrived`, which name what came in and what comes out; second
+  statement: `lemma_ti15_a_room_in_values`.
+- TI-19. What is noted stays: while an event stays in the record,
+  neither a time nor its absence ever changes, over any number of
+  answers. A literal clause of `arrived` for one answer;
+  `lemma_ti19_what_is_noted_stays` for any number.
+- TI-20. Nothing sent before the connection began came live. A literal
+  part of the last clause of `arrived`; second statement:
+  `lemma_ti20_live_since_it_was_sent`, over the times of the answers and
+  D709's own words: an event is live exactly when an answer came no
+  later than it says it was sent, and from that one on none came more
+  than 90 seconds after the one before it.
+- TI-21. An event the record lost, because 1,000 others stood after it,
+  and that comes again has no time where any event the record still
+  knows stands after it in the answer, or the answer has a gap before
+  it: `lemma_ti21_a_lost_event_that_comes_again`, over any number of
+  answers before; second statement: the literal clauses of TI-18, which
+  do not ask why an event is not known.
+- TI-22. "Received" is said exactly when the time of sending is known
+  and the two are 60,000 milliseconds or more apart, either way. Second
+  statements: the literal clauses of `says_received`, and
+  `lemma_ti22_received_in_values`.
+- TI-23. The time given to `row_times`: the noted one where the event
+  came live, none otherwise. Second statements: the literal clauses of
+  `reached`, and `lemma_ti23_reached_in_values`.
+- TI-24. Totality. No function has a precondition, none panics, and no
+  sum or difference of times overflows, whatever a stored record or a
+  clock holds.
+
+With bodies written in a copy, not kept, all of this verified (46 items,
+no error). In that copy each of 27 misreadings failed a literal clause
+or a lemma that does not name the rule. Each stub fails its contract.
+
+**What does not hold.** A lost event that comes again with nothing known
+after it, in an answer without a gap, is taken for a new one:
+`lemma_ti21_a_lost_event_that_comes_alone` proves that it gets the time
+of that answer. The record cannot tell the two apart. It takes a server
+that sends an event older than the room's newest 1,000 as the newest.
+"Received" is wrong then. The mark can be wrong only if the event says
+that it was sent since the connection began, so only if the 1,000 came
+within one connection.
+
+**Readings chosen**, where D709 is silent:
+
+- **An empty record is no record.** It cannot tell a first batch from
+  something new, and TI-18 rules a time out for the first. So `arrived`
+  takes a list and not an option of one. A room whose first answer held
+  no event gives none to its next either.
+- **An event sent in the future came live.** `row_times` heeds a time
+  five minutes or more after the message arrived for no other message,
+  "for good" (D701), and can do that only if it is told the arrival.
+  Without it such a time counts as soon as the clock reaches it, and
+  then marks others. The message itself is not late by its arrival,
+  since it says that it was sent after it.
+- **Exactly 90 seconds is no pause**, as "a pause of more than 90
+  seconds" says, and an answer in the same millisecond is none either.
+- **An event sent in the millisecond the connection began came live.**
+- **What is known is asked of the record before the answer.** Of an
+  event the answer names twice the first place counts, with its time of
+  sending; the second is not known for that.
+- **Of an event a stored record holds twice the first entry counts.**
+  `arrived` never gives such a record.
+- **A known event keeps its place** when it comes again, so it is lost
+  no later for that.
+- **History that comes between new events stands behind older ones** in
+  the record, in the order it came in. "Newest" means last come, not
+  last sent.
+- **An event without a time of sending has a time of arrival**, and did
+  not come live.
+
+**Cost.** Once for each room of an answer, with up to 1,000 known events
+and usually 1 to 20 new ones: the answer times the record is fine, the
+square of the record is not. A set of the hashes keeps to that. The
+comment of `arrived` says so; Verus does not check it.
+
+**Not proved.** That the shell gives every answer, in order, with the
+right clock, and keeps the record it gets back before the next answer:
+an event that came but was not stored before Kyubi stopped may come
+again after the start and then has the later time, though not live. What
+is said of the SDK above. That the server says truly whether it left
+something out, and that it sends a room's new event with its next
+answer: while the room list still fills after a start, a room that is
+not in it yet is not told of, so an event sent meanwhile counts as live
+and waited for this device. D709 takes that as short; it marks a message
+wrongly only from five minutes on. And that a clock moved forward by
+less than 90 seconds between two answers, or back by less than the time
+between them, is not noticed.
+
+**Effort.** Measured, not estimated: the ledger entry of the proof gives
+it.
+
 ### 144. Asking to join
 
 **Purpose.** A request to join shows strangers who the user is, and a
@@ -42648,7 +43141,7 @@ island lands.
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. For an unpin, `pins::an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end` (2026-12-22, by the shell's author): the same lists, against [D380](architecture.md#decision-records) written with the standard library (every entry of the event removed) and against what the SDK's `Room::unpin_event` has sent once it is asked until the event is gone |
 | Room order | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: the random space graphs of the room tree's test, with random names, drawn in each of the three orders by a reference written from D175's sentences (RO-1 to RO-6), the round of the orders (RO-7) and the four cases of the file an order is written to (RO-8). Passes on the proved bodies (2026-12-22). For RO-9, built 2026-12-23 by neither Verus role, in the same file: `latest_names` over every kind of message against a table written from D452's sentences; passes on the proved body |
 | Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel. RT-8 and RT-13 with a direct room and the tab of direct messages since 2026-12-22 |
-| User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-10 to UC-13, built 2026-12-20 in `tests/core/identity_colours.rs`: `focus_frame` and `element_paint` over every input, and an unexpanded palette as `user_colour`; the rest is an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77). For UC-12 as amended and UC-14 (D493): partial. `the_frame_of_every_case` covers the three older settings and is written against the older signature; the two new settings, the focus in a dock and the theme's contrast are an open item ("The tests of D493, D494 and D495") |
+| User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-10 to UC-13, built 2026-12-20 in `tests/core/identity_colours.rs`: `focus_frame` and `element_paint` over every input, and an unexpanded palette as `user_colour`; the rest is an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77). For UC-12 as amended and UC-14 (D493): partial. `the_frame_of_every_case` covers all five settings over every input, also as amended for D414, but its author had seen the specification; one by neither Verus role is an open item ("The tests of D493, D494 and D495") |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
 | Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, with whole groups dragged among them (D102), each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed, and a dragged group's tabs stand together in their order. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |
 | Sync restarts | `kyubi-matrix` | Written by the shell's author from D107, not from the spec functions, for neither Verus role ([D77](architecture.md#decision-records)), in `tests/sync_restart.rs` in the same branch: every report against a table of D107 (a failure exactly for `Error` and `Offline`), the windows of D107 for counts 0 to 40 and `u32::MAX` over many seeds, every delay within its window and a seed's place in it, the top without a seed, a delay of at least 1 ms for bounds of none, the count raised, held, reset by the list's `Running` and kept by `SettingUp` and `Recovering`, a wake's delay within 0–5 s, `restart_due` and `responded` over every state through a `match` with no wildcard; and, in `kyubi-e2e`'s `tests/outage.rs`, the actor's restart against the harness's mock homeserver behind the harness relay, an account's network cut and restored, which shows `Offline` and syncs again (the `TODO.md` item's done condition), a refused sync that shows `Error` and comes back, and a wake that comes back before its delay |
@@ -42685,6 +43178,7 @@ island lands.
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)), and its model changed 2026-12-23 for [D551](architecture.md#decision-records). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text fits is taken from the model of `src/name_rank_tests.rs`); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | Message heads | `kyubi-ui` | Built 2026-12-22 (`workspace/runs.rs`), by the implementer of the shell's part, neither Verus role ([D77](architecture.md#decision-records)), from D264's sentences; two of the specification's helper functions had been seen before. Lists of up to eleven rows as the shell gives them, made of day dividers and of messages by nobody known or by two senders, one of whom has two names, with or without a quote, plain, a thread's root or a thread's reply, drawn or not, with no time and with times around the ends of five minutes and of the clock: the shell's answer against D264 read sentence by sentence, whether the row above is told that the next one goes on, and for every row without a head the name that a reader meets first when looking up. It passes on the proved body and fails on the frozen spec's stub. Unit tests hold which rows open and close a run, for every quote, place in a thread and kind of message, and a view test the drawing |
 | Background tasks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of background tasks and of a broadcast that is held"), by neither Verus role and by an agent that has not read the specification functions of `tasks` ([D77](architecture.md#decision-records)), from D680 to D682 and the prose of section 138: `gate` over the three wishes and the pause at its ends, `can`, `quiet` and `kept` over every kind, every phase and up to three steps, and `spoken` over every end of a quiet and a loud task at the moment it is listed and the one before, each list built through a `match` with no wildcard; `put_off` at the ends of each of its limits; random runs of the five things that happen to a task of any kind and of up to five steps against a list of words kept apart, with what is offered compared to what the three presses then take, and what was kept at any point read back; and random entries on a clock that moves on, against a list made with the standard library's stable sort, where the moment `turns_in` names is found by asking `on_list` for every millisecond before it. For a broadcast that is held (BR-16 to BR-18 and the amended BR-9 to BR-11), beside what `src/broadcast_rules_tests.rs` tests, from D681: `Hold` and `go_on` among the random inputs of the same runs against one queue for each account, and each run also against the same run without its holds |
+| Message times | `kyubi-ui` | Built 2026-12-23 without times of arrival: `workspace/runs.rs` asks `kyubi-core::message_times`, and `a_late_message_is_told_apart` there checks a few lists. The rest is an open item of [TODO.md](../TODO.md) ("The tests of message times"), by neither Verus role ([D77](architecture.md#decision-records)), from D701 and the prose of section 140 without reading the specification functions: lists of up to nine rows of up to four servers, with rules between days, unknown and undrawn rows, a clock among the times, times around the ends of five minutes and of midnight and times of arrival, against D701 read sentence by sentence; and for every message without a date, the day of the rule a reader meets first when looking up. And of the shell: a late message has a head and a rule that is not drawn ends no run of one person's messages (`heads_are_as_the_design_says`, tested 2026-12-23); and a time of arrival is given for an event that continued a held timeline, and for none of a first batch, a limited response, the first response after a wake or a reconnect, or loaded history. Of the times of arrival (TI-14 to TI-24), none yet, in the same item: runs of up to eight answers with few events, repeated, known, limited and empty ones, against D709 read sentence by sentence; the ends of 90 seconds, of a minute and of 1,000 events; and a record with doubles or of more than 1,000 |
 | The room's sidebar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D610 and D611 without reading `room_sidebar`'s specification functions, and exhaustive: the five functions over no sidebar and each list with and without the keys, each list asked for, and both widths, the lists built through a `match` with no wildcard, against D611 read sentence by sentence; and that the button drawn as on, a press on it and the place agree over every run of up to four presses, focus actions, changes of the keys and changes of width |
 | Message text | `kyubi-ui` | Not built: `kyubi-core::message_text` is specified and frozen, and its bodies are written and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Message text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D266 without reading the specification functions. Addresses: random texts put together from schemes in mixed case, letters, brackets, the characters D266 names, those beside each range's ends, brackets of both kinds, open and closed, quotation marks and Japanese text, against a reference written with the standard library (`char::is_whitespace`, `char::is_control`, `str::trim_end_matches`, `str::matches`), and D266's examples; the drawn text of a row is its source, character for character, and each link's target is the text it is drawn with. Bodies: random nested HTML through the real parser, against a reference that walks a tree with the names of a text's ancestors. Only emoji: random texts of emoji sequences, digits, letters and white space through `emoji::chars`, against a count of clusters made with `unicode-segmentation` |
 | A space's own room order | `kyubi-ui` | Built 2026-12-22 in `tests/core/space_order.rs`, by the shell's author and not by a Verus role ([D77](architecture.md#decision-records)), from D450's sentences, though the author had seen the contracts: the eight cases of `change_place`; D450's own runs, with the way back; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers arrive in any order and reports in theirs, after which the space shows what the account holds, and what decides over it was said at most once for each accepted change. Its three tests fail on the frozen spec's stubs and pass on the proved bodies |

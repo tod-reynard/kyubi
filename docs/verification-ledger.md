@@ -69974,3 +69974,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `keys.enc` the harness wins, which D392 does not say.
 
 - **Human help**: none.
+
+### 2026-12-25, Message times (when a message came in), not verified
+
+- **Component and properties**: an addition to
+  [140. Message times](verification.md#140-message-times), TI-14 to
+  TI-24 ([D709](architecture.md#decision-records)), in the new module
+  `kyubi-core::message_arrivals`. Specified and frozen. Not proved: the
+  contracts of `answered`, `arrived`, `says_received` and `reached`,
+  whose bodies are stubs. TI-1 to TI-13 and `message_times` are
+  unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started. Prover: not yet, frozen spec only.
+
+- **Size**: 932 lines of `message_arrivals.rs` without blank and comment
+  lines, counted by a script: 17 specification functions, four exec
+  stubs, twelve lemmas for the properties and twelve private ones.
+
+- **Effort**: one session, all runs in the container, as the launching
+  session asked, and none on CI. The module alone, with the release's
+  `verus` binary: 35 verified, 4 errors, the four stubs. All lemmas are
+  proved, and hold with five random seeds. The costliest is
+  `lemma_ti15_a_room_in_values`, 8 million rlimit units. A first form of
+  two lemmas ran out of its rlimit in another context, since the facts
+  on the whole record were in one lemma; they now ask for one entry
+  (`lemma_entry`, `lemma_later_stays`).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: section 140 names them for each property; TI-24
+  has none of its own.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier tried the misreadings on a copy with bodies, where each
+  failed the named lemma or a literal clause:
+  - TI-14: exactly 90 seconds breaks; 30 seconds; a clock set back
+    keeps; a broken connection begins at the last answer:
+    `lemma_ti14_the_connection_in_values`,
+    `lemma_ti14_since_when_without_a_pause` and `answered`'s clauses;
+  - TI-15, TI-18, TI-21: an empty record counts as one; `limited` not
+    heeded; a known event before, anywhere, or not at all instead of
+    after; no time where not live; the time of the connection's
+    beginning, or of the sending, as that of the arrival: `arrived`'s
+    clauses, `lemma_ti15_a_room_in_values`;
+  - TI-16, TI-20: live where the sending is not known; not where it lies
+    in the future; not in the first millisecond; wherever the device is
+    connected at the arrival; from 90 seconds before the connection:
+    `lemma_ti16_live_in_values`, `lemma_ti20_live_since_it_was_sent`
+    (the first by the former alone);
+  - TI-17, TI-19: the oldest kept; 999; 1,001; the last place of a
+    double counts; the new events first:
+    `lemma_ti17_a_full_record_in_values`, `lemma_ti15_a_room_in_values`
+    and `arrived`'s clauses;
+  - TI-22: more than a minute; only when later; where the sending is not
+    known; five minutes: `lemma_ti22_received_in_values`;
+  - TI-23: any arrival decides: `lemma_ti23_reached_in_values`.
+
+  Slips, the body alone, not run: `now - last` without the test for a
+  clock set back; the look for known events beginning at the front; the
+  record cut before the new events are put in; `at - sent` without the
+  test which is the earlier; `reached` without `live`.
+
+- **Second check**: none yet; the `TODO.md` item "The tests of message
+  times" now names it, for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D709, D701, D702,
+  the contract of `row_times` and matrix-sdk 0.20.1. With bodies in a
+  copy, not kept, the contracts verify, so they can be met; a stub that
+  forgets everything fails. Not yet audited by the verus-auditor (D89).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the four bodies, the verus-prover's, and what
+  section 140 lists under *Not proved*.
+
+- **Notes**: no caller exists yet; it is planned for the same feature.

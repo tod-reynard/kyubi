@@ -114,7 +114,10 @@
 //! holds back a room's sends; and what of a message is forwarded, and what
 //! becomes of it in the room it is forwarded to ([`message_edit`]). For the
 //! messages of a timeline: which are drawn without their sender's name and
-//! avatar, under the message of the same person above them ([`message_heads`]).
+//! avatar, under the message of the same person above them ([`message_heads`]);
+//! and which are marked as late, which of those have the date, and which rules
+//! between days are drawn ([`message_times`]); and which have a time of arrival,
+//! whether it decides about that, and when it is shown ([`message_arrivals`]).
 //! For the text of a message: where the web addresses in it stand, which text
 //! of a formatted body is looked through for them, and whether a text is only
 //! emoji ([`message_text`]); and where the Matrix links and names stand that
@@ -309,6 +312,8 @@ pub mod message_search;
 
 pub mod message_index;
 
+pub mod message_arrivals;
+
 pub mod message_edit;
 
 pub mod membership;
@@ -316,6 +321,8 @@ pub mod membership;
 pub mod message_heads;
 
 pub mod message_text;
+
+pub mod message_times;
 
 pub mod moderation;
 
