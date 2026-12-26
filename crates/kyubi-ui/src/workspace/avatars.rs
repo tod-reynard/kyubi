@@ -243,6 +243,32 @@ impl Workspace {
         }
     }
 
+    /// A person's avatar as [`Self::person_avatar`] draws it, for a link that
+    /// names them. Unless `asks`, the image comes only from this window or
+    /// from the account's own store: the homeserver is not asked for it
+    /// (D713).
+    pub(super) fn linked_avatar(
+        &self,
+        (account, room): (usize, RoomKey),
+        face: Face,
+        name: &str,
+        size: f32,
+        asks: bool,
+    ) -> Div {
+        let frame = frame(Shape::Person, size);
+        let image = face.avatar.and_then(|avatar| {
+            let room = Some(room);
+            self.avatars
+                .image(account, AvatarWant { avatar, room, asks })
+        });
+        if let Some(image) = image {
+            with_picture(frame, Shape::Person, size, image)
+        } else {
+            let (back, ink) = self.fallback_tile(None, face.seed);
+            lettered(frame, initials(name), size, back, ink)
+        }
+    }
+
     /// A person's avatar as [`Self::person_avatar`] draws it, with the image
     /// only where it was loaded for another view: the initials stand
     /// otherwise, and nothing is asked for.
@@ -425,7 +451,9 @@ impl Workspace {
 
     fn face_image(&self, account: usize, room: Option<RoomKey>, face: Face) -> Option<Rc<Picture>> {
         let avatar = face.avatar?;
-        self.avatars.image(account, AvatarWant { avatar, room })
+        let asks = true;
+        self.avatars
+            .image(account, AvatarWant { avatar, room, asks })
     }
 }
 

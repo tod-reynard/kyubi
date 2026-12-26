@@ -345,8 +345,15 @@ impl Account {
             .respond_with(History)
             .mount()
             .await;
+        if options.pool.is_some() {
+            let version = server.mock_add_room_keys_version();
+            version.ignore_access_token().ok().mount().await;
+        }
         let (client, dir, writer) = client_and_writer(&server, name).await;
         earlier(&client).await;
+        if let Some(pool) = &options.pool {
+            pool.register(writer.acct, "profile", 0);
+        }
         let (handle, mut events) = actor::start_with(writer.acct, client.clone(), writer, options)
             .await
             .expect("the actor starts");
@@ -1656,6 +1663,19 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         let held = matches!(link, Err(LinkError::HeldBack(HeldBack::ReadOnly)));
         assert_eq!(held, read_only, "{link:?}");
         assert_eq!(account.asked("/createRoom").await > 0, !read_only);
+        // Who a link names is read in a read-only account too, and asks the
+        // homeserver nothing (D714).
+        let before = account.asked("/profile/").await;
+        for (href, names) in [
+            ("https://matrix.to/#/@stranger:hs.test", true),
+            ("https://matrix.to/#/!room:hs.test", false),
+        ] {
+            let (done, person) = oneshot::channel();
+            let href = href.to_owned();
+            account.command(Command::Links(LinkCommand::Person { href, done }));
+            assert_eq!(account.answer(person).await.is_ok(), names);
+        }
+        assert_eq!(account.asked("/profile/").await, before);
         if read_only {
             let (done, one) = oneshot::channel();
             account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {

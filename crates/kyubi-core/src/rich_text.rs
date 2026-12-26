@@ -3363,6 +3363,15 @@ fn matrix_link(href: &str) -> (ok: bool)
     MatrixUri::parse_link(href).is_some()
 }
 
+/// Whether a link's target is an app link (HS-3): whether component 141's
+/// parser accepts it.
+fn app_target(href: &str) -> (ok: bool)
+    ensures
+        ok == spec_app_target(href@),
+{
+    crate::app_link::parse(href).is_some()
+}
+
 /// What an `a` element with a target becomes (HS-2, HS-3).
 fn link_to(href: &str) -> (class: Class)
     ensures
@@ -3380,6 +3389,8 @@ fn link_to(href: &str) -> (class: Class)
         Class::Element(Kind::MatrixLink { href: href.to_owned() })
     } else if link_ok(href) {
         Class::Element(Kind::Link { href: href.to_owned() })
+    } else if app_target(href) {
+        Class::Element(Kind::AppLink { href: href.to_owned() })
     } else {
         Class::Transparent
     }
@@ -3615,6 +3626,7 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
 {
     proof {
         lemma_hs_the_answer_is_sanitized(input@, limits, theme);
+        lemma_app_links_apart(input@, theme, spec_sanitize(input@, limits, theme).0);
     }
     let count = input.len();
     let mut out: Vec<RichToken> = Vec::new();
@@ -5198,6 +5210,118 @@ pub proof fn lemma_hs3_a_matrix_uri_is_no_link(href: Seq<char>)
     }
 }
 
+/// The first byte of a text is its first character, where either is ASCII.
+proof fn lemma_first_byte(text: Seq<char>)
+    requires
+        text.len() > 0,
+    ensures
+        vstd::utf8::encode_utf8(text).len() > 0,
+        text[0] as u32 <= 0x7f || vstd::utf8::encode_utf8(text)[0] <= 0x7f ==> text[0] as u32
+            == vstd::utf8::encode_utf8(text)[0],
+{
+    let first = text[0] as u32;
+    vstd::utf8::encode_utf8_first_scalar(text);
+    vstd::utf8::encode_utf8_valid_utf8(text);
+    vstd::utf8::encode_utf8_decode_utf8(text);
+    vstd::utf8::char_is_scalar(text[0]);
+    assert(first <= 0x7f ==> (first & 0x7f) as u8 == first as u8 && first as u8 == first)
+        by (bit_vector);
+}
+
+/// HS-2. A text does not start with a word whose first letter is another one.
+proof fn lemma_starts_otherwise(text: Seq<char>, word: Seq<char>)
+    requires
+        text.len() > 0,
+        word.len() > 0,
+        text[0] as u32 <= 0x7f,
+        word[0] as u32 <= 0x7f,
+        spec_fold(text[0] as u8) != spec_fold(word[0] as u8),
+    ensures
+        !spec_starts_with(vstd::utf8::encode_utf8(text), vstd::utf8::encode_utf8(word)),
+{
+    let bytes = vstd::utf8::encode_utf8(text);
+    let prefix = vstd::utf8::encode_utf8(word);
+    lemma_first_byte(text);
+    lemma_first_byte(word);
+    if spec_starts_with(bytes, prefix) {
+        assert(spec_fold(bytes[0]) == spec_fold(prefix[0]));
+    }
+}
+
+/// HS-2, HS-3. The target of a link that is no app link starts with `h`, `f` or
+/// `m`.
+proof fn lemma_how_other_targets_start(href: Seq<char>)
+    requires
+        spec_link_ok(href) || spec_matrix_link(href),
+    ensures
+        href.len() > 0,
+        href[0] == 'h' || href[0] == 'H' || href[0] == 'f' || href[0] == 'F' || href[0] == 'm'
+            || href[0] == 'M',
+{
+    let bytes = vstd::utf8::encode_utf8(href);
+    reveal_strlit("https:");
+    reveal_strlit("http:");
+    reveal_strlit("ftp:");
+    reveal_strlit("mailto:");
+    reveal_strlit("magnet:");
+    lemma_first_byte("https:"@);
+    lemma_first_byte("http:"@);
+    lemma_first_byte("ftp:"@);
+    lemma_first_byte("mailto:"@);
+    lemma_first_byte("magnet:"@);
+    if spec_matrix_link(href) {
+        crate::ids::lemma_id12_how_a_link_starts(bytes);
+    } else {
+        let https = vstd::utf8::encode_utf8("https:"@);
+        let http = vstd::utf8::encode_utf8("http:"@);
+        let ftp = vstd::utf8::encode_utf8("ftp:"@);
+        let mailto = vstd::utf8::encode_utf8("mailto:"@);
+        let magnet = vstd::utf8::encode_utf8("magnet:"@);
+        assert(spec_fold(bytes[0]) == spec_fold(https[0]) || spec_fold(bytes[0]) == spec_fold(
+            http[0],
+        ) || spec_fold(bytes[0]) == spec_fold(ftp[0]) || spec_fold(bytes[0]) == spec_fold(mailto[0])
+            || spec_fold(bytes[0]) == spec_fold(magnet[0]));
+    }
+    if href.len() == 0 {
+        assert(href =~= Seq::<char>::empty());
+    } else {
+        lemma_first_byte(href);
+    }
+}
+
+/// HS-3. `spec_app_links_apart` holds of whatever tokens come from the input by the
+/// rules.
+proof fn lemma_app_links_apart(input: Seq<HtmlToken>, theme: Theme, tokens: Seq<RichTokenModel>)
+    requires
+        forall|k: int|
+            0 <= k < tokens.len() ==> spec_token_from(input, theme, #[trigger] tokens[k]),
+    ensures
+        spec_app_links_apart(tokens),
+{
+    assert forall|k: int| 0 <= k < tokens.len() implies match #[trigger] tokens[k] {
+        RichTokenModel::Open { kind: KindModel::AppLink { href }, .. } => spec_opens_kyubi(href),
+        RichTokenModel::Open { kind: KindModel::Link { href }, .. } => href.len() > 0 && href[0]
+            != 'k' && href[0] != 'K',
+        RichTokenModel::Open { kind: KindModel::MatrixLink { href }, .. } => href.len() > 0
+            && href[0] != 'k' && href[0] != 'K',
+        _ => true,
+    } by {
+        reveal(spec_classify);
+        match tokens[k] {
+            RichTokenModel::Open { kind: KindModel::AppLink { href }, .. } => {
+                crate::app_link::lemma_kl1_what_every_link_is(href);
+            },
+            RichTokenModel::Open { kind: KindModel::Link { href }, .. } => {
+                lemma_how_other_targets_start(href);
+            },
+            RichTokenModel::Open { kind: KindModel::MatrixLink { href }, .. } => {
+                lemma_how_other_targets_start(href);
+            },
+            _ => {},
+        }
+    }
+}
+
 /// HS-3. App links: an element becomes an app link exactly when it is an `a`
 /// whose `href` component 141's parser accepts, and its target is then that
 /// `href`, unchanged. The order in which the three kinds of links are asked for
@@ -5220,6 +5344,12 @@ pub proof fn lemma_hs3_app_links_come_from_the_parser(
         spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::MatrixLink { href })
             ==> !spec_app_target(href),
 {
+    reveal(spec_classify);
+    if let Some(href) = spec_attr(attrs, "href"@) {
+        if spec_app_target(href) {
+            lemma_hs3_an_app_link_is_no_other_address(href);
+        }
+    }
 }
 
 /// HS-3. App links: the target of one opens with `kyubi://` in literal terms, has
@@ -5243,6 +5373,26 @@ pub proof fn lemma_hs3_an_app_link_is_no_other_address(href: Seq<char>)
         !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("data:"@)),
         !spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("javascript:"@)),
 {
+    crate::app_link::lemma_kl1_what_every_link_is(href);
+    if spec_link_ok(href) || spec_matrix_link(href) {
+        lemma_how_other_targets_start(href);
+    }
+    reveal_strlit("http");
+    reveal_strlit("mailto:");
+    reveal_strlit("magnet:");
+    reveal_strlit("matrix:");
+    reveal_strlit("file:");
+    reveal_strlit("ftp:");
+    reveal_strlit("data:");
+    reveal_strlit("javascript:");
+    lemma_starts_otherwise(href, "http"@);
+    lemma_starts_otherwise(href, "mailto:"@);
+    lemma_starts_otherwise(href, "magnet:"@);
+    lemma_starts_otherwise(href, "matrix:"@);
+    lemma_starts_otherwise(href, "file:"@);
+    lemma_starts_otherwise(href, "ftp:"@);
+    lemma_starts_otherwise(href, "data:"@);
+    lemma_starts_otherwise(href, "javascript:"@);
 }
 
 /// HS-2, HS-3, in values: what an `a` becomes whose one attribute is an `href`.
@@ -5289,6 +5439,41 @@ pub proof fn lemma_hs3_app_links_in_values(attrs: Seq<HtmlAttr>, theme: Theme)
             theme,
         ) is Transparent,
 {
+    let href = attrs[0].value@;
+    assert(spec_attr(attrs, "href"@) == Some(href)) by {
+        assert(spec_attr(attrs, "href"@) == spec_attr_from(attrs, "href"@, 0));
+    }
+    lemma_hs3_matrix_links_come_from_the_parser("a"@, attrs, theme);
+    crate::app_link::lemma_kl2_settings_in_values();
+    crate::app_link::lemma_kl2_other_kinds_in_values();
+    crate::app_link::lemma_kl1_no_links_in_values();
+    reveal_strlit(" kyubi://settings/a");
+    reveal_strlit("kyubi:settings/a");
+    reveal_strlit("kyubi://settings/a\n");
+    reveal_strlit("vscode://settings/a");
+    reveal_strlit("https://example.org/kyubi://settings/a");
+    if spec_app_target(href) {
+        lemma_hs3_an_app_link_is_no_other_address(href);
+    }
+    if href == "https://example.org/kyubi://settings/a"@ {
+        // Its ninth character is no `m`, so it is no `https://matrix.to/#/` link.
+        let bytes = vstd::utf8::encode_utf8(href);
+        lemma_ascii_bytes(href);
+        reveal_strlit("https:");
+        lemma_ascii_bytes("https:"@);
+        assert(spec_starts_with(bytes, vstd::utf8::encode_utf8("https:"@)));
+        if spec_matrix_link(href) {
+            let prefix = crate::ids::matrix_to_prefix();
+            crate::ids::lemma_id12_how_a_link_starts(bytes);
+            assert(bytes[0] == b'h' && bytes[8] == b'e');
+            assert(crate::ids::lower(bytes[0]) != crate::ids::lower(
+                crate::ids::matrix_scheme()[0],
+            ));
+            assert(crate::ids::lower(bytes[8]) == crate::ids::lower(prefix[8]));
+        }
+    } else if spec_link_ok(href) || spec_matrix_link(href) {
+        lemma_how_other_targets_start(href);
+    }
 }
 
 /// HS-7. Colour contrast: a colour is kept only under a theme that is not

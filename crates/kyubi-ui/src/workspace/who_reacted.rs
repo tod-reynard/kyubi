@@ -10,8 +10,9 @@
 //! (`timeline::ShowReactions`): every reaction at once, with the digit that
 //! adds or takes back each of the first nine. The card takes no keys from
 //! the rows, so it follows the selection, and `escape` closes it. The card
-//! of the message's emoji (`emoji_large.rs`, D514) is one of the same kind,
-//! and only one of them is open in a panel.
+//! of the message's emoji (`emoji_large.rs`, D514) and that of its links
+//! (`link_tips.rs`, D713) are of the same kind, and only one of them is open
+//! in a panel.
 //!
 //! A person is drawn by their display name and their user ID (D123); a
 //! label holds display names alone (D92).
@@ -46,7 +47,8 @@ pub mod actions {
     gpui::actions!(
         reactions,
         [
-            /// Close the card of who reacted, or of the message's emoji.
+            /// Close the card of who reacted, or of the message's emoji or
+            /// links.
             Close,
             /// Scroll that card down.
             ScrollDown,
@@ -85,6 +87,8 @@ pub(super) enum CardOf {
     Reactions,
     /// Its emoji, large (D514).
     Emoji,
+    /// What its links name (D713).
+    Links,
 }
 
 /// The open card of a panel, and how far it is scrolled.

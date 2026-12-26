@@ -1516,7 +1516,16 @@ impl fmt::Debug for crate::egress::LinkAction {
     }
 }
 
-// What a Matrix link opens (LA-8 to LA-11): interned rooms and flags.
+// What a Matrix link opens (LA-8 to LA-12): interned rooms and flags.
+impl fmt::Debug for crate::egress::LinkShows {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Person => "Person",
+            Self::Room => "Room",
+        })
+    }
+}
+
 impl fmt::Debug for crate::egress::HeldRoom {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HeldRoom")
@@ -1593,6 +1602,11 @@ impl fmt::Debug for crate::egress::IceUri<'_> {
 }
 
 debug_variants!(crate::egress::MediaKind { Media, Avatar });
+debug_variants!(crate::egress::LinkLookUp {
+    Never,
+    Unencrypted,
+    Always
+});
 
 impl fmt::Debug for crate::egress::MediaItem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

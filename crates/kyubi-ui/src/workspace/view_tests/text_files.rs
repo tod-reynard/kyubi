@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{ClipboardItem, Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
+use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::text_file::text_claim;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::downloads::FileKey;
@@ -454,6 +455,32 @@ fn a_link_of_a_document_asks_first(cx: &mut TestAppContext) {
     assert_eq!(shown.copied().as_deref(), Some("https://example.org/fox"));
     assert_eq!(shown.cx.opened_url(), None);
     assert!(shown.viewer().is_some());
+}
+
+/// A link to a setting in a document shows that setting, without the viewer
+/// over it, and one that this version does not know leaves the viewer open
+/// (D710).
+#[gpui::test]
+fn a_link_of_a_document_shows_a_setting(cx: &mut TestAppContext) {
+    let direct = NetworkPolicy::Direct;
+    super::links::settings(cx, "document", AcctId::new_random(), direct, false);
+    let mut shown = shown(cx);
+    let asks = |shown: &mut Shown<'_>| {
+        let panel = shown.panel;
+        let asks = |ws: &Workspace, _: &gpui::App| ws.link_asking(panel);
+        shown.workspace.read_with(shown.cx, asks)
+    };
+    press_link(&mut shown, "kyubi://rooms/garden");
+    let said = shown.status().expect("the reason");
+    assert!(said.starts_with("Refused: this version"), "{said}");
+    assert!(shown.viewer().is_some() && !asks(&mut shown));
+    shown.keys("escape");
+
+    press_link(&mut shown, "kyubi://settings/composer.send_key");
+    assert!(shown.viewer().is_none() && !asks(&mut shown));
+    let open = super::setting_links::setting_shown(&shown.workspace, shown.cx);
+    assert_eq!(open, Some("composer.send_key"));
+    assert_eq!(shown.cx.opened_url(), None);
 }
 
 /// A link that goes nowhere in a message goes nowhere in a file: a script's,

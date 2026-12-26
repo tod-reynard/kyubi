@@ -77,6 +77,7 @@ pub struct Drawing {
     /// What finds a value in the open list, if it has a field for that.
     sought: Option<String>,
     reset_tip: Tip,
+    link_tip: Tip,
     /// What each account of the profile is called.
     names: Vec<(String, Text)>,
     t: Tokens,
@@ -147,6 +148,8 @@ pub struct Asked {
     /// The button that opens the edited scope's file in a text editor, where
     /// it has one to open.
     pub open_file: Option<AnyElement>,
+    /// The tooltip of the buttons that copy a link to a setting.
+    pub link_tip: Tip,
     /// The scope tabs.
     pub tabs: Vec<TabView>,
     /// What stands in place of the settings, where the tab last shown is
@@ -197,6 +200,7 @@ pub fn render(
         input: state.input.clone(),
         sought: state.finding().then(|| state.sought().to_owned()),
         reset_tip: asked.reset_tip,
+        link_tip: asked.link_tip,
         names: asked.names,
         t: t.clone(),
         view,
@@ -789,6 +793,8 @@ impl Drawing {
         ]
         .concat()
         .join(". ");
+        let group = SharedString::from(format!("setting-{p}-{}-group", row.key));
+        let link = self.link_button(row, &id, selected, &group);
         let reset = row.reset_in.is_some().then(|| {
             div()
                 .id(SharedString::from(format!("setting-reset-{p}-{}", row.key)))
@@ -844,6 +850,7 @@ impl Drawing {
                 StatefulInteractiveElement::aria_active_descendant,
             )
             .selectable(id, Some(p), self.select(row))
+            .group(group)
             .border_l_2()
             .border_color(if row.reset_in.is_some() {
                 t.link
@@ -876,9 +883,14 @@ impl Drawing {
                             .child(
                                 div()
                                     .min_w_0()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(scaled(6.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.text)
-                                    .child(row.title),
+                                    .child(div().min_w_0().child(row.title))
+                                    .child(link),
                             )
                             .children(reset)
                             .children(editor),
@@ -905,6 +917,42 @@ impl Drawing {
                                     .map(|n| div().child(crate::emoji::text(n))),
                             ),
                     ),
+            )
+            .into_any_element()
+    }
+
+    /// The button that copies a link to `row`'s setting (D710), quiet but
+    /// where the pointer or the selection is.
+    fn link_button(
+        &self,
+        row: &RowView,
+        id: &str,
+        selected: bool,
+        group: &SharedString,
+    ) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let lit = t.text_muted;
+        div()
+            .id(SharedString::from(format!("setting-link-{p}-{}", row.key)))
+            .role(Role::Button)
+            .aria_label(format!("Copy a link to {}", row.title))
+            .pressable(
+                format!("{id}.link"),
+                press(p, vec![self.select(row), Box::new(super::CopyLink)]),
+            )
+            .tooltip({
+                let tip = Rc::clone(&self.link_tip);
+                move |window, cx| tip(window, cx)
+            })
+            .cursor_pointer()
+            .flex_none()
+            .p(scaled(3.))
+            .rounded(scaled(3.))
+            .hover(|d| d.bg(t.hover))
+            .child(
+                icon(Icon::Copy, 13.)
+                    .text_color(if selected { lit } else { t.text_disabled })
+                    .group_hover(group.clone(), move |d| d.text_color(lit)),
             )
             .into_any_element()
     }

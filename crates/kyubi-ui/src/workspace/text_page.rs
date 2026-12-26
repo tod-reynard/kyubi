@@ -31,6 +31,7 @@ use gpui::{
     list, px, uniform_list,
 };
 use gpui_base::TextSelection;
+use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::rich_text::Theme;
 use kyubi_core::text_file::{MarkdownView, text_rows};
@@ -607,11 +608,12 @@ impl MediaViewer {
                     return div().into_any_element();
                 };
                 ws.read(cx).render_document_item(
-                    &document,
-                    ix,
+                    (&document, ix),
                     (panel, kyubi_matrix::account::rows::RowKey(row)),
                     &picked,
                     Rc::new(|link| Box::new(actions::OpenLink { link })),
+                    &workspace,
+                    cx,
                 )
             });
             (
@@ -692,7 +694,8 @@ impl MediaViewer {
 
 impl Workspace {
     /// Opens `href`, a link of a file of message `row` in `panel`, which the
-    /// viewer shows. One that opens in the app closes the viewer first; the
+    /// viewer shows. One that opens in the app, or shows a setting (D710),
+    /// closes the viewer first; the
     /// question about another is drawn over it.
     fn open_file_link(
         &mut self,
@@ -712,9 +715,26 @@ impl Workspace {
             self.say(super::rich_rows::POOLED_LINK, cx);
             return;
         }
+        match app_link::parse(&href) {
+            // The settings would open behind the viewer (D710).
+            Some(link @ AppLink::Setting { .. }) => {
+                self.close_viewer(window, cx);
+                self.open_app_link(&link, window, cx);
+                return;
+            }
+            Some(AppLink::Unknown) => {
+                self.say(super::link_opener::UNKNOWN_LINK, cx);
+                return;
+            }
+            None => {}
+        }
         let policy = self.panel_policy(account, cx);
         let panel = panel.raw();
         match link_action_for(&facts(&href), policy) {
+            LinkAction::OpenInApp if super::rich_rows::names_a_person(&href) => {
+                self.close_viewer(window, cx);
+                self.show_linked_person(panel, account, href, window, cx);
+            }
             LinkAction::OpenInApp => {
                 self.close_viewer(window, cx);
                 self.send_link(panel, account, href, false, window, cx);

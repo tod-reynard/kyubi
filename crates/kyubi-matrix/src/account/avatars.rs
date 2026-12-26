@@ -153,6 +153,9 @@ pub struct AvatarWant {
     /// or sender it is. `None` for the account's own avatar, and only for
     /// that.
     pub room: Option<RoomKey>,
+    /// Whether the homeserver may be asked for one that the account's media
+    /// store lacks. Not for every link that names somebody (D713).
+    pub asks: bool,
 }
 
 /// Fetches media from the authenticated endpoints and from no other: a
@@ -373,14 +376,17 @@ impl Avatars {
     /// again before each request.
     pub fn load(&mut self, wants: Vec<AvatarWant>) {
         while self.tasks.try_join_next().is_some() {}
-        let mut places: HashMap<Option<RoomKey>, Vec<AvatarKey>> = HashMap::new();
+        let mut places: HashMap<(Option<RoomKey>, bool), Vec<AvatarKey>> = HashMap::new();
         for want in wants {
-            places.entry(want.room).or_default().push(want.avatar);
+            places
+                .entry((want.room, want.asks))
+                .or_default()
+                .push(want.avatar);
         }
-        for (room, avatars) in places {
+        for ((room, asks), avatars) in places {
             let loader = self.loader.clone();
             self.tasks.spawn(
-                async move { loader.load_for(room, avatars).await }
+                async move { loader.load_for((room, asks), avatars).await }
                     .instrument(tracing::Span::current()),
             );
         }
@@ -418,13 +424,13 @@ struct Loader {
 
 impl Loader {
     /// Loads the avatars shown for one room, or the account's own.
-    async fn load_for(&self, room: Option<RoomKey>, avatars: Vec<AvatarKey>) {
+    async fn load_for(&self, (room, asks): (Option<RoomKey>, bool), avatars: Vec<AvatarKey>) {
         let Some(rules) = self.gate.rules(room).await else {
             return;
         };
         let rules = &rules;
         futures_util::future::join_all(avatars.into_iter().map(async |avatar| {
-            let outcome = self.load_one(room, avatar, rules).await;
+            let outcome = self.load_one((room, asks), avatar, rules).await;
             tracing::debug!(name: log_events::ACCOUNT_AVATAR, outcome = outcome.name());
         }))
         .await;
@@ -438,7 +444,12 @@ impl Loader {
     /// do not ask for its avatars together or in one order (D11). The rules
     /// are read again after the wait: a setting, the membership or the
     /// homeserver's setting may have changed meanwhile.
-    async fn load_one(&self, room: Option<RoomKey>, avatar: AvatarKey, rules: &Rules) -> Outcome {
+    async fn load_one(
+        &self,
+        (room, asks): (Option<RoomKey>, bool),
+        avatar: AvatarKey,
+        rules: &Rules,
+    ) -> Outcome {
         let Some(uri) = self.keys.avatar_uri(avatar) else {
             return Outcome::Failed;
         };
@@ -451,6 +462,9 @@ impl Loader {
         };
         if let Some(bytes) = kept(&self.client, &request).await {
             return self.show(avatar, Arc::new(bytes)).await;
+        }
+        if !asks {
+            return Outcome::Held;
         }
         let wait = random_seed().map_or(SPREAD_MS, |seed| delay_in(seed, 0, SPREAD_MS));
         tokio::time::sleep(Duration::from_millis(wait.into())).await;

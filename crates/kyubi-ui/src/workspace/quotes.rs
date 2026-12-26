@@ -134,7 +134,7 @@ impl QuotesUi {
 
     /// An element that covers a quote and notes it when it is painted, if
     /// any of it shows.
-    fn noted(&self, account: usize, quoted: Quoted) -> AnyElement {
+    pub(super) fn noted(&self, account: usize, quoted: Quoted) -> AnyElement {
         let painted = Rc::clone(&self.painted);
         canvas(
             |_, _, _| (),

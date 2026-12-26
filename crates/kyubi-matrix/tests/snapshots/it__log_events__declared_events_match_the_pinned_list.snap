@@ -136,6 +136,7 @@ account.space_edited info|warn add:boolean,ok:boolean
 account.link_opened debug 
 account.link_refused info reason:string
 account.link_asked debug ask:string
+account.link_person debug|warn ok:boolean
 account.link_alias_resolved debug|warn ok:boolean
 account.link_joined info|warn ok:boolean
 account.link_chat_started info|warn ok:boolean

@@ -22,7 +22,7 @@
 //!
 //! The submodule `link` holds the section's "Link actions", properties LA-1
 //! to LA-7: [`link_action`] says what a click on a link does. The submodule
-//! `open` holds LA-8 to LA-11: [`link_opens`] says what a Matrix link
+//! `open` holds LA-8 to LA-12: [`link_opens`] says what a Matrix link
 //! opens, and [`link_action_for`] what a click does in a panel whose
 //! network policy the shell may not know.
 //!
@@ -56,8 +56,13 @@ pub use link::{
     lemma_la6_confirm_agrees_with_the_route, lemma_la7_the_answer_is_a_function_of_the_link,
     spec_link_action,
 };
-pub use media::{MediaItem, MediaKind, media_loads, own_media_server, preview_requested};
-pub use open::{HeldRoom, LinkOpens, PanelPolicy, link_action_for, link_opens};
+pub use media::{
+    LinkLookUp, MediaItem, MediaKind, link_looked_up, media_loads, own_media_server,
+    preview_requested,
+};
+pub use open::{
+    HeldRoom, LinkOpens, LinkShows, PanelPolicy, link_action_for, link_opens, link_shows,
+};
 pub use preview::{
     PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES, PreviewFetch, PreviewFile, PreviewImage, PreviewOver,
     SenderThumbnail, preview_fetch, preview_limit, preview_over,
