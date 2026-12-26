@@ -10930,6 +10930,7 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the frame is extended from the
   bottom alone. Of four ways tried in a small window, that one drew the
   backdrop and no buttons, and leaves the window its system menu.
+
 ### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
 
 - **Found by**: the fuzzer `attachment`
