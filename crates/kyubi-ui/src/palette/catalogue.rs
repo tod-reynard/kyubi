@@ -77,6 +77,8 @@ pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// A room's timeline, also while one writes in it.
+const IN_ROOM: &str = "Timeline || (Timeline > Composer > Input)";
 /// The panels whose messages take a reaction (D614).
 const REACTABLE: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
@@ -765,6 +767,10 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to the start of the selected message's thread",
     ),
     on_message(
+        "timeline::GoToReplied",
+        "Go to the message the selected one replies to",
+    ),
+    on_message(
         "timeline::ShowRowNotes",
         "Say what the selected message's icons mean",
     ),
@@ -788,7 +794,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
-        IN_TIMELINE,
+        IN_ROOM,
         "timeline::SelectNewestRow",
         "Go to the newest message",
     ),
@@ -809,6 +815,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Timeline || ThreadPanel",
         "timeline::ReturnToRow",
         "Go back to the message selected before",
+    ),
+    one(
+        ROOM,
+        IN_ROOM,
+        "timeline::GoToNextMention",
+        "Go to the next mention",
     ),
     one(
         ROOM,

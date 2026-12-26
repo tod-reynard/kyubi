@@ -117,6 +117,17 @@ pub enum LinkCommand {
         /// know the event as one of that room.
         done: oneshot::Sender<Option<LinkedEvent>>,
     },
+    /// Find the message a row of the room's live timeline replies to, for
+    /// the UI to go to it (`timeline::GoToReplied`, D521).
+    Replied {
+        /// The room.
+        room: RoomKey,
+        /// The reply's row.
+        row: RowKey,
+        /// Answered with where the message is, or nothing where the row is
+        /// not there or is no reply.
+        done: oneshot::Sender<Option<LinkedEvent>>,
+    },
     /// Write the `matrix.to` permalink of a row of the room's live
     /// timeline, for the UI to copy (`timeline::CopyPermalink`).
     Permalink {
@@ -328,6 +339,14 @@ pub(super) async fn command(
                 .filter(|(id, _)| keys.room_id(room).as_ref() == Some(id));
             let answer = match named {
                 Some((_, event)) => Some(locate(keys, links, &live, room, event).await),
+                None => None,
+            };
+            let _gone = done.send(answer);
+            return;
+        }
+        LinkCommand::Replied { room, row, done } => {
+            let answer = match replied_to(keys, live(room), room, row).await {
+                Some(event) => Some(locate(keys, links, &live, room, event).await),
                 None => None,
             };
             let _gone = done.send(answer);
@@ -565,6 +584,22 @@ fn target(uri: &MatrixUri) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>),
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok((id, via))
+}
+
+/// The event that row `row` of `room`'s live timeline replies to.
+async fn replied_to(
+    keys: &Keys,
+    live: Option<(Arc<Timeline>, u64)>,
+    room: RoomKey,
+    row: RowKey,
+) -> Option<OwnedEventId> {
+    let (timeline, generation) = live?;
+    let items = timeline.items().await;
+    let item = items
+        .iter()
+        .find(|i| keys.row(room, generation, i) == row)?;
+    let reply = item.as_event()?.content().in_reply_to()?;
+    Some(reply.event_id)
 }
 
 /// Joins the room the link names, over its routing servers (inventory row

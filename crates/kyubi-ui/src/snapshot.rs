@@ -84,8 +84,8 @@ pub struct NotificationsSnap {
     pub withheld: u64,
     /// Whether "do not disturb" is on.
     pub do_not_disturb: bool,
-    /// The window title's highlight total (`badge_total`).
-    pub badge: u64,
+    /// The taskbar's icon, whose total is the window title's too.
+    pub icon: crate::taskbar::IconSnap,
     /// The latest notification the notifier decided to show, posted or
     /// withheld: its title and body as the core's `posted_text` gave them.
     pub latest: Option<(String, String)>,

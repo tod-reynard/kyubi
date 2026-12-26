@@ -1724,6 +1724,22 @@ posts nothing and clears nothing
 ([D64](architecture.md#decision-records), proposed): its notifications
 are decided and counted in the snapshot only.
 
+**The taskbar's icon.** The badge hands the desktop one number, and the
+flash one wish for attention
+([D830 to D832](architecture.md#decision-records), built 2026-12-23). On
+Windows and macOS they go to the taskbar and the Dock by system calls.
+On Linux they are a signal on the session bus
+(`com.canonical.Unity.LauncherEntry`), which every program of the user
+can hear: it names `kyubi.desktop`, the number and whether the icon asks
+for attention. From the number and its changes such a program learns how
+many messages wait and when one arrives, but not for which account,
+profile or room; it could read as much from the notifications on the
+same bus. It is a local socket and nothing is fetched.
+`notifications.badge` and `notifications.flash` at `off` end it: the bus
+is not joined before there is something to show. Turning the badge off
+later sends a last signal without a number. An automation session sends
+nothing.
+
 The notification path against the
 [third-party egress review](#third-party-egress-review) (2026-12-05, row
 25). No socket is opened by kyubi and nothing is fetched, so items 1 to
@@ -3858,17 +3874,19 @@ read by outline without seeing their values.
   identifiers of up to 4,096 recent records, as they find the rooms and
   messages the window shows.
 - **Dropped fields.** Before anything is redacted or stored, the layer
-  drops every field named `device_id`, `curve25519_key`, `ed25519_key`
-  or `scopes` (since 2026-12-22: matrix-sdk's record of an OAuth login
-  has the new device's ID in it), from events and spans alike, whatever
-  their target ([D78](architecture.md#decision-records), Q115).
-  matrix-sdk's `warn` events and its `OlmMachine` span carry the
-  account's device ID and identity keys under these names, which the
-  redactor has no category for. kyubi's own events never use the names,
-  so matching by name alone loses nothing. *Built 2026-12-12* in
-  `kyubi`'s `logs.rs`, with a test that pins the names and feeds the
-  layer the SDK's shapes (a debug-formatted event field and an empty
-  span field recorded later).
+  drops every field named `device_id`, `curve25519_key`, `ed25519_key`,
+  `scopes` (since 2026-12-22: matrix-sdk's record of an OAuth login has
+  the new device's ID in it) or `identifier` (since 2026-12-23: its
+  record of a password login has the name the user typed), from events
+  and spans alike, whatever their target
+  ([D78, D823](architecture.md#decision-records), Q115). matrix-sdk's
+  `warn` events and its `OlmMachine` span carry the account's device ID
+  and identity keys under these names, which the redactor has no
+  category for. kyubi's own events never use the names, so matching by
+  name alone loses nothing. *Built 2026-12-12* in `kyubi`'s `logs.rs`,
+  with a test that pins the names and feeds the layer the SDK's shapes
+  (a debug-formatted event field and an empty span field recorded
+  later).
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format
