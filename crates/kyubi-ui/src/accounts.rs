@@ -674,6 +674,10 @@ pub struct AccountModel {
     /// the latest first, as the account's list has them. They are in no
     /// other list here.
     pub out: Vec<OutOf>,
+    /// The name and the face of the last rooms that left the list while
+    /// the account was invited or asked to join: what a panel still open
+    /// on one is called.
+    pub gone: Vec<(RoomKey, String, Face)>,
     /// The rows of each open timeline.
     pub timelines: HashMap<RoomKey, Vector<TimelineRow>>,
     /// The other people typing in each room whose timeline is open (D186),
@@ -702,10 +706,6 @@ pub struct AccountModel {
     /// The account's own Matrix profile, once read: its display name, its
     /// user ID and its avatar.
     pub own_profile: Option<Profile>,
-    /// The name and the face of the last rooms that left the list while
-    /// the account was invited or asked to join: what a panel still open
-    /// on one is called.
-    pub gone: Vec<(RoomKey, String, Face)>,
 }
 
 /// How many rooms [`AccountModel::gone`] keeps.
