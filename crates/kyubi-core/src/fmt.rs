@@ -10265,6 +10265,33 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
 
 // Deleting many messages (DL-1 to DL-10): numbers, times and flags. Whose the
 // messages are and which never comes into the core.
+debug_variants!(crate::own_member::Which { Name, Picture });
+debug_variants!(crate::own_member::Refusal { NotJoined, Blank });
+
+/// How long the texts are and never what they say: they name a person.
+impl fmt::Debug for crate::own_member::Wanted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::This(text) => f.debug_tuple("This").field(&text.len()).finish(),
+            Self::AccountOwn(own) => f
+                .debug_tuple("AccountOwn")
+                .field(&own.map(str::len))
+                .finish(),
+        }
+    }
+}
+
+/// As [`Wanted`](crate::own_member::Wanted): no text.
+impl fmt::Debug for crate::own_member::Step<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Write(value) => f.debug_tuple("Write").field(&value.map(str::len)).finish(),
+            Self::Same => f.write_str("Same"),
+            Self::Refused(refusal) => f.debug_tuple("Refused").field(refusal).finish(),
+        }
+    }
+}
+
 debug_variants!(crate::sweep::RangeProblem {
     Missing,
     Both,

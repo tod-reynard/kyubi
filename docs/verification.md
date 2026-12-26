@@ -154,6 +154,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [164. How a sum is spelled](#164-how-a-sum-is-spelled)
   - [167. What an address says](#167-what-an-address-says)
   - [176. Deleting many messages](#176-deleting-many-messages)
+  - [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -286,6 +287,7 @@ attempt, successful or not, is recorded in
 | 164 | How a sum is spelled | `kyubi-core::sums` | SU-1 to SU-7 | Before the calculator reads a sum, a comma between two digits separates thousands in strict groups of three or refuses the text; the edits written into it are exactly the `in` that are the inch and the `fl oz`, in order, and nothing else changes; the last separator with something before it splits an amount from its target; and no offset cuts a character ([D464, D465](architecture.md#decision-records)); specified and proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 | 176 | Deleting many messages | `kyubi-core::sweep` | DL-1 to DL-10 | How far back `/delete` goes is one of a span, a number and everything, and leaving all three out is refused, never read as everything; of what a room holds only a message or an edit of somebody named is deleted, never a setting of the room, what is deleted already or what was sent before the span; `--last` takes exactly the newest messages that count, and a larger number takes the same ones first; a run ends once it has them or after 200 events in a row older than the span, and `--all` never by itself; an edit that does not go alone is on the list exactly where its message is, and every message stands before every edit; and one message is deleted only by the right that fits its sender, with the user's agreement to a list that had its place or `--yes`, under a permit that names its place in the list ([D467, D468](architecture.md#decision-records)); specified and proved 2026-12-26 |
+| 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -626,6 +628,7 @@ existing one:
 | Whom the line of a room's latest message names in the navigator, and whether the name stands before the message or begins it | [70. Room order](#70-room-order), RO-9 | [D452](architecture.md#decision-records) |
 | Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
 | How far back a deletion of many messages reads a room, which events it deletes, in which order, and when it has read enough; whether one message of the list is deleted, asked about first or left | [176. Deleting many messages](#176-deleting-many-messages) | [D467, D468](architecture.md#decision-records) |
+| Whether the account's own name or picture in one room is written, as what, and which fields of its member event go along | [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room) | [D469](architecture.md#decision-records) |
 | What an account may do to a person in a room, why not, and whether it asks first | [115. Moderation](#115-moderation), MO-1 to MO-10 | [D470](architecture.md#decision-records), [D473](architecture.md#decision-records) |
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
 | Which servers an access list lets in, what an edit makes of it, and whether it may be sent | [115. Moderation](#115-moderation), MO-16 to MO-20 and MO-23 | [D472](architecture.md#decision-records) |
@@ -40883,6 +40886,136 @@ long.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 182. The account's own name and picture in one room
+
+**Purpose.** `/myroomnick <name>` and `/myroomavatar` give the user
+another name or picture in one room, and `--clear` goes back to the
+account's own ([D469](architecture.md#decision-records)). Both live in
+the account's `m.room.member` event of the room, the same event that
+says whether the account is in it. So a change writes the whole event
+anew with `membership: join`, and that, written for somebody who is
+invited, has left or was banned, asks to join. Whether to write, what,
+and which fields go along are choices over plain data, so under D15 the
+core makes them: `kyubi-core::own_member`.
+
+**Status.** Specified on 2026-12-26 and proved with its first bodies,
+with no assumption (ledger entry "The account's own name and picture in
+one room, verified"). Not audited yet (D89). The specifier's own mutants
+were all refused; the independent pass (D84) has not run, and its
+property test is not written (D77). It decides whether an account may
+come to join a room, so it is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+*Sketch (each function also has the clauses below):*
+
+```rust
+pub enum Which { Name, Picture }
+pub enum Wanted<'a> { This(&'a str), AccountOwn(Option<&'a str>) }
+pub enum Refusal { NotJoined, Blank }
+pub enum Step<'a> { Write(Option<&'a str>), Same, Refused(Refusal) }
+pub fn step<'a>(membership: Option<Membership>, now: Option<&str>, wanted: Wanted<'a>)
+    -> Step<'a>;
+pub fn carries(which: Which, key: &str) -> bool;
+```
+
+**What the shell supplies.** The two commands are to be the only
+callers; they were not written yet when this was specified. The core
+assumes, and does not prove:
+
+- `membership` and `now` are of one answer of the homeserver, the
+  content of the account's own `m.room.member` event in this room, read
+  just before and not from the store. `membership` is `None` where there
+  is no such event, it could not be read, or its value is none of the
+  five. `now` is the field that the command changes, `None` where it is
+  missing or no string.
+- `AccountOwn` holds the account's global name or picture, as the
+  homeserver gave it just before. That it could not be read is an error
+  of the command and never `AccountOwn(None)`, which takes the field
+  away.
+- **What is written** for `Write(value)`: `membership: join`, every
+  top-level field of the content for which `carries` is true, with the
+  value it had, and the changed field with `value`, or no such field for
+  `None`. It goes to the same room, under the account's own user ID as
+  the state key. Nothing is sent for any other answer.
+
+**Properties.**
+
+- OM-1. In the room only. The answer is `NotJoined` exactly where the
+  membership is anything but `Joined`, unknown included, whatever else
+  holds. Second statements: the literal clause of `step`, and
+  `lemma_om1_only_a_joined_account_writes`, which names each membership.
+- OM-2. No blank text. For an account in the room the answer is `Blank`
+  exactly where a text was asked for that is empty or has nothing in it
+  but spaces, tabs, line feeds, form feeds and carriage returns. The
+  account's own value is never refused. Second statements: the literal
+  clause of `step`, and `lemma_om2_steps_in_values`.
+- OM-3. What is written. It is exactly the text asked for, by every
+  character, or the account's own value. Where the account has none, or
+  an empty one, the field is taken away, and in no other case; an empty
+  value is never written. Second statements: the literal clauses of
+  `step` on `Write(Some(_))` and `Write(None)`, and
+  `lemma_om2_steps_in_values`.
+- OM-4. Nothing without a change. The answer is `Same` exactly where the
+  field has the value it is to have, by every character, or has none and
+  is to have none; an empty value of the field counts as none. Second
+  statements: the literal clause of `step`, and
+  `lemma_om2_steps_in_values`.
+- OM-5. What goes along. A field is left behind exactly where it is
+  `membership`, the field that the command changes (`displayname` or
+  `avatar_url`), `join_authorised_via_users_server`, `reason` or
+  `third_party_invite`. Every other is carried, the other profile field
+  and fields that kyubi does not know included. Second statements: the
+  literal clause of `carries`; `lemma_om5_fields_in_values`, over every
+  field that the Matrix specification has for this content; and
+  `lemma_om5_the_commands_differ_in_their_own_field`.
+- OM-6. Totality. No function has a precondition, and none panics.
+
+The clauses of `step` say together, without its specification function,
+which answer each input has: the four conditions exclude each other, and
+where none holds the answer is `Write(Some(_))` with the one text that
+OM-3 allows.
+
+**`join_authorised_via_users_server`.** Read on 2026-12-26 at
+spec.matrix.org: the
+[authorisation rules of room version 8](https://spec.matrix.org/latest/rooms/v8/#authorization-rules)
+reject any `m.room.member` event whose content has it and that is not
+signed by the homeserver of the user it names. They allow `join` after
+`join` in a `restricted` room before they look for the field, so leaving
+it out costs nothing. The
+[client-server API](https://spec.matrix.org/latest/client-server-api/#mroommember)
+encourages leaving it out of a copy made for a profile change.
+
+**Readings chosen**, where D469 is silent:
+
+1. **Whitespace is ASCII's**, as `char::is_ascii_whitespace` has it. A
+   name of no-break spaces alone is written, as it was typed.
+2. **A text is not trimmed.** Spaces around a name are the shell's to
+   take off, or part of the name.
+3. **The account's own value is written out**, and not the field taken
+   away: other clients show the user ID, and not the global name, for a
+   member event without a name. It is a copy, so a later change of the
+   global one reaches the room only as the homeserver spreads it.
+4. **An account's own name of spaces alone is not `Blank`**: `--clear`
+   has no text the user could type better.
+5. **An empty field counts as none** also where it is to be taken away,
+   so `--clear` writes nothing where the field is empty and the account
+   has no value either.
+6. **Names of fields are compared by every character.** JSON tells
+   `Membership` from `membership`, so the first is an unknown field.
+7. **`is_direct` is carried**, as a field that nothing here is said of.
+
+**Not proved.** Everything under *What the shell supplies*. And one gap
+that no client can close: Matrix has no write that holds only while the
+event is still the one that was read. An account that is removed from a
+room between the two requests, which may be joined without an
+invitation, joins it again. The shell keeps the two requests next to
+each other and asks nothing of the user between them: the picture is
+picked and uploaded before the event is read.
+
+**Cost.** Each function goes once through its texts.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -41124,6 +41257,7 @@ island lands.
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | How a sum is spelled | `kyubi-ui` | Not built: `kyubi-core::sums` is specified and proved (2026-12-25). An open item of [TODO.md](../TODO.md) ("The property test of how a sum is spelled"), by neither Verus role ([D77](architecture.md#decision-records)), from D464, D465 and the prose of section 164: random texts put together from numbers, units, brackets, operators, `%`, quotation marks, spaces, `in`, `to`, `as`, `per`, `fl` and `oz`, against a reader written over a list of tokens, not of bytes; grouped and ungrouped numbers against a regular expression; every prefix of each text for `asked`; texts with characters outside ASCII, cut at every offset given; and the sums of section 164 through `fend-core` itself, with the edits written in |
 | Deleting many messages | `kyubi-ui`, or `kyubi-matrix` where the reading of a room lives | Not built, and no item of [TODO.md](../TODO.md) yet: owed by neither Verus role and by an agent that has not read the specification functions of `sweep` ([D77](architecture.md#decision-records)), from D467, D468 and the prose of section 176. `span_ms` over every text of up to five characters out of the five units, a few digits, a space, a sign and a capital, and over random longer ones, against a reader written with `char::to_digit` and a table of units; `range` over every combination of the three flags with good and bad values; random rooms of messages, edits, reactions and settings by several people, with times around the span, some dated back, read with every `--last` up to the number of messages and without, against a plain filter over the list that takes the first ones; a run of 199, 200 and 201 old events, broken by one in the span; an edit dated before the span, of a message in it and of one that is not; `listed` over random finds, with edits before and behind their messages, of nothing, of each other and of what was left, against a filter and a stable sort; and `delete_step` over all 32 combinations of its flags, each without an agreement and with one to lists of one place less, as many and one more, against a table |
+| The account's own name and picture in one room | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The test of the account's own name and picture in one room"), by neither Verus role and by somebody who has not read the specification functions of `own_member` ([D77](architecture.md#decision-records)), from D469 and the prose of section 182. `step` over every membership and none, built through a `match` with no wildcard, times the field missing, empty, equal and other, times a text that is empty, blank, equal, other and equal but for case or a space at the end, and the account's own value missing, empty, blank, equal and other; `carries` over the fields that the Matrix specification has for `m.room.member` and some that it does not have; and against the mock homeserver the content that is sent: of an event with every field, for either command, and nothing sent for an account that is invited, left or banned |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |

@@ -88,8 +88,9 @@ Key badges (component 154) are in `keys`, in its `badges` module. The
 message a reply answers (component 139) is `replied`'s. Vim keys
 (component 123) are `vim`'s. How a sum is spelled (component 164) is
 `sums`'s. Long messages (component 135) are `long_message`'s. Deleting
-many messages (component 176) is `sweep`'s. Beyond the two crates,
-[D18](../architecture.md#decision-records) has agents also try
+many messages (component 176) is `sweep`'s. The account's own name and
+picture in one room (component 182) are `own_member`'s. Beyond the two
+crates, [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -285,6 +286,8 @@ From
 - **`TF-`** is the prefix of text files (component 124).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **`DL-`** is the prefix of deleting many messages (component 176).
+- **`OM-`** is the prefix of the account's own name and picture in one
+  room (component 182).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -1829,7 +1832,9 @@ never sent unasked; and of LM-12 that such a text gives no caption.
 Component 176 (deleting many messages) is on it too: DL-3, that the
 whole history is read only where it was asked for, DL-4 to DL-6, which
 messages are deleted, DL-7 and DL-8, when one is, and DL-10, which edits
-go with them and in which order.
+go with them and in which order. Component 182 (the account's own name
+and picture in one room) is on it too: OM-1, that a change never joins a
+room, and OM-5, which fields of the member event are sent again.
 
 ### Checking a spec by mutating it
 

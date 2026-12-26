@@ -308,6 +308,8 @@ pub mod network;
 
 pub mod notify;
 
+pub mod own_member;
+
 pub mod palette;
 
 pub mod person;

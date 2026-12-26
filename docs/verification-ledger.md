@@ -67597,3 +67597,79 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `listed` goes, for each edit that goes with its message,
   through the messages taken. A sorted list of the keys, or a hash
   table, would do it in less, should a room ever need it.
+
+### 2026-12-26, The account's own name and picture in one room, verified
+
+- **Component and properties**:
+  [182. The account's own name and picture in one room](verification.md#182-the-accounts-own-name-and-picture-in-one-room),
+  a new component, OM-1 to OM-6, for
+  [D469](architecture.md#decision-records), in a new module,
+  `kyubi-core::own_member` (`step`, `carries`). Specified and proved:
+  all of them. Specification and bodies are in one commit, which is also
+  the frozen spec.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent of the session that writes the shell (Claude Code harness, a
+  cloud container, Verus run there), at a reasoning-effort setting of 8.
+  The agent definition names Opus 5.5 at `high`. That session proposed
+  the functions, their arguments and the rules, and asked for the bodies
+  as well: no verus-prover worked on them, so spec and code come from
+  one mind. No switch of model; no subagent was started.
+- **Size**: `own_member.rs` has 399 lines, by `wc`, documentation
+  included. The five exec functions need one loop invariant and no other
+  hint; three of the four lemmas are in values or name each case. And
+  the `Debug` impls in `fmt.rs`, which print how long a name is and
+  never the name.
+- **Effort**: one session. The module verified on its first run, focused
+  in the crate, in 2 min 43 s, nearly all of it the building of the
+  crate. With `--no-cheating`, in a harness outside the tree of the
+  module, `registry::same_text` and `room_list::Membership`: 17
+  verified, 0 errors, in about 2 s. The gate on the whole crate was not
+  run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: named under each property in verification.md:
+  the literal clauses of `step` and `carries`,
+  `lemma_om1_only_a_joined_account_writes`, `lemma_om2_steps_in_values`,
+  `lemma_om5_fields_in_values` and
+  `lemma_om5_the_commands_differ_in_their_own_field`.
+- **Mutants**: run by the specifier in that harness, each in a copy of
+  its own, the misreadings in the body and the specification function
+  together. All 18 were refused. For the independent pass (D84) to run
+  again:
+  - OM-1: (1) an invited account writes; (2) one whose membership is
+    unknown writes. `step` and `lemma_om1_only_a_joined_account_writes`.
+  - OM-2: (3) only an empty text is blank; (4) the account's own value
+    is refused where it is blank. OM-3: (5) an empty own value is
+    written; (6) `--clear` always takes the field away. OM-4: (7) an
+    empty value of the field is a value. `step` and
+    `lemma_om2_steps_in_values` refuse each.
+  - OM-5: (8) `join_authorised_via_users_server` is carried; (9) it is
+    spelled `authorized`; (10) neither profile field is carried by
+    either command; (11) `reason` is carried; (12) the two commands'
+    fields are exchanged. `carries` and `lemma_om5_fields_in_values`
+    refuse each.
+  - *Slips* in the body, all refused by the function's own clauses: a
+    blank text is judged before the membership; none and none is a
+    change; a vertical tab is whitespace; `third_party_invite` is
+    forgotten; an equal value is written again; everything is refused.
+- **Second check**: none yet. The row "The account's own name and
+  picture in one room" in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what is owed, by neither Verus role (D77), and
+  [TODO.md](../TODO.md) has the item.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against the rules that the
+  session gave for D469, whose record that session writes, and against
+  spec.matrix.org for `join_authorised_via_users_server` (room version 8
+  and the client-server API, read 2026-12-26), which bears them out. The
+  readings, seven, are listed in the section. The component is on the
+  high-stakes list. Not audited yet (D89), and the owner has not read
+  it.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 182 lists under *Not proved*, above
+  all an account that is removed between the reading and the writing.
+- **Notes**: `same_text` is `registry`'s, used here as it is.

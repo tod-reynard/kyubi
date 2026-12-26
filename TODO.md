@@ -1336,6 +1336,17 @@ What M6 built is under Done. What is left of the rules in
       0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
       where the client holds no create event.
 
+- [ ] The test of the account's own name and picture in one room (OM-1
+      to OM-6, component 182;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::own_member`'s specification functions (D77), written
+      from [D469](docs/architecture.md#decision-records) and the prose
+      of the properties, in `kyubi-matrix`. What it covers is in the
+      row. Done when it passes, and fails on a `step` that also writes
+      for an invited account and on a `carries` that carries
+      `join_authorised_via_users_server`.
+
 - [ ] The tests of joining and leaving a room, and of an invitation to a
       space (JL-1 to JL-5, JL-7, RL-24;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
