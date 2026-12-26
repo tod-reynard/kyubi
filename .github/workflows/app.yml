@@ -3,9 +3,9 @@
 #
 # The app as people run it, built from master after each landing (D93;
 # docs/testing-and-automation.md, The installed app): `kyubi`, the
-# process that decodes received pictures, `kyubi-decoder`, and the Tor helper
-# `kyubi-tor`, which kyubi starts from its own directory, under the release
-# profile. `just app-install` downloads the artifact
+# processes that decode received pictures, `kyubi-decoder`, and play received
+# videos, `kyubi-player`, and the Tor helper `kyubi-tor`, which kyubi starts
+# from its own directory, under the release profile. `just app-install` downloads the artifact
 # app-<os>-<commit> and installs it. A change to documentation alone builds
 # nothing; scripts/app-install.py leaves out the same paths. A version's tag
 # builds too, for its packages.
@@ -45,7 +45,7 @@ jobs:
         include:
           - { os: windows-2025, name: windows }
           - { os: ubuntu-26.04, name: linux }
-        program: [kyubi, kyubi-decoder, kyubi-tor]
+        program: [kyubi, kyubi-decoder, kyubi-player, kyubi-tor]
     runs-on: ${{ matrix.os }}
     # A program built on a new Linux asks for that system's C library and
     # starts on no older one, so Linux builds on Debian 12 (D801): the tag
@@ -57,6 +57,10 @@ jobs:
         run: .github/scripts/linux-deps.sh
       - if: runner.os == 'Windows'
         run: choco install nasm --no-progress
+      - if: matrix.program == 'kyubi-player'
+        uses: ./.github/actions/ffmpeg
+        with:
+          save: ${{ github.ref == 'refs/heads/master' }}
       - name: Build
         shell: bash
         env:
@@ -105,7 +109,7 @@ jobs:
           NAME: ${{ matrix.name }}
         run: |
           mkdir app
-          for program in kyubi kyubi-decoder kyubi-tor; do
+          for program in kyubi kyubi-decoder kyubi-player kyubi-tor; do
             gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "part-$NAME-$program" -D app
           done
           cd app

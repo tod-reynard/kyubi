@@ -760,6 +760,7 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 | `kyubi-socks` `feed` | arbitrary handshake bytes | The parser is a verified component (SX-1 to SX-8, [verification.md](verification.md#7-kyubi-socks)) once its ledger entry says so; fuzzing checks the exec code, the trusted base the proof rests on, and the boundary ([verification.md](verification.md#property-tests-in-the-shell)). `kyubi-socks` depends on `vstd` only, so `fuzz/` can depend on it by path |
 | Helper stdout protocol | arbitrary lines from `kyubi-tor` | `kyubi-net` reads it; a confused supervisor could misreport Tor as up |
 | `decoder_answer`: what the decoding process writes | three bytes that choose the question, then arbitrary bytes as the process's output | A crafted file may take that process over (D850), and then it writes whatever it likes to kyubi. The target asserts no panic, a permit only for the one report of a confined process, and that a picture that is accepted has the size it says, within the bound that was asked |
+| `player_answers`: what the playing process writes | two bytes for the room for pictures, then arbitrary bytes as the process's output, with one before each answer that chooses the next question | The same for the process that plays a video or a sound (D851), which answers for as long as the file is open. The target reads as `kyubi-player` does and asks the core about each message. It asserts no panic, that a picture fits the room with every pixel written, that a sound holds only what a speaker takes, and that nothing is asked once an answer was wrong |
 | `session_file`: saved layouts in `session/windows.enc` | arbitrary bytes as the file's plaintext | Read at startup (D110). The layouts a profile keeps under a name (D480) are in it too, and go through the same loader. The target includes `kyubi-ui`'s parser and converter, then runs the core's `restore_session_within` on what it makes. It asserts no panic; that a parsed file is written and read back unchanged, the fields it does not read and the windows after the first kept (their values compared by key, since a float may move in its last bit); and that the loaded workspace describes itself, goes back to the file form, and is written as a file that parses to that form. A window's saved geometry (D121) is written back unchanged and placed by `window_place::place` among two synthetic displays, which must keep it on a display that shows its bar or move it within the main display, no larger |
 | Attachment processing | arbitrary bytes as a file the user picks | `kyubi-media`'s sniff, metadata parsers (EXIF, image parts, audio tags, PDF, ZIP), strip and decode run on files that may come from anyone; what they report is what the core's permit reads ([verification.md](verification.md#17-attachment-decisions)) |
 
@@ -2503,21 +2504,22 @@ mechanics below are this document's and proposed.
   `target/kyubi-ctl/bin/<profile>/`, where `launch` takes it, so a later
   plain `cargo build` or `cargo run`, which writes `target/debug/kyubi`
   without the feature, never replaces the binary `launch` starts.
-  `kyubi-decoder` is built and copied with it, and `launch` puts it
-  beside the copy that runs, since kyubi starts it from its own
-  directory (D850). A kyubi without it shows no received picture: a
-  plain `cargo build` at the root makes both, `cargo build -p kyubi`
-  only one. Cargo's `--artifact-dir`, which would copy artifacts
-  elsewhere, is unstable (`cargo build --help` on the installed
-  toolchain, 2026-11-29). *Changed 2026-12-02:* the automation builds
-  used a dedicated profile, `automation-dev`, which kept the binary
-  apart by building every dependency a second time under
-  `target/automation-dev/` (7 GB on 2026-12-02); building under `dev`
-  and copying shares them with the other dev builds. `automation-opt`
-  keeps its own directory, because it is built only on request. No
-  profile is named `automation`, because `target/automation/` would then
-  be Cargo's directory; `kyubi-ctl`'s own files live in
-  `target/kyubi-ctl/` ([Where `kyubi-ctl` writes](#subcommands)).
+  `kyubi-decoder` and `kyubi-player` are built and copied with it, and
+  `launch` puts them beside the copy that runs, since kyubi starts them
+  from its own directory (D850, D851). A kyubi without the first shows
+  no received picture, and without the second plays nothing: a plain
+  `cargo build` at the root makes all three, `cargo build -p kyubi` only
+  one. Cargo's `--artifact-dir`, which would copy artifacts elsewhere,
+  is unstable (`cargo build --help` on the installed toolchain,
+  2026-11-29). *Changed 2026-12-02:* the automation builds used a
+  dedicated profile, `automation-dev`, which kept the binary apart by
+  building every dependency a second time under `target/automation-dev/`
+  (7 GB on 2026-12-02); building under `dev` and copying shares them
+  with the other dev builds. `automation-opt` keeps its own directory,
+  because it is built only on request. No profile is named `automation`,
+  because `target/automation/` would then be Cargo's directory;
+  `kyubi-ctl`'s own files live in `target/kyubi-ctl/`
+  ([Where `kyubi-ctl` writes](#subcommands)).
 - **Release artifacts are built with `-p kyubi` only.**
   `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, `kyubi-e2e`
   and `kyubi-e2e-peer` are workspace members, which has two
@@ -4285,6 +4287,19 @@ of every file that it can't be played. So type checks, lints and the
 tests of other crates need no C library. `kyubi-player`'s tests with
 real files (`tests/it/files.rs`) are then not built, and its tests of a
 process that lies still are.
+
+CI builds it through the action `.github/actions/ffmpeg`, which takes it
+from a cache where one holds what the script makes now. `app.yml` saves
+that cache on master, for the packages' programs. In `ci.yml` the job
+`player` runs `kyubi-player`'s tests with FFmpeg in it on Linux and
+Windows, and `on-ci.yml` links it into the automation build that
+`just ctl-fetch` installs. `scripts/release_build.py` refuses to build
+`kyubi-player` without it, so no package can hold a player that plays
+nothing.
+
+The package links the C runtime in on Windows (D801), so FFmpeg is built
+for that one. A development build takes the system's, and
+`crates/kyubi-player/build.rs` then leaves the other out.
 
 On Linux and macOS the script needs a C compiler, make, nasm, meson and
 ninja. On Windows it runs in a shell of MSYS2, for its `make` and

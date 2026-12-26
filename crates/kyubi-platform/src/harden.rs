@@ -54,9 +54,10 @@ pub fn harden_process(program: Program) -> Hardened {
     #[cfg(windows)]
     {
         use crate::windows;
-        // The decoding process has no right to ask for itself (D850).
+        // The confined processes have no right to ask for themselves (D850,
+        // D851).
         let others: &[&str] = match program {
-            Program::App => &["kyubi-decoder.exe"],
+            Program::App => &["kyubi-decoder.exe", "kyubi-player.exe"],
             Program::Helper => &[],
         };
         Hardened {

@@ -51,6 +51,12 @@ fn main() {
     ] {
         println!("cargo::rustc-link-lib=static={library}");
     }
+    // The libraries name the C runtime that a package links in; a build that
+    // takes the system's must not have both.
+    let runtime = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    if windows && !runtime.split(',').any(|feature| feature == "crt-static") {
+        println!("cargo::rustc-link-arg=/NODEFAULTLIB:libcmt");
+    }
     for library in system {
         println!("cargo::rustc-link-lib={library}");
     }

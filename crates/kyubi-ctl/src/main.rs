@@ -951,12 +951,14 @@ fn launch(
     ));
     drop(bytes);
     copy_program(&exe, &shadow)?;
-    // The app starts it from its own directory, under this name (D850). A
-    // build made before there was one has none.
-    let decoder = format!("kyubi-decoder{}", std::env::consts::EXE_SUFFIX);
-    let built = exe.with_file_name(&decoder);
-    if built.exists() {
-        copy_program(&built, &run_dir.join(&decoder))?;
+    // The app starts them from its own directory, under these names (D850,
+    // D851). A build made before there was one has none.
+    for program in ["kyubi-decoder", "kyubi-player"] {
+        let program = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+        let built = exe.with_file_name(&program);
+        if built.exists() {
+            copy_program(&built, &run_dir.join(&program))?;
+        }
     }
 
     let stderr_path = root.join(DISCOVERY_DIR).join("launch-stderr.log");

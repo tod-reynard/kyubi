@@ -197,6 +197,27 @@ jobs:
           WAYLAND_DISPLAY=$socket wayland-info | grep -i data_control || true
           DISPLAY= WAYLAND_DISPLAY=$socket read_back
 
+  # What plays a received video, with FFmpeg in it and real files (D851). Every
+  # other job builds `kyubi-player` without, since a check of the workspace
+  # needs no C library.
+  player:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ffmpeg
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-nextest@0.9.152
+      - run: cargo nextest run --locked -p kyubi-player
+
   # The GPUI view tests again, each under 50 seeds of GPUI's test dispatcher,
   # so the wiring tests' async drains run in 50 orders
   # (docs/testing-and-automation.md, 4, and its CI matrix). A job of its own
@@ -567,7 +588,7 @@ jobs:
   # the owner agrees.
   gate:
     if: always()
-    needs: [plan, fmt, clippy, test, test-ui, verify, e2e, gui-linux]
+    needs: [plan, fmt, clippy, test, player, test-ui, verify, e2e, gui-linux]
     runs-on: ubuntu-26.04
     steps:
       - name: Every job this run needs passed

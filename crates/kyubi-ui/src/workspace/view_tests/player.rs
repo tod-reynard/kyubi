@@ -20,6 +20,8 @@ use kyubi_player::{NotPlayed, Picture, Playback};
 use super::super::Plays;
 use super::super::media::actions::{JumpInSound, Open};
 use super::media::{Shown, file_row, shown_rows};
+use super::rich::draw;
+use crate::picture::painted;
 
 /// Nothing is asked for that somebody waits for.
 const NONE: [u64; 0] = [];
@@ -267,7 +269,8 @@ fn what_cannot_be_played_says_why(cx: &mut TestAppContext) {
 
 /// The picture that came with a video stands in its message with a sign to
 /// play it, and a press on it plays the video; until it is there, and where it
-/// is held back, the card with the name does.
+/// is held back, the card with the name does. In the viewer it stands in while
+/// the video loads, and where the video waits to be played.
 #[gpui::test]
 fn the_picture_of_a_video_plays_it(cx: &mut TestAppContext) {
     let (mut shown, _) = player(cx, 6, None);
@@ -291,9 +294,23 @@ fn the_picture_of_a_video_plays_it(cx: &mut TestAppContext) {
         }),
     );
     assert!(shown.cx.debug_bounds(card).is_none(), "its picture");
+    // The size of the picture the viewer paints over the panel's own.
+    let stands_in = |shown: &mut Shown<'_>| {
+        painted::take();
+        draw(shown.cx);
+        let (place, size) = painted::take().pop()?;
+        let stage = shown.cx.debug_bounds("media-viewer-stage")?;
+        ((place.center().x - stage.center().x).abs() <= px(1.)).then_some(size.width.0)
+    };
     let picture = drawn(&shown, "preview", 4);
     shown.click(picture);
     assert_eq!(shown.plays(), [4]);
+    assert_eq!(state(&mut shown), Some("loading"));
+    assert_eq!(stands_in(&mut shown), Some(40), "while it loads");
+    shown.stream(Ok(whole()));
+    shown.keys("shift-right shift-left");
+    assert_eq!(state(&mut shown), Some("ready"));
+    assert_eq!(stands_in(&mut shown), Some(40), "until it is played");
 }
 
 /// A sound plays in its message, without the viewer: the same key and the

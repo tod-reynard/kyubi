@@ -9,16 +9,16 @@
 //! `kyubi_core::playing`'s to say.
 
 use std::ffi::{OsStr, OsString};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kyubi_core::decoding::{Starts, Unfit, started, wait_ms};
-use kyubi_core::playing::{Asked, Heard, MOST_WORK_MS, Patience, Playing, Step, side_to_ask};
+use kyubi_core::playing::{Asked, MOST_WORK_MS, Patience, Playing, Step, side_to_ask};
 use kyubi_decoder::process::Process;
 
-use crate::wire::{About, Ask, CHANNELS, Reply, Size};
+use crate::wire::{About, Ask, Reply, Size, body, samples};
 use crate::{ALLOWANCE, log_events};
 
 /// Why a file doesn't play.
@@ -326,7 +326,7 @@ impl Player {
         ask.write(&mut self.process.input)?;
         loop {
             let reply = Reply::read(&mut self.process.output)?;
-            match self.talk.heard(heard(reply)) {
+            match self.talk.heard(reply.heard()) {
                 Step::Wrong => return Err(io::ErrorKind::InvalidData.into()),
                 Step::Give { most } => {
                     let Reply::Need { at, .. } = reply else {
@@ -335,7 +335,7 @@ impl Player {
                     self.give(at, most)?;
                 }
                 Step::Done { follows } => {
-                    let body = self.follows(follows)?;
+                    let body = body(&mut self.process.output, follows)?;
                     return Ok(match reply {
                         Reply::Opened(about) => Answer::Opened(about),
                         Reply::Picture { at, size } => Answer::Next(Next::Picture(Picture {
@@ -379,56 +379,6 @@ impl Player {
             _ => Err(io::ErrorKind::Interrupted.into()),
         }
     }
-
-    /// What follows an answer, as much as the core said.
-    fn follows(&mut self, len: u64) -> io::Result<Vec<u8>> {
-        let whole = usize::try_from(len).map_err(|_too_long| io::ErrorKind::OutOfMemory)?;
-        let mut body = Vec::new();
-        body.try_reserve_exact(whole)
-            .map_err(|_none| io::ErrorKind::OutOfMemory)?;
-        (&mut self.process.output)
-            .take(len)
-            .read_to_end(&mut body)?;
-        if body.len() == whole {
-            Ok(body)
-        } else {
-            Err(io::ErrorKind::UnexpectedEof.into())
-        }
-    }
-}
-
-/// The core's form of what the process sent.
-const fn heard(reply: Reply) -> Heard {
-    match reply {
-        Reply::Need { len, .. } => Heard::Need { len },
-        Reply::Opened(_) => Heard::Opened,
-        Reply::Refused => Heard::Refused,
-        Reply::Picture { size, .. } => Heard::Picture {
-            width: size.width,
-            height: size.height,
-        },
-        Reply::Sound { frames, .. } => Heard::Sound { frames },
-        Reply::End => Heard::End,
-        Reply::There => Heard::There,
-        Reply::Interrupted => Heard::Interrupted,
-    }
-}
-
-/// The samples in `bytes`, each a number a speaker takes: what is none
-/// becomes silence, and what is too loud as loud as it goes.
-fn samples(bytes: &[u8]) -> Vec<f32> {
-    const { assert!(CHANNELS == 2) };
-    let samples = bytes.as_chunks::<4>().0.iter();
-    samples
-        .map(|&sample| f32::from_le_bytes(sample))
-        .map(|sample| {
-            if sample.is_nan() {
-                0.0
-            } else {
-                sample.clamp(-1.0, 1.0)
-            }
-        })
-        .collect()
 }
 
 /// Ends a process that works too long on one answer. One thread watches for

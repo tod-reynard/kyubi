@@ -4,7 +4,7 @@
 
     uv run --no-project python scripts/release_build.py PROGRAM... [--to DIR]
 
-This is `cargo build --release` with two additions:
+This is `cargo build --release` with three additions:
 
 - A path of the building machine never enters a program. Rust and C both
   write the paths of their sources into it, for panics, assertions and line
@@ -12,6 +12,8 @@ This is `cargo build --release` with two additions:
   toolchain and the checkout are written as /cargo, /rust and /kyubi.
 - On Windows the C runtime is linked in. A clean Windows has no
   vcruntime140.dll, and without it no program starts.
+- `kyubi-player` is refused without FFmpeg (D851): it would build and play
+  nothing. KYUBI_FFMPEG names the directory scripts/ffmpeg.py built it into.
 
 `--to DIR` copies the programs there, on Windows with their .pdb files.
 app.yml and scripts/release-check.py build through this file. Standard
@@ -28,11 +30,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ffmpeg  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
 # The workspace of each program (D5).
-PROGRAMS = {"kyubi": ROOT, "kyubi-decoder": ROOT, "kyubi-tor": ROOT / "tor"}
+PROGRAMS = {"kyubi": ROOT, "kyubi-decoder": ROOT, "kyubi-player": ROOT, "kyubi-tor": ROOT / "tor"}
 
 
 def cargo_home() -> Path:
@@ -84,7 +91,15 @@ def environment() -> dict[str, str]:
     return env
 
 
+def has_ffmpeg() -> bool:
+    """Whether KYUBI_FFMPEG names what scripts/ffmpeg.py makes now."""
+    given = os.environ.get("KYUBI_FFMPEG")
+    return bool(given) and ffmpeg.is_built(Path(given))
+
+
 def build(program: str) -> int:
+    if program == "kyubi-player" and not has_ffmpeg():
+        sys.exit("build: kyubi-player needs KYUBI_FFMPEG, a directory that scripts/ffmpeg.py built")
     where = PROGRAMS[program]
     command = ["cargo", "build", "--release", "-p", program, "--locked"]
     print(f"build: {' '.join(command)}", flush=True)
