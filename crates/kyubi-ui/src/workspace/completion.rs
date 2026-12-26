@@ -432,7 +432,11 @@ impl Workspace {
             Some(UNSELECTED) => UNSELECTED,
             Some(entry) => entry.min(entries.len().saturating_sub(1)),
             None if near => 0,
-            None => UNSELECTED,
+            None => {
+                // No entry's place brings the list back to its top.
+                self.completion.scroll.set_offset(gpui::Point::default());
+                UNSELECTED
+            }
         };
         self.completion.nothing = entries
             .is_empty()
