@@ -16,7 +16,7 @@
 //!
 //! What a step may become, what is offered, which tasks are listed, in what
 //! order and for how long, what the status bar counts and when an end is
-//! said are the core's (`kyubi_core::tasks`, BT-1 to BT-18). The shell keeps
+//! said are the core's (`kyubi_core::tasks`, BT-1 to BT-19). The shell keeps
 //! the clock and the words.
 //!
 //! A command on several people or rooms that a quit cuts off is kept and
@@ -277,6 +277,7 @@ const fn kind_name(kind: Kind) -> &'static str {
         Kind::Broadcast => "broadcast",
         Kind::Save => "save",
         Kind::Images => "images",
+        Kind::Fetch => "fetch",
     }
 }
 

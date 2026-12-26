@@ -3014,16 +3014,6 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
-- [ ] Prove the fetching of old messages as a background task
-      ([verification.md §138](docs/verification.md#138-background-tasks),
-      BT-1 and BT-19; [D683](docs/architecture.md#decision-records)).
-      Specified, audited and frozen again 2026-12-26. Two bodies in
-      `kyubi-core::tasks` do not meet their contracts: `Work::more` is a
-      stub that takes nothing, and `Work::hear` still takes of a fetch
-      what it takes of a command. The kind `Fetch` is in every other
-      function and proved. Done when both meet the frozen contracts, the
-      gate on the crate passes and the ledger says so.
-
 - [ ] The mutation pass of background tasks and of a broadcast that is
       held, and the owner's reading
       ([verification.md §138](docs/verification.md#138-background-tasks),
@@ -6421,6 +6411,17 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Prove the fetching of old messages as a background task
+      (2026-12-26,
+      [verification.md §138](docs/verification.md#138-background-tasks),
+      BT-1 and BT-19; [D683](docs/architecture.md#decision-records)).
+      `Work::more` and `Work::hear` meet the contracts frozen after the
+      audit, unchanged. Evidence: the gate on the whole crate with
+      `--no-cheating`, 9,445 verified and 0 errors, and the ledger entry
+      "Background tasks (the fetching of old messages), verified". The
+      mutation pass and the owner's reading are an item of their own,
+      under *Verified core*.
 
 - [x] Prove background tasks and a broadcast that is held (2026-12-23,
       [verification.md §138](docs/verification.md#138-background-tasks),

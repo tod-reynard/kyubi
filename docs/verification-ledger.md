@@ -70224,3 +70224,35 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: for the prover. `hear` needs a check of the kind beside
   `may_move`, whose contract did not change, and nothing for the type
   invariant. For `more` the notes of the entry above hold.
+
+### 2026-12-26, Background tasks (the fetching of old messages), verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-1
+  and BT-19: the contracts of `Work::hear` and `Work::more` that the two
+  entries above left open. With them all of the component is proved
+  again.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entries above.
+- **Model and effort**: `claude-opus-5-6`, the session that writes the
+  shell, at a reasoning-effort setting of 8, and not the verus-prover:
+  the notes of the entries above named what the bodies need. The frozen
+  spec is unchanged.
+- **Size**: 33 exec and proof lines more and 1 fewer, one loop with
+  three invariants, one call of `use_type_invariant`, no lemma and no
+  hint beside the invariants.
+- **Effort**: one attempt.
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`
+  passed in 2 min 15 s with the build. The whole crate with
+  `--no-cheating`: 9445 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second check**: missing, as in the entries above; so is a mutation
+  pass by neither Verus role (D84).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none beyond the audit that the entry above answers.
+  The freeze that answered it is not audited.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what the shell supplies and does, listed in the
+  section, which no code does yet: nothing fetches old messages.

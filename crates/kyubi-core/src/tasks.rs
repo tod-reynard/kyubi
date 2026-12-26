@@ -873,6 +873,15 @@ impl Work {
         if at >= self.items.len() || !may_move(self.items[at], item) {
             return false;
         }
+        if matches!(self.kind, Kind::Fetch) && !match (self.items[at], item) {
+            (Item::Waiting, Item::Done) => true,
+            (Item::Waiting, Item::NotSent) => matches!(self.wish, Wish::End),
+            _ => false,
+        } {
+            // A room is done, or never sent once the user cancelled. Any
+            // other word leaves it as it is.
+            return false;
+        }
         proof {
             use_type_invariant(&*self);
         }
@@ -920,7 +929,30 @@ impl Work {
             final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
-        false
+        if !matches!(self.kind, Kind::Fetch) || self.is_over() || matches!(self.wish, Wish::End)
+            || steps > usize::MAX - self.items.len() {
+            return false;
+        }
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut work = Work { items: Vec::new(), kind: self.kind, wish: Wish::Go, cut: false };
+        core::mem::swap(self, &mut work);
+        let ghost had = work.items@;
+        let mut items = work.items;
+        let mut come: usize = 0;
+        while come < steps
+            invariant
+                come <= steps,
+                had.len() + steps <= usize::MAX,
+                items@ =~= had + Seq::new(come as nat, |i: int| Item::Waiting),
+            decreases steps - come,
+        {
+            items.push(Item::Waiting);
+            come += 1;
+        }
+        *self = Work { items, ..work };
+        true
     }
 
     /// The user pauses the task. Says whether that was offered.
