@@ -91,8 +91,9 @@ panel draw.
 - The **window bar** holds the monochrome nine-tails mark
   ([design/brand/kyubi-icon-mono.svg](design/brand/kyubi-icon-mono.svg))
   and sentence-cased **Kyubi**, a field that opens the command palette
-  and names its key, the settings button, the buttons of the docks that
-  hold panels, and the window's own buttons.
+  and names its key, the privacy dashboard's button (D599), the settings
+  button, the buttons of the docks that hold panels, and the window's
+  own buttons.
 - A **tab bar** is drawn only over a group with more than one panel, so
   a single room, or two side by side, has no bar to read past. The
   active tab of the focused group carries the accent along its top.

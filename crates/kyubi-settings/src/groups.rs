@@ -951,20 +951,55 @@ impl JsonSchema for MarkerTag {
     }
 }
 
-/// # Account markers
-/// How each account is marked on panels, tabs and composers. Its colour is
-/// the account's identity colour or neutral
+/// What an account does when its profile is connected (D595). Variants are
+/// listed from the one that connects least to the one that connects most.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum StartMode {
+    /// Stay paused each time, until you connect the account yourself.
+    Paused,
+    /// Stay paused until you turn to the account: you move to one of its
+    /// panels, open one, or choose the account in the navigator or a
+    /// switcher.
+    OnDemand,
+    /// Connect together with the profile.
+    #[default]
+    Auto,
+}
+
+/// # Accounts
+/// How each account is marked on panels, tabs and composers, and when it
+/// connects. A marker's colour is the account's identity colour or neutral
 /// (`appearance.identity_colours.account_marker`), never its place in the
 /// list (D140), and never the only signal: the tag or the account's label is
 /// always shown too.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "accounts", order = 200)]
-pub struct AccountMarkers {
+pub struct Accounts {
     /// # Account tag
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
     #[setting(max_scope = "account", identifies = true)]
     pub marker_tag: MarkerTag,
+
+    /// # When the account connects
+    /// What the account does when its profile is connected. While it is
+    /// paused, Kyubi has no connection to its homeserver: nothing is fetched
+    /// or sent for it, and it notifies you of nothing. An account you paused
+    /// yourself stays paused until you connect it, whatever this says.
+    #[setting(max_scope = "account", safe = "variants", tags = ["privacy", "network"], keywords = ["pause", "start", "connect", "online", "linking", "on demand"])]
+    pub start_mode: StartMode,
+
+    /// # Pause when unused after
+    /// For an account that connects on demand: how many minutes after you
+    /// last used one of its panels it pauses again, and up to a quarter of
+    /// that longer, at random. It waits while something is still being sent.
+    /// Messages that arrive while it is paused are neither fetched nor
+    /// notified until you turn to it again. 0 never pauses it.
+    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["pause", "idle", "unused", "minutes", "linking", "on demand"])]
+    pub idle_pause_minutes: u32,
 }
 
 /// Which profile Kyubi connects when it starts: `last`, `ask`, or a
@@ -1299,6 +1334,73 @@ pub struct Privacy {
     /// set in the account manager's rename dialog is not kept here.
     #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
+}
+
+/// Where Kyubi keeps the keys of what it stores on this computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyStorage {
+    /// In the system's keyring, which opens when you log in. Where there is
+    /// none, a passphrase.
+    #[default]
+    Keyring,
+    /// Behind a passphrase, which Kyubi asks for each time it starts.
+    Passphrase,
+}
+
+/// # On this computer
+/// How Kyubi keeps what it stores here from others who use or find this
+/// computer.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.at_rest", order = 645)]
+pub struct AtRest {
+    /// # Keep the keys
+    /// Where a new installation keeps its keys: in the system's keyring, or
+    /// behind a passphrase. Where there are accounts already, this changes
+    /// nothing; "Protect with a passphrase" and "Keep the keys in the
+    /// system's keyring" in the command palette move their keys.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["password", "passphrase", "keyring", "keychain", "encryption"])]
+    pub key_storage: KeyStorage,
+    /// # Lock after
+    /// Lock Kyubi after this many minutes without a key, a click or a
+    /// pointer movement in one of its windows. 0 is never. A locked Kyubi
+    /// receives no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "idle", "timeout", "passphrase"])]
+    pub auto_lock_minutes: u32,
+    /// # Lock with the screen
+    /// Lock Kyubi when the system locks its screen. A locked Kyubi receives
+    /// no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "screen", "passphrase"])]
+    pub lock_on_screen_lock: bool,
+    /// # Lock before sleep
+    /// Lock Kyubi when the computer goes to sleep, so that no key stays in
+    /// its memory meanwhile. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "sleep", "suspend", "hibernate", "passphrase"])]
+    pub lock_on_sleep: bool,
+}
+
+impl Default for AtRest {
+    fn default() -> Self {
+        Self {
+            key_storage: KeyStorage::Keyring,
+            auto_lock_minutes: 0,
+            lock_on_screen_lock: false,
+            lock_on_sleep: true,
+        }
+    }
+}
+
+/// # Log files
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.logs", order = 650)]
+pub struct Logs {
+    /// # Write log files
+    /// Keep Kyubi's log in encrypted files too, the newest ten of up to
+    /// 8 MB each. They hold what the log view shows with names and
+    /// addresses replaced. `kyubi logs` reads them. Off, the log is only in
+    /// memory and gone when Kyubi quits.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
+    pub to_file: bool,
 }
 
 /// When media and avatars load without a click. Variants are listed from the
@@ -1732,15 +1834,40 @@ pub struct Timing {
     /// it starts or stops. 0 is no wait.
     #[setting(max_scope = "application", tags = ["privacy"], keywords = ["delay", "startup", "linking", "accounts"])]
     pub startup_delay_max_secs: u32,
+    /// # Profiles that never run together
+    /// Groups of profiles, such as `[["work", "home"]]`, by the names of
+    /// their folders. Kyubi never connects two of a group at the same time:
+    /// it asks before it disconnects the other, and waits a random time
+    /// before it connects the one you chose.
+    ///
+    /// Whoever sees both profiles still sees that one goes when the other
+    /// comes, and what both do over weeks. Kyubi keeps no record of when a
+    /// profile ran, so nothing waits after Kyubi was restarted.
+    #[setting(max_scope = "application", tags = ["privacy", "network"], keywords = ["profile", "linking", "together", "same time", "exclusive", "separate"])]
+    pub apart: Vec<Vec<String>>,
+    /// # Shortest wait between such profiles
+    /// The least number of minutes between the end of a profile and the
+    /// start of another that never runs together with it. Each wait is drawn
+    /// at random between this and the longest one.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "linking", "wait", "minutes"])]
+    pub apart_min_minutes: u32,
+    /// # Longest wait between such profiles
+    /// The greatest number of minutes between the two.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "linking", "wait", "minutes"])]
+    pub apart_max_minutes: u32,
 }
 
 impl Default for Timing {
     /// No delays within a profile (D134); 30 seconds where they are on
-    /// (D11).
+    /// (D11). No profiles are kept apart, and those that are wait between 5
+    /// and 30 minutes for each other (D596).
     fn default() -> Self {
         Self {
             within_profile: false,
             startup_delay_max_secs: 30,
+            apart: Vec::new(),
+            apart_min_minutes: 5,
+            apart_max_minutes: 30,
         }
     }
 }

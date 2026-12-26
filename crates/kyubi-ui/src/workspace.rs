@@ -22,6 +22,7 @@ use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
 };
+use kyubi_core::connect_when::Cause;
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
     AcctRef, Axis, CentreAnswer, Closing, ContextKey, Dest, Direction, Drawn, EditError, Layout,
@@ -196,6 +197,10 @@ mod page_turns;
 mod palette_tests;
 mod paste_check;
 mod pasted;
+mod pausing;
+#[cfg(test)]
+mod pausing_tests;
+pub use pausing::start_mode;
 mod people;
 mod person;
 mod pins;
@@ -262,6 +267,7 @@ mod session_tests;
 mod settings;
 #[cfg(test)]
 mod settings_tabs_tests;
+mod shared_rooms;
 #[cfg(test)]
 mod sidebar_tests;
 mod slash;
@@ -270,7 +276,7 @@ mod space_browser;
 mod space_edit;
 mod space_rows;
 #[cfg(test)]
-mod stage_tests;
+pub(crate) mod stage_tests;
 mod staged;
 pub(crate) use staged::Seat;
 mod start;
@@ -674,6 +680,8 @@ pub struct Workspace {
     room_info: room_info::RoomInfoUi,
     /// The person views (`person.rs`).
     person: person::PersonUi,
+    /// What the person views take from the profile's other accounts.
+    through: shared_rooms::ThroughUi,
     /// The source panels (`source.rs`).
     source: source::SourceUi,
     /// The log panels (`log_view.rs`, D108).
@@ -722,6 +730,8 @@ pub struct Workspace {
     removal: removal::RemovalUi,
     /// The accounts whose connection is being changed (`reroute.rs`).
     reroutes: reroute::Reroutes,
+    /// The accounts that rest, or may (`pausing.rs`).
+    rests: pausing::Rests,
     /// What is open over an account's page in the account manager
     /// (`account_page.rs`).
     account_page: account_page::PageUi,
@@ -821,6 +831,7 @@ impl Workspace {
             if !window.is_window_active() {
                 this.hide_addresses(cx);
             }
+            this.window_activity(window, cx);
         });
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let dnd_end = notifier::observe_dnd_end(cx);
@@ -845,6 +856,7 @@ impl Workspace {
             this.say_lost(cx);
             this.report_rooms(cx);
             this.privacy_changed(cx);
+            this.look_at_uses(cx);
         });
         let mut this = Self {
             layout,
@@ -933,6 +945,7 @@ impl Workspace {
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
             person: person::PersonUi::default(),
+            through: shared_rooms::ThroughUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
             verification: verification::VerificationUi::default(),
@@ -954,6 +967,7 @@ impl Workspace {
             tor_for_tests: None,
             removal: removal::RemovalUi::default(),
             reroutes: reroute::Reroutes::default(),
+            rests: pausing::Rests::default(),
             account_page: account_page::PageUi::default(),
             pastes: paste_check::PasteUi::default(),
             receipts: receipts::ReceiptsUi::default(),
@@ -1280,6 +1294,7 @@ impl Workspace {
             + self.broadcast_busy()
             + self.removal.pending
             + self.reroutes.pending()
+            + self.rests.pending()
             + self.account_page.waiting()
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
         (busy, self.data_revision)
@@ -1301,7 +1316,7 @@ impl Workspace {
             done,
         };
         if model.handle.command(command).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1321,7 +1336,7 @@ impl Workspace {
                 } else {
                     let why = match outcome {
                         Ok(Err(e)) => e.to_string(),
-                        _ => "the account has stopped".to_owned(),
+                        _ => "the account is not connected".to_owned(),
                     };
                     this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
                 }
@@ -1402,6 +1417,7 @@ impl Workspace {
                     .into_iter()
                     .map(|row| {
                         let (acct, held) = (row.acct, row.held);
+                        let (enabled, unsaved) = (row.enabled, row.unsaved);
                         let index = this.account_started(
                             AccountStart {
                                 acct: row.acct,
@@ -1418,6 +1434,7 @@ impl Workspace {
                         if held {
                             this.reroutes.hold(index);
                         }
+                        this.rests.listed(index, enabled, unsaved);
                         (index, acct, row.events)
                     })
                     .collect::<Vec<_>>()
@@ -1555,6 +1572,7 @@ impl Workspace {
         self.data_revision += 1;
         // The account browsed is saved with the window (D118).
         self.open_state_changed(cx);
+        self.follow_focus(cx);
         cx.notify();
     }
 
@@ -1611,7 +1629,7 @@ impl Workspace {
                 })
                 .and_then(|stack| {
                     Ok((
-                        stack.group::<kyubi_settings::groups::AccountMarkers>()?,
+                        stack.group::<kyubi_settings::groups::Accounts>()?,
                         stack.group::<kyubi_settings::groups::Navigator>(),
                     ))
                 });
@@ -2445,6 +2463,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
         f: impl FnOnce(&mut Layout) -> Result<T, EditError>,
     ) -> Option<T> {
+        let was = self.focus_was();
         let made = match f(&mut self.layout) {
             Ok(made) => {
                 self.layout_changed(cx);
@@ -2458,18 +2477,23 @@ impl Workspace {
             }
         };
         self.sync_focus(window, cx);
+        if made.is_some() {
+            self.focus_went(&was, cx);
+        }
         cx.notify();
         made
     }
 
     fn focus_move(&mut self, dir: Direction, window: &mut Window, cx: &mut Context<'_, Self>) {
         // `keyboard.focus_enters_docks` defaults to true; settings come later.
+        let was = self.focus_was();
         let moved = self.layout.focus_move(dir, true);
         if moved.is_some() {
             self.layout_changed(cx);
             self.status = None;
         }
         self.sync_focus(window, cx);
+        self.focus_went(&was, cx);
         cx.notify();
     }
 
@@ -3429,7 +3453,7 @@ impl Workspace {
                 .on_action(cx.listener(move |this, a: &composer::Attach, w, cx| {
                     this.attach(panel, a.path.clone(), w, cx);
                 }));
-            let body = Self::drop_body(id, body, cx);
+            let body = Self::drop_body(id, body, cx).children(self.render_rests(panel, view));
             // The handlers of the modules active for a timeline's (account,
             // room): an inactive module's actions have none here, so they
             // drop out of the palette (features-and-mscs.md, Actions). The
@@ -3725,7 +3749,9 @@ impl Workspace {
         let add = self.answers(
             p,
             &format!("kyubi.panel.account_manager.{p}"),
-            vec![add],
+            std::iter::once(add)
+                .chain(account_manager::key_buttons(cx))
+                .collect(),
             &[],
         );
         let body = div()
@@ -4605,7 +4631,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &nav_actions::BrowseAccount, w, cx| {
                 this.show_navigator(w, cx);
-                this.browse_account(a.account.checked_sub(1).unwrap_or(usize::MAX), cx);
+                let index = a.account.checked_sub(1).unwrap_or(usize::MAX);
+                this.browse_account(index, cx);
+                this.turned_to(index, Cause::Chosen, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::NextTab, w, cx| {
                 this.show_navigator(w, cx);
@@ -5134,8 +5162,13 @@ impl Render for Workspace {
                     this.step_mutual(Step::Prev, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &person::actions::NextAccount, _, cx| {
+                    this.next_mutual_account(cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &person::actions::OpenRoom, w, cx| {
-                this.open_mutual(a.room, w, cx);
+                this.open_mutual((a.room, a.account), w, cx);
             }))
             .on_action(cx.listener(|this, _: &person::actions::Message, w, cx| {
                 this.message_person(w, cx);
@@ -5492,6 +5525,16 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &account_page::actions::ConnectAsBefore, _, cx| {
                     this.reconnect(a.account, true, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &account_page::actions::Pause, _, cx| {
+                    this.pause_meant(a.account, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &account_page::actions::Resume, _, cx| {
+                    this.connect_meant(a.account, cx);
                 }),
             )
             .on_action(
@@ -6137,6 +6180,7 @@ impl Workspace {
         this.heard_failed(index, failed, cx);
         if let Some(state) = state {
             this.hear_tor(index, state, cx);
+            this.look_whether_unused(index, cx);
         }
         this.data_revision += 1;
         cx.notify();
