@@ -429,6 +429,10 @@ impl Workspace {
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
         needs(self.pins_offered(), &["timeline::ShowPinned"]);
         needs(
+            self.polls_offered(self.layout.focused_panel()),
+            &["composer::TogglePoll"],
+        );
+        needs(
             self.pins_listed(),
             &["timeline::NextPinned", "timeline::PrevPinned"],
         );

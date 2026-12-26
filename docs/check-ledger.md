@@ -7504,3 +7504,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the palette does not offer the poll button's action, slip
+
+- **Check**: `kyubi-ui`'s
+  `palette_tests::an_action_is_offered_wherever_a_key_runs_it`, unit, in
+  the first whole run of the crate's tests in a cloud container.
+- **Change under test**: the poll dialog and the composer's button for
+  it (D1050).
+- **What failed**: `composer::TogglePoll` is bound in the dialog's
+  fields, and the palette offered it in the composer alone.
+- **Cause**: the key was bound in the dialog as well after the palette's
+  entry was written.
+- **Bug**: none; it never landed.
+- **Follow-up**: this entry's commit: the entry holds in the fields too.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -528,6 +528,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Insert an emoji",
         "smiley symbol",
     ),
+    found_by(
+        ROOM,
+        "Composer || PollDialog",
+        "composer::TogglePoll",
+        "Open or close a new poll",
+        "create vote survey question",
+    ),
     // The contexts its keys are bound in, one after the other.
     each(
         ROOM,

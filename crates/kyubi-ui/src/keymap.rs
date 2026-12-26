@@ -699,6 +699,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
+        all("secondary-l", accounts::composer::TogglePoll, "Composer"),
         // The composer's completion menu (D410).
         all("up", accounts::composer::PrevCompletion, COMPLETING),
         all("down", accounts::composer::NextCompletion, COMPLETING),
@@ -1450,24 +1451,33 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", manage::LeaveField, field)
         }));
     }
-    // The poll dialog (`polls::Create` from the palette): its two fields
-    // push `Input` inside `PollQuestion` and `PollAnswer`.
+    // The poll dialog (D1050): its fields push `Input` inside
+    // `PollQuestion` and `PollAnswer`, beside which `empty` stands while an
+    // answer holds nothing.
     {
         use crate::workspace::poll_dialog_actions as poll;
         const QUESTION: &str = "PollQuestion > Input";
         const ANSWER: &str = "PollAnswer > Input";
+        const EMPTY: &str = "(PollAnswer && empty) > Input";
         rows.extend([
-            all("enter", poll::Next, QUESTION),
-            all("enter", poll::AddAnswer, ANSWER),
+            all("alt-x", poll::RemoveAnswer::default(), ANSWER),
+            all("backspace", poll::RemoveAnswer::default(), EMPTY),
+            all("alt-up", poll::MoveAnswerUp, ANSWER),
+            all("alt-down", poll::MoveAnswerDown, ANSWER),
+            all("secondary-l", accounts::composer::TogglePoll, "PollDialog"),
         ]);
         rows.extend([QUESTION, ANSWER].into_iter().flat_map(|field| {
             [
-                all("ctrl-enter", poll::Send, field),
-                all("escape", poll::Cancel, field),
-                all("alt-x", poll::RemoveAnswer, field),
+                all("enter", poll::Next, field),
+                all("down", poll::Next, field),
+                all("up", poll::Previous, field),
+                all("alt-m", poll::ToggleSeveral, field),
+                all("alt--", poll::FewerSelections, field),
+                all("alt-=", poll::MoreSelections, field),
                 all("alt-d", poll::ToggleDisclosed, field),
-                all("alt-up", poll::MoreSelections, field),
-                all("alt-down", poll::FewerSelections, field),
+                all("secondary-enter", poll::Send, field),
+                all("escape", poll::Cancel, field),
+                all("alt-shift-x", poll::Discard, field),
             ]
         }));
     }

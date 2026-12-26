@@ -336,6 +336,9 @@ pub mod composer {
             /// Pick a sticker to send from the stickers of the room's image
             /// packs.
             PickSticker,
+            /// Open the dialog that drafts a new poll for the room, or
+            /// close it and keep the draft (D1050).
+            TogglePoll,
             /// Put a `/` in the empty composer, which lists the slash
             /// commands.
             StartCommand,

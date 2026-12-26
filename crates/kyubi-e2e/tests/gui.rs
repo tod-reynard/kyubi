@@ -1927,11 +1927,10 @@ fn poll_dialog(ctl: &Ctl) {
     ctl.until("the question", Duration::from_secs(10), |s| {
         (draft(s)?["question_chars"].as_u64()? == 6).then_some(())
     });
-    ctl.act("poll_dialog::Next", None);
     for (n, answer) in [(1, "Pizza"), (2, "Soup")] {
+        ctl.act("poll_dialog::Next", None);
         ctl.run(&["type", answer]);
-        ctl.act("poll_dialog::AddAnswer", None);
-        ctl.until("the answer added", Duration::from_secs(10), |s| {
+        ctl.until("the answer written", Duration::from_secs(10), |s| {
             (draft(s)?["answers"].as_u64()? == n).then_some(())
         });
     }

@@ -1634,11 +1634,13 @@ A module cannot add a kind. Consequences:
   still holds, from an earlier run too, are noted as on their way when
   the actor starts to watch the room. Thread timelines carry poll
   relations too, and a vote or end from a thread panel names its thread,
-  so the actor finds the row in the thread's timeline. The palette's
-  "Create poll" opens a dialog in the timeline panel that asks the
-  core's `check_poll_draft` before it dispatches `polls::Create` with
-  the draft ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)).
-  The composer's `/poll <question> | <answer> | ...` (since 2026-12-07)
+  so the actor finds the row in the thread's timeline. The composer's
+  poll button ([D1050](architecture.md#decision-records)) and the
+  palette's "Create poll" open a dialog in the timeline panel that asks
+  the core's `check_poll_draft` before it dispatches `polls::Create`
+  with the draft
+  ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)). The
+  composer's `/poll <question> | <answer> | ...` (since 2026-12-07)
   splits its text at each `|` into the question and the answers of a
   poll of one selection with its results shown, asks the same check, and
   dispatches `polls::Create`; a draft the check refuses stays in the

@@ -3337,21 +3337,55 @@ question, N voted, you voted" (a renderer may give its row's label,
 `RendererRegistry::register_labelled`), and a vote button an answer
 counts the account for reads "Take back your vote for …". A thread panel
 draws a module's rows as the timeline does, named under
-`kyubi.panel.thread.<p>.row.<k>`. The palette's "Create poll"
-(`polls::Create` with no question) opens the poll dialog under the
-timeline's rows, a `Dialog` (`kyubi.panel.timeline.<p>.poll`) with the
-question (`.poll.question`), the answers added so far (`ListItem`s
-`.poll.answer_<n>`) and the next answer's field (`.poll.answer`). The
-question takes focus; `enter` moves to the answer field
-(`poll_dialog::Next`, in `PollQuestion > Input`), where `enter` adds the
-answer (`poll_dialog::AddAnswer`, in `PollAnswer > Input`). In both
-fields `alt-x` removes the last answer, `alt-d` switches whether results
-wait for the end, `alt-up` and `alt-down` change how many answers each
-person may select, `ctrl-enter` sends (`poll_dialog::Send`, the answer
-field's text counting as the last answer) and `escape` drops the draft.
-The send asks the core's `check_poll_draft` first and keeps the dialog
-open with the reason in the status line when it refuses. Not yet in the
-panel's automation snapshot (TODO.md).
+`kyubi.panel.thread.<p>.row.<k>`.
+
+*Built 2026-12-26 ([D1050](architecture.md#decision-records)):* the poll
+dialog, which replaced a plainer one of 2026-12-06. The button in a
+room's composer and `secondary-l` (`composer::TogglePoll`) open it and
+close it again, and the palette's and the composer menu's "Create poll"
+(`polls::Create` with no question) and `/poll` open it too. It is a
+`Dialog` (`kyubi.panel.timeline.<p>.poll`) over the composer, in place
+while the panel shows the room, with these parts:
+
+- **The question** (`.poll.question`), which has the keys at first.
+- **The answers**, each a field of its own (`.poll.answer_<n>`), with an
+  empty one under the last while it holds text, up to 20. Before each
+  stands the mark of a choice, round for one answer and square for
+  several. It is dragged by the handle before it, and the button at its
+  end takes it out (`.poll.remove_<n>`). Past about seven the answers
+  scroll by themselves, so the buttons stay in sight.
+- **People can choose several answers** (`.poll.several`). Once ticked,
+  as many as they like, until the buttons beside it (`.poll.fewer`,
+  `.poll.more`) set a number.
+- **Hide the results until the poll ends** (`.poll.undisclosed`).
+- **Send the poll** (`.poll.send`) and *Discard* (`.poll.discard`), or
+  *Cancel* (`.poll.cancel`) while nothing is written. What is missing
+  yet stands beside them (`.poll.missing`), and *Send the poll* is faint
+  until then; pressed all the same, it goes to the field that is
+  missing.
+- **A cross** (`.poll.close`) that closes it and keeps what is written.
+
+| Keys | Predicate | Action |
+|---|---|---|
+| `enter`, `down` / `up` | `PollQuestion > Input`, `PollAnswer > Input` | the next field (`poll_dialog::Next`) / the one before (`Previous`) |
+| `alt-up` / `alt-down` | `PollAnswer > Input` | move the answer up / down (`MoveAnswerUp`, `MoveAnswerDown`) |
+| `alt-x` | `PollAnswer > Input` | take the answer out; the keys go to the one before it (`RemoveAnswer`, whose `answer` names another, from 1) |
+| `backspace` | `(PollAnswer && empty) > Input` | the same, in an empty field |
+| `alt-m` | both fields | whether several answers may be chosen (`ToggleSeveral`) |
+| `alt--` / `alt-=` | both fields | one fewer / one more of them (`FewerSelections`, `MoreSelections`) |
+| `alt-d` | both fields | whether the results wait for the end (`ToggleDisclosed`) |
+| `secondary-enter` | both fields | send it, or go to what is missing (`Send`) |
+| `escape` / `secondary-l` | both fields / `PollDialog` | close it and keep what is written (`Cancel` / `composer::TogglePoll`) |
+| `alt-shift-x` | both fields | close it and drop what is written (`Discard`) |
+
+Which fields there are, where the keys go and how many may be chosen is
+the core's ([verification.md §181](verification.md#181-the-poll-form)).
+The draft is kept for the panel and the room it was begun in, in memory
+alone, and goes with either; the button in the composer then says "Go on
+with the poll". Writing in it keeps a preview (D99). The panel's
+snapshot gives the question's length, how many answers hold text,
+whether the results wait and how many may be chosen, while the dialog is
+open.
 
 The composer's `secondary-u` (`composer::Attach`) attaches a file: the
 platform's file dialog asks for it, or the action's `path` argument
@@ -3417,6 +3451,7 @@ answered by a test on 2026-12-14;
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
+| `secondary-l` | `Composer` | open the dialog that drafts a poll, or close it and keep the draft (`composer::TogglePoll`, D1050); in a room, where polls are offered |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
 

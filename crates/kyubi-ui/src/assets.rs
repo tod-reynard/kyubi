@@ -226,6 +226,10 @@ icons! {
     File => "lucide/file",
     /// A paper clip.
     Attach => "lucide/paperclip",
+    /// Bars of unequal length: a poll.
+    Poll => "lucide/chart-bar-decreasing",
+    /// Two columns of dots: the handle a row is dragged by.
+    Grip => "lucide/grip-vertical",
     /// A paper plane: send.
     Send => "lucide/send-horizontal",
     /// A house: the rooms outside any space.

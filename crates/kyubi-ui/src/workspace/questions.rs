@@ -88,14 +88,9 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(report::Cancel),
         Box::new(invite::Send),
         Box::new(invite::Cancel),
-        Box::new(poll::Next),
-        Box::new(poll::AddAnswer),
-        Box::new(poll::RemoveAnswer),
-        Box::new(poll::ToggleDisclosed),
-        Box::new(poll::MoreSelections),
-        Box::new(poll::FewerSelections),
         Box::new(poll::Send),
         Box::new(poll::Cancel),
+        Box::new(poll::Discard),
         Box::new(review::ToggleKeepName),
         Box::new(review::ToggleOriginalQuality),
         Box::new(review::ConfirmFindings),
@@ -153,14 +148,14 @@ fn core_answers() -> Vec<Box<dyn Action>> {
 
 /// A press on a button beside a field leaves the keys in the field, so the
 /// user goes on typing after it.
-fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+pub(super) fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
     window.prevent_default();
 }
 
 /// What a press of panel `p`'s button does: `action`, on that panel. A
 /// panel that has the focus is not activated, which would take the keys
 /// from its field.
-fn press(
+pub(super) fn press(
     p: u64,
     keyed: bool,
     action: Box<dyn Action>,
@@ -183,6 +178,9 @@ pub(super) struct Answer {
     text: Text,
     /// Whether it is the one that carries on.
     strong: bool,
+    /// Whether it is drawn faint: something is missing yet, and pressing
+    /// it says what (D1050).
+    faint: bool,
     action: Box<dyn Action>,
 }
 
@@ -206,8 +204,14 @@ impl Answer {
             name,
             text: text.into(),
             strong: true,
+            faint: false,
             action: Box::new(action),
         }
+    }
+
+    /// The answer, drawn faint while something is missing for it.
+    pub(super) fn faint(self, faint: bool) -> Self {
+        Self { faint, ..self }
     }
 
     /// Any other answer.
@@ -231,6 +235,7 @@ impl Answer {
             name,
             text: text.to_owned().into(),
             strong,
+            faint: false,
             action: module_action(action, cx)?,
         })
     }
@@ -387,7 +392,12 @@ impl Workspace {
             .py(scaled(5.))
             .rounded(RADIUS_CONTROL)
             .border_1()
-            .border_color(if answer.strong { t.accent } else { t.divider })
+            .border_color(if answer.strong && !answer.faint {
+                t.accent
+            } else {
+                t.divider
+            })
+            .when(answer.faint, |d| d.text_color(t.text_disabled))
             .bg(t.surface_raised)
             .hover(move |d| {
                 if answer.strong {

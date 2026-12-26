@@ -66621,8 +66621,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   clause. The keys that go to the first row broke none at first; the
   clause of `remove` for that case was added for it. The lemmas in
   values went through in a scratch copy by `by (compute)`. The component
-  is not on the high-stakes list. The verus-auditor (D89) has not read
-  it, and neither has the owner.
+  is not on the high-stakes list. The verus-auditor (D89) has read it,
+  as *Audit* says; the owner has not.
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 181 lists under *Not proved*.
 - **Notes** for the prover: `#[expect(dead_code)]` on `PollForm` goes

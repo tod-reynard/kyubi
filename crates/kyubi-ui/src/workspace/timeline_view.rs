@@ -465,7 +465,7 @@ impl Workspace {
                         .children(self.render_failed_invites(p, account, room))
                         .children(self.render_report(p, &room_name))
                         .children(self.render_invite(p, &room_name))
-                        .children(self.render_poll_dialog(p))
+                        .children(self.render_poll_dialog(p, cx))
                         .children(self.render_message_text(p))
                         .children(self.render_who_reacted(panel))
                         .children(self.render_emoji_card(panel))
@@ -1271,6 +1271,15 @@ impl Workspace {
                 .hover(|d| d.bg(t.hover))
                 .child(icon(which, 15.).text_color(t.text_muted))
         };
+        // A poll is started in the room, so a thread's composer has no
+        // button for one (D1050).
+        let offered = place == ComposerPlace::Timeline
+            && (self.features.offered(account, room, "polls") || self.poll_dialogs.is_open(p));
+        let poll = offered.then(|| {
+            let (label, on) = self.poll_button(p);
+            let toggle = vec![Box::new(composer::TogglePoll) as Box<dyn Action>];
+            button("poll", Icon::Poll, label, toggle).when(on, |d| d.bg(t.selection))
+        });
         div()
             .id(SharedString::from(format!("composer-{p}")))
             .role(Role::Group)
@@ -1357,6 +1366,7 @@ impl Workspace {
                                             vec![Box::new(composer::Attach::default())],
                                         ))
                                     })
+                                    .children(poll)
                                     .child(button(
                                         "send",
                                         Icon::Send,

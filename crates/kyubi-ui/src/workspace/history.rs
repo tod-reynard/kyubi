@@ -120,7 +120,7 @@ impl Workspace {
             || self.asks_room_reset(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
-            || self.poll_dialogs.dialogs.contains_key(&panel)
+            || self.poll_dialogs.is_open(panel)
             || self.review_dialogs.dialogs.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
             || self.membership.question(panel).is_some()
