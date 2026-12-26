@@ -4003,7 +4003,7 @@ pub(crate) proof fn lemma_hs7_the_next_colour_is_near(lower: Rgb, higher: Rgb)
 }
 
 /// HS-7, in values: the linear values that the worked examples of
-/// `crate::see_through` (SU-5 and SU-7) reach.
+/// `crate::see_through` (TW-5 and TW-7) reach.
 pub(crate) proof fn lemma_hs7_linear_under_see_through_surfaces()
     ensures
         spec_linear(0) == 0,

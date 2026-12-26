@@ -64657,7 +64657,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Component and properties**:
   [171. See-through surfaces](verification.md#171-see-through-surfaces),
   in `kyubi-core::see_through`, a new module and a new component.
-  Attempted: SU-1 to SU-8 (what a window is drawn with, what allows it,
+  Attempted: TW-1 to TW-8 (what a window is drawn with, what allows it,
   what is seen, readable whatever is behind, the cover, more cover never
   hurts, a colour that can be read there, totality). Specified and
   frozen; not proved.
@@ -64674,57 +64674,57 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Effort**: one session. The module type-checked on its first run, in
   the container and only this module: 10 verified and 10 errors. The
   errors are the three stubs and seven lemmas, all expected; the plan's
-  table and the two lemmas of SU-3 pass with empty bodies.
+  table and the two lemmas of TW-3 pass with empty bodies.
 - **Exec bugs a failed proof exposed**: none. No body is written.
-- **Second statements**: SU-1 the clauses of `window_effect` on a
-  wallpaper and on a blur, and `lemma_su1_the_plans_table`; SU-2 the
-  last four clauses of `window_effect` and the same lemma; SU-3
-  `spec_shows` with `lemma_su3_seen_is_less_than_a_step_away`, and
-  `lemma_su3_seen_in_values`; SU-4 the clause of `cover` over
-  `spec_shows`, `lemma_su4_black_and_white_decide`,
-  `lemma_su4_anything_between_can_be_seen` and
-  `lemma_su4_a_middle_grey_is_hidden`; SU-5 the clauses of `cover` after
-  the first, and `lemma_su5_covers_in_values`; SU-6
-  `lemma_su6_more_cover_never_hurts`, which is itself a relation; SU-7
+- **Second statements**: TW-1 the clauses of `window_effect` on a
+  wallpaper and on a blur, and `lemma_tw1_the_plans_table`; TW-2 the
+  last four clauses of `window_effect` and the same lemma; TW-3
+  `spec_shows` with `lemma_tw3_seen_is_less_than_a_step_away`, and
+  `lemma_tw3_seen_in_values`; TW-4 the clause of `cover` over
+  `spec_shows`, `lemma_tw4_black_and_white_decide`,
+  `lemma_tw4_anything_between_can_be_seen` and
+  `lemma_tw4_a_middle_grey_is_hidden`; TW-5 the clauses of `cover` after
+  the first, and `lemma_tw5_covers_in_values`; TW-6
+  `lemma_tw6_more_cover_never_hurts`, which is itself a relation; TW-7
   the clauses of `readable_through` after the first,
-  `lemma_su7_colours_in_values` and
-  `lemma_su7_a_mark_among_the_inks_stays`; SU-8 the signatures.
+  `lemma_tw7_colours_in_values` and
+  `lemma_tw7_a_mark_among_the_inks_stays`; TW-8 the signatures.
 - **Mutants**: planned for the independent mutation pass (D84); none was
   run. Misreadings (M), each applied to the specification function and
   the body together, and slips in the body (S):
-  - SU-1. M: a wallpaper that the system lacks is drawn solid (drop the
+  - TW-1. M: a wallpaper that the system lacks is drawn solid (drop the
     `can.blur` arm under `Wallpaper`): the clause on a blur, and the
     table. M: glass or a blur becomes a wallpaper where there is no
     blur: the clause on a wallpaper. S: `can.wallpaper` and `can.blur`
     change places.
-  - SU-2. M: `Unknown` forbids as `Off` does (`!(transparency is On)`):
+  - TW-2. M: `Unknown` forbids as `Off` does (`!(transparency is On)`):
     the clause on a wallpaper, and the table. M: high contrast forbids
     only where the system's transparency is off too (`&&` for `||`): the
     clause on `high_contrast`. S: `high_contrast` is not looked at for
     `Blur`.
-  - SU-3. M: the mix is rounded to the nearest and to nothing else
-    (`(hundredfold + 50) / 100`): both lemmas of SU-3. M: the percentage
+  - TW-3. M: the mix is rounded to the nearest and to nothing else
+    (`(hundredfold + 50) / 100`): both lemmas of TW-3. M: the percentage
     is what is behind and not the ground (`percent` and `100 - percent`
-    change places in `spec_seen_channel`): the same, and SU-6. M: the
-    percentage is over 255: `lemma_su3_seen_in_values`. S: the lightest
+    change places in `spec_seen_channel`): the same, and TW-6. M: the
+    percentage is over 255: `lemma_tw3_seen_in_values`. S: the lightest
     colour is rounded down.
-  - SU-4. M: contrast over black and over white is enough (in
+  - TW-4. M: contrast over black and over white is enough (in
     `spec_reads_over`, only those two for `behind`; the body without its
     test of the side): the clause of `cover` over `spec_shows`,
-    `lemma_su4_black_and_white_decide`, and 99 percent for `#767676` on
+    `lemma_tw4_black_and_white_decide`, and 99 percent for `#767676` on
     black. M: only the worse end is looked at, white behind a dark
     ground and black behind a light one: the same clause. S: the test of
     the side takes the darkest for the lightest.
-  - SU-5. M: one readable ink is enough (`exists` in `spec_all_read`):
+  - TW-5. M: one readable ink is enough (`exists` in `spec_all_read`):
     the clause over `spec_shows`. M: where no cover helps, the answer is
     the one wanted: the clause on an ink that the ground itself hides.
     M: an ink that the ground itself hides is left out: the same. M:
     always solid once the wanted cover is not enough: the clause over
     `spec_hides`, and 82 percent. S: the search starts one percent above
     the one wanted. S: it ends at 99.
-  - SU-6. M: as SU-3's second; the lemma fails with the two shares
+  - TW-6. M: as TW-3's second; the lemma fails with the two shares
     changed. The property has no body of its own.
-  - SU-7. M: the covers are not looked at (`spec_percent` is 100): the
+  - TW-7. M: the covers are not looked at (`spec_percent` is 100): the
     clause over `spec_shows` if `spec_percent` is left alone and
     `spec_reads_through` passes 100, and `#9b9b9b` at 80 percent. M:
     enough on one ground: the same clause, and the pair of grounds in
@@ -64743,13 +64743,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   plan. A scratch model in Python, not committed, with HS-7's table read
   from `rich_text.rs`: on 3,000 random inks, grounds, covers and ratios
   the values a channel can take were exactly the whole numbers between
-  the darkest and the lightest, and the test of SU-4's lemma agreed with
+  the darkest and the lightest, and the test of TW-4's lemma agreed with
   a search for a colour that hides the ink; on 3,000 more a greater
   cover never hid what a lower one left readable; and it gave the values
   of the two lemmas in values. The largest ratio between neighbouring
   colours is 1.015, so no ink can have 3:1 on two neighbours from
   different sides, which is why the two ends and the side decide. The
-  same model held SU-3 against GPUI's targets of 8 bits a channel
+  same model held TW-3 against GPUI's targets of 8 bits a channel
   (section 171, "How a system mixes"). No caller is written yet; section
   171 says what it is to do. The verus-auditor's audit (D89) is due
   before the proof. Not reviewed by a person. The component is not on
@@ -64759,7 +64759,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: the bodies and the lemmas, the prover's; and what
   section 171 lists under "Not proved".
 - **Notes**: the task named the prefix `SE-`, which the settings search
-  has; `SU-` was free. The proof needs two facts from outside the
+  has; `TW-` was free. The proof needs two facts from outside the
   module, each a lemma to add there or to make visible, with no contract
   changed: that a luminance rises with each channel (`rich_text`, from
   `lemma_hs7_linear_rises`), and TK-7's ratios written out
@@ -64775,7 +64775,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Component and properties**:
   [171. See-through surfaces](verification.md#171-see-through-surfaces),
   in `kyubi-core::see_through`, against the specification frozen in
-  `d484f439`. Attempted and proved: SU-1 to SU-8. Not proved: none. No
+  `d484f439`. Attempted and proved: TW-1 to TW-8. Not proved: none. No
   public signature, specification function, `ensures` or lemma statement
   of the frozen text changed.
 
@@ -64822,10 +64822,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   scripted trim pass over the assertions and lemma calls, each cut run
   with three seeds, took 23 out. One went back in for a proof that then
   failed in one run of the whole module
-  (`lemma_su7_a_mark_among_the_inks_stays`), one for safety, and a table
+  (`lemma_tw7_a_mark_among_the_inks_stays`), one for safety, and a table
   value cut by hand went back in because the proof needed it. The final
   text of the module verified with six seeds, the largest proof at 2.2
-  of 30 million rlimit units (`lemma_su7_colours_in_values`). The gate,
+  of 30 million rlimit units (`lemma_tw7_colours_in_values`). The gate,
   `cargo verus verify -p kyubi-core` with `--no-cheating`: 9445
   verified, 0 errors, in 8 min 35 s on four cores that other tests
   shared. Clippy with warnings denied, rustdoc, `verusfmt --check` and
@@ -64856,11 +64856,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: what section 171 lists under "Not proved".
 
-- **Notes**: the step from the darkest to the lightest colour that SU-4
+- **Notes**: the step from the darkest to the lightest colour that TW-4
   turns on needs little: moving all three channels by one adds at most a
   hundredth of white's luminance, and an ink with 3:1 on a colour is at
   least a tenth of white's away from it. `cover` tries each percentage
   from the one wanted up, so it looks at every ink at most 100 times.
+  The properties were `SU-` until later that day, when another waiting
+  component was seen to use it. The module verified again under the new
+  names: 58 verified, 0 errors.
 
 ### 2026-12-26, Strengthened colour schemes, not verified
 
