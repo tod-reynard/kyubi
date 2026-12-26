@@ -8372,6 +8372,61 @@ Reason: the owner asked on 2026-12-22 for what the design holds and the
 code lacks, and prefers to correct a working choice over waiting for it.
 The setting said that it did something, and did not.
 
+### D773. A key the backup did not have is asked for again after an hour, or when the user asks (accepted; every reading in it is proposed)
+
+2026-12-26, amends D391 and readings (3) and (6) of
+[Q308](open-questions.md#for-the-user). Under D391 a session whose key
+the backup lacked was as one never asked: each other message of it asked
+the homeserver again as it came on screen. A room with a hundred
+messages of one such session made a hundred requests, each naming the
+session and the moment a message was shown, for an answer that rarely
+changes from one message to the next.
+
+- **One question, then an hour's rest.** Once the backup has answered
+  that it holds no key for a session, no row of the session asks again
+  for an hour, counted from that answer.
+- **After the hour, the next time one of its messages is shown asks
+  again**, a message shown before included. Another device may have
+  written the key to the backup in between. Under D391 a message had its
+  one turn at its first sight, which would leave the messages kept back
+  during the hour without any. Nothing asks by a timer: a request goes
+  out only when an open timeline reports a message of the session, as it
+  does when it is opened and when something about the message changes.
+  So a message that stays unchanged on screen does not ask again, and
+  one whose readers change does, once an hour at the most for its
+  session. An open timeline also reports its messages again when another
+  account of the profile starts or the key pool is turned on (KS-45), at
+  the account's own turn (D11).
+- **Only that answer rests a session.** A request that failed, and one
+  that sent nothing because the account has no backup key, say nothing
+  about what the backup holds. What it had answered before stands, and a
+  session it never answered for still asks at the first sight of another
+  message. Once the backup returned a key, no message asks on its own
+  again.
+- **The user may ask by hand, at any time**:
+  *Look for the key in the backup* on a message that cannot be
+  decrypted. It asks within the hour, after a key came that did not
+  help, and under `encryption.backup_download = once` too. That setting
+  keeps kyubi from telling the homeserver by itself when a message is
+  read; here the user asks for that one request. It does not send a
+  second request while one for the session is out: that one's answer is
+  the answer. A message that no key would cure (its sender's device is
+  not trusted) sends nothing and says so.
+- **The answer is told**: a key came, the backup has none, this device
+  has no key backup to ask, or the request failed.
+- **Never for a pooled attempt** (D46), by hand or otherwise: the
+  request is always the account's whose message it is.
+- **The hour runs on the computer's steady clock and is kept in memory
+  only**, like the records themselves: a new run starts every session
+  unasked. A clock that reads earlier than the answer keeps the session
+  at rest.
+
+Reason: the setting exists because another device may write the key to
+the backup later, which takes minutes or days, not the time between two
+messages on one screen. An hour keeps that use and takes away nearly all
+the requests. The hour is a constant of the core, no setting, until
+someone needs another.
+
 ### D392. Without a keyring, one passphrase opens the installation's keys (accepted; details of D14)
 
 [D14](#decision-records) decided on a passphrase where no keyring

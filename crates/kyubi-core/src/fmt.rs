@@ -2698,6 +2698,7 @@ debug_variants!(crate::key_pool::BackupDownload {
 });
 debug_variants!(crate::key_pool::FetchCause {
     OwnRow,
+    ByHand,
     PooledAttempt
 });
 debug_variants!(crate::key_pool::UtdReason {
@@ -2713,14 +2714,33 @@ debug_variants!(crate::key_pool::FetchOutcome {
     NoBackup,
     Failed,
 });
-debug_variants!(crate::key_pool::SessionFetch {
-    Unasked,
-    InFlight,
-    KeyReturned,
-    NotInBackup,
-    NoBackup,
-    Failed,
-});
+
+impl fmt::Debug for crate::key_pool::KeptAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::KeyReturned => f.write_str("KeyReturned"),
+            Self::NotInBackup { at_ms } => {
+                f.debug_struct("NotInBackup").field("at_ms", at_ms).finish()
+            }
+        }
+    }
+}
+
+impl fmt::Debug for crate::key_pool::SessionFetch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unasked => f.write_str("Unasked"),
+            Self::InFlight { kept } => f.debug_struct("InFlight").field("kept", kept).finish(),
+            Self::KeyReturned => f.write_str("KeyReturned"),
+            Self::NotInBackup { at_ms } => {
+                f.debug_struct("NotInBackup").field("at_ms", at_ms).finish()
+            }
+            Self::NoBackup => f.write_str("NoBackup"),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
 
 impl fmt::Debug for crate::key_pool::FetchStep {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

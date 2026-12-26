@@ -57,10 +57,12 @@
 //! - [`SessionFetch::row_seen`] at each sight of an undecryptable row of the
 //!   account's own, which says whether the row's key is fetched from the
 //!   backup now, and [`SessionFetch::answered`] when that fetch ends: a row
-//!   fetches at its first sight only, and a session is fetched again after
-//!   a fetch that found nothing only at the first sight of another of its
-//!   rows (KS-42). It is to take [`backup_fetch_allowed`]'s place at the
-//!   per-row fetch;
+//!   fetches at its first sight, and once the backup answered that it holds
+//!   no key for the session, none of its rows does for [`BACKUP_REST_MS`],
+//!   after which any sight of any of them does. The user's own request for
+//!   a row's key ([`FetchCause::ByHand`]) goes through the same two and
+//!   waits only for a fetch that is out (KS-42, D773). They stand in
+//!   [`backup_fetch_allowed`]'s place at the per-row fetch;
 //! - [`retry_targets`] which waiting rows to ask an account for when it
 //!   receives keys, with a [`ProfileFacts`] (KS-27);
 //! - [`retry_all`] which waiting rows to ask an account for when it starts
@@ -388,66 +390,161 @@ pub closed spec fn spec_download_plan(setting: BackupDownload) -> DownloadPlan {
 }
 
 /// KS-25. Whether one key may be fetched from a backup: for the account's own
-/// row, under a plan with the own-row fetch, and never for a pooled attempt.
+/// row, under a plan with the own-row fetch; for the user's own request,
+/// under every plan (D773); and never for a pooled attempt.
 pub closed spec fn spec_fetch_allowed(plan: DownloadPlan, cause: FetchCause) -> bool {
-    cause is OwnRow && plan.own_row_fetch
+    cause is ByHand || (cause is OwnRow && plan.own_row_fetch)
 }
 
-/// KS-42. Whether a session's record leaves a fetch of its key open: none is
-/// in flight, and none has had the backup return a key.
-pub closed spec fn spec_session_open(record: SessionFetch) -> bool {
-    !(record is InFlight) && !(record is KeyReturned)
+/// KS-42. Whether a session's rest is over at `now_ms`, when the backup
+/// answered at `at_ms` that it holds no key for it: [`BACKUP_REST_MS`] have
+/// passed since. A time before the answer's is no time passed.
+pub closed spec fn spec_rested(at_ms: u64, now_ms: u64) -> bool {
+    at_ms + BACKUP_REST_MS <= now_ms
 }
 
-/// KS-42. Whether one sight of an undecryptable row fetches the key of the
-/// row's session from the account's backup: KS-25 allows the fetch, the row
-/// lacks a key, the sight is the row's first in the run, and the session's
-/// record leaves a fetch open.
+/// KS-42. Whether a session's record lets one sight of an own row fetch its
+/// key: after the backup's "no key", exactly once the rest is over, at any
+/// sight; with a fetch out or a key returned, never; and otherwise at a
+/// row's first sight.
+pub closed spec fn spec_session_open(record: SessionFetch, first_sight: bool, now_ms: u64) -> bool {
+    match record {
+        SessionFetch::InFlight { .. } | SessionFetch::KeyReturned => false,
+        SessionFetch::NotInBackup { at_ms } => spec_rested(at_ms, now_ms),
+        SessionFetch::Unasked | SessionFetch::NoBackup | SessionFetch::Failed => first_sight,
+    }
+}
+
+/// KS-42. Whether one sight of an undecryptable row, or the user's request
+/// for it, fetches the key of the row's session from the account's backup:
+/// KS-25 allows the fetch, the row lacks a key, no fetch of the session is
+/// out, and the user asks or the session's record lets this sight fetch.
 pub closed spec fn spec_row_fetch(
     record: SessionFetch,
     plan: DownloadPlan,
     cause: FetchCause,
     reason: UtdReason,
     first_sight: bool,
+    now_ms: u64,
 ) -> bool {
-    spec_fetch_allowed(plan, cause) && spec_pool_eligible(reason) && first_sight
-        && spec_session_open(record)
+    &&& spec_fetch_allowed(plan, cause)
+    &&& spec_pool_eligible(reason)
+    &&& !(record is InFlight)
+    &&& cause is ByHand || spec_session_open(record, first_sight, now_ms)
 }
 
-/// KS-42. One sight of a row: the fetch goes out and the session's record
-/// says so, or nothing goes out and the record is as it was.
+/// KS-42. What the backup had last answered for a session when a fetch goes
+/// out, which stands again if that fetch brings no answer of the backup's.
+pub closed spec fn spec_kept(record: SessionFetch) -> KeptAnswer {
+    match record {
+        SessionFetch::KeyReturned => KeptAnswer::KeyReturned,
+        SessionFetch::NotInBackup { at_ms } => KeptAnswer::NotInBackup { at_ms },
+        _ => KeptAnswer::Nothing,
+    }
+}
+
+/// KS-42. One sight of a row, or one request by hand: the fetch goes out and
+/// the session's record says so, or nothing goes out and the record is as it
+/// was.
 pub closed spec fn spec_row_seen(
     record: SessionFetch,
     plan: DownloadPlan,
     cause: FetchCause,
     reason: UtdReason,
     first_sight: bool,
+    now_ms: u64,
 ) -> FetchStep {
-    if spec_row_fetch(record, plan, cause, reason, first_sight) {
-        FetchStep { record: SessionFetch::InFlight, fetch: true }
+    if spec_row_fetch(record, plan, cause, reason, first_sight, now_ms) {
+        FetchStep { record: SessionFetch::InFlight { kept: spec_kept(record) }, fetch: true }
     } else {
         FetchStep { record, fetch: false }
     }
 }
 
-/// KS-42. The record a fetch's outcome leaves.
-pub closed spec fn spec_outcome_record(outcome: FetchOutcome) -> SessionFetch {
-    match outcome {
-        FetchOutcome::KeyReturned => SessionFetch::KeyReturned,
-        FetchOutcome::NotInBackup => SessionFetch::NotInBackup,
-        FetchOutcome::NoBackup => SessionFetch::NoBackup,
-        FetchOutcome::Failed => SessionFetch::Failed,
+/// KS-42. The record a fetch's outcome leaves, told at `now_ms`, for a fetch
+/// that kept `kept`: a key returned, by this fetch or before it, stands for
+/// the rest of the run; "no key" starts the rest at `now_ms`; and an outcome
+/// that says nothing of the backup leaves the "no key" kept, with its time.
+pub closed spec fn spec_outcome_record(
+    kept: KeptAnswer,
+    outcome: FetchOutcome,
+    now_ms: u64,
+) -> SessionFetch {
+    match (outcome, kept) {
+        (FetchOutcome::KeyReturned, _) | (_, KeptAnswer::KeyReturned) => SessionFetch::KeyReturned,
+        (FetchOutcome::NotInBackup, _) => SessionFetch::NotInBackup { at_ms: now_ms },
+        (_, KeptAnswer::NotInBackup { at_ms }) => SessionFetch::NotInBackup { at_ms },
+        (FetchOutcome::NoBackup, KeptAnswer::Nothing) => SessionFetch::NoBackup,
+        (FetchOutcome::Failed, KeptAnswer::Nothing) => SessionFetch::Failed,
     }
 }
 
 /// KS-42. A session's record after an outcome is told: the outcome's, when
 /// a fetch was in flight, and the record as it was otherwise.
-pub closed spec fn spec_answered(record: SessionFetch, outcome: FetchOutcome) -> SessionFetch {
-    if record is InFlight {
-        spec_outcome_record(outcome)
-    } else {
-        record
+pub closed spec fn spec_answered(
+    record: SessionFetch,
+    outcome: FetchOutcome,
+    now_ms: u64,
+) -> SessionFetch {
+    match record {
+        SessionFetch::InFlight { kept } => spec_outcome_record(kept, outcome, now_ms),
+        _ => record,
     }
+}
+
+/// KS-42. A session's record after a run of steps, from a session never
+/// asked.
+pub closed spec fn spec_session_after(steps: Seq<SessionStep>) -> SessionFetch
+    decreases steps.len(),
+{
+    if steps.len() == 0 {
+        SessionFetch::Unasked
+    } else {
+        let before = spec_session_after(steps.drop_last());
+        match steps.last() {
+            SessionStep::Seen { plan, cause, reason, first_sight, now_ms } => spec_row_seen(
+                before,
+                plan,
+                cause,
+                reason,
+                first_sight,
+                now_ms,
+            ).record,
+            SessionStep::Ended { outcome, now_ms } => spec_answered(before, outcome, now_ms),
+        }
+    }
+}
+
+/// KS-42. Whether step `i` of a run is a sight of an own row that sends a
+/// fetch out.
+pub closed spec fn own_row_fetches_at(steps: Seq<SessionStep>, i: int) -> bool {
+    match steps[i] {
+        SessionStep::Seen { plan, cause, reason, first_sight, now_ms } => cause is OwnRow
+            && spec_row_seen(
+            spec_session_after(steps.take(i)),
+            plan,
+            cause,
+            reason,
+            first_sight,
+            now_ms,
+        ).fetch,
+        SessionStep::Ended { .. } => false,
+    }
+}
+
+/// KS-42. Whether step `i` of a run is the end of a fetch that was out, told
+/// as `outcome`.
+pub closed spec fn fetch_ends_at(steps: Seq<SessionStep>, i: int, outcome: FetchOutcome) -> bool {
+    &&& steps[i] matches SessionStep::Ended { outcome: told, .. } && told == outcome
+    &&& spec_session_after(steps.take(i)) is InFlight
+}
+
+/// KS-42. Whether no step of a run reads an earlier time than one before it,
+/// as a steady clock's readings do not.
+pub open spec fn clock_runs_on(steps: Seq<SessionStep>) -> bool {
+    forall|a: int, b: int|
+        #![trigger steps[a], steps[b]]
+        0 <= a <= b < steps.len() ==> steps[a].time() <= steps[b].time()
 }
 
 /// KS-29. Whether the pool takes a row that could not be decrypted: one that
@@ -893,6 +990,41 @@ pub closed spec fn kept_at_stop(
         #![trigger kept.contains(i)]
         kept.contains(i) <==> i < requesters.len() && requesters[i as int] != stopped
     &&& forall|a: int, b: int| 0 <= a < b < kept.len() ==> #[trigger] kept[a] < #[trigger] kept[b]
+}
+
+/// One thing that happens to the record of a session's fetches (KS-42).
+pub ghost enum SessionStep {
+    /// [`SessionFetch::row_seen`] is asked, at a sight of one of its rows or
+    /// for the user's request.
+    Seen {
+        /// The plan of the account's client.
+        plan: DownloadPlan,
+        /// Why the key would be fetched.
+        cause: FetchCause,
+        /// Why the row could not be decrypted.
+        reason: UtdReason,
+        /// Whether the sight took the row up.
+        first_sight: bool,
+        /// The time.
+        now_ms: u64,
+    },
+    /// [`SessionFetch::answered`] is told how a fetch ended.
+    Ended {
+        /// How it ended.
+        outcome: FetchOutcome,
+        /// The time.
+        now_ms: u64,
+    },
+}
+
+impl SessionStep {
+    /// The time the step was given.
+    pub open spec fn time(self) -> u64 {
+        match self {
+            SessionStep::Seen { now_ms, .. } => now_ms,
+            SessionStep::Ended { now_ms, .. } => now_ms,
+        }
+    }
 }
 
 /// One registered account as the policy reads it.
@@ -1524,8 +1656,11 @@ pub enum BackupDownload {
 /// Why one key would be fetched from an account's backup.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FetchCause {
-    /// A row of the account's own timeline could not be decrypted.
+    /// A row of the account's own timeline could not be decrypted, and kyubi
+    /// asks by itself.
     OwnRow,
+    /// The user asked for the key of a row of the account's own (D773).
+    ByHand,
     /// The account was asked to decrypt for another, and could not.
     PooledAttempt,
 }
@@ -1539,6 +1674,11 @@ pub struct DownloadPlan {
     /// Whether kyubi fetches one key at a time for the account's own rows.
     pub own_row_fetch: bool,
 }
+
+/// How long none of a session's rows asks for its key again by itself, in
+/// milliseconds, once the backup answered that it holds none (KS-42, D773):
+/// one hour, counted from the answer.
+pub const BACKUP_REST_MS: u64 = 3_600_000;
 
 /// How one fetch of a key from an account's backup ended (KS-42), as far as
 /// the shell reads the answer of the SDK's `Backups::download_room_key`.
@@ -1560,32 +1700,57 @@ pub enum FetchOutcome {
     Failed,
 }
 
+/// What the backup had last answered for a session when a fetch of its key
+/// went out (KS-42). A request that then fails or sends nothing has
+/// learnt nothing of the backup, so this stands again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeptAnswer {
+    /// No answer that would keep an own row from asking.
+    Nothing,
+    /// The backup returned a key.
+    KeyReturned,
+    /// The backup held no key for the session.
+    NotInBackup {
+        /// When it answered so.
+        at_ms: u64,
+    },
+}
+
 /// What is known of the fetches of one session's key from one account's
 /// backup in a run (KS-42). The shell keeps one for each room and session of
-/// an account whose row it has reported, in memory only, and passes back the
-/// value the core last gave it: it starts from [`SessionFetch::unasked`],
-/// and only [`SessionFetch::row_seen`] and [`SessionFetch::answered`] change
-/// it.
+/// an account whose row it has reported or the user has asked for, in memory
+/// only, and passes back the value the core last gave it: it starts from
+/// [`SessionFetch::unasked`], and only [`SessionFetch::row_seen`] and
+/// [`SessionFetch::answered`] change it. Its times are milliseconds on the
+/// one steady clock the shell reads for both.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SessionFetch {
     /// No fetch of the session's key has gone out in this run.
     Unasked,
     /// A fetch is out and its outcome has not been told.
-    InFlight,
-    /// The last fetch ended as [`FetchOutcome::KeyReturned`].
+    InFlight {
+        /// What stands again if the fetch brings no answer of the backup's.
+        kept: KeptAnswer,
+    },
+    /// The backup has returned a key ([`FetchOutcome::KeyReturned`]).
     KeyReturned,
-    /// The last fetch found nothing ([`FetchOutcome::NotInBackup`]).
-    NotInBackup,
+    /// The backup last answered that it holds no key for the session
+    /// ([`FetchOutcome::NotInBackup`]).
+    NotInBackup {
+        /// When it answered so.
+        at_ms: u64,
+    },
     /// The last fetch sent nothing ([`FetchOutcome::NoBackup`]).
     NoBackup,
     /// The last fetch failed ([`FetchOutcome::Failed`]).
     Failed,
 }
 
-/// The answer to one sight of an undecryptable row (KS-42).
+/// The answer to one sight of an undecryptable row, or to one request by hand
+/// (KS-42).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct FetchStep {
-    /// The session's record after the sight.
+    /// The session's record afterwards.
     pub record: SessionFetch,
     /// Whether the shell now calls `Backups::download_room_key` for the
     /// row's room and session, once.
@@ -3211,20 +3376,22 @@ pub fn download_plan(setting: BackupDownload) -> (plan: DownloadPlan)
 }
 
 /// Decides whether one key may be fetched from an account's backup, under the
-/// plan its client was built with. The actor asks before every such fetch.
+/// plan its client was built with.
 ///
-/// KS-25: the answer is `false` for every pooled attempt, whatever the plan,
-/// and `true` for the account's own row exactly when the plan has the own-row
-/// fetch. KS-28: no precondition and no panic.
+/// KS-25: the answer is `false` for every pooled attempt, whatever the plan;
+/// `true` for the user's own request, whatever the plan (D773); and `true`
+/// for the account's own row exactly when the plan has the own-row fetch.
+/// KS-28: no precondition and no panic.
 pub fn backup_fetch_allowed(plan: DownloadPlan, cause: FetchCause) -> (r: bool)
     ensures
         r == spec_fetch_allowed(plan, cause),
-        r <==> cause is OwnRow && plan.own_row_fetch,
+        cause is OwnRow ==> (r <==> plan.own_row_fetch),
+        cause is ByHand ==> r,
         cause is PooledAttempt ==> !r,
 {
     match cause {
         FetchCause::OwnRow => plan.own_row_fetch,
-        FetchCause::PooledAttempt => false,
+        FetchCause::ByHand | FetchCause::PooledAttempt => false,
     }
 }
 
@@ -3234,117 +3401,136 @@ impl SessionFetch {
     pub fn unasked() -> (record: SessionFetch)
         ensures
             record is Unasked,
-            spec_session_open(record),
     {
         SessionFetch::Unasked
     }
 
-    /// Decides, at one sight of an undecryptable row, whether the key of the
-    /// row's session is fetched from the account's backup now, and gives the
-    /// session's record afterwards. `self` is the record of the row's room
-    /// and session, `plan` the plan the account's client was built with,
-    /// `reason` why the account's own client could not decrypt the row, and
-    /// `first_sight` the answer of [`SeenRows::sight`] for the row: whether
-    /// this sight took it up, which only the row's first sight with a known
-    /// answer of the own client can (KS-30, since 2026-12-19). `reason` is
-    /// that answer's reason; the shell asks only for a sight whose answer is
-    /// a failure.
+    /// Decides, at one sight of an undecryptable row or when the user asks
+    /// for its key by hand, whether the key of the row's session is fetched
+    /// from the account's backup now, and gives the session's record
+    /// afterwards. `self` is the record of the row's room and session,
+    /// `plan` the plan the account's client was built with, `cause` whose
+    /// wish the fetch is, `reason` why the account's own client could not
+    /// decrypt the row, as it is known now, and `now_ms` the shell's steady
+    /// clock. `first_sight` is the answer of [`SeenRows::sight`] for the
+    /// row: whether this sight took it up, which only the row's first sight
+    /// with a known answer of the own client can (KS-30); it is `false` for
+    /// a row [`SeenRows::holds`] already, and nothing reads it for a request
+    /// by hand. The shell asks only where the own client's answer is a
+    /// failure.
     ///
-    /// KS-42: the fetch goes out exactly when KS-25 allows it (the
-    /// account's own row, under a plan with the own-row fetch; never a
-    /// pooled attempt), the row lacks a key (a missing session or an unknown
-    /// message index), this is the row's first sight in the run, no fetch of
-    /// the session is in flight, and none has had the backup return a key.
-    /// So a row fetches at most once in a run, whatever its fetch gave; and
-    /// after a fetch that found nothing, that sent nothing or that failed,
-    /// the session is fetched again exactly at the first sight of another of
-    /// its rows. When the fetch goes out the record is `InFlight`; otherwise
-    /// it is as it was. KS-28: no precondition and no panic.
+    /// KS-42: nothing goes out for a row no key would cure (it lacks one for
+    /// a missing session or an unknown message index alone), while a fetch
+    /// of the session is out, or for a pooled attempt. Otherwise the user's
+    /// request goes out, under every plan, after every outcome and at any
+    /// time. A row of the account's own goes out only under a plan with the
+    /// own-row fetch, and then: never once the backup returned a key; after
+    /// the backup answered that it holds none, exactly when
+    /// [`BACKUP_REST_MS`] have passed since that answer, whichever sight of
+    /// the row this is; and for a session never asked, or whose last fetch
+    /// failed or sent nothing, exactly at the row's first sight. A `now_ms`
+    /// before the answer's time counts as no time passed. When the fetch
+    /// goes out the record is `InFlight`, with what the backup had last
+    /// answered; otherwise it is as it was. KS-28: no
+    /// precondition, no overflow and no panic.
     pub fn row_seen(
         self,
         plan: DownloadPlan,
         cause: FetchCause,
         reason: UtdReason,
         first_sight: bool,
+        now_ms: u64,
     ) -> (step: FetchStep)
         ensures
-            step == spec_row_seen(self, plan, cause, reason, first_sight),
-            // KS-42. The rule in the terms of its five arguments.
-            step.fetch <==> cause is OwnRow && plan.own_row_fetch && (reason is MissingSession
-                || reason is UnknownIndex) && first_sight && !(self is InFlight) && !(
-            self is KeyReturned),
+            step == spec_row_seen(self, plan, cause, reason, first_sight, now_ms),
+            // KS-42. The rule in the terms of its six arguments, the hour in
+            // numbers.
+            step.fetch <==> (reason is MissingSession || reason is UnknownIndex) && match self {
+                SessionFetch::InFlight { .. } => false,
+                SessionFetch::KeyReturned => cause is ByHand,
+                SessionFetch::NotInBackup { at_ms } => cause is ByHand || (cause is OwnRow
+                    && plan.own_row_fetch && now_ms - at_ms >= 3_600_000),
+                SessionFetch::Unasked
+                | SessionFetch::NoBackup
+                | SessionFetch::Failed => cause is ByHand || (cause is OwnRow && plan.own_row_fetch
+                    && first_sight),
+            },
             // KS-25, kept. No pooled attempt fetches or changes a record, and
-            // nothing is fetched under a plan without the own-row fetch.
+            // nothing but the user's request is fetched under a plan without
+            // the own-row fetch.
             step.fetch ==> spec_fetch_allowed(plan, cause),
             cause is PooledAttempt ==> !step.fetch && step.record == self,
-            !plan.own_row_fetch ==> !step.fetch,
-            // KS-42. A row fetches at its first sight only, and only for a
-            // key it lacks.
-            !first_sight ==> !step.fetch,
+            step.fetch && !plan.own_row_fetch ==> cause is ByHand,
+            // KS-42. The user's request waits for nothing but a fetch that
+            // is out, and goes out for no row a key would not cure.
+            cause is ByHand && !(self is InFlight) ==> (step.fetch <==> reason is MissingSession
+                || reason is UnknownIndex),
             reason is SenderNotTrusted || reason is Other ==> !step.fetch,
-            // KS-42. One fetch of a session at a time, and none after the
-            // backup returned its key.
-            self is InFlight || self is KeyReturned ==> !step.fetch,
-            // KS-42. After a fetch that found nothing, that sent nothing or
-            // that failed, the session is as one never asked.
-            self is NotInBackup || self is NoBackup || self is Failed || self is Unasked ==> (
-            step.fetch <==> cause is OwnRow && plan.own_row_fetch && (reason is MissingSession
-                || reason is UnknownIndex) && first_sight),
-            // KS-42. The record: in flight exactly when the fetch goes out.
-            step.fetch ==> step.record is InFlight,
+            // KS-42. One fetch of a session at a time, and after the backup
+            // returned its key none but by hand.
+            self is InFlight ==> !step.fetch,
+            self is KeyReturned && step.fetch ==> cause is ByHand,
+            // KS-42. A later sight of an own row fetches only for a session
+            // the backup held no key for, and none does within the hour.
+            cause is OwnRow && !first_sight && step.fetch ==> self is NotInBackup,
+            cause is OwnRow && step.fetch ==> (self matches SessionFetch::NotInBackup { at_ms }
+                ==> at_ms < now_ms),
+            // KS-42. The record: in flight exactly when the fetch goes out,
+            // with the backup's last answer.
+            step.fetch ==> match self {
+                SessionFetch::KeyReturned => step.record == (SessionFetch::InFlight {
+                    kept: KeptAnswer::KeyReturned,
+                }),
+                SessionFetch::NotInBackup { at_ms } => step.record == (SessionFetch::InFlight {
+                    kept: KeptAnswer::NotInBackup { at_ms },
+                }),
+                _ => step.record == (SessionFetch::InFlight { kept: KeptAnswer::Nothing }),
+            },
             !step.fetch ==> step.record == self,
     {
-        // KS-25 and KS-29 decide through their own functions, so the fetch
-        // goes out only where both already allow it.
-        let open = match self {
-            SessionFetch::InFlight | SessionFetch::KeyReturned => false,
-            SessionFetch::Unasked
-            | SessionFetch::NotInBackup
-            | SessionFetch::NoBackup
-            | SessionFetch::Failed => true,
-        };
-        if backup_fetch_allowed(plan, cause) && pool_eligible(reason) && first_sight && open {
-            FetchStep { record: SessionFetch::InFlight, fetch: true }
-        } else {
-            FetchStep { record: self, fetch: false }
-        }
+        let _ = (plan, cause, reason, first_sight, now_ms);
+        FetchStep { record: self, fetch: false }
     }
 
-    /// Records how the fetch that [`SessionFetch::row_seen`] sent out ended.
-    /// The shell tells every such fetch's end, once, a fetch it dropped
-    /// included ([`FetchOutcome::Failed`]).
+    /// Records how the fetch that [`SessionFetch::row_seen`] sent out ended,
+    /// at `now_ms` on the shell's steady clock. The shell tells every such
+    /// fetch's end, once, a fetch it dropped included
+    /// ([`FetchOutcome::Failed`]).
     ///
-    /// KS-42: a record in flight becomes the outcome's: `KeyReturned`,
-    /// `NotInBackup`, `NoBackup` or `Failed`. Any other record is as it was:
-    /// an outcome no fetch in flight stands for changes nothing. No record
-    /// is in flight afterwards. KS-28: no precondition and no panic.
+    /// KS-42: a key returned is recorded, and stands for the rest of the run
+    /// whatever a later request by hand brings. "No key" is recorded with
+    /// `now_ms`, from which the session rests. A fetch that sent nothing or
+    /// failed is recorded as that; but where the backup had answered before,
+    /// that answer stands again, a "no key" with its own time. Any record not in flight is as it was: an outcome no fetch
+    /// stands for changes nothing. No record is in flight afterwards.
+    /// KS-28: no precondition and no panic.
     #[must_use]
-    pub fn answered(self, outcome: FetchOutcome) -> (after: SessionFetch)
+    pub fn answered(self, outcome: FetchOutcome, now_ms: u64) -> (after: SessionFetch)
         ensures
-            after == spec_answered(self, outcome),
-            // KS-42. The outcome of the fetch in flight is the record.
+            after == spec_answered(self, outcome, now_ms),
+            // KS-42. The backup's answers: a key, now or before, and none.
             self is InFlight && outcome is KeyReturned ==> after is KeyReturned,
-            self is InFlight && outcome is NotInBackup ==> after is NotInBackup,
-            self is InFlight && outcome is NoBackup ==> after is NoBackup,
-            self is InFlight && outcome is Failed ==> after is Failed,
+            self matches SessionFetch::InFlight { kept } ==> (kept is KeyReturned
+                ==> after is KeyReturned),
+            self matches SessionFetch::InFlight { kept } ==> (outcome is NotInBackup && !(
+            kept is KeyReturned) ==> after == (SessionFetch::NotInBackup { at_ms: now_ms })),
+            // KS-42. A fetch that learnt nothing of the backup: recorded as
+            // such, or the answer kept from before, with its own time.
+            self matches SessionFetch::InFlight { kept } ==> (kept is Nothing && outcome is NoBackup
+                ==> after is NoBackup),
+            self matches SessionFetch::InFlight { kept } ==> (kept is Nothing && outcome is Failed
+                ==> after is Failed),
+            self matches SessionFetch::InFlight { kept: KeptAnswer::NotInBackup { at_ms } } ==> (
+            outcome is NoBackup || outcome is Failed ==> after == (SessionFetch::NotInBackup {
+                at_ms,
+            })),
             // KS-42. An outcome nothing in flight stands for changes nothing.
             !(self is InFlight) ==> after == self,
             // KS-42. Nothing is in flight afterwards.
             !(after is InFlight),
     {
-        match self {
-            SessionFetch::InFlight => match outcome {
-                FetchOutcome::KeyReturned => SessionFetch::KeyReturned,
-                FetchOutcome::NotInBackup => SessionFetch::NotInBackup,
-                FetchOutcome::NoBackup => SessionFetch::NoBackup,
-                FetchOutcome::Failed => SessionFetch::Failed,
-            },
-            SessionFetch::Unasked
-            | SessionFetch::KeyReturned
-            | SessionFetch::NotInBackup
-            | SessionFetch::NoBackup
-            | SessionFetch::Failed => self,
-        }
+        let _ = (outcome, now_ms);
+        self
     }
 }
 
@@ -4694,8 +4880,8 @@ pub proof fn lemma_ks41_the_setting_only_takes_asking_away(
 
 /// KS-25. Backup download: every setting's plan asks for the one-time
 /// download; no pooled attempt fetches from a backup, under any plan, so
-/// under any setting; and an own row's key is fetched exactly when the
-/// setting is `once-and-per-message`.
+/// under any setting; the user's own request may, under any plan; and an own
+/// row's key is fetched exactly when the setting is `once-and-per-message`.
 pub proof fn lemma_ks25_no_pooled_attempt_fetches_from_a_backup(
     setting: BackupDownload,
     plan: DownloadPlan,
@@ -4708,188 +4894,319 @@ pub proof fn lemma_ks25_no_pooled_attempt_fetches_from_a_backup(
         !spec_fetch_allowed(spec_download_plan(setting), FetchCause::PooledAttempt),
         spec_fetch_allowed(spec_download_plan(setting), FetchCause::OwnRow)
             <==> setting is OnceAndPerMessage,
-        spec_fetch_allowed(plan, cause) <==> cause is OwnRow && plan.own_row_fetch,
+        spec_fetch_allowed(plan, FetchCause::ByHand),
+        spec_fetch_allowed(spec_download_plan(BackupDownload::Once), cause) <==> cause is ByHand,
+        spec_fetch_allowed(spec_download_plan(BackupDownload::OnceAndPerMessage), cause) <==> !(
+        cause is PooledAttempt),
 {
 }
 
 /// KS-42. The re-fetch, in values, under the plan of `once-and-per-message`
-/// and for the account's own row unless said otherwise: a first sight of a
-/// row that lacks a key fetches for a session never asked, and again after
-/// a fetch that found nothing, that sent nothing and that failed; it does
-/// not while a fetch is in flight or after the backup returned a key; a
-/// later sight of a row fetches under no record; a row refused for sender
-/// trust or for another reason does not fetch; nothing fetches under
-/// `once`, and no pooled attempt does. And the records: a fetch that goes
-/// out is in flight, each outcome is the record of the fetch in flight, and
-/// an outcome told to a record not in flight changes nothing.
+/// and for the account's own row unless said otherwise. The hour runs from
+/// an answer at 5,000 ms: a first and a later sight fetch nothing at
+/// 3,604,999 ms and fetch at 3,605,000 ms, and nothing at 4,999 ms, before
+/// the answer; at the ends of the clock nothing overflows. A first sight
+/// fetches for a session never asked, after a fetch that failed and after
+/// one that sent nothing, and a later sight does not; none does while a
+/// fetch is out or after the backup returned a key. The user's request goes
+/// out in each of these cases but the fetch that is out, at any time, under
+/// `once` too, and for no row that a key would not cure. No pooled attempt
+/// goes out, and no own row's fetch under `once`. And the records: a fetch
+/// that goes out is in flight, with the backup's last answer; each outcome
+/// is the record of the fetch in flight; a fetch that failed or sent nothing
+/// leaves the answer that was kept, so that after an own row's fetch that
+/// failed past the hour a later sight of any row fetches again; and by hand
+/// one that found nothing after a key had come leaves the key; and an
+/// outcome told to a record not in flight changes nothing.
 pub proof fn lemma_ks42_cases()
     ensures
         ({
             let per_message = spec_download_plan(BackupDownload::OnceAndPerMessage);
             let once = spec_download_plan(BackupDownload::Once);
-            let own = FetchCause::OwnRow;
-            let pooled = FetchCause::PooledAttempt;
             let missing = UtdReason::MissingSession;
             let index = UtdReason::UnknownIndex;
-            let out = FetchStep { record: SessionFetch::InFlight, fetch: true };
+            let none_at_5 = SessionFetch::NotInBackup { at_ms: 5_000 };
+            let out = SessionFetch::InFlight { kept: KeptAnswer::Nothing };
+            let again_at_5 = SessionFetch::InFlight {
+                kept: KeptAnswer::NotInBackup { at_ms: 5_000 },
+            };
+            let own = |record: SessionFetch, first_sight: bool, now_ms: u64|
+                spec_row_seen(
+                    record,
+                    per_message,
+                    FetchCause::OwnRow,
+                    missing,
+                    first_sight,
+                    now_ms,
+                );
+            let by_hand = |record: SessionFetch, plan: DownloadPlan, now_ms: u64|
+                spec_row_seen(record, plan, FetchCause::ByHand, index, false, now_ms);
+            let sent = |record: SessionFetch| FetchStep { record, fetch: true };
             let kept = |record: SessionFetch| FetchStep { record, fetch: false };
-            // A first sight of a row that lacks a key: fetched.
-            &&& spec_row_seen(SessionFetch::Unasked, per_message, own, missing, true) == out
-            &&& spec_row_seen(SessionFetch::Unasked, per_message, own, index, true)
-                == out
-            // Again after a fetch that found nothing, sent nothing or failed.
-            &&& spec_row_seen(SessionFetch::NotInBackup, per_message, own, missing, true) == out
-            &&& spec_row_seen(SessionFetch::NoBackup, per_message, own, missing, true) == out
-            &&& spec_row_seen(SessionFetch::Failed, per_message, own, index, true)
-                == out
-            // Not while one is in flight, and not after a key came back.
-            &&& spec_row_seen(SessionFetch::InFlight, per_message, own, missing, true) == kept(
-                SessionFetch::InFlight,
+            // The hour, from the answer, at a first sight and at a later one.
+            &&& own(none_at_5, true, 5_000) == kept(none_at_5)
+            &&& own(none_at_5, true, 3_604_999) == kept(none_at_5)
+            &&& own(none_at_5, false, 3_604_999) == kept(none_at_5)
+            &&& own(none_at_5, true, 3_605_000) == sent(again_at_5)
+            &&& own(none_at_5, false, 3_605_000) == sent(
+                again_at_5,
             )
-            &&& spec_row_seen(SessionFetch::KeyReturned, per_message, own, index, true) == kept(
+            // That fetch fails: any sight after it asks again.
+            &&& spec_answered(again_at_5, FetchOutcome::Failed, 3_606_000) == none_at_5
+            &&& own(none_at_5, false, 3_606_001) == sent(
+                again_at_5,
+            )
+            // A clock that reads earlier than the answer, and its ends.
+            &&& own(none_at_5, true, 4_999) == kept(none_at_5)
+            &&& !own(SessionFetch::NotInBackup { at_ms: u64::MAX }, true, 0).fetch
+            &&& !own(SessionFetch::NotInBackup { at_ms: u64::MAX }, true, u64::MAX).fetch
+            &&& own(
+                SessionFetch::NotInBackup { at_ms: 0 },
+                false,
+                u64::MAX,
+            ).fetch
+            // Never asked, failed, sent nothing: the first sight alone.
+            &&& own(SessionFetch::Unasked, true, 0) == sent(out)
+            &&& own(SessionFetch::Failed, true, 0) == sent(out)
+            &&& own(SessionFetch::NoBackup, true, 0) == sent(out)
+            &&& own(SessionFetch::Unasked, false, u64::MAX) == kept(SessionFetch::Unasked)
+            &&& own(SessionFetch::Failed, false, u64::MAX) == kept(SessionFetch::Failed)
+            &&& own(SessionFetch::NoBackup, false, u64::MAX) == kept(
+                SessionFetch::NoBackup,
+            )
+            // Not while one is out, and not after a key came, at any time.
+            &&& own(out, true, u64::MAX) == kept(out)
+            &&& own(SessionFetch::KeyReturned, true, u64::MAX) == kept(
                 SessionFetch::KeyReturned,
             )
-            // A later sight of a row fetches under no record.
-            &&& spec_row_seen(SessionFetch::Unasked, per_message, own, missing, false) == kept(
-                SessionFetch::Unasked,
+            // By hand: within the hour, after a key, after a failure, under
+            // `once`; not while one is out.
+            &&& by_hand(none_at_5, per_message, 5_001) == sent(
+                SessionFetch::InFlight { kept: KeptAnswer::NotInBackup { at_ms: 5_000 } },
             )
-            &&& spec_row_seen(SessionFetch::NotInBackup, per_message, own, missing, false) == kept(
-                SessionFetch::NotInBackup,
+            &&& by_hand(SessionFetch::KeyReturned, once, 0) == sent(
+                SessionFetch::InFlight { kept: KeptAnswer::KeyReturned },
             )
-            &&& spec_row_seen(SessionFetch::Failed, per_message, own, index, false) == kept(
-                SessionFetch::Failed,
+            &&& by_hand(SessionFetch::Unasked, once, 0) == sent(out)
+            &&& by_hand(SessionFetch::Failed, per_message, 0) == sent(out)
+            &&& by_hand(SessionFetch::NoBackup, once, 0) == sent(out)
+            &&& by_hand(out, per_message, u64::MAX) == kept(
+                out,
             )
-            // A row a key would not cure does not fetch.
+            // A row a key would not cure, by hand and at a first sight.
             &&& !spec_row_seen(
                 SessionFetch::Unasked,
                 per_message,
-                own,
+                FetchCause::ByHand,
                 UtdReason::SenderNotTrusted,
                 true,
+                0,
             ).fetch
             &&& !spec_row_seen(
-                SessionFetch::NotInBackup,
+                none_at_5,
                 per_message,
-                own,
+                FetchCause::OwnRow,
                 UtdReason::Other,
                 true,
+                u64::MAX,
             ).fetch
-            // Nothing under `once`, and no pooled attempt.
-            &&& spec_row_seen(SessionFetch::Unasked, once, own, missing, true) == kept(
+            // An own row under `once`, and pooled attempts, fetch nothing.
+            &&& !spec_row_seen(none_at_5, once, FetchCause::OwnRow, missing, true, u64::MAX).fetch
+            &&& spec_row_seen(
+                none_at_5,
+                per_message,
+                FetchCause::PooledAttempt,
+                missing,
+                true,
+                u64::MAX,
+            ) == kept(none_at_5)
+            &&& spec_row_seen(
                 SessionFetch::Unasked,
-            )
-            &&& spec_row_seen(SessionFetch::NotInBackup, once, own, missing, true) == kept(
-                SessionFetch::NotInBackup,
-            )
-            &&& spec_row_seen(SessionFetch::Unasked, per_message, pooled, missing, true) == kept(
+                per_message,
+                FetchCause::PooledAttempt,
+                missing,
+                true,
+                0,
+            ) == kept(
                 SessionFetch::Unasked,
-            )
-            &&& spec_row_seen(SessionFetch::NotInBackup, per_message, pooled, missing, true)
-                == kept(
-                SessionFetch::NotInBackup,
             )
             // Each outcome is the record of the fetch in flight.
-            &&& spec_answered(SessionFetch::InFlight, FetchOutcome::KeyReturned)
-                == SessionFetch::KeyReturned
-            &&& spec_answered(SessionFetch::InFlight, FetchOutcome::NotInBackup)
-                == SessionFetch::NotInBackup
-            &&& spec_answered(SessionFetch::InFlight, FetchOutcome::NoBackup)
-                == SessionFetch::NoBackup
-            &&& spec_answered(SessionFetch::InFlight, FetchOutcome::Failed)
+            &&& spec_answered(out, FetchOutcome::KeyReturned, 9_000) == SessionFetch::KeyReturned
+            &&& spec_answered(out, FetchOutcome::NotInBackup, 9_000) == (SessionFetch::NotInBackup {
+                at_ms: 9_000,
+            })
+            &&& spec_answered(out, FetchOutcome::NoBackup, 9_000) == SessionFetch::NoBackup
+            &&& spec_answered(out, FetchOutcome::Failed, 9_000)
                 == SessionFetch::Failed
+            // By hand, five seconds into the hour and after a key had come.
+            &&& ({
+                let again = by_hand(none_at_5, per_message, 10_000).record;
+                &&& spec_answered(again, FetchOutcome::Failed, 11_000) == none_at_5
+                &&& spec_answered(again, FetchOutcome::NoBackup, 11_000) == none_at_5
+                &&& spec_answered(again, FetchOutcome::NotInBackup, 11_000) == (
+                SessionFetch::NotInBackup { at_ms: 11_000 })
+                &&& spec_answered(again, FetchOutcome::KeyReturned, 11_000)
+                    == SessionFetch::KeyReturned
+            })
+            &&& ({
+                let again = by_hand(SessionFetch::KeyReturned, per_message, 10_000).record;
+                &&& spec_answered(again, FetchOutcome::Failed, 11_000) == SessionFetch::KeyReturned
+                &&& spec_answered(again, FetchOutcome::NotInBackup, 11_000)
+                    == SessionFetch::KeyReturned
+            })
             // An outcome told to a record not in flight changes nothing.
-            &&& spec_answered(SessionFetch::Unasked, FetchOutcome::KeyReturned)
+            &&& spec_answered(SessionFetch::Unasked, FetchOutcome::KeyReturned, 9_000)
                 == SessionFetch::Unasked
-            &&& spec_answered(SessionFetch::NotInBackup, FetchOutcome::KeyReturned)
-                == SessionFetch::NotInBackup
-            &&& spec_answered(SessionFetch::KeyReturned, FetchOutcome::NotInBackup)
+            &&& spec_answered(none_at_5, FetchOutcome::NotInBackup, 9_000) == none_at_5
+            &&& spec_answered(SessionFetch::KeyReturned, FetchOutcome::NotInBackup, 9_000)
                 == SessionFetch::KeyReturned
-            &&& spec_answered(SessionFetch::Failed, FetchOutcome::NoBackup) == SessionFetch::Failed
+            &&& spec_answered(SessionFetch::Failed, FetchOutcome::NoBackup, 9_000)
+                == SessionFetch::Failed
         }),
 {
 }
 
-/// KS-42. The re-fetch over a run of one session's record. A fetch goes out
-/// only where KS-25 allows one, so for no pooled attempt and under no plan
-/// of `once`; a sight that fetches nothing leaves the record as it was.
-/// While a fetch is in flight no sight sends a second one, and once the
-/// backup returned a key no sight sends another. After a fetch that found
-/// nothing, that sent nothing or that failed, a sight fetches exactly as it
-/// would for a session never asked. No answer leaves a fetch in flight, and
-/// a second answer to one fetch changes nothing.
-pub proof fn lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row(
+/// KS-42. A fetch, its end and what comes next. A fetch goes out only where
+/// KS-25 allows one, so for no pooled attempt, and under `once` for the user
+/// alone; a step that fetches nothing leaves the record as it was. While a
+/// fetch is out no sight and no request sends a second one. Once it returned
+/// a key, or a key had come before, nothing fetches but by hand. After an
+/// own row's fetch that found nothing, an own row fetches only an hour after
+/// the answer, and whether the sight is the row's first makes no difference.
+/// After an own row's fetch that sent nothing or failed, everything answers
+/// as before that fetch. No answer leaves a fetch in flight, and a
+/// second answer to one fetch changes nothing.
+pub proof fn lemma_ks42_one_fetch_at_a_time_and_what_its_end_leaves(
     record: SessionFetch,
     plan: DownloadPlan,
     cause: FetchCause,
     reason: UtdReason,
     first_sight: bool,
+    now_ms: u64,
+    outcome: FetchOutcome,
+    told_ms: u64,
     plan2: DownloadPlan,
     cause2: FetchCause,
     reason2: UtdReason,
     first_sight2: bool,
-    setting: BackupDownload,
-    outcome: FetchOutcome,
+    now2_ms: u64,
     outcome2: FetchOutcome,
+    told2_ms: u64,
 )
     ensures
         ({
-            let step = spec_row_seen(record, plan, cause, reason, first_sight);
-            let told = spec_answered(step.record, outcome);
-            let next = spec_row_seen(told, plan2, cause2, reason2, first_sight2);
-            let fresh = spec_row_seen(SessionFetch::Unasked, plan2, cause2, reason2, first_sight2);
+            let step = spec_row_seen(record, plan, cause, reason, first_sight, now_ms);
+            let told = spec_answered(step.record, outcome, told_ms);
+            let next = |from: SessionFetch, first: bool|
+                spec_row_seen(from, plan2, cause2, reason2, first, now2_ms).fetch;
+            let own = cause is OwnRow && step.fetch;
             // Only where KS-25 allows.
-            &&& step.fetch ==> spec_fetch_allowed(plan, cause)
-            &&& step.fetch ==> cause is OwnRow && plan.own_row_fetch
-            &&& !spec_row_seen(record, plan, FetchCause::PooledAttempt, reason, first_sight).fetch
-            &&& !spec_row_seen(
-                record,
-                spec_download_plan(BackupDownload::Once),
-                cause,
-                reason,
-                first_sight,
-            ).fetch
-            &&& spec_row_seen(record, spec_download_plan(setting), cause, reason, first_sight).fetch
-                ==> setting is OnceAndPerMessage
+            &&& step.fetch ==> spec_fetch_allowed(plan, cause) && !(cause is PooledAttempt)
+            &&& step.fetch && plan == spec_download_plan(BackupDownload::Once)
+                ==> cause is ByHand
             // The record moves exactly when the fetch goes out.
             &&& step.fetch ==> step.record is InFlight && !(record is InFlight)
             &&& !step.fetch ==> step.record
                 == record
-            // One fetch at a time.
-            &&& step.fetch ==> !spec_row_seen(
+            // One fetch at a time, the user's request included.
+            &&& step.fetch ==> !next(
                 step.record,
-                plan2,
-                cause2,
-                reason2,
                 first_sight2,
-            ).fetch
-            // None after the backup returned a key.
-            &&& step.fetch && outcome is KeyReturned ==> !next.fetch && next.record
-                == told
-            // After a fetch that did not return a key, as for a session
-            // never asked.
-            &&& step.fetch && !(outcome is KeyReturned) ==> next.fetch
-                == fresh.fetch
+            )
+            // After a key, now or before, nothing but by hand.
+            &&& step.fetch && (outcome is KeyReturned || record is KeyReturned) ==> (next(
+                told,
+                first_sight2,
+            )
+                ==> cause2 is ByHand)
+            // After "no key", an own row only once the hour is over, and
+            // then at any sight.
+            &&& own && outcome is NotInBackup && cause2 is OwnRow && next(told, first_sight2)
+                ==> now2_ms - told_ms >= 3_600_000
+            &&& own && outcome is NotInBackup ==> next(told, true) == next(
+                told,
+                false,
+            )
+            // After a fetch that sent nothing or failed, as before it.
+            &&& own && (outcome is NoBackup || outcome is Failed) ==> next(told, first_sight2)
+                == next(
+                record,
+                first_sight2,
+            )
             // No answer leaves a fetch in flight, and a second answer
             // changes nothing.
             &&& !(told is InFlight)
-            &&& spec_answered(told, outcome2) == told
+            &&& spec_answered(told, outcome2, told2_ms) == told
         }),
 {
 }
 
-/// KS-42 over KS-30. A row fetches at most once in a run: once a sight of
-/// it had a known answer, no later sight takes it up (`SeenRows::sight`),
-/// and a sight that does not take its row up fetches nothing and leaves the
-/// record as it was, whatever the record, the plan and the reason.
-pub proof fn lemma_ks42_a_row_fetches_at_most_once(
+/// KS-42. What a request by hand changes for the sights after it. One that
+/// failed or sent nothing changes nothing: every later sight and request is
+/// answered as if the user had not asked. And where a sight of an own row
+/// fetches that would not have, the request had found nothing at least an
+/// hour before, as after an own row's fetch; so a session at rest is never
+/// woken sooner, unless the clock ran backwards between the two "no key".
+pub proof fn lemma_ks42_a_request_by_hand_takes_no_rest_away(
+    record: SessionFetch,
+    plan: DownloadPlan,
+    reason: UtdReason,
+    first_sight: bool,
+    now_ms: u64,
+    outcome: FetchOutcome,
+    told_ms: u64,
+    plan2: DownloadPlan,
+    cause2: FetchCause,
+    reason2: UtdReason,
+    first_sight2: bool,
+    now2_ms: u64,
+)
+    requires
+        spec_row_seen(record, plan, FetchCause::ByHand, reason, first_sight, now_ms).fetch,
+    ensures
+        ({
+            let asked = spec_row_seen(
+                record,
+                plan,
+                FetchCause::ByHand,
+                reason,
+                first_sight,
+                now_ms,
+            );
+            let told = spec_answered(asked.record, outcome, told_ms);
+            let with = spec_row_seen(told, plan2, cause2, reason2, first_sight2, now2_ms).fetch;
+            let without = spec_row_seen(
+                record,
+                plan2,
+                cause2,
+                reason2,
+                first_sight2,
+                now2_ms,
+            ).fetch;
+            &&& outcome is Failed || outcome is NoBackup ==> with == without
+            &&& cause2 is OwnRow && with && !without ==> {
+                &&& outcome is NotInBackup
+                &&& now2_ms - told_ms >= 3_600_000
+                &&& record matches SessionFetch::NotInBackup { at_ms } ==> told_ms < at_ms
+            }
+        }),
+{
+}
+
+/// KS-42 over KS-30. Once a sight of a row had a known answer, no later sight
+/// takes it up (`SeenRows::sight`), and a later sight of an own row fetches
+/// exactly when the plan has the own-row fetch, the row lacks a key and the
+/// record is the backup's "no key", an hour old or older. So under every
+/// other record a row fetches at most once by itself.
+pub proof fn lemma_ks42_a_later_sight_fetches_only_from_a_rested_record(
     seen: Seq<Seq<char>>,
     event: Seq<char>,
     first: OwnDecryption,
     later: OwnDecryption,
     record: SessionFetch,
     plan: DownloadPlan,
-    cause: FetchCause,
     reason: UtdReason,
+    now_ms: u64,
 )
     requires
         !(first is Unknown),
@@ -4897,14 +5214,52 @@ pub proof fn lemma_ks42_a_row_fetches_at_most_once(
         ({
             let again = spec_sight(spec_sight(seen, event, first).0, event, later).1;
             &&& !again
-            &&& spec_row_seen(record, plan, cause, reason, again) == FetchStep {
-                record,
-                fetch: false,
+            &&& spec_row_seen(record, plan, FetchCause::OwnRow, reason, again, now_ms).fetch <==> {
+                &&& plan.own_row_fetch
+                &&& reason is MissingSession || reason is UnknownIndex
+                &&& record matches SessionFetch::NotInBackup { at_ms } && now_ms - at_ms
+                    >= 3_600_000
             }
         }),
 {
     // KS-30: after a sight with a known answer the row is seen.
     lemma_ks30_a_sight_takes_up_an_unseen_row(seen, event, first, later);
+}
+
+/// KS-42 over a run (D773: "once the backup has answered that it holds no key
+/// for a session, no row of the session asks again for an hour, counted from
+/// that answer"). When step `i` of a run from a session never asked tells
+/// that the backup held no key, and step `j` after it is a sight of an own
+/// row that fetches, at least an hour lies between the two, whatever came in
+/// between: other rows, requests by hand and their outcomes. The clock must
+/// not run backwards in the run.
+pub proof fn lemma_ks42_own_rows_rest_an_hour_after_not_in_backup(
+    steps: Seq<SessionStep>,
+    i: int,
+    j: int,
+)
+    requires
+        0 <= i < j < steps.len(),
+        clock_runs_on(steps),
+        fetch_ends_at(steps, i, FetchOutcome::NotInBackup),
+        own_row_fetches_at(steps, j),
+    ensures
+        steps[j].time() - steps[i].time() >= 3_600_000,
+{
+}
+
+/// KS-42 over a run (D773: "once the backup returned a key, no message asks
+/// on its own again"). After a step that tells that the backup returned a
+/// key, no sight of an own row fetches, whatever came in between, a request
+/// by hand that failed or found nothing included, and whatever the clock
+/// reads.
+pub proof fn lemma_ks42_no_own_row_asks_after_a_key_came(steps: Seq<SessionStep>, i: int, j: int)
+    requires
+        0 <= i < j < steps.len(),
+        fetch_ends_at(steps, i, FetchOutcome::KeyReturned),
+    ensures
+        !own_row_fetches_at(steps, j),
+{
 }
 
 /// KS-26. Token integrity: under the facts a permit was issued under, its
