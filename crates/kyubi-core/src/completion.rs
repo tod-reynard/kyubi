@@ -4,13 +4,14 @@
 //! emoji grid, and keeping one draft for a room or thread.
 //!
 //! Component 108 of [verification.md](../../../docs/verification.md),
-//! properties CM-1 to CM-13 (D410, D411, D412). The shell asks:
+//! properties CM-1 to CM-14 (D410 to D413). The shell asks:
 //!
 //! - [`completion_at`] after each change of the draft or the caret, and on
-//!   `tab` while no menu is open, for what the menu completes and which
-//!   bytes of the draft an entry replaces;
-//! - [`menu_move`] for the keys that move in the menu, and [`space_after`]
-//!   once an entry is taken;
+//!   `tab` while no menu is open, for what the menu completes and where the
+//!   bytes of the draft that an entry replaces start;
+//! - [`menu_move`] for the keys that move in the menu, and, once an entry is
+//!   taken, [`word_end`] for where the replaced bytes end and [`space_after`]
+//!   for what follows them;
 //! - [`grid_move`] for the arrows in the emoji picker;
 //! - [`load_step`] when the stored draft has been read, [`store_step`] when
 //!   the draft may have to be stored, and [`mirror_step`] for each other
@@ -227,20 +228,110 @@ pub closed spec fn spec_menu_move(entries: int, selected: int, step: MenuStep) -
 
 /// CM-7. Whether a byte stands directly behind a word: white space, a closing
 /// bracket or quotation mark, a mark that ends a clause, one of Markdown's
-/// marks, which closes nothing behind a space, a hyphen or a slash.
+/// marks, which closes nothing behind a space, a hyphen, a slash or the equals
+/// sign before a flag's value.
 pub closed spec fn spec_closes(byte: u8) -> bool {
     ||| spec_space(byte)
     ||| byte == b')' || byte == b']' || byte == b'}' || byte == b'>'
     ||| byte == b'"' || byte == b'\''
     ||| byte == b',' || byte == b'.' || byte == b';' || byte == b':' || byte == b'!' || byte == b'?'
     ||| byte == b'*' || byte == b'_' || byte == b'~' || byte == b'|' || byte == b'`'
-    ||| byte == b'-' || byte == b'/'
+    ||| byte == b'-' || byte == b'/' || byte == b'='
 }
 
 /// CM-7. Whether a space goes behind a completion that ends at `caret`:
 /// unless what stands there goes directly behind a word.
 pub closed spec fn spec_space_after(text: Seq<u8>, caret: int) -> bool {
     caret >= text.len() || !spec_closes(text[caret])
+}
+
+/// CM-14. Whether a byte ends the word that stands before it, whatever comes
+/// behind: white space, a bracket, a quotation mark, a backtick, one of `,`,
+/// `;`, `!`, `?`, `/`, `=`, `*`, `~` and `|`, or the first byte of a character
+/// of U+0080 to U+00BF, U+2000 to U+9FFF or U+F000 and up: the no-break space
+/// and guillemets, dashes and curly quotation marks, the scripts of Chinese
+/// and Japanese, which put no space between words, and emoji.
+pub closed spec fn spec_breaks(byte: u8) -> bool {
+    ||| spec_space(byte)
+    ||| byte == b'(' || byte == b')' || byte == b'[' || byte == b']' || byte == b'{' || byte == b'}'
+    ||| byte == b'<' || byte == b'>' || byte == b'"' || byte == b'\'' || byte == b'`'
+    ||| byte == b',' || byte == b';' || byte == b'!' || byte == b'?' || byte == b'/' || byte == b'='
+    ||| byte == b'*' || byte == b'~' || byte == b'|'
+    ||| byte == 0xc2u8 || 0xe2u8 <= byte <= 0xe9u8 || byte >= 0xefu8
+}
+
+/// CM-14. Whether a byte belongs to a word only where more of the word comes
+/// behind it: `.`, `:`, `-` and `_`.
+pub closed spec fn spec_joins(byte: u8) -> bool {
+    byte == b'.' || byte == b':' || byte == b'-' || byte == b'_'
+}
+
+/// CM-14. Whether a mention starts at `at`.
+pub closed spec fn spec_mention_starts(mentions: Seq<Mention>, at: int) -> bool {
+    exists|i: int| 0 <= i < mentions.len() && (#[trigger] mentions[i]).start == at
+}
+
+/// CM-14. Whether the word goes on with the byte at `at`: it is in the draft,
+/// no mention starts there, and it may stand in a short code when `code`, and
+/// else does not end a word.
+pub closed spec fn spec_goes_on(
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    code: bool,
+    at: int,
+) -> bool {
+    &&& 0 <= at < text.len()
+    &&& !spec_mention_starts(mentions, at)
+    &&& if code {
+        spec_code(text[at])
+    } else {
+        !spec_breaks(text[at])
+    }
+}
+
+/// CM-14. The first place from `from` on where the word does not go on.
+pub closed spec fn spec_reach(text: Seq<u8>, mentions: Seq<Mention>, code: bool, from: int) -> int
+    decreases text.len() - from,
+{
+    if spec_goes_on(text, mentions, code, from) {
+        spec_reach(text, mentions, code, from + 1)
+    } else {
+        from
+    }
+}
+
+/// CM-14. `upto` without the bytes directly before it that only join a word,
+/// but never before `caret`.
+pub closed spec fn spec_before_joints(text: Seq<u8>, caret: int, upto: int) -> int
+    decreases upto - caret,
+{
+    if caret < upto <= text.len() && spec_joins(text[upto - 1]) {
+        spec_before_joints(text, caret, upto - 1)
+    } else {
+        upto
+    }
+}
+
+/// CM-14. Where the bytes that an entry of kind `kind` replaces end: behind
+/// what follows the caret in its word.
+pub closed spec fn spec_word_end(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    kind: Completes,
+) -> int {
+    if !spec_fits(text.len() as int, caret, mentions) {
+        caret
+    } else if kind is Emoji {
+        let reach = spec_reach(text, mentions, true, caret);
+        if reach < text.len() && text[reach] == b':' && !spec_mention_starts(mentions, reach) {
+            reach + 1
+        } else {
+            spec_before_joints(text, caret, reach)
+        }
+    } else {
+        spec_before_joints(text, caret, spec_reach(text, mentions, false, caret))
+    }
 }
 
 /// CM-8 and CM-9. Whether a place is a cell of the grid.
@@ -401,7 +492,7 @@ pub enum Completes {
 }
 
 /// What a completion menu is open for. An entry taken replaces the draft's
-/// bytes from `start` up to the caret.
+/// bytes from `start` up to [`word_end`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Trigger {
     /// What the menu offers.
@@ -888,13 +979,13 @@ fn closes(byte: u8) -> (r: bool)
 ///
 /// CM-7: it does, unless the byte at `caret` is a space, a tab, a line feed,
 /// a carriage return, or one of `)`, `]`, `}`, `>`, `"`, `'`, `,`, `.`, `;`,
-/// `:`, `!`, `?`, `*`, `_`, `~`, `|`, a backtick, `-` and `/`. CM-13: no
+/// `:`, `!`, `?`, `*`, `_`, `~`, `|`, a backtick, `-`, `/` and `=`. CM-13: no
 /// precondition and no panic; a caret past the draft's end counts as at its
 /// end.
 pub fn space_after(text: &[u8], caret: usize) -> (r: bool)
     ensures
         r == spec_space_after(text@, caret as int),
-        // CM-7. White space, `!"')*,-./:;>?]_`, a backtick and `|}~` by
+        // CM-7. White space, `!"')*,-./:;=>?]_`, a backtick and `|}~` by
         // their codes.
         !r <==> caret < text@.len() && {
             let byte = text@[caret as int];
@@ -902,10 +993,55 @@ pub fn space_after(text: &[u8], caret: usize) -> (r: bool)
                 || byte == 0x22u8 || byte == 0x27u8 || byte == 0x29u8 || byte == 0x2au8 || byte
                 == 0x2cu8 || byte == 0x2du8 || byte == 0x2eu8 || byte == 0x2fu8 || byte == 0x5fu8
                 || byte == 0x60u8 || byte == 0x7cu8 || byte == 0x7eu8 || byte == 0x3au8 || byte
-                == 0x3bu8 || byte == 0x3eu8 || byte == 0x3fu8 || byte == 0x5du8 || byte == 0x7du8
+                == 0x3bu8 || byte == 0x3du8 || byte == 0x3eu8 || byte == 0x3fu8 || byte == 0x5du8
+                || byte == 0x7du8
         },
 {
     caret >= text.len() || !closes(text[caret])
+}
+
+/// Decides where the bytes that a completion replaces end: behind the word
+/// the caret stands in, so that an entry taken in the middle of a word leaves
+/// no rest of it.
+///
+/// `text`, `caret` and `mentions` are what [`completion_at`] had, and `kind`
+/// is what is completed.
+///
+/// - CM-14: the word goes on behind the caret up to a mention, white space, a
+///   bracket, a quotation mark, a backtick, one of `,`, `;`, `!`, `?`, `/`,
+///   `=`, `*`, `~` and `|`, a character of U+0080 to U+00BF, U+2000 to U+9FFF
+///   or U+F000 and up, or the draft's end. What stands directly before that and only joins
+///   a word, `.`, `:`, `-` and `_`, is not of it: a full stop stays. A short
+///   code goes on as far as its letters do, `-` and `_` only where more of it
+///   follows, and a colon right behind it, which closes it, is replaced too.
+/// - CM-5: for a caret past the draft's end or strictly inside a mention, and
+///   for mentions that are no mention list of this draft, it is the caret.
+/// - CM-13: no precondition and no panic.
+pub fn word_end(text: &[u8], caret: usize, mentions: &[Mention], kind: Completes) -> (r: usize)
+    ensures
+        r == spec_word_end(text@, caret as int, mentions@, kind),
+        // CM-14. What was typed before the caret is always replaced, and
+        // nothing past the draft's end is.
+        caret <= r,
+        caret <= text@.len() ==> r <= text@.len(),
+        // No white space, no bracket and no comma goes with it, and no
+        // mention.
+        forall|i: int|
+            caret <= i < r ==> (#[trigger] text@[i]) != 0x20u8 && text@[i] != 0x09u8 && text@[i]
+                != 0x0au8 && text@[i] != 0x0du8 && text@[i] != b'(' && text@[i] != b')' && text@[i]
+                != b',',
+        r > caret ==> forall|i: int|
+            0 <= i < mentions@.len() ==> (#[trigger] mentions@[i]).end <= caret || r
+                <= mentions@[i].start,
+        // It ends between two characters: at the caret, at the draft's end or
+        // a mention, before a byte that is not the second or a later one of
+        // its character, or behind an ASCII one.
+        r == caret || r == text@.len() || spec_mention_starts(mentions@, r as int) || !(0x80u8
+            <= text@[r as int] <= 0xbfu8) || text@[r - 1] < 0x80u8,
+        // What ends a sentence or a clause stays.
+        !(kind is Emoji) && r > caret ==> text@[r - 1] != b'.' && text@[r - 1] != b':',
+{
+    caret
 }
 
 /// The first row from `from` on that has a cell.
@@ -2026,7 +2162,7 @@ pub proof fn lemma_cm6_a_step_and_back(entries: int, selected: int)
 
 /// CM-7, in values: `@ca` at the draft's end, before a space, before a line
 /// feed, before a comma, a closing bracket and the `**` that ends bold text,
-/// and before a letter and an opening bracket.
+/// and before a letter and an opening bracket; and `--as` before `=`.
 pub proof fn lemma_cm7_in_values()
     ensures
         spec_space_after(seq![b'@', b'c', b'a'], 3),
@@ -2037,6 +2173,118 @@ pub proof fn lemma_cm7_in_values()
         !spec_space_after(seq![b'*', b'*', b'@', b'c', b'a', b'*', b'*'], 5),
         spec_space_after(seq![b'@', b'c', b'a', b'x'], 3),
         spec_space_after(seq![b'@', b'c', b'a', b'('], 3),
+        !spec_space_after(seq![b'-', b'-', b'a', b's', b'=', b'x'], 4),
+{
+}
+
+/// CM-14, in values, with `|` for the caret: `@ca|r`, `@ca|r, x`, `(@ca|r)`,
+/// `@ca|r. x`, `@ca|r.x y`, `@ca|r's`, `@ca| x`, and `@ca|` before a Japanese
+/// letter and before `é`; `@ca|r` before a no-break space, `@c|a:hs.t x`, a
+/// whole user ID, and `--a|s=x`, a flag before its value.
+pub proof fn lemma_cm14_in_values()
+    ensures
+        spec_word_end(seq![b'@', b'c', b'a', b'r'], 3, seq![], Completes::People) == 4,
+        spec_word_end(seq![b'@', b'c', b'a', b'r', b',', b' ', b'x'], 3, seq![], Completes::People)
+            == 4,
+        spec_word_end(seq![b'(', b'@', b'c', b'a', b'r', b')'], 4, seq![], Completes::Rooms) == 5,
+        spec_word_end(seq![b'@', b'c', b'a', b'r', b'.', b' ', b'x'], 3, seq![], Completes::People)
+            == 4,
+        spec_word_end(
+            seq![b'@', b'c', b'a', b'r', b'.', b'x', b' ', b'y'],
+            3,
+            seq![],
+            Completes::People,
+        ) == 6,
+        spec_word_end(seq![b'@', b'c', b'a', b'r', b'\'', b's'], 3, seq![], Completes::People) == 4,
+        spec_word_end(seq![b'@', b'c', b'a', b' ', b'x'], 3, seq![], Completes::People) == 3,
+        spec_word_end(seq![b'@', b'c', b'a', 0xe3u8, 0x81u8, 0x95u8], 3, seq![], Completes::People)
+            == 3,
+        spec_word_end(seq![b'@', b'c', b'a', 0xc3u8, 0xa9u8], 3, seq![], Completes::People) == 5,
+        spec_word_end(
+            seq![b'@', b'c', b'a', b'r', 0xc2u8, 0xa0u8, b'x'],
+            3,
+            seq![],
+            Completes::People,
+        ) == 4,
+        spec_word_end(
+            seq![b'@', b'c', b'a', b':', b'h', b's', b'.', b't', b' ', b'x'],
+            2,
+            seq![],
+            Completes::People,
+        ) == 8,
+        spec_word_end(seq![b'-', b'-', b'a', b's', b'=', b'x'], 3, seq![], Completes::Command) == 4,
+{
+}
+
+/// CM-14, of a short code, in values: `:ta|da`, `:ta|da: x`, `:tada|: x`,
+/// `:ta|da. x`, `:ta|da_ x`; and `:tada|:sm`, whose second colon closes the
+/// first code.
+pub proof fn lemma_cm14_of_a_short_code()
+    ensures
+        spec_word_end(seq![b':', b't', b'a', b'd', b'a'], 3, seq![], Completes::Emoji) == 5,
+        spec_word_end(
+            seq![b':', b't', b'a', b'd', b'a', b':', b' ', b'x'],
+            3,
+            seq![],
+            Completes::Emoji,
+        ) == 6,
+        spec_word_end(
+            seq![b':', b't', b'a', b'd', b'a', b':', b' ', b'x'],
+            5,
+            seq![],
+            Completes::Emoji,
+        ) == 6,
+        spec_word_end(
+            seq![b':', b't', b'a', b'd', b'a', b'.', b' ', b'x'],
+            3,
+            seq![],
+            Completes::Emoji,
+        ) == 5,
+        spec_word_end(
+            seq![b':', b't', b'a', b'd', b'a', b'_', b' ', b'x'],
+            3,
+            seq![],
+            Completes::Emoji,
+        ) == 5,
+        spec_word_end(
+            seq![b':', b't', b'a', b'd', b'a', b':', b's', b'm'],
+            5,
+            seq![],
+            Completes::Emoji,
+        ) == 6,
+{
+}
+
+/// CM-14 beside a mention, in values: a word ends at `Bob`, a mention, in
+/// `@caBob`, whatever is completed, and with the caret inside `Bob` it is the
+/// caret.
+pub proof fn lemma_cm14_beside_a_mention()
+    ensures
+        ({
+            let text = seq![b'@', b'c', b'a', b'B', b'o', b'b'];
+            let bob = seq![Mention { start: 3, end: 6 }];
+            &&& spec_word_end(text, 2, bob, Completes::People) == 3
+            &&& spec_word_end(text, 3, bob, Completes::People) == 3
+            &&& spec_word_end(text, 4, bob, Completes::People) == 4
+            &&& spec_word_end(text, 2, bob, Completes::Emoji) == 3
+        }),
+{
+}
+
+/// CM-14. A letter behind the caret goes with the word, whatever follows it.
+pub proof fn lemma_cm14_a_letter_goes_with_its_word(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    kind: Completes,
+)
+    requires
+        spec_fits(text.len() as int, caret, mentions),
+        caret < text.len(),
+        b'a' <= text[caret] <= b'z' || b'A' <= text[caret] <= b'Z',
+        forall|i: int| 0 <= i < mentions.len() ==> (#[trigger] mentions[i]).start != caret,
+    ensures
+        spec_word_end(text, caret, mentions, kind) > caret,
 {
 }
 
