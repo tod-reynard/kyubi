@@ -6968,6 +6968,24 @@ Backfilled on 2026-12-19 (issue 2).
   `waking::sleep_through`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, a wait after a sleep that was drawn as zero
+
+- **Check**: `kyubi-ui`'s tests on Windows, in a landing run (run
+  51905110050, `test-ui` 2/2).
+- **Change under test**: several features, none of which the test
+  reaches.
+- **What failed**: `a_wait_that_slept_ends_a_random_time_after_waking`:
+  the profile did not wait after the sleep. GPUI named its seed 16,
+  which passes when it is run again.
+- **Cause**: the wait is 0 to 5,000 ms, drawn from the OS's randomness,
+  which GPUI's seed does not decide. One draw in 5,001 is 0, so the
+  profile connects at once, and the test runs 50 times in each run. With
+  a draw of 0 it fails in the same place every time.
+  `after_a_sleep_an_account_waits_a_time_of_its_own` had the same fault.
+- **Bug**: none. A wait of 0 is one of the core's delays.
+- **Follow-up**: both tests give the wait its draw.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, Clippy of the pause, slip
 
 - **Check**: Clippy of `kyubi-ui` in `check.yml`, on the branch.

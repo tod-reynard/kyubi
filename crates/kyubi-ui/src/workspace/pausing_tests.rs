@@ -308,6 +308,9 @@ fn after_a_sleep_an_account_waits_a_time_of_its_own(cx: &mut TestAppContext) {
     open(&workspace, 1, cx);
     let counts = |a: &Sent| a.lock().unwrap().iter().filter(|c| is_count(c)).count();
     assert_eq!(counts(&a), 0);
+    // One draw of the OS in 5,001 is no wait at all, so the wait after the
+    // sleep gets its draw from here: two seconds.
+    workspace.update(cx, |ws, _| ws.rests.wake_draw = Some(2_000));
     crate::waking::sleep_through(cx, Duration::from_secs(3600));
     workspace.update(cx, |ws, cx| {
         ws.look_at_uses(cx);
