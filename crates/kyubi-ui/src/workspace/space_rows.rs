@@ -15,6 +15,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Div, FontWeight, IntoElement, ParentElement, Role,
     SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::*, relative,
 };
+use kyubi_core::knocking::WayIn;
 use kyubi_core::layout::PanelId;
 use kyubi_core::space::{JoinAnswer, SelectedChild, join_answer};
 use kyubi_matrix::account::avatars::Face;
@@ -24,7 +25,7 @@ use kyubi_matrix::account::spaces::{JoinRule, Membership, SpaceChild};
 use super::identity::Element;
 use super::navigator_view::{id_line, id_tip};
 use super::questions::module_action;
-use super::space_browser::{actions, core_membership};
+use super::space_browser::{actions, core_membership, way_of};
 use super::{PanelKind, Workspace};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{Reader, Text};
@@ -113,6 +114,16 @@ pub(super) const fn standing(membership: Membership, rule: JoinRule) -> &'static
     }
 }
 
+/// What the button of a row is called that joins its room, or asks to; none
+/// where the account asked already or is banned.
+const fn join_word(way: WayIn) -> Option<&'static str> {
+    match way {
+        WayIn::Ask => Some("Ask to join"),
+        WayIn::Join | WayIn::Invitation => Some("Join"),
+        WayIn::Open | WayIn::Waiting | WayIn::Barred | WayIn::Closed => None,
+    }
+}
+
 /// The parts that say something, with a dot between them.
 pub(super) fn dotted(parts: &[&str]) -> String {
     let said: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
@@ -126,9 +137,7 @@ impl Workspace {
     pub(super) fn child_face(&self, account: usize, room: RoomKey) -> Option<Face> {
         let model = self.accounts.get(account)?;
         let space = model.strip.iter().find(|s| s.space == room);
-        space
-            .map(|s| s.face)
-            .or_else(|| Self::timeline_entry(model, room).map(|e| e.face))
+        space.map(|s| s.face).or_else(|| model.room_face(room))
     }
 
     /// A press on the row of `entry` in list `list` of space browser
@@ -305,6 +314,7 @@ impl Workspace {
             is_space: c.is_space,
             membership: core_membership(c.membership),
         })) == JoinAnswer::AskJoin;
+        let word = join_word(way_of(c)).filter(|_| joins);
         let face = self.child_face(account, c.room).unwrap_or(c.face);
         // Drawn indentation stops deepening past 16 levels.
         let indent = f32::from(u8::try_from(row.depth.min(16)).unwrap_or(16));
@@ -331,15 +341,14 @@ impl Workspace {
                     .unwrap_or(t.text),
             )
             .child(crate::emoji::text(c.name.clone()));
-        let join = joins
-            .then(|| module_action(Press::Join.action(), cx))
-            .flatten()
-            .map(|action| {
-                let tip = self.key_tip(super::key_tip::Words::say("Join"), Some(p), action);
+        let join = word
+            .and_then(|word| Some((word, module_action(Press::Join.action(), cx)?)))
+            .map(|(word, action)| {
+                let tip = self.key_tip(super::key_tip::Words::say(word), Some(p), action);
                 div()
                     .id(SharedString::from(format!("sbjoin-{p}-{place}")))
                     .role(Role::Button)
-                    .aria_label("Join")
+                    .aria_label(word)
                     .debug_selector(|| format!("{base}.join"))
                     .tooltip(tip)
                     .pressable(format!("{base}.join"), press(Press::Join))
@@ -352,7 +361,7 @@ impl Workspace {
                     .border_color(t.border)
                     .text_size(scaled(12.))
                     .hover(|d| d.bg(t.hover))
-                    .child("Join")
+                    .child(word)
             });
         div()
             .id(SharedString::from(match list {
@@ -502,7 +511,8 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{dotted, members_text, standing};
+    use super::{dotted, join_word, members_text, standing};
+    use kyubi_core::knocking::WayIn;
     use kyubi_matrix::account::spaces::{JoinRule, Membership};
 
     #[test]
@@ -519,5 +529,15 @@ mod tests {
             "7 members · anyone can join"
         );
         assert_eq!(line(0, Membership::Left, JoinRule::Other), "0 members");
+    }
+
+    #[test]
+    fn the_button_says_whether_it_joins_or_asks() {
+        assert_eq!(join_word(WayIn::Ask), Some("Ask to join"));
+        assert_eq!(join_word(WayIn::Join), Some("Join"));
+        assert_eq!(join_word(WayIn::Invitation), Some("Join"));
+        for none in [WayIn::Waiting, WayIn::Barred, WayIn::Open, WayIn::Closed] {
+            assert_eq!(join_word(none), None);
+        }
     }
 }

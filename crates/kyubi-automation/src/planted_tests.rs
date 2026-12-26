@@ -1395,6 +1395,7 @@ impl World {
             "room::OpenSettings",
             "search::InRoom",
             "search::InAccount",
+            "search::InAllAccounts",
             "planted_tests::Threads",
             "timeline::ShowRowNotes",
             "timeline::ShowReactions",

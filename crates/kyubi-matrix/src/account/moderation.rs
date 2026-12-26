@@ -391,7 +391,7 @@ impl Rights {
         self.judge(room.0, u64::MAX, act, person)
     }
 
-    fn judge(&self, room: u64, user: u64, act: Act, person: Person) -> Option<Refusal> {
+    pub(super) fn judge(&self, room: u64, user: u64, act: Act, person: Person) -> Option<Refusal> {
         let asked = Asked {
             agreed: None,
             many: false,
@@ -515,7 +515,7 @@ impl Standing {
         }
     }
 
-    fn person(&self, user: &UserId, membership: Option<Membership>) -> Person {
+    pub(super) fn person(&self, user: &UserId, membership: Option<Membership>) -> Person {
         Person {
             own: *user == *self.own,
             membership,
