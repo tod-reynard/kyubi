@@ -6628,6 +6628,78 @@ impl fmt::Debug for crate::message_search::EditSeen {
     }
 }
 
+// Days, moments and what is left of a query (MS-15 to MS-18) are what the user
+// typed, so only what they ask for in general is said.
+impl fmt::Debug for crate::message_search::Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Day").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Period {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Period").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Narrowing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Narrowing")
+            .field("narrows", &self.narrows)
+            .field("first", &self.first.is_some())
+            .field("end", &self.end.is_some())
+            .field("unread", &self.unread)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Account => "Account",
+            Self::Room => "Room",
+        })
+    }
+}
+
+impl fmt::Debug for crate::message_search::Stretch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stretch")
+            .field("from", &self.from.is_some())
+            .field("until", &self.until.is_some())
+            .finish()
+    }
+}
+
+// The results of several accounts (MS-19), as a hit is.
+impl fmt::Debug for crate::message_search::Joined {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Joined")
+            .field("hits", &self.hits)
+            .field("different", &self.different)
+            .finish()
+    }
+}
+
+// How much accounts found (MS-21): counts.
+impl fmt::Debug for crate::message_search::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("found", &self.found)
+            .field("listed", &self.listed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Total {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Total")
+            .field("most", &self.most)
+            .field("exact", &self.exact)
+            .finish()
+    }
+}
+
 // A piece of a copy (PC-1 to PC-9): byte offsets and a flag, no text.
 impl fmt::Debug for crate::copied::Piece {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -10138,3 +10210,22 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
             .finish()
     }
 }
+
+// The message index (MI-1 to MI-8): how much is known of an event, and its
+// kind, which name nothing.
+debug_variants!(crate::message_index::Held {
+    Nothing,
+    Unreadable,
+    Read,
+    Gone
+});
+debug_variants!(crate::message_index::Seen {
+    Unreadable,
+    Read,
+    Gone
+});
+debug_variants!(crate::message_index::Kind {
+    Message,
+    Sticker,
+    Poll
+});

@@ -7989,7 +7989,7 @@ copying between its compartments a step of its own for the same reason
 as the list of ideas cites it). Rejected: writing the account beside the
 text on the clipboard, where every other program could read it.
 
-### D360. Message search reads the messages the account already keeps, and makes no index (accepted; the choices listed as proposed are proposed)
+### D360. Message search reads the messages the account already keeps, and makes no index (accepted; the choices listed as proposed are proposed; [D890](#decision-records) replaces "Nothing new is stored", "What can be found" and "One account at a time")
 
 The design asked for a message search over matrix-sdk's search index,
 which was to be new data at rest and so needed its encryption settled
@@ -14200,6 +14200,153 @@ from no selection `Prev` goes to the newest row on screen (TL-18), and
 Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
+
+### D890. Kyubi keeps an encrypted index of messages, and fetches old ones once the user has said how far back (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for a fast search over all past messages,
+encrypted rooms included, across the accounts of the active profile. The
+plan with its measurements is
+[plans/message-search-index.md](plans/message-search-index.md). This
+replaces three points of [D360](#decision-records), as each step of the
+plan is built. What D360 says about the homeserver's own search and
+about avatars stands, as does all of [D361](#decision-records).
+
+- **An index per account**, in a database encrypted page by page like
+  the account's others (D630), under the same key and in the account's
+  cache directory. It holds the text of messages, never media.
+- **Old messages are fetched only after the user has answered** how far
+  back. Kyubi asks once per profile, at the first search in it. The
+  depth can be set for a profile, an account and a room, "off" included,
+  which keeps nothing of a room.
+- **Fetching is a task in the background tasks view**, one per account.
+  It is paused, continued and cancelled there and nowhere else.
+- **Accounts stay apart** (D11, D134). An index is filled by its own
+  account alone. A search of several accounts asks each and puts the
+  answers together on the way to the screen. Other profiles are never
+  searched.
+- **Deleted messages leave the index**, and an edited one is indexed as
+  its latest edit has it.
+- **The core decides** what is found, as before (component 103), and
+  what the index holds (component 157). The index only proposes
+  candidates.
+- **Finding by meaning comes last**, runs on this computer, and is off
+  until turned on. No cloud model is part of it (**proposed**).
+- **Limits** on age and on disk space, the latter per profile, are
+  settings (**proposed**).
+
+Reason: a search over what happens to be loaded misses most of an
+account's history, and reading every stored event for each search grows
+with the account. An index that kyubi writes itself has none of the
+faults that ruled out matrix-sdk's in D360: no room ID in a file name,
+nothing fetched without being asked for, and parts of words are found in
+every script.
+
+### D891. The message index follows the event cache's writes, and a room whose write did not end is read again (accepted)
+
+The first step of D890's plan, built on 2026-12-25. The index is a
+second copy of what matrix-sdk's event cache holds, so it has to hear of
+a message decrypted hours later, of an edit and of a deletion, and it
+must not stay behind for good after a crash.
+
+- **It wraps the store and not the timeline.** kyubi hands matrix-sdk an
+  event-cache store that passes every call on and tells the index of the
+  events written, through `save_event` and
+  `handle_linked_chunk_updates`. matrix-sdk 0.20.1 writes a message
+  again when its key arrives, so a room need not be open.
+  matrix-sdk-base's trait for such a store is public and meant to be
+  implemented.
+- **What the event cache lets go of, the index keeps.** The event cache
+  shortens a room's history whenever a sync leaves a gap, and forgets
+  every room's when the account starts or stops ignoring somebody.
+- **A deletion is followed itself**, not only what matrix-sdk makes of
+  the deleted message: once the event cache has forgotten a message, it
+  rewrites nothing when that message is deleted.
+- **People the account ignores are not searched.** What they said before
+  stays in the index, so that it is found again once they are no longer
+  ignored.
+- **A write is announced before it is made.** The room is marked in the
+  index's own database, flushed to the disk, before the event cache
+  writes, and the mark goes once the index holds what was written. At
+  the next start a room that is still marked, or was never read whole,
+  is read again from the event cache. One mark covers all writes of a
+  room that are out at once. Where the index cannot be written to or
+  opened, an empty file beside it, `messages.behind`, has every room
+  read again at the next start.
+- **The order does not matter.** What the index holds of an event is the
+  most that was ever known of it, and a deleted one stays deleted
+  (component 157), so rooms are read while new messages arrive.
+- **A deleted message leaves no text**, nor do the edits of it: the
+  tables and the words are overwritten as they are deleted
+  (`secure_delete`, and FTS5's own `secure-delete`). FTS5 supports that
+  only where it can read the text again, so the text is kept in a table
+  and the words refer to it.
+- **An index that is damaged, or that another version wrote, is deleted
+  and made anew** from the event cache. It then lacks what only the
+  index had kept, until old messages are fetched (the plan's third
+  step). One that cannot be opened for another reason, such as a full
+  disk, is left alone, and costs that run the search and nothing else.
+- **A deletion in a stretch that was never fetched is not known**, as in
+  the room's timeline. That ends with the plan's third step, which
+  fetches gaps.
+- **The senders' names are not in it.** `from:` compares with the names
+  as the room has them when one searches, read from the account's store.
+
+Two other ways were turned down. Reading what the event cache tells its
+subscribers misses what is written while nobody listens. Comparing the
+two copies at each start reads every message of the account each time.
+
+### D892. A search can look through every account of the profile, and in one room, account or stretch of time (accepted; the choices listed as proposed are proposed)
+
+The second step of D890's plan. The owner asked on 2026-12-25 for one
+search over all accounts of the active profile, with a way to restrict
+it to one.
+
+- **Three scopes:** this room, this account and all accounts. The search
+  opens in the scope of the key or button that opened it, and
+  `search::ToggleScope` goes on to the next. Another profile's accounts
+  are never searched, nor named (D134).
+- **Each account searches its own index** and answers the window alone.
+  No account learns what another one was asked or found, nothing is
+  asked of a homeserver, and nothing new is stored. So all are asked at
+  once: no server sees it.
+- **A message that several accounts have stands once,** with the mark of
+  each. It counts as one only where the accounts hold it alike: the same
+  room, event, sender, time and text shown. Where they differ, both are
+  listed. Kyubi cannot tell which of two homeservers changed a message,
+  and one account may not have an edit yet.
+- **It opens as the search's own account** where that one has it, and
+  otherwise as the first of the rail that has. A press on another
+  account's mark, or `shift-a` before `enter`, opens it as that one
+  (**proposed**; the person view does the same, D442).
+- **An account that is paused or signed out is not searched,** and the
+  search says how many are left out (**proposed**). Connecting one only
+  to search would show on its homeserver.
+- **The count is honest.** Each account lists its newest 200, and the
+  newest 200 of all are shown. Where one found more and another found
+  some too, a message may be counted twice, so the search then says "up
+  to".
+- **Four filters** beside D361's two. `account:` and `in:` narrow to the
+  accounts and rooms one of whose names begins with what follows, each
+  word of a name counting and the whole name without its spaces, as
+  `from:` does. A room also goes by its main address. `before:` and
+  `after:` take `2025`, `2025-03` or `2025-03-09`, in this computer's
+  time zone, and leave out the year, month or day named, as
+  [Slack's do](https://slack.green/en/blog/slack-search-operators)
+  (tested there by its author, read 2026-12-26).
+- **Filters alone are a search**: `in:garden before:2025` lists the
+  newest messages of that room from before 2025. A date that cannot be
+  read, and a filter with nothing after its colon, narrow nothing,
+  because every one is half typed for a moment. The search says that it
+  could not read a date.
+- **The core decides** what the filters mean, which messages they leave
+  in and how the accounts' lists are put together (component 103, MS-15
+  to MS-21).
+
+Reason: accounts of one profile may be linked by their use (D134), and
+the user remembers a message, not the account that received it.
+Interleaving the lists in the window keeps D11's rule that no account
+handles another's data. A list for each account would show a shared
+room's messages twice and hide which is the newest.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

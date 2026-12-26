@@ -87,7 +87,8 @@ broadcast's message in its room's send queue (component 91) is
 Key badges (component 154) are in `keys`, in its `badges` module. The
 message a reply answers (component 139) is `replied`'s. Vim keys
 (component 123) are `vim`'s. Long messages (component 135) are
-`long_message`'s. Beyond the two crates,
+`long_message`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -274,6 +275,7 @@ From
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
+- **`MI-`** is the prefix of the message index (component 157).
 - **`TF-`** is the prefix of text files (component 124).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
