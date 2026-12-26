@@ -25,6 +25,7 @@ use std::path::Path;
 pub mod dock;
 mod harden;
 mod instance;
+mod opener;
 mod received;
 pub mod secret_mem;
 mod session;
@@ -38,6 +39,7 @@ mod windows;
 
 pub use harden::{Hardened, Program, harden_process};
 pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};
+pub use opener::{Opened, open_text};
 pub use received::{InternetMark, Writes, write_received};
 pub use session::{SessionEvent, SessionSink, SessionWatch, SleepHold, watch_session};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};

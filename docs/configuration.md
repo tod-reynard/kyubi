@@ -1712,9 +1712,9 @@ sequenceDiagram
     Ad->>Ad: re-read new text, compare with expected
     St->>FS: re-hash target, restart once if not h0
     St->>FS: write temp file, sync, rename over target
-    St->>St: record h1 as own write, update store, notify
+    St->>St: re-read the file, notify
     FS-->>W: change event
-    W->>St: hash is h1, skip reparse
+    W->>St: look: the files are as held, nothing to do
 ```
 
 1. Locate the target file. If it does not exist, create it, with its
@@ -1740,9 +1740,8 @@ sequenceDiagram
    ([std docs](https://doc.rust-lang.org/std/fs/fn.rename.html)). Unix
    permissions of the old file are kept. If the target is a symlink, the
    resolved file is written, so dotfile managers keep working.
-8. Record the new content hash (h1) as an own write, update the
-   in-memory store from the text already parsed in step 5, and notify
-   subscribers.
+8. Re-read the file into the store and notify subscribers. The
+   [watcher](#watching-files) then finds what the store holds.
 
 ### Property tests and the YAML fallback
 
@@ -1832,28 +1831,62 @@ which shows its indentation unit keeps it in every block mapping.
 
 ## Watching files
 
-**Not built yet:** kyubi reads the settings files at its start, and
-again before it writes one ([TODO.md](../TODO.md)).
+While kyubi runs, a saved settings or keymap file is in force at once
+([D533](architecture.md#decision-records), built 2026-12-23:
+`kyubi_settings::watch`, `kyubi_settings::look`, `kyubi_ui::file_watch`,
+`kyubi_ui::live_files`).
 
-- `notify` 9.0.0 with `notify-debouncer-full` 0.8.0 watches
-  **directories**, not files, because editors save by writing a new file
-  and renaming it. The watched directories are `<config>`, recursively,
-  and the machine policy directory. The watcher runs on the tokio
-  runtime ([runtimes](architecture.md#runtimes-and-threads)).
-- Events are debounced (about 100 ms) and coalesced per file.
-- For each changed scope file, the store reads and hashes it. If the
-  hash equals the last own-write hash for that file, the event is
-  dropped: the store already holds that content from step 8. Otherwise
-  the file is reparsed and the affected contexts are re-resolved.
-- A deleted file empties its scope, with an info diagnostic. A newly
-  created second file for the same scope triggers the
-  [two-files error](#one-file-per-scope).
-- Symlinked config directories and parents are resolved, and the
-  resolved paths are watched too. Zed's tests cover these cases and its
-  fork of `notify` shows they need care
-  ([research/config.md](research/config.md) §2).
-- Schema files are written only when they change, so they cause no
-  feedback loop.
+- **What is watched.** `notify` 9.0.0 watches **directories**, not
+  files, because editors save by writing a new file and renaming it. The
+  watched ones are `<config>`, `profiles` and each profile's directory
+  in it, and the machine policy directory if it is there, each without
+  what is below it. Links are resolved, and the directory that holds a
+  linked file's target is watched too. The list is made again after each
+  look, so a new profile's directory joins it. A directory that the
+  system does not let kyubi watch leaves the others watched; the status
+  line says so, and the log has `config.files_not_watched`. When
+  `<config>` itself is a link, one that is turned to another directory
+  is noticed at the next start.
+- **When it is looked at.** Once nothing was reported for 100 ms, or
+  after two seconds of reports without a pause. What a report names does
+  not matter: every settings file but the accounts' is read again and
+  compared with what the store holds. A write of kyubi's own is what the
+  store holds already, so it changes nothing. Accounts' settings are
+  sealed and not among them
+  ([Sealed account settings](#sealed-account-settings)).
+- **A mistake keeps what was in force.** A file that does not parse, a
+  second file for its scope or a link that leads nowhere leaves all the
+  scope's values as they were, also where the scope had no file before.
+  In a file that parses, a value that cannot be read is the safest one
+  where its setting has a safety order
+  ([D147](architecture.md#decision-records)), and else the one the
+  setting had; the rest of the file holds. A condition block that is no
+  table keeps the values it had, and an `extends` that cannot be read
+  counts as a lost base. At the next start nothing is known of the last
+  values, and D147's safest ones stand in.
+- **What is said of it.** The status line names the file, the line and
+  the setting, and points to `kyubi config check` for the rest. It never
+  repeats what the file says there, which may be the name of a person or
+  a room.
+- **A file that is gone or empty** may be one that an editor is saving.
+  It is looked at again after a second, and only then empties its scope.
+  So is one that cannot be opened, which then keeps its values, with the
+  diagnostic `unreadable`. No other file waits for it, and one that is
+  gone only at the second look is looked at a third time.
+- **What follows a change.** The store's observers act as after a change
+  in the settings view. Accounts that `network.require_tor` refuses now
+  are disconnected in the same turn
+  ([D322](architecture.md#decision-records)). The status line says
+  "Settings read again" and names the changed settings that wait for
+  kyubi's next start (`keymap.preset`, `log.filter`,
+  `network.tor.bridges`, `network.tor.detect_environment`,
+  `privacy.timing.startup_delay_max_secs`), for their profile's next
+  activation (`privacy.timing.within_profile`) or for an account's start
+  (`encryption.backup_download`, `encryption.receive_from`,
+  `encryption.send_to`, `network.direct.ipv4_only`, and those that
+  feature modules name).
+- **The keymap file** is looked at with them. Its shortcuts are bound
+  again if its text changed.
 
 ## Validation and diagnostics
 
@@ -1963,10 +1996,10 @@ pub struct Diagnostic {
 }
 ```
 
-Initial codes: `syntax`, `two-files`, `not-a-file`, `duplicate`, `null`,
-`unknown-key` (with a "did you mean"), `module-absent` (info: a
-`features.<id>` or `<id>.*` key for a module not in this build),
-`max-scope`, `condition-content`, `nonempty-scope`,
+Initial codes: `syntax`, `two-files`, `not-a-file`, `unreadable`,
+`duplicate`, `null`, `unknown-key` (with a "did you mean"),
+`module-absent` (info: a `features.<id>` or `<id>.*` key for a module
+not in this build), `max-scope`, `condition-content`, `nonempty-scope`,
 `stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
 schema), `deprecated`, `extends-chain`, `restricted-from-sync`,
 `unopened` (an account's settings that could not be opened).
@@ -2133,8 +2166,8 @@ its menu. It is drawn from a report without identifiers that the
 account's actor has the store make (`Settings::report_room`), and its
 edits go to the actor, which seals them
 ([Sealed room settings](#sealed-room-settings)). There is no room
-picker. The editor reads the store as it is; with no watcher yet, a file
-edited outside kyubi is seen at the next start ([TODO.md](../TODO.md)).
+picker. A file edited outside kyubi is shown as soon as it is saved
+([Watching files](#watching-files)).
 The keys are in
 [ui-and-keyboard.md](ui-and-keyboard.md#settingseditor).
 
@@ -2158,9 +2191,10 @@ The user keymap `<config>/keymap.{jsonc,yaml,toml}` is application-wide
 - [another format](#another-format) and
   [opening the files](#opening-the-files).
 
-kyubi reads the file at its start and on `keymap::Reload` ("Read the
-keyboard shortcuts file again"). Not built: a file watcher, and
-recording a key in the interface ([TODO.md](../TODO.md)).
+kyubi reads the file at its start, whenever it is saved
+([Watching files](#watching-files)) and on `keymap::Reload` ("Read the
+keyboard shortcuts file again"). Not built: recording a key in the
+interface ([TODO.md](../TODO.md)).
 
 The keymap is not resolved by the settings resolver. Its entries, the
 chord grammar and the layering of the default keymap, feature-module
@@ -2568,7 +2602,7 @@ resolved first without them.
   such settings says so in its status line. A cut chain also has its
   `extends-chain` diagnostic, from the core's `profile_chain_cut`. A
   write starts from the file's text, so it never saves one.
-- Not built yet: the watcher, built-in profiles and conditional defaults
+- Not built yet: built-in profiles and conditional defaults
   ([TODO.md](../TODO.md)).
 
 ### What is not verified
@@ -2593,7 +2627,7 @@ Versions were checked on crates.io on 2026-11-28.
 | `toml_edit` | 0.25.22 | TOML reading (`Document`) and lossless editing (`DocumentMut`) |
 | `serde-saphyr` | 2.2.0 (3.0.0-rc.1 exists; not used) | YAML reading with spans and budgets |
 | `yaml-edit` | 0.3.6 | its lexer bounds YAML values for kyubi's own editor (D40) |
-| `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | directory watching |
+| `notify` | 9.0.0 | directory watching |
 | `inventory` | 0.3.25 | setting-group registration |
 | `serde_path_to_error` | 0.1.20 | per-key deserialisation errors |
 | `miette` | 7.6.0 | CLI rendering of diagnostics only |

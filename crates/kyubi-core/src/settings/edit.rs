@@ -13,8 +13,8 @@ use super::fold::{Placed, contribution, defines, spec_resolve, value_at};
 use super::layer::{CondSet, LayerKey, key_rank_of};
 #[cfg(verus_only)]
 use super::layer::{
-    Facts, LayerModel, MetaModel, applies, key_rank, lemma_key_rank_is_injective, permitted,
-    room_block, spec_permits, system_alone,
+    Facts, LayerModel, MetaModel, applies, key_rank, lemma_key_rank_is_injective,
+    lemma_sr7_plain_then_blocks_fewest_first, permitted, room_block, spec_permits, system_alone,
 };
 #[cfg(verus_only)]
 use super::props::{lemma_sr1_replace_takes_the_highest_layer, lemma_steps_agree};
@@ -160,9 +160,27 @@ pub fn edit_block(blocks: &[CondSet], os: System) -> (target: Option<CondSet>)
                 },
         },
 {
-    // A stub of the frozen specification: every edit goes to the plain
-    // values.
-    let _ = (blocks, os);
+    let linux = matches!(os, System::Linux);
+    let macos = matches!(os, System::MacOs);
+    let windows = matches!(os, System::Windows);
+    let mut at = 0;
+    while at < blocks.len()
+        invariant
+            at <= blocks@.len(),
+            linux == (os is Linux),
+            macos == (os is MacOs),
+            windows == (os is Windows),
+            forall|i: int| 0 <= i < at ==> #[trigger] blocks@[i] != system_block(os),
+        decreases blocks@.len() - at,
+    {
+        let c = blocks[at];
+        let asks_room = c.dm || c.encrypted || c.favourite || c.invite || c.low_priority || c.public
+            || c.thread;
+        if !asks_room && c.linux == linux && c.macos == macos && c.windows == windows {
+            return Some(c);
+        }
+        at += 1;
+    }
     None
 }
 
@@ -602,6 +620,9 @@ pub proof fn lemma_sr27_nothing_of_the_system_stands_above(
             &&& spec_permits(meta, target) == spec_permits(meta, part(None))
         }),
 {
+    let part = |condition: Option<CondSet>| LayerKey { condition, ..section };
+    let target = part(spec_edit_block(blocks, facts.os));
+    lemma_sr7_plain_then_blocks_fewest_first(part(None), target);
 }
 
 /// SR-27. An edit takes effect on the system it is made on. For a `replace`
@@ -644,6 +665,21 @@ pub proof fn lemma_sr27_an_edit_takes_effect(
     ensures
         spec_resolve(spec_edit(s, at, key, EditModel::Set(v)), key, meta, facts).value == v,
 {
+    let target = s[at].layer.key;
+    assert forall|i: int| at < i < s.len() implies contribution(
+        #[trigger] s[i],
+        key,
+        meta,
+        facts,
+    ) is None by {
+        let later = s[i].layer.key;
+        if same_section(later, target) && defines(s[i], key) && applies(later, facts) {
+            // Plain values stand below every block, and only one block of
+            // the system alone applies: the one the edit went to.
+            lemma_sr7_plain_then_blocks_fewest_first(later, target);
+        }
+    }
+    lemma_sr5_set_gives_the_value(s, at, key, v, meta, facts);
 }
 
 /// SR-27. The other systems' values stay (D530). An edit or a reset that goes
@@ -673,6 +709,8 @@ pub proof fn lemma_sr27_other_systems_keep_their_results(
             facts,
         ),
 {
+    // The block does not apply here, so it gives nothing before or after.
+    lemma_steps_agree(spec_edit(s, at, key, op), other, facts, s, other, facts, meta);
 }
 
 } // verus!

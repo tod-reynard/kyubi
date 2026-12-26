@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::rooms::{RoomReport, RoomsText};
@@ -105,6 +107,7 @@ fn facts(marked: bool) -> (Facts, SpaceGraph) {
         ],
     };
     let facts = Facts {
+        os: System::Linux,
         direct: false,
         encrypted: marked,
         join_rule: JoinRule::Invite,
@@ -322,6 +325,7 @@ fn orders(settings: &Settings) -> Vec<(Option<Value>, Option<Value>)> {
         ],
     };
     let facts = Facts {
+        os: System::Linux,
         direct: false,
         encrypted: false,
         join_rule: JoinRule::Invite,

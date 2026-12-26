@@ -43,10 +43,12 @@ mod edit_source;
 mod emoji;
 mod emoji_table;
 pub mod features;
+pub mod file_watch;
 #[cfg(test)]
 mod hint_tests;
 pub mod html;
 pub mod keymap;
+pub mod live_files;
 pub mod live_region;
 #[cfg(test)]
 mod log_filter_tests;
@@ -84,6 +86,7 @@ pub mod stage;
 mod switcher_order_tests;
 pub mod syntax;
 pub mod taskbar;
+pub mod text_editor;
 pub mod theme;
 pub mod unlock;
 pub mod views;

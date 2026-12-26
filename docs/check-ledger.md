@@ -6064,6 +6064,91 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `every_entry_does_something_from_…` on the shortcuts file's commands, bug in the change
+
+- **Check**: `kyubi-ui`'s palette tests, which run each entry of the
+  palette and expect that something is done or said.
+- **Change under test**: the user's keymap file (D531).
+- **What failed**: `keymap::OpenFile` and `keymap::Reload` did nothing,
+  and said nothing, in a window without a settings folder.
+- **Cause**: both returned early there. The new commands' own tests all
+  have a folder.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: both say so in the status line.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `sections_are_reached_by_key_and_by_press` on the settings view's header, bug in the change
+
+- **Check**: `kyubi-ui`'s view tests, after a merge that changed the
+  heights of rows.
+- **Change under test**: the button that opens a settings file as text
+  (D532).
+- **What failed**: a row stood 60 px under the scope tabs, not less.
+- **Cause**: the button beside the tabs is taller than they are, and
+  centring them lifted the tabs off the line they lie on.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the tabs stand at the bottom of their row.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the list of what writes a file on the keymap file's schema, slip
+
+- **Check**: `every_place_that_writes_a_file_is_listed`, in the `lint`
+  job of `check.yml`.
+- **Change under test**: the keymap file's schema (D531), whose writer
+  had moved to `kyubi-settings`'s `keymap.rs` to merge with another
+  branch.
+- **What failed**: that file writes one and is not on the list.
+- **Cause**: the crates' own tests ran after the move, not this one.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the writer stands in `schema.rs`, which is listed, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `verification_with_a_peer_user_…` once cancelled by itself, flake
+
+- **Check**: `just e2e --tier gui` through `on-ci.yml` on Linux, run
+  51360480793: 10 of 11 passed.
+- **Change under test**: saved settings files read again (D533).
+- **What failed**: the peer's call ended with "the emoji verification
+  was cancelled", after the emoji had matched and kyubi's side was done.
+- **Cause**: not found. The change touches no verification, and the same
+  test passed five times out of five on the same commit in run
+  51364166575. It was cancelled once before, on 2026-12-13.
+- **Bug**: none known.
+- **Follow-up**: none; a third sighting is worth the logs of both sides.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the fuzz workspace's lockfile kept a dropped crate, slip
+
+- **Check**: `cargo check --locked --bins` in `fuzz/`, run by the author
+  of a change built on this one.
+- **Change under test**: saved settings files read again (D533), which
+  then also dropped `notify-debouncer-full` from the manifests.
+- **What failed**: "cannot update the lock file because --locked was
+  passed".
+- **Cause**: `fuzz/` is a workspace of its own with a lockfile of its
+  own, and only the root's was written anew.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `fuzz/Cargo.lock` follows, and the fuzz targets build
+  without warnings.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `clippy::items_after_test_module` on what opens a text file, bug in the change
+
+- **Check**: lint, CI job `clippy (windows-2025)`; a landing's run,
+  51849242563.
+- **Change under test**: opening a settings file in the user's editor on
+  Windows (D532).
+- **What failed**: three functions of `kyubi-platform`'s `windows.rs`
+  stood below its test module.
+- **Cause**: they were added at the end of a file that only Windows
+  compiles. The change was built, tried and tested there, but linted on
+  Linux alone.
+- **Bug**: none.
+- **Follow-up**: they stand above the tests, and Windows' clippy ran on
+  the branch before the next landing was asked for.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the fuzz targets after `Outgoing::hides`, slip
 
 - **Check**: `CARGO_BUILD_WARNINGS=deny cargo check --bins` in `fuzz/`.

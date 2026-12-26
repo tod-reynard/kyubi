@@ -43,7 +43,7 @@ pub struct RoomSetting {
     /// a room's or a space's ID.
     pub inspection: Inspection,
     /// The place in the inspection's layers of the room's or space's own
-    /// plain values, if they define it.
+    /// values, plain or in a block for this system, if they define it.
     pub layer: Option<usize>,
     /// The value the sealed file holds for it there, which an edit changes
     /// and a reset removes.
@@ -146,7 +146,10 @@ impl Settings {
         self.occurrences(&edit.key).iter().any(|(file, section)| {
             matches!(file, FileId::Account(a) if a == account)
                 && section.table == table
-                && section.condition.is_none() == edit.condition.is_none()
+                && match &edit.condition {
+                    None => self.is_own(section.condition.as_deref().unwrap_or_default()),
+                    Some(_) => section.condition.is_some(),
+                }
         })
     }
 
@@ -232,7 +235,10 @@ impl Settings {
                     key: key.to_owned(),
                     op: EditOp::Set(value),
                 };
-                text = self.edited(&self.checked(&edit)?, &text, FileFormat::Jsonc)?;
+                // A block of the sealed settings keeps what it says.
+                let mut checked = self.checked(&edit)?;
+                checked.exact = true;
+                text = self.edited(&checked, &text, FileFormat::Jsonc)?;
             }
         }
         for (table, pin) in pins {
@@ -333,15 +339,10 @@ impl Settings {
         };
         let slot = Slot {
             scope: target.scope(),
-            condition_block: false,
-        };
-        let section = Section {
-            table: target.table(),
             condition: None,
         };
-        let own = self
-            .rooms(account)
-            .and_then(|file| file.read.sections.get(&section));
+        let table = target.table();
+        let sealed = self.rooms(account).map(|file| &file.read);
         let stack = self.stack(&Context::Account { account, place })?;
         let mut settings = BTreeMap::new();
         for meta in self.registry().settings() {
@@ -355,7 +356,13 @@ impl Settings {
             let layer = inspection
                 .layers
                 .iter()
-                .position(|l| l.origin == own_origin && l.conditions.is_empty());
+                .rposition(|l| l.origin == own_origin && self.is_own(&l.conditions));
+            let own = sealed.and_then(|read| {
+                read.sections
+                    .get(&self.edit_section(&[read], &table, meta.key))?
+                    .get(meta.key)
+                    .cloned()
+            });
             for layer in &mut inspection.layers {
                 if let Origin::Room(id) | Origin::Space(id) | Origin::Account(id) =
                     &mut layer.origin
@@ -368,7 +375,7 @@ impl Settings {
                 RoomSetting {
                     inspection,
                     layer,
-                    own: own.and_then(|values| values.get(meta.key).cloned()),
+                    own,
                 },
             );
         }

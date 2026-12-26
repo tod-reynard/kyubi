@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
+use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph, System};
 use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::{EditError, EditOp};
 use kyubi_settings::schema::{FileFormat, Refusal};
@@ -96,6 +96,7 @@ fn room() -> Target {
 fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
     let graph = SpaceGraph { rooms: Vec::new() };
     let facts = Facts {
+        os: System::Linux,
         direct,
         encrypted: false,
         join_rule: JoinRule::Invite,
@@ -323,7 +324,6 @@ fn a_reset_of_an_unset_key_writes_nothing() {
     settings
         .write(&reset(Target::Application, "composer.send_key"))
         .expect("nothing to do");
-    assert_eq!(settings.own_write(&FileId::Application), None);
     assert_eq!(
         read_file(&dir, "settings.jsonc"),
         "{ \"log.filter\": \"info\" }"
