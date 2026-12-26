@@ -1395,7 +1395,7 @@ pub struct LinkAskSnap {
     /// The question's text, without the link.
     pub text: String,
     /// What the panel at a link shows, for `browser` and `program`.
-    pub browser: Option<LinkBrowserSnap>,
+    pub browser: Option<Box<LinkBrowserSnap>>,
 }
 
 /// The panel at a link (D900).

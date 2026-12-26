@@ -190,7 +190,7 @@ impl Test<'_> {
 
     fn panel(&mut self) -> LinkBrowserSnap {
         let asked = self.asked().expect("the panel is open");
-        asked.browser.expect("it is the panel at a link")
+        *asked.browser.expect("it is the panel at a link")
     }
 
     /// The names the panel offers, the marked one with a star.

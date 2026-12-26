@@ -1237,7 +1237,7 @@ impl Workspace {
         Some(LinkAskSnap {
             ask: if panel.program { "program" } else { "browser" },
             text: panel.label(),
-            browser: Some(browser),
+            browser: Some(Box::new(browser)),
         })
     }
 
