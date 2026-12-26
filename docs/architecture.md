@@ -6718,7 +6718,7 @@ Built on 2026-12-22, on top of [D250](#decision-records).
 - **Not said: a homeserver that answers a deletion with a fault of its
   own** (5xx or 429). The SDK repeats a redaction for up to 15 minutes
   before it calls it failed, and the room's other sends wait as
-  "sending" meanwhile (B208, open).
+  "sending" meanwhile (B208; said since D794).
 - **Send again** repeats that request and switches the room's queue on.
   It is a send, so it takes the send-as permit and asks where
   `composer.confirm_send` asks. A request whose connection was lost may
@@ -12867,6 +12867,32 @@ a named mutex exists on Windows only, and a socket says who answers, not
 who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
+
+### D794. A request that takes long is said over the composer (proposed)
+
+matrix-sdk repeats a deletion for up to 15 minutes while the homeserver
+answers it with a fault of its own (B208), and what is written after it
+stays "sending" without a word. D251 left that unsaid.
+
+- **After 15 seconds** in which the same request was the room's first,
+  nothing failed and no file was being uploaded before it, the bar over
+  the composer says that it is still on its way, that kyubi keeps trying
+  and that what is written after it waits. It offers no button: the SDK
+  can neither send such a request again nor take it back. It goes once
+  the request is out, and once it has failed the bar says that with
+  D251's ways out.
+- **The account does not wait with it.** A message taken back while it
+  is on its way is redacted by the SDK with the room's queue locked.
+  Kyubi waits 5 seconds for that lock before it sends, edits or deletes
+  something in the room, and then refuses with the reason. A room that
+  is opened meanwhile opens as soon as the lock is free. Every other
+  room goes on as always.
+- **Which and when** is the core's (ME-13).
+
+Reason: 15 seconds are longer than a message takes over Tor and shorter
+than the user takes to wonder. A limit on the SDK's own repeating needs
+a change upstream (`sdk-redaction-retry`), or one for all requests of
+the client, which would change when a sync gives up (D107).
 
 ### D800. Kyubi comes as an installer for Windows and an AppImage for Linux (accepted for the kinds, D826; the tools and details proposed)
 

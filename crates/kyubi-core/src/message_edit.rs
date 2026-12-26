@@ -8,8 +8,8 @@
 //! forwarded to.
 //!
 //! Component 93 of [verification.md](../../../docs/verification.md),
-//! properties ME-1 to ME-9 (D250), ME-10 (D251), and ME-11 and ME-12
-//! (D252). The shell reads the plain facts off the timeline's row, the
+//! properties ME-1 to ME-9 (D250), ME-10 (D251), ME-11 and ME-12 (D252),
+//! and ME-13 (D794). The shell reads the plain facts off the timeline's row, the
 //! room's power levels, its send queue and the panel's composer, and asks:
 //!
 //! - [`may_edit`] for a row's menu entry and for `e`, and [`last_editable`]
@@ -21,7 +21,8 @@
 //! - [`deletion`] for a row's menu entry, for `shift-d`, and when an edit
 //!   emptied of its text asks to delete the message;
 //! - [`held_by`] for the bar over the composer, whenever a room's send queue
-//!   changes;
+//!   changes; with it [`on_its_way`], and [`still_tried`] for the same bar
+//!   where nothing has failed and the first request takes long;
 //! - [`forwarded_as`] for what a row's message is forwarded as, then
 //!   [`edit_draft`] for its text or its caption, and [`place_forward`] when
 //!   that is put into the chosen room's panel. None of them sends anything:
@@ -208,6 +209,42 @@ pub closed spec fn spec_held_by(refused: Seq<bool>, failed: Option<usize>, on: b
     }
 }
 
+/// ME-13. Since when a room's first request is on its way after `look`, where
+/// `since` was the answer before it: not at all while something holds the
+/// room back or nothing waits; as before while the same request is the first;
+/// and from now on for another one, unless a file waits, whose upload may be
+/// what goes out before it.
+pub open spec fn spec_on_its_way(since: Option<u64>, look: Look) -> Option<u64> {
+    if !(look.held is Nothing) || !look.waits {
+        None
+    } else if look.same && since is Some {
+        since
+    } else if look.uploads {
+        None
+    } else {
+        Some(look.now)
+    }
+}
+
+/// ME-13. The answer after every one of `looks`, from a room not looked at.
+pub open spec fn spec_on_its_way_after(looks: Seq<Look>) -> Option<u64>
+    decreases looks.len(),
+{
+    if looks.len() == 0 {
+        None
+    } else {
+        spec_on_its_way(spec_on_its_way_after(looks.drop_last()), looks.last())
+    }
+}
+
+/// ME-13. Whether a request on its way since `since` is said to be at `now`.
+pub open spec fn spec_still_tried(since: Option<u64>, now: u64) -> bool {
+    match since {
+        Some(since) => now - since >= 15,
+        None => false,
+    }
+}
+
 /// ME-11. What of a message is forwarded: nothing of a row that shows no
 /// message; of one that is read with another account's key, that it is
 /// forwarded from there; else the file of a message that holds one, with its
@@ -343,6 +380,22 @@ pub enum Holding {
     /// Something does, and it is not known which request it is, so none is
     /// offered to be dropped.
     Unknown,
+}
+
+/// What a look at a room's send queue finds.
+#[derive(Clone, Copy)]
+pub struct Look {
+    /// The time in seconds, by a clock that never goes back.
+    pub now: u64,
+    /// [`held_by`]'s answer for the list.
+    pub held: Holding,
+    /// Whether any request waits.
+    pub waits: bool,
+    /// Whether the first request is the one that was first at the look before.
+    pub same: bool,
+    /// Whether a file waits. The SDK lists it after the messages, though its
+    /// upload may go out before them.
+    pub uploads: bool,
 }
 
 /// What of a message is forwarded.
@@ -660,6 +713,57 @@ pub fn held_by(refused: &[bool], failed: Option<usize>, on: bool) -> (r: Holding
     }
 }
 
+/// ME-13. How many seconds a room's first request may take before the user is
+/// told that it is still on its way.
+pub const SLOW_SECS: u64 = 15;
+
+/// Says since when a room's first request is on its way, after `look` at its
+/// send queue; `since` is the answer of the look before, and none for a room
+/// not looked at yet.
+///
+/// ME-13: nothing is on its way while something holds the room back, which is
+/// said in its place, or while nothing waits. The time stands while the same
+/// request is the first, also when a file joins it, which cannot go out
+/// before it. Another request counts from now, but not while a file waits:
+/// its upload is not in the list and may be what goes out first. ME-9: no
+/// precondition and no panic.
+pub fn on_its_way(since: Option<u64>, look: Look) -> (r: Option<u64>)
+    ensures
+        r == spec_on_its_way(since, look),
+        // ME-13. Each answer exactly when.
+        r is None <==> !(look.held is Nothing) || !look.waits || look.uploads && !(look.same
+            && since is Some),
+        r is Some && look.same && since is Some ==> r == since,
+        r is Some && !(look.same && since is Some) ==> r == Some(look.now),
+{
+    if !matches!(look.held, Holding::Nothing) || !look.waits {
+        None
+    } else if look.same && since.is_some() {
+        since
+    } else if look.uploads {
+        None
+    } else {
+        Some(look.now)
+    }
+}
+
+/// Says whether the user is told that the request on its way since `since`
+/// still is, at `now`.
+///
+/// ME-13: exactly when it has been for at least [`SLOW_SECS`]. ME-9: no
+/// precondition and no panic.
+pub fn still_tried(since: Option<u64>, now: u64) -> (r: bool)
+    ensures
+        r == spec_still_tried(since, now),
+        // ME-13. Exactly when.
+        r <==> (since matches Some(since) && since + SLOW_SECS <= now),
+{
+    match since {
+        Some(since) => since <= now && now - since >= SLOW_SECS,
+        None => false,
+    }
+}
+
 /// Says what of a row's message is forwarded.
 ///
 /// `message` says that the row shows a message's text: no undecryptable one,
@@ -899,6 +1003,91 @@ pub proof fn lemma_me10_in_values()
         spec_held_by(seq![], Some(0), false) is Nothing,
 {
     reveal_with_fuel(spec_first_refused, 3);
+}
+
+/// ME-13, in values. A request that goes out alone is said after 15 seconds
+/// and not before. One that waits behind an upload counts from when the file
+/// is gone, however long that took. One that was first before a file came
+/// goes on counting. A failure ends the count, and so does an empty queue.
+pub proof fn lemma_me13_in_values()
+    ensures
+        ({
+            let look = |now: u64, same: bool, uploads: bool|
+                Look { now, held: Holding::Nothing, waits: true, same, uploads };
+            let failed = |now: u64| Look { held: Holding::Request(0), ..look(now, true, false) };
+            let empty = |now: u64| Look { waits: false, ..look(now, false, false) };
+            let after = |looks: Seq<Look>| spec_on_its_way_after(looks);
+            &&& after(seq![look(5, false, false)]) == Some(5u64)
+            &&& !spec_still_tried(Some(5), 19) && spec_still_tried(Some(5), 20)
+            &&& after(seq![look(5, false, true), look(60, true, false)]) == Some(60u64)
+            &&& after(seq![look(5, false, false), look(9, true, true)]) == Some(5u64)
+            &&& after(seq![look(5, false, false), look(30, false, false)]) == Some(30u64)
+            &&& after(seq![look(5, false, false), failed(6), look(9, true, false)]) == Some(9u64)
+            &&& after(seq![look(5, false, false), empty(6)]) is None
+        }),
+{
+    reveal_with_fuel(spec_on_its_way_after, 4);
+    let look = |now: u64, same: bool, uploads: bool|
+        Look { now, held: Holding::Nothing, waits: true, same, uploads };
+    let failed = |now: u64| Look { held: Holding::Request(0), ..look(now, true, false) };
+    let empty = |now: u64| Look { waits: false, ..look(now, false, false) };
+    let first = seq![look(5, false, false)];
+    assert(seq![look(5, false, true), look(60, true, false)].drop_last() =~= seq![
+        look(5, false, true),
+    ]);
+    assert(seq![look(5, false, false), look(9, true, true)].drop_last() =~= first);
+    assert(seq![look(5, false, false), look(30, false, false)].drop_last() =~= first);
+    assert(seq![look(5, false, false), empty(6)].drop_last() =~= first);
+    let two = seq![look(5, false, false), failed(6)];
+    assert(two.drop_last() =~= first);
+    assert(seq![look(5, false, false), failed(6), look(9, true, false)].drop_last() =~= two);
+}
+
+/// ME-13, over every run of looks: a request that is on its way since `since`
+/// was seen first at a look at that time, with no file waiting; and at every
+/// look after it the same one was first and nothing held the room back. So
+/// what is said to take long is one request that was first all the time.
+pub proof fn lemma_me13_one_request_all_the_time(looks: Seq<Look>)
+    ensures
+        spec_on_its_way_after(looks) matches Some(since) ==> exists|from: int|
+            0 <= from < looks.len() && #[trigger] looks[from].now == since && !looks[from].uploads
+                && forall|k: int|
+                from <= k < looks.len() ==> {
+                    &&& (#[trigger] looks[k]).held is Nothing
+                    &&& looks[k].waits
+                    &&& k > from ==> looks[k].same
+                },
+    decreases looks.len(),
+{
+    if looks.len() > 0 {
+        let before = looks.drop_last();
+        lemma_me13_one_request_all_the_time(before);
+        let n = looks.len() - 1;
+        if let Some(since) = spec_on_its_way_after(looks) {
+            if looks.last().same && spec_on_its_way_after(before) is Some {
+                let from = choose|from: int|
+                    0 <= from < before.len() && #[trigger] before[from].now == since
+                        && !before[from].uploads && forall|k: int|
+                        from <= k < before.len() ==> {
+                            &&& (#[trigger] before[k]).held is Nothing
+                            &&& before[k].waits
+                            &&& k > from ==> before[k].same
+                        };
+                assert(looks[from] == before[from]);
+                assert forall|k: int| from <= k < looks.len() implies {
+                    &&& (#[trigger] looks[k]).held is Nothing
+                    &&& looks[k].waits
+                    &&& k > from ==> looks[k].same
+                } by {
+                    if k < n {
+                        assert(looks[k] == before[k]);
+                    }
+                }
+            } else {
+                assert(looks[n].now == since);
+            }
+        }
+    }
 }
 
 /// ME-11, in values, all sixteen inputs: a text; a file under its name alone;
