@@ -156,7 +156,7 @@ mod membership;
 pub use acting::ActingSnap;
 pub use acting::actions as acting_actions;
 pub use membership::actions as membership_actions;
-pub use membership::{InvitationSnap, LeavingSnap};
+pub use membership::{CommonSnap, InvitationSnap, LeavingSnap};
 pub use put_out::PutOutSnap;
 #[cfg(test)]
 mod invite_tests;

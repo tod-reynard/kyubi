@@ -15,12 +15,13 @@ use super::{
 use super::{
     FindingModel, ListedModel, spec_audit, spec_between, spec_bound_at, spec_collect,
     spec_common_at, spec_device_at, spec_device_severity, spec_devices, spec_foreign,
-    spec_foreign_holders, spec_holders, spec_in_room, spec_ints, spec_key_pool, spec_looser_at,
-    spec_looser_rooms, spec_looser_rooms_of, spec_pictures_at, spec_places, spec_plain_chats_at,
-    spec_profile, spec_relaxed_at, spec_rooms_elsewhere_at, spec_same, spec_settings,
-    spec_shared_room, spec_shared_rooms, spec_sharer, spec_stale, spec_time_zone_at, spec_unsigned,
-    spec_value, spec_views,
+    spec_foreign_holders, spec_holders, spec_home_network_at, spec_in_room, spec_ints,
+    spec_key_pool, spec_looser_at, spec_looser_rooms, spec_looser_rooms_of, spec_pictures_at,
+    spec_places, spec_plain_chats_at, spec_profile, spec_relaxed_at, spec_rooms_elsewhere_at,
+    spec_same, spec_settings, spec_shared_room, spec_shared_rooms, spec_sharer, spec_stale,
+    spec_time_zone_at, spec_unsigned, spec_value, spec_views,
 };
+use crate::address_facts::Sighting;
 use vstd::prelude::*;
 
 verus! {
@@ -615,6 +616,8 @@ enum Run {
     TimeZones,
     /// The pictures, those with a place or the others.
     Pictures(bool),
+    /// The networks where a homeserver saw the user.
+    HomeNetworks,
     /// The bound addresses.
     Bound,
     /// The chats without encryption.
@@ -633,6 +636,7 @@ spec fn spec_run(facts: Facts, run: Run) -> spec_fn(int) -> Option<FindingModel>
         Run::Devices(severity) => |d: int| spec_device_at(facts, severity, d),
         Run::TimeZones => |a: int| spec_time_zone_at(facts, a),
         Run::Pictures(placed) => |a: int| spec_pictures_at(facts, placed, a),
+        Run::HomeNetworks => |a: int| spec_home_network_at(facts, a),
         Run::Bound => |a: int| spec_bound_at(facts, a),
         Run::PlainChats => |a: int| spec_plain_chats_at(facts, a),
         Run::Relaxed => |s: int| spec_relaxed_at(facts, s),
@@ -687,6 +691,10 @@ fn find(facts: &Facts, counted: &RoomCounts, run: Run, at: usize) -> (finding: O
             } else {
                 None
             }
+        },
+        Run::HomeNetworks => {
+            let sighting = facts.accounts[at].sighting?;
+            Some(Finding::HomeNetwork { account: at, marked: matches!(sighting, Sighting::Home) })
         },
         Run::Bound if facts.accounts[at].bound > 0 => Some(
             Finding::Bound { account: at, count: facts.accounts[at].bound },
@@ -764,7 +772,8 @@ fn add_devices(facts: &Facts, counted: &RoomCounts, listed: &mut Vec<Listed>)
     add(facts, counted, Run::Devices(Severity::Info), Severity::Info, listed);
 }
 
-/// PD-4. What the public profiles give away, the most serious first.
+/// PD-4, PD-17. What the public profiles give away, and where the user is
+/// seen, the most serious first.
 fn add_profile(facts: &Facts, counted: &RoomCounts, listed: &mut Vec<Listed>)
     requires
         counted.counts(*facts, facts.rooms@.len() as int),
@@ -773,6 +782,7 @@ fn add_profile(facts: &Facts, counted: &RoomCounts, listed: &mut Vec<Listed>)
 {
     add(facts, counted, Run::TimeZones, Severity::High, listed);
     add(facts, counted, Run::Pictures(true), Severity::High, listed);
+    add(facts, counted, Run::HomeNetworks, Severity::High, listed);
     add(facts, counted, Run::Pictures(false), Severity::Medium, listed);
     add(facts, counted, Run::Bound, Severity::Info, listed);
 }
