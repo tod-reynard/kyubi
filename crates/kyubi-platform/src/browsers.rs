@@ -478,7 +478,7 @@ fn tor_lock(program: &Path, started: Option<SystemTime>) -> TorRunning {
         // The browser holds the file open for itself alone, and Windows
         // removes it with the last handle.
         let lock = profile.join("parent.lock");
-        match std::fs::OpenOptions::new().read(true).open(&lock) {
+        match std::fs::File::open(&lock) {
             Ok(_) => TorRunning::No,
             Err(e) if e.kind() == io::ErrorKind::NotFound => TorRunning::No,
             Err(_) => {

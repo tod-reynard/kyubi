@@ -6987,3 +6987,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the inventory and Clippy after the panel at a link, slip
+
+- **Check**: `check.yml` on GitHub: the inventory test of `kyubi-e2e`,
+  and Clippy.
+- **Change under test**: the choice of a browser for links (D900 to
+  D903), before landing.
+- **What failed**: `every_place_that_writes_a_file_is_listed` named
+  `kyubi-platform`'s `browsers.rs`,
+  `inventory_rows_name_code_that_exists` found no file for
+  `FoundBrowser::open`, and Clippy a closure that a method's name
+  replaces.
+- **Cause**: the lock of Tor Browser was opened to be read through
+  `OpenOptions`, which the test takes for a write. The inventory's row
+  named a method, and the test reads each path as a function of a
+  module. The test had not been run with the change.
+- **Bug**: none.
+- **Follow-up**: `File::open`, and other words in the row, in this
+  entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
