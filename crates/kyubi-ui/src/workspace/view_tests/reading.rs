@@ -9,9 +9,10 @@
 //! come from the text of D520 and D521.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer};
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
@@ -877,4 +878,93 @@ fn the_line_follows_its_row_through_a_rebuild(cx: &mut TestAppContext) {
     let shown = look(&workspace, cx);
     assert_eq!((shown.screen.0, shown.line), (1013, Some(1013)));
     assert_eq!(fake.receipts(), 0);
+}
+
+/// The palette over the room and away again is no look at another room: the
+/// line stays, and what came meanwhile gets none.
+#[gpui::test]
+fn the_line_stays_while_something_lay_over_the_room(cx: &mut TestAppContext) {
+    let (workspace, cx, fake) = room(cx, 1..=80, Some(12));
+    keys(cx, "escape shift-g");
+    cx.dispatch_action(actions::palette::Open);
+    cx.run_until_parked();
+    fake.now().at = Some(80);
+    arrive(&workspace, cx, vec![message_row(81, false)]);
+    cx.dispatch_action(actions::palette::Close);
+    cx.run_until_parked();
+    assert_eq!(look(&workspace, cx).line, Some(13));
+}
+
+/// Something a test does to the window.
+type Step = fn(&Entity<Workspace>, &mut VisualTestContext);
+
+/// Q383 (b): a message that comes while something lies over the panels is
+/// not marked read before the user is back at them, and then it is, once.
+#[gpui::test]
+fn nothing_is_marked_read_behind_what_lies_over_the_panels(cx: &mut TestAppContext) {
+    let (workspace, cx, fake) = room(cx, 1..=40, Some(40));
+    let layers: [(&str, Step, Step); 7] = [
+        (
+            "the palette",
+            |_, cx| cx.dispatch_action(actions::palette::Open),
+            |_, cx| cx.dispatch_action(actions::palette::Close),
+        ),
+        (
+            "a dialog",
+            |_, cx| cx.dispatch_action(super::super::invites::actions::Open),
+            |_, cx| cx.simulate_keystrokes("escape"),
+        ),
+        (
+            "key hints",
+            |_, cx| cx.dispatch_action(super::super::hints::actions::Start),
+            |_, cx| cx.simulate_keystrokes("escape"),
+        ),
+        (
+            "the question how long to mute",
+            |_, cx| cx.dispatch_action(super::super::quiet::actions::Mute::default()),
+            |_, cx| cx.simulate_keystrokes("escape"),
+        ),
+        (
+            "the member list of a narrow panel",
+            |_, cx| {
+                cx.simulate_resize(size(px(480.), px(800.)));
+                cx.run_until_parked();
+                cx.dispatch_action(crate::workspace::members_actions::ToggleMembers);
+            },
+            |_, cx| cx.dispatch_action(crate::workspace::members_actions::ToggleMembers),
+        ),
+        (
+            "the hints of a key sequence",
+            |_, cx| {
+                cx.simulate_keystrokes("escape g");
+                cx.executor().advance_clock(Duration::from_secs(1));
+            },
+            |_, cx| cx.simulate_keystrokes("escape"),
+        ),
+        (
+            "the profile switcher",
+            |ws, cx| {
+                ws.update(cx, |ws, cx| {
+                    ws.cover(true);
+                    cx.notify();
+                });
+            },
+            |ws, cx| {
+                ws.update(cx, |ws, cx| {
+                    ws.cover(false);
+                    cx.notify();
+                });
+            },
+        ),
+    ];
+    for (row, (name, open, close)) in (41..).zip(layers) {
+        open(&workspace, cx);
+        cx.run_until_parked();
+        fake.receipts();
+        arrive(&workspace, cx, vec![message_row(row, false)]);
+        assert_eq!(fake.receipts(), 0, "marked read behind {name}");
+        close(&workspace, cx);
+        cx.run_until_parked();
+        assert_eq!(fake.receipts(), 1, "not marked read after {name}");
+    }
 }

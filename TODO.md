@@ -1052,24 +1052,6 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-ui` holds the six functions to the cases in the row "The
       status bar" of that table, and the row says so.
 
-- [ ] The test of read receipts under an overlay, which does not come
-      from the specification (SA-2 as changed and SA-18, component 9;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
-      the row "Sending-account checks"), by neither Verus role and by
-      somebody who has not read the specification functions of
-      `kyubi-core::send` (D77), written from
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#focus-rules)'s focus
-      rules. In `kyubi-matrix`'s `tests/send.rs`, `focus_states` and
-      `focus_rules_allow` take the fifth flag, which they now set to
-      `false`; and random runs of the watch, with an overlay that opens
-      and closes, against a list of the rows the user could have seen.
-      In `kyubi-ui`, once the shell reports the flag: for each overlay,
-      built through a `match` with no wildcard, a row that arrives under
-      it asks for no receipt until it closes, and marking a room read
-      from the palette still sends one. Done when the first fails on the
-      frozen spec's body and passes on the proved one, and the second
-      passes.
-
 - [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
       and QT-12, component 101;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -6327,6 +6309,17 @@ to a verified rule begins with the verus-specifier.
       ID and key fields. `kyubi`'s `logs::tests` pin the dropped names
       and feed the layer the SDK's shape with a localpart, an email
       address and a number.
+
+- [x] No read receipt from behind a dialog (2026-12-23, Q383 (b), B804
+      in [docs/bug-ledger.md](docs/bug-ledger.md)). While the palette, a
+      dialog or question, a menu, the key hints, the image viewer, the
+      profile switcher or, in a narrow panel, the member or thread list
+      lies over the messages, one that comes is not marked read; once
+      the user is back, it is. A receipt that was on its way before may
+      still take in a message that came just after: that is Q383 (c), in
+      "Receipts and typing notices". Verified in `kyubi-core` (SA-2,
+      SA-18), tested in `kyubi-matrix`'s `tests/send.rs` and in
+      `view_tests/reading.rs`.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is

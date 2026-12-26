@@ -29,6 +29,8 @@
 //!   (`timeline_list.rs`), and a thread panel from its own list
 //!   (`threads.rs`): the list follows its tail or is scrolled to its end;
 //! - `window_active`: GPUI's window activation;
+//! - `covered`: whether something lies over the messages, or asks the user
+//!   something first ([`Workspace::messages_covered`]);
 //! - `composer_focused` and `draft_nonempty`: the focused panel's composer.
 //!
 //! So a read receipt is asked once per (account, context, newest row): a
@@ -40,7 +42,7 @@
 
 use std::collections::HashMap;
 
-use gpui::{Context, Entity, Focusable as _, Subscription, Window};
+use gpui::{App, Context, Entity, Focusable as _, Subscription, Window};
 use gpui_base::input::{InputEvent, TextareaState};
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::layout::AcctRef;
@@ -97,6 +99,7 @@ pub(super) struct Focused {
 
 /// The focus facts the core reads, put together from what the workspace
 /// reports, combining nothing: a panel without a context reports none.
+/// Nothing lies over the panels, unless the caller says so.
 pub(super) fn facts(
     focused: Option<&Focused>,
     composer_focused: bool,
@@ -187,12 +190,15 @@ impl Workspace {
                     .contains_focused(window, cx);
                 (focused, !composer.read(cx).value().is_empty())
             });
-        let facts = facts(
-            focused.as_ref(),
-            composer_focused,
-            draft_nonempty,
-            window.is_window_active(),
-        );
+        let facts = FocusFacts {
+            covered: self.messages_covered(cx),
+            ..facts(
+                focused.as_ref(),
+                composer_focused,
+                draft_nonempty,
+                window.is_window_active(),
+            )
+        };
         let draft_changed = self.receipts.typed.take() == Some(self.layout.focused_panel().raw());
         let newest = focused.as_ref().and_then(|f| f.newest).map(|key| key.0);
         // Which permits go out, and which typing notice ends first, is the
@@ -211,6 +217,19 @@ impl Workspace {
         {
             self.receipts.watch.typing_not_taken();
         }
+    }
+
+    /// Whether something keeps the focused panel's messages from being read:
+    /// the window's profile switcher, whatever over the panels or in the
+    /// panel has the keys, a question under the messages, the panel's own
+    /// list where it is drawn over them, or the hints of a key sequence.
+    pub(super) fn messages_covered(&self, cx: &App) -> bool {
+        let panel = self.layout.focused_panel().raw();
+        self.covered
+            || self.holds_the_keys()
+            || self.asks_below_messages(panel)
+            || self.sidebar_covers(panel)
+            || self.which_key.read(cx).shown()
     }
 
     /// Reports that no panel has the focus, as when another workspace takes

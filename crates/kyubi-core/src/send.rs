@@ -949,7 +949,7 @@ pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
         Some(panel) => same_context(panel, asked),
     };
     let condition = match kind {
-        ReceiptKind::Read => focus.at_tail && focus.window_active,
+        ReceiptKind::Read => focus.at_tail && focus.window_active && !focus.covered,
         ReceiptKind::Typing => focus.composer_focused && focus.draft_nonempty,
     };
     if named && condition {

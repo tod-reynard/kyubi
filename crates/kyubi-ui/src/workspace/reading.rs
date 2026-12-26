@@ -325,9 +325,11 @@ impl Workspace {
 
     /// Before a frame's receipt goes out: finds the timeline panels that
     /// came before the reader since the latest frame, and asks their
-    /// accounts where their receipts stand, once their rows are here.
+    /// accounts where their receipts stand, once their rows are here. What
+    /// lies over the messages for a while does not make a panel come before
+    /// the reader again, but its rows are not shown meanwhile.
     pub(super) fn follow_readers(&mut self, active: bool, cx: &mut Context<'_, Self>) {
-        self.readers.active = active;
+        self.readers.active = active && !self.messages_covered(cx);
         let focused = self.layout.focused_panel();
         let shown: Vec<(PanelId, usize, RoomKey)> = self
             .layout

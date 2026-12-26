@@ -779,6 +779,7 @@ async fn a_slow_receipt_holds_no_turn_up() {
         draft_nonempty: false,
         at_tail: true,
         window_active: true,
+        covered: false,
     };
     let permit = receipt_permit(focus, panel, ReceiptKind::Read).expect("a permit");
     let receipt = ReceiptCommand::Permitted(permit);

@@ -4696,12 +4696,11 @@ selected in the navigator.
   is active, and not while the room still looks for its first unread
   message (D520) and nothing lies over the panels: no overlay (below)
   and no menu that has the keys ([Q383](open-questions.md#for-the-user),
-  part (b); specified 2026-12-23, not built yet). Moving focus between
-  panels of different accounts is therefore a privacy-relevant act, and
-  the focus frame makes it visible. Whether a receipt or notice may be
-  sent, and from which account, is a `kyubi-core` decision (D15).
-  `kyubi-ui` passes it the focus, composer and tail state and sends only
-  what it allows.
+  part (b), built 2026-12-23). Moving focus between panels of different
+  accounts is therefore a privacy-relevant act, and the focus frame
+  makes it visible. Whether a receipt or notice may be sent, and from
+  which account, is a `kyubi-core` decision (D15). `kyubi-ui` passes it
+  the focus, composer and tail state and sends only what it allows.
 - **Panels without one account.** A focused navigator in its
   all-accounts view, notifications view or any panel whose context spans
   accounts sends no receipts and no typing notices. Explicit commands on

@@ -54,14 +54,16 @@ fn focus_states() -> Vec<FocusFacts> {
             for draft_nonempty in BOOLS {
                 for at_tail in BOOLS {
                     for window_active in BOOLS {
-                        all.push(FocusFacts {
-                            panel,
-                            composer_focused,
-                            draft_nonempty,
-                            at_tail,
-                            window_active,
-                            covered: false,
-                        });
+                        for covered in BOOLS {
+                            all.push(FocusFacts {
+                                panel,
+                                composer_focused,
+                                draft_nonempty,
+                                at_tail,
+                                window_active,
+                                covered,
+                            });
+                        }
                     }
                 }
             }
@@ -87,7 +89,7 @@ fn focus_rules_allow(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind) 
     }
     match kind {
         ReceiptKind::Typing => focus.composer_focused && focus.draft_nonempty,
-        ReceiptKind::Read => focus.at_tail && focus.window_active,
+        ReceiptKind::Read => focus.at_tail && focus.window_active && !focus.covered,
     }
 }
 
@@ -114,9 +116,9 @@ fn sa1_sa2_a_permit_exactly_under_the_focus_rules() {
             }
         }
     }
-    // Each of the 12 panels gets a permit of each kind under 4 of the 16
-    // flag combinations: the test is not vacuous.
-    assert_eq!(issued, 12 * 2 * 4);
+    // Each of the 12 panels gets a typing permit under 8 of the 32 flag
+    // combinations and a read permit under 4: the test is not vacuous.
+    assert_eq!(issued, 12 * (8 + 4));
 }
 
 #[test]
