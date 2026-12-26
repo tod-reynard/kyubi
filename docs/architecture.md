@@ -14035,19 +14035,45 @@ away from what is being read would be as well.
 - **The user marks a network as their home network** with a button on an
   account's line, or `privacy::MarkHomeNetwork`, and takes the mark off
   the same way. What is kept is the network's number, with the profile's
-  dismissals in the sealed `windows.enc` (D593), never an address. A
-  network is a whole provider, so a neighbour of the same provider
-  counts too. Any account of the profile whose homeserver saw a marked
-  network is a finding, whatever its route: it may have been seen before
-  it was moved to Tor.
+  dismissals in the sealed `windows.enc` (D593), never an address; the
+  dismissal of a finding has the network by a hash alone. A network is a
+  whole provider, so a neighbour of the same provider counts too. Any
+  account of the profile whose homeserver saw a marked network is a
+  finding, whatever its route: it may have been seen before it was moved
+  to Tor.
 - **`privacy.expect_vpn`** (account scope, default off) says that an
   account is only to be seen through a VPN on this computer or a proxy.
   With it, *no known VPN or hosting network* is the same finding. It
   means nothing for an account over Tor, which fails closed (D6).
+- **An address is judged by how the account connected when it was
+  checked.** After a change of the connection the line says that the
+  address is from before, and the finding stays until the next *Check*.
 - **It is High**: it says where the user is to people outside. One
   finding for each account, with the date the homeserver gives, since
   the sighting may be older than the VPN. A new *Check* that sees
   another network takes it away.
+- **A dismissal ends with the sighting.** When a later *Check* no longer
+  gives the finding, its dismissal goes too, so that a VPN that drops a
+  second time is told again, if a check in between saw it working. The
+  same network in two checks after one another is one sighting, however
+  far apart they are. This is stricter than D593, whose other findings
+  stay dismissed until they get worse.
 - **A finding is a sign, not proof.** An unknown network raises none.
   The finding's words say that a small or new VPN may be missing from
   the list.
+
+### D983. A press on a hidden address shows it (accepted)
+
+2026-12-26, amends D591, whose one button at the top of the dashboard
+showed every address and went unseen.
+
+- **The address says what it is**: "IP", ten dots and an eye, as a
+  password field has. A press anywhere on it, or `v`, shows the address
+  of that account alone, and the next one hides it. Its tooltip says why
+  it is hidden: it tells roughly where the user is, to whoever sees the
+  screen or a screenshot.
+- **The addresses bound to an account** have the same behind "Show them"
+  on their finding.
+- **Every account's at once** is still there with several accounts:
+  "Show all addresses", or `shift-v`.
+- All are hidden again when the window loses the focus, as D591 says.

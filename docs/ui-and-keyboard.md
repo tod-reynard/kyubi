@@ -2070,16 +2070,31 @@ finding is open the shield is drawn as a warning with the number of
 them, and opens the dashboard with those listed.
 
 - **The head** holds the filters by severity, each with its number of
-  findings, "Show addresses" and, with several accounts, "Check all" and
-  a filter by account.
+  findings, and with several accounts "Show all addresses", "Check all"
+  and a filter by account.
 - **What homeservers see**: one line for each account with its avatar,
   its name, how it connects, the address its homeserver saw, when it was
-  checked, and *Check*. The address is drawn as ten dots until the user
-  shows addresses, and again when the window loses the focus. An account
-  that was not asked says so.
+  checked, and *Check*. The address is drawn as "IP", ten dots and an
+  eye, so that a screenshot or somebody beside the user does not see it.
+  A click on any of them, or `v`, shows that account's address, as a
+  password field does, and the next one hides it. It is hidden again
+  when the window loses the focus. An account that was not asked says
+  so.
 - **Check** asks the account's own homeserver for its devices, its
   profile and the addresses bound to it (D591). Nothing else in the view
   sends anything, but for the button that removes the time zone.
+- **Where the address is from** (D980 to D982) comes from a table that
+  is part of kyubi, so nobody is asked. After a check the line has a
+  word for the network: *Home network*, *VPN network*,
+  *Hosting network*, *No known VPN or hosting network*,
+  *Not a public address* or *Unknown network*, with "Tor exit" before it
+  for an account over Tor. The country, the network's owner and its
+  number are drawn only while the address is.
+- **"This is my home network"** on the line of an account that was seen
+  from no known VPN marks that network (`privacy::MarkHomeNetwork`), and
+  "Not my home network" takes the mark off. An account seen from a
+  marked network is a High finding. So is one seen from no known VPN
+  while `privacy.expect_vpn` is on for it.
 - **The findings** stand in four sections: between your accounts,
   devices, profile and chats, and settings less safe than kyubi's
   defaults. Each has its severity as a word and as a coloured bar, what
@@ -2105,9 +2120,10 @@ them, and opens the dashboard with those listed.
 *Built (2026-12-23)* in `workspace/privacy.rs`, `privacy_view.rs`,
 `privacy_words.rs` and `privacy_settings.rs`; what each account reports
 comes from `kyubi-matrix`'s `account/exposure.rs` and
-`account/linked.rs`. Addresses, names of devices and bound addresses are
-drawn and in no label or snapshot. The findings themselves are the
-core's ([verification.md §126](verification.md#126-the-privacy-audit)).
+`account/linked.rs`, and where an address is from (2026-12-25) from its
+`networks.rs`. Addresses, names of devices and bound addresses are drawn
+and in no label or snapshot. The findings themselves are the core's
+([verification.md §126](verification.md#126-the-privacy-audit)).
 
 ## The keyboard model
 
@@ -3026,7 +3042,8 @@ account as an argument too, for the palette and `kyubi-ctl`.
 | `r` | reset the rooms that set the setting themselves (`privacy::Fix {way: rooms}`) |
 | `x`, `delete` | dismiss the finding, or bring a dismissed one back (`privacy::Dismiss`) |
 | `c` / `shift-c` | ask the selected account's homeserver, or every account's in turn (`privacy::Check`, `CheckAll`, D591) |
-| `v` | show or hide the addresses (`privacy::ToggleAddresses`) |
+| `v` / `shift-v` | show or hide the selected account's addresses, or every account's (`privacy::ToggleAddress {account}`, `ToggleAddresses`) |
+| `h` | mark the network that the selected account was seen from as the home network, or take the mark off (`privacy::MarkHomeNetwork {account}`, D982) |
 | `d` | show or hide the dismissed findings (`privacy::ToggleDismissed`) |
 | `]` / `[` | the next or previous severity (`privacy::NextFilter`, `PrevFilter`; `privacy::SetFilter {severity}`, `privacy::ShowAccount {account}`) |
 

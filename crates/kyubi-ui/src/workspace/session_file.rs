@@ -42,10 +42,12 @@
 //! layouts the profile keeps under a name ([`SavedLayouts`], D480), which are
 //! read apart from it, so that an entry that is not of the form still gives
 //! the ones that are ([`Windows::layouts`]); and, read so too, what was
-//! dismissed on its privacy dashboard ([`Dismissals`], D593).
+//! dismissed on its privacy dashboard ([`Dismissals`], D593) and the
+//! networks marked as home there ([`Homes`], D982).
 
 use std::collections::HashMap;
 
+use kyubi_core::address_facts::HomeNetworks;
 use kyubi_core::layout::{
     Axis, ContextKey, LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelAccounts, PanelDesc,
     PanelFacts, PanelRef, PanelRole, Region, RegionDesc, Visibility, normalize_weights,
@@ -96,6 +98,9 @@ pub(crate) struct WindowFile {
     /// What the user dismissed on its privacy dashboard (D593).
     #[serde(default, skip_serializing_if = "Dismissals::is_empty")]
     pub(crate) dismissed: Dismissals,
+    /// The networks the user marked as their home network there (D982).
+    #[serde(default, skip_serializing_if = "Homes::is_empty")]
+    pub(crate) homes: Homes,
 }
 
 /// One layout kept under a name (D480), in the form of a window's own. Its
@@ -153,6 +158,7 @@ impl LayoutFile {
             window: None,
             layouts: SavedLayouts::default(),
             dismissed: Dismissals::default(),
+            homes: Homes::default(),
         }
     }
 
@@ -259,6 +265,49 @@ impl Dismissals {
             unsigned: mark.unsigned,
         })
         .collect()
+    }
+}
+
+/// The networks a profile's user marked as their home network (D982), by
+/// their numbers. They say who sells the user their connection, so the
+/// `Debug` form shows how many there are.
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub(crate) struct Homes(Vec<u32>);
+
+impl std::fmt::Debug for Homes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Homes({})", self.0.len())
+    }
+}
+
+impl<'de> Deserialize<'de> for Homes {
+    /// What is no network's number is left out, and must not cost the window
+    /// its layout.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let read = serde_json::Value::deserialize(d)?;
+        let all = read.as_array().into_iter().flatten();
+        let numbers = all.filter_map(|number| u32::try_from(number.as_u64()?).ok());
+        Ok(Self(numbers.collect()))
+    }
+}
+
+impl Homes {
+    /// Whether there is nothing to write.
+    #[must_use]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The file form of `homes`.
+    pub(crate) fn of(homes: &HomeNetworks) -> Self {
+        Self(homes.numbers().to_vec())
+    }
+
+    /// The core's list, which takes each number once and no more than it may
+    /// hold.
+    pub(crate) fn networks(&self) -> HomeNetworks {
+        HomeNetworks::restored(&self.0)
     }
 }
 
@@ -1132,6 +1181,16 @@ impl Windows {
             .marks()
     }
 
+    /// The networks that profile `profile` has marked as home (D982), read as
+    /// [`Self::layouts`] is.
+    pub(crate) fn homes(&self, profile: Option<&str>) -> HomeNetworks {
+        let own = self.windows.iter().find(|e| entry_names(e, profile));
+        own.and_then(|entry| entry.get("homes"))
+            .and_then(|homes| Homes::deserialize(homes).ok())
+            .unwrap_or_default()
+            .networks()
+    }
+
     /// The names of the profiles that have an entry, the default's as
     /// [`DEFAULT_PROFILE`].
     pub(crate) fn profiles(&self) -> Vec<String> {
@@ -1395,6 +1454,7 @@ pub(crate) fn to_file(
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        homes: Homes::default(),
     })
 }
 
