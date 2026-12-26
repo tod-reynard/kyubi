@@ -14357,6 +14357,60 @@ interface and by the account alike.
 Reason: an answer that needs nobody's attention should not take it, and
 only its author knows which one that is.
 
+### D696. A quote keeps what of a message's formatting fits on a line (accepted as a feature; the choices listed as proposed are proposed)
+
+2026-12-26. The owner saw a custom emoji as its short code in the line
+over a reply, and asked whether that line could safely show the
+formatted text. It showed the plain `body` ([D691](#decision-records)),
+in which clients write an emoji by name, marks as they were typed and
+links in full, and a message that may hold a spoiler said that alone.
+
+- **The line is made from what the message itself is drawn from**: the
+  sanitizer's answer
+  ([verification.md §16](verification.md#16-rich-text-sanitizer)), never
+  from the HTML anew. Nothing that a message may not show gets onto it.
+- **Kept**: custom emoji as pictures as high as the line, bold, italic
+  and struck-through text, code in its face, and mentions as names.
+- **A spoiler covers its own words and no others**, and stays covered:
+  nothing on a line opens it, and revealing the message's own spoilers
+  leaves its quotes as they are.
+- **Made plain** (**proposed**): headings, list items, links,
+  underlined, small and coloured text are text like the rest, so that
+  the line stays faint and nothing in it looks as if it could be pressed
+  by itself. The whole line leads to the message
+  ([D521](#decision-records)). Where a block or a line ends there is a
+  space.
+- **Left out** (**proposed**): quotations, which are somebody else's
+  words, and what a `details` folds away ([D139](#decision-records)), of
+  which its own summary is shown, the first that is its child, as in
+  browsers. A table is the word "table" and another picture than an
+  emoji its description, in brackets, and of a code block there is the
+  first line.
+- **Where nothing is left**, it matters why. A message that had nothing
+  to draw is itself drawn from its plain body, and the line says that.
+  Where a message had something and all of it was left out, the line
+  says that it is a message without text, and never the plain body,
+  which would show what a `details` folds away.
+- **An emoji's picture is fetched as the message's own is**, by the
+  account that shows it and under the same setting for the room, only
+  when it is on screen and never while a spoiler covers it. Where it may
+  not be fetched or could not be, its short code stands.
+- **A line is small** (**proposed**): at most 512 bytes of text and 128
+  parts, made by the account while it makes the row, so that the window
+  neither parses anything nor holds the HTML for it. The window cuts it
+  to the width there is.
+
+The composer's line for a stored draft whose message is not named says
+the same words, without pictures. The room list's and the inbox's lines
+still show the plain text.
+
+Which parts of a message are on the line, how they are drawn and what is
+covered are one function of the core (component 184, OL-1 to OL-8),
+`rich_line`.
+
+Reason: the line stands for a message that somebody may not remember, so
+it should look like it.
+
 ### D710. A link can open a setting: `kyubi://settings/<key>` (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for a copy button on every setting, which

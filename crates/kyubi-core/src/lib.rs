@@ -197,7 +197,8 @@
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
-//! sanitizer ([`rich_text`]).
+//! sanitizer ([`rich_text`]), and what of its answer a line has room for
+//! ([`rich_line`]).
 //!
 //! For the development build's automation endpoint: whether it may start
 //! and what it may show in clear ([`dirs`]), what a `do` answers of the
@@ -375,6 +376,8 @@ pub mod registry;
 pub mod renderer;
 
 pub mod replied;
+
+pub mod rich_line;
 
 pub mod rich_text;
 

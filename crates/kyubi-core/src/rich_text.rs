@@ -882,7 +882,7 @@ pub closed spec fn spec_language_byte(byte: u8) -> bool {
 /// line feed, form feed, carriage return or space (U+0009, U+000A, U+000C,
 /// U+000D, U+0020). It separates the classes of a `class` attribute (HS-2),
 /// and a text of it alone draws nothing (HS-8).
-pub closed spec fn spec_ascii_space(byte: u8) -> bool {
+pub open spec fn spec_ascii_space(byte: u8) -> bool {
     ||| byte == 0x09
     ||| byte == 0x0a
     ||| byte == 0x0c
@@ -1076,7 +1076,7 @@ pub ghost enum ClassModel {
 
 /// Whether a kind is an inline, which counts as a span (HS-5). The others
 /// are blocks.
-pub closed spec fn spec_is_inline(kind: KindModel) -> bool {
+pub open spec fn spec_is_inline(kind: KindModel) -> bool {
     match kind {
         KindModel::Bold
         | KindModel::Italic
@@ -1323,7 +1323,7 @@ pub ghost struct Run {
 /// HS-5. Where a text of more bytes than fit is cut: the last position at
 /// or before `at` that does not fall inside a character, found by stepping
 /// back over UTF-8 continuation bytes.
-pub closed spec fn spec_cut(bytes: Seq<u8>, at: int) -> int
+pub open spec fn spec_cut(bytes: Seq<u8>, at: int) -> int
     decreases at,
 {
     if at <= 0 {
@@ -1540,7 +1540,7 @@ pub closed spec fn spec_sanitize(input: Seq<HtmlToken>, limits: Limits, theme: T
 }
 
 /// The models of a list of tokens.
-pub closed spec fn spec_models(tokens: Seq<RichToken>) -> Seq<RichTokenModel> {
+pub open spec fn spec_models(tokens: Seq<RichToken>) -> Seq<RichTokenModel> {
     Seq::new(tokens.len(), |i: int| tokens[i]@)
 }
 
@@ -1656,7 +1656,7 @@ pub closed spec fn spec_text_len(out: Seq<RichTokenModel>) -> nat
 
 /// The UTF-8 bytes of an input token that is a text, and nothing for any
 /// other token.
-pub closed spec fn spec_text_bytes(token: HtmlToken) -> Seq<u8> {
+pub open spec fn spec_text_bytes(token: HtmlToken) -> Seq<u8> {
     match token {
         HtmlToken::Text(text) => vstd::utf8::encode_utf8(text@),
         _ => Seq::empty(),
@@ -1664,7 +1664,7 @@ pub closed spec fn spec_text_bytes(token: HtmlToken) -> Seq<u8> {
 }
 
 /// HS-6. The bytes of text a token of the output shows.
-pub closed spec fn spec_token_text(input: Seq<HtmlToken>, token: RichTokenModel) -> Seq<u8> {
+pub open spec fn spec_token_text(input: Seq<HtmlToken>, token: RichTokenModel) -> Seq<u8> {
     match token {
         RichTokenModel::Text { source, len } => if 0 <= source < input.len() && 0 <= len
             <= spec_text_bytes(input[source]).len() {
@@ -1773,7 +1773,7 @@ pub closed spec fn spec_input_open(input: Seq<HtmlToken>, upto: int) -> Seq<bool
 
 /// HS-9. The nodes of the output open after a run of its tokens, outermost
 /// first, each as whether it is a spoiler.
-pub closed spec fn spec_output_open(out: Seq<RichTokenModel>) -> Seq<bool>
+pub open spec fn spec_output_open(out: Seq<RichTokenModel>) -> Seq<bool>
     decreases out.len(),
 {
     if out.len() == 0 {
@@ -1794,7 +1794,7 @@ pub closed spec fn spec_output_open(out: Seq<RichTokenModel>) -> Seq<bool>
 
 /// HS-9. The position of the input token an output token comes from: every
 /// token but a `Close` names one.
-pub closed spec fn spec_source(token: RichTokenModel) -> Option<int> {
+pub open spec fn spec_source(token: RichTokenModel) -> Option<int> {
     match token {
         RichTokenModel::Open { source, .. } => Some(source),
         RichTokenModel::Close => None,
@@ -1808,7 +1808,7 @@ pub closed spec fn spec_source(token: RichTokenModel) -> Option<int> {
 /// HS-9. Whether the token at place `k` of the output, when the input token
 /// it comes from lies inside a spoiler element, lies inside a spoiler node
 /// of the output: a node open before it is a spoiler.
-pub closed spec fn spec_inside_a_spoiler(
+pub open spec fn spec_inside_a_spoiler(
     input: Seq<HtmlToken>,
     tokens: Seq<RichTokenModel>,
     k: int,
@@ -1825,7 +1825,7 @@ pub closed spec fn spec_inside_a_spoiler(
 /// image (drawn, or its alternative text, or a placeholder), a rule, or a
 /// text run that shows a byte other than ASCII white space. A node, a line
 /// break and a run of white space alone draw nothing.
-pub closed spec fn spec_draws(input: Seq<HtmlToken>, token: RichTokenModel) -> bool {
+pub open spec fn spec_draws(input: Seq<HtmlToken>, token: RichTokenModel) -> bool {
     match token {
         RichTokenModel::Image { .. } | RichTokenModel::Rule { .. } => true,
         RichTokenModel::Text { .. } => exists|i: int|
@@ -1838,10 +1838,7 @@ pub closed spec fn spec_draws(input: Seq<HtmlToken>, token: RichTokenModel) -> b
 
 /// HS-8. Whether an output has nothing to draw, so that the shell shows
 /// `body` as plain text: none of its tokens draws anything.
-pub closed spec fn spec_nothing_to_draw(
-    input: Seq<HtmlToken>,
-    tokens: Seq<RichTokenModel>,
-) -> bool {
+pub open spec fn spec_nothing_to_draw(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>) -> bool {
     forall|k: int| 0 <= k < tokens.len() ==> !spec_draws(input, #[trigger] tokens[k])
 }
 
@@ -2088,7 +2085,7 @@ pub enum Kind {
 impl View for Kind {
     type V = KindModel;
 
-    closed spec fn view(&self) -> KindModel {
+    open spec fn view(&self) -> KindModel {
         match *self {
             Kind::Paragraph => KindModel::Paragraph,
             Kind::Heading(level) => KindModel::Heading(level),
@@ -2277,7 +2274,7 @@ pub enum RichToken {
 impl View for RichToken {
     type V = RichTokenModel;
 
-    closed spec fn view(&self) -> RichTokenModel {
+    open spec fn view(&self) -> RichTokenModel {
         match *self {
             RichToken::Open { kind, source } => RichTokenModel::Open {
                 kind: kind@,
@@ -5808,6 +5805,29 @@ pub proof fn lemma_hs9_a_spoiler_32_levels_deep_stays_one(input: Seq<HtmlToken>,
         67,
     );
     assert(run.out + spec_closes(0) =~= run.out);
+}
+
+/// HS-9 for one token, for the modules that read the output: when it comes
+/// from inside a spoiler element of the input, a spoiler node of the output
+/// holds it.
+pub proof fn lemma_hs9_a_token_from_inside_a_spoiler(
+    input: Seq<HtmlToken>,
+    limits: Limits,
+    theme: Theme,
+    tokens: Seq<RichTokenModel>,
+    shortened: bool,
+    k: int,
+)
+    requires
+        spec_sanitized_ok(input, limits, theme, tokens, shortened),
+        0 <= k < tokens.len(),
+        spec_source(tokens[k]) matches Some(source) && spec_input_open(input, source).contains(
+            true,
+        ),
+    ensures
+        spec_output_open(tokens.take(k)).contains(true),
+{
+    assert(spec_inside_a_spoiler(input, tokens, k));
 }
 
 /// HS-9, second statement: under limits that allow no level at all, a

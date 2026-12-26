@@ -37462,6 +37462,159 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
       `deep_nesting_costs_no_stack` and `rich_rows.rs`'s tests are not
       affected as far as their assertions read.
 
+### 2026-12-26, A message on one line, not verified
+
+- **Component and properties**:
+  [184. A message on one line](verification.md#184-a-message-on-one-line),
+  OL-1 to OL-8, new properties for
+  [D696](architecture.md#decision-records), in `kyubi-core::rich_line`:
+  `rich_line`, the three readers of `RichLine`, nine private functions
+  and 22 lemmas. Attempted: none. This is the frozen specification, with
+  the bodies, as it was amended after its audit.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes D696 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+  The bodies are not stubs, as the brief asked: the session that writes
+  D696 had written them before the specification, and the specifier
+  changed them where they broke a rule (below). So the specifier had
+  read the code when it wrote the properties, which D71 means to avoid;
+  it took them from D696 and the brief. The audit, `claude-fable-5-2`,
+  as the verus-auditor. The amendment after it, `claude-opus-5-6`, as
+  the verus-specifier, another subagent of the same session, at the same
+  setting.
+
+- **Size**: the module has some 2,100 lines, comments included, about
+  400 of them exec. In `rich_text`, eleven specification functions and
+  two `View`s are open instead of closed, so that this module can read a
+  token, and one lemma is new; no contract there changed.
+
+- **Effort**: two sessions, the specification and the amendment. The
+  first text ran through Verus on CI: its ghost code type-checks, with
+  10,058 verified in the crate and no error but the contracts and lemmas
+  that have no proof yet. The amended text has not run: running Verus on
+  the machine was not permitted, and `cargo check`, which passes, does
+  not type-check a specification. For the first text the body, the
+  specification functions and the statements of the lemmas were written
+  again as a small Python model and compared on 160,000 random messages,
+  a fifth of them with ends without starts and texts that do not fit
+  their input, under limits from 1 part and 3 bytes up; the model is not
+  committed. It showed one lemma false as drafted: that a message with
+  nothing to draw has an empty line, which an empty table is not. For
+  the amendment a second model, not committed either, compared the
+  amended body with the specification, and what the lemmas say anew
+  about left-out nodes, mentions and line feeds, on 60,000 random
+  messages of the same kind, and gave the new examples but those of
+  OL-7. They agree.
+
+- **Exec bugs a failed proof exposed**: none by a proof. Writing the
+  rules down showed three in the body as it was handed over: (1) a table
+  after the first line of a code block was on the line, against OL-8;
+  (2) a table directly after a text had no space before it, against
+  OL-6; (3) a line break inside a left-out quotation in a code block
+  ended the block's first line. The body also cut at 127 parts where a
+  part without a space still fitted, and did not check that a text token
+  ends on a character boundary of the text it is given with, which only
+  another message's input could break.
+
+- **Second statements**: as listed in the component's section, one or
+  more for each property.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  against Verus. Misreadings, applied to the specification function and
+  the body together: (1) OL-2, the spoiler is the innermost node's
+  alone, so that a node that begins or ends in it uncovers what follows:
+  `lemma_ol2_covered_as_the_sanitizer_says`; (2) OL-2, a space is
+  covered when either side is: `spec_spaced`; (3) OL-3, any `summary`
+  further inside a `details` shows: `lemma_ol3_what_is_left_out`; (4)
+  OL-3, a `details` folds nothing: the same; (5) OL-6, a table's cell
+  ends no line: `lemma_ol6_blocks_are_not_inlines`; (6) OL-6, no space
+  before a table: `lemma_ol6_what_divides_two_parts`; (7) OL-8, a
+  leading line feed ends the first line:
+  `lemma_ol8_where_the_first_line_ends`; (8) OL-8, a table stays after
+  the first line, and (9) OL-8, a left-out line break ends it:
+  `lemma_ol8_nothing_after_the_first_line`; (10) OL-5, a text that does
+  not fit is dropped whole: `lemma_ol4_ol5_by_example`; (11) OL-6, a
+  space stays at the cut: `spec_spaced`; (12) OL-7, a table shows
+  nothing: `lemma_ol7_by_bytes`. Eight of these, all but (2), (10), (11)
+  and (12), were tried on the Python model, and the statement named
+  failed for each. Slips, the body alone: (13) `Close` restores the
+  style without the spoiler; (14) `last_spoiler` not set; (15) `cut`
+  without `shortened`; (16) `keep` steps forward to a boundary; (17)
+  `frame.out` not restored.
+
+  For the rules of the amendment, misreadings: (18) OL-3, every
+  `summary` that is a child shows, and (19) OL-3, a `summary` anywhere
+  inside a `details` counts as its first, so that one further in takes
+  the place of its own: `lemma_ol3_what_is_left_out` and
+  `lemma_ol3_its_own_summary_by_example`; (20) OL-7, a message with
+  nothing to draw but a table answers `Parts`, and (21) OL-7, a message
+  whose parts were all left out answers `Body`: the last three clauses
+  of `rich_line` and `lemma_ol7_by_example`; (22) OL-2, a mention names
+  the outermost link: `lemma_ol2_the_styles_of_the_nodes_around`; (23)
+  OL-2, a mention names the place of the text and not of its link: the
+  fifth clause of `rich_line`; (24) OL-8, a text's own first line counts
+  and not what showed before the text:
+  `lemma_ol8_nothing_after_the_first_line` and the third example of
+  `lemma_ol8_by_example`. (18) and (19) were tried on the second model,
+  and the lemma named first failed for each. Slips, the body alone: (25)
+  `summed` not set when the `summary` is pushed back; (26) `blank` asked
+  before `rich.is_empty()`; (27) `style_in` keeps the link around it.
+
+- **Second check**: missing; the `TODO.md` item "The property test of a
+  message on one line".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D696, D139, HS-1 to
+  HS-9 and `prepare_tokens` in `kyubi-ui`'s `rich_rows.rs`, which draws
+  the same tokens in a message. Bodies that always answer an empty line,
+  with or without `cut`, contradict the first two clauses of
+  `rich_line`. The owner has not read the top-level statements, which
+  this component needs, being on the high-stakes list. The callers did
+  not exist to read.
+
+  *Audited* on 2026-12-26, before its proof (D89), by the verus-auditor,
+  `claude-fable-5-2`. The specifier of the amendment had the findings as
+  the changes to make, decided by the session that writes D696, and not
+  in the auditor's words:
+
+  - (1) and (3) `is_empty` did not say why a line is empty. A caller
+    that fell back to the plain body would have shown what a `details`
+    folds away, and a message of an empty table said "table" where the
+    message itself is drawn from its body. *Changed*: `shows` answers
+    `Parts`, `Body` or `LeftOut` (OL-7).
+  - (2) Every `summary` that is a child of a `details` was on the line,
+    where a browser shows the first and folds the others away.
+    *Changed*: OL-3, reading 6.
+  - (4) Whether an image is a custom emoji, and how long its description
+    may be, is the shell's. *Kept*, and written under
+    *What the shell relies on*.
+  - (5) A mention did not say of which link, so the shell could neither
+    tell a person's from a room's nor two side by side apart. *Changed*:
+    `mention` names the link (OL-2).
+  - (6) No second statement of OL-8 spoke of a text that begins with the
+    line feed that ends the line. *Changed*: a clause of
+    `lemma_ol8_nothing_after_the_first_line`, and an example.
+  - (7) That `input` and `rich` belong together was nobody's. *Kept*:
+    one function of the shell makes both, written there too.
+
+  The amended text was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: all of OL-1 to OL-8, until the proof; and what
+  section 184 lists under *Not proved*.
+
 ### 2026-12-19, Account state (a stop keeps a pause, a Tor outage ends in a start), verified
 
 - **Component and properties**:

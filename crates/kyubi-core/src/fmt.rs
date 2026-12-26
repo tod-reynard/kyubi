@@ -4187,6 +4187,56 @@ impl fmt::Debug for crate::rich_text::RichText {
     }
 }
 
+// A line's parts (OL-1 to OL-8): positions, lengths and styles, no text.
+impl fmt::Debug for crate::rich_line::LineStyle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LineStyle")
+            .field("bold", &self.bold)
+            .field("italic", &self.italic)
+            .field("strike", &self.strike)
+            .field("code", &self.code)
+            .field("mention", &self.mention)
+            .field("spoiler", &self.spoiler)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rich_line::LinePart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text { source, len, style } => f
+                .debug_struct("Text")
+                .field("source", source)
+                .field("len", len)
+                .field("style", style)
+                .finish(),
+            Self::Image { at, style } => f
+                .debug_struct("Image")
+                .field("at", at)
+                .field("style", style)
+                .finish(),
+            Self::Table { style } => f.debug_struct("Table").field("style", style).finish(),
+            Self::Space { spoiler } => f.debug_struct("Space").field("spoiler", spoiler).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::rich_line::LineShows {
+    Parts,
+    Body,
+    LeftOut
+});
+
+impl fmt::Debug for crate::rich_line::RichLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RichLine")
+            .field("parts", &self.parts().len())
+            .field("cut", &self.cut())
+            .field("shows", &self.shows())
+            .finish()
+    }
+}
+
 // The thread rules (TH-1 to TH-13): counts, flags and names of states.
 impl fmt::Debug for crate::thread_rules::UnreadCounts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

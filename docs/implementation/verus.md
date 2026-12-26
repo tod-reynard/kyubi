@@ -265,6 +265,8 @@ From
   ([Verified components](../verification.md#verified-components)).
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
+- **`OL-`** is the prefix of a message on one line (component 184); the
+  room list has `RL-` (component 14).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **Background tasks** (component 138) are the module `tasks`, and their
   properties are `BT-`. They decide whether another ban goes out after a
@@ -1951,6 +1953,10 @@ DC-5, DC-12 and DC-13, which of its answers are believed.
 
 Component 173 (fonts a theme brings) is on it too: FT-2, that no such
 file is cleaned, drawn in or handed to the system without a yes.
+
+Component 184 (a message on one line) is on it too: OL-2, what is
+covered on the line over a reply, OL-3, what is left out of it, and
+OL-7, when the plain body may stand there instead.
 
 ### Checking a spec by mutating it
 
