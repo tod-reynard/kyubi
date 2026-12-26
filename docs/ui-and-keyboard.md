@@ -144,6 +144,7 @@ What a change to the interface is asked, before it is done:
 | A filter is emptied by a button in its field, and by one where nothing matches | built 2026-12-23: the rooms, the members, the log, the settings and a new tab; the message search has the one in its field |
 | Verification opens in the one place too, and a click elsewhere does not end it | built 2026-12-23 (D811) |
 | One place has what is of no room: search everywhere, zoom, do not disturb, layouts, quit | built 2026-12-23: the menu of the mark in the window bar (D810) |
+| A pointer thrown at the edge of a maximized window hits what stands there | built 2026-12-25: [Thrown to the edge](#thrown-to-the-edge) (D812) |
 
 [TODO.md](../TODO.md) has the items, done: "One place that a click opens
 into" and "What the mouse cannot do yet", under *Workspace*.
@@ -396,8 +397,9 @@ where the sibling holds `a` above `b`, both beside `c`, and the removed
 group was to the right of `c`, the last is `b`, and `c` is the one that
 touches it ([D330](architecture.md#decision-records), 2026-12-22; until
 then this said "its last in reading order"). Three cases clear the link
-instead, and the panel uses the default target, or for a timeline the
-next `t` makes a new split:
+instead, and the panel uses the default target, and a timeline gets a
+thread place again with its next `t`
+([Threads beside their timeline](#threads-beside-their-timeline)):
 
 - the group was the last in its region;
 - the group was a thread place removed by `close`, as when `q` closes
@@ -530,20 +532,36 @@ out.
 **Decided (D17):** threads open beside their timeline and reuse that
 place. **Proposed** mechanics: each timeline panel has a *thread place*,
 a target link of its own. Opening a thread (`t`) from a timeline in the
-centre lands in the group its thread place names. If it names none, the
-thread opens in a new group to the right of the timeline's group, as
-`threads.open_in = "split"` asks ([configuration.md](configuration.md)),
-and the thread place is set to that group. The core does both in one
-edit, so one undo takes both back
-([D330](architecture.md#decision-records); specified and proved
-2026-12-22). Where the split is refused, because the timeline's group is
-too small or lies too deep, the thread opens as a tab in the timeline's
-own group, as with `threads.open_in = "tab"` and `threads.tab_replaces`
-at its default, and no thread place is set (**proposed**, D330; for the
-owner in [open-questions.md](open-questions.md#for-the-user)). A thread
+centre lands in the group its thread place names. If it names none, and
+`threads.open_in` is `split` ([configuration.md](configuration.md)), the
+thread opens in the split that is there
+([D615](architecture.md#decision-records), 2026-12-25; until then it
+always made a new one):
+
+1. in the most recently used other centre group that holds a timeline's
+   thread panel, so that the threads of several rooms gather (a thread
+   that was kept or moved is an ordinary tab and does not count);
+2. without one, in the most recently used other centre group, as a tab
+   after the active one, or in place of a lone start panel;
+3. in a new group to the right only when the timeline's group is the
+   centre's only one.
+
+A thread never opens over its own room, so of two rooms side by side
+with nothing else, each has its thread in the other's group. The thread
+place is set to that group. The core does both in one edit, so one undo
+takes both back ([D330](architecture.md#decision-records)). A thread
 that is open already is focused, and the thread place stays as it was. A
 new split halves the timeline's group, unless that would take a list
-from beside its messages ([The room's sidebar](#the-rooms-sidebar)).
+from beside its messages
+([The room's sidebar](#the-rooms-sidebar)).
+
+A room previewed in place of another one goes on with its thread place
+(D615, proposed): the thread beside it stays on screen, and the new
+room's first thread takes its place. So reading the threads of one room
+after another leaves one thread tab. A preview that is no timeline, such
+as the settings, takes nothing over: the thread stays as an ordinary
+tab. A thread that back leads to in the preview's place does take it
+over, and hands it to the room that follows it there.
 
 The thread panel records which timeline opened it, as the core's
 `opened_by` fact ([Data model](#data-model)). The next thread opened
@@ -560,7 +578,8 @@ timeline's thread is active there, only this timeline's thread panel is
 replaced, and it becomes the active tab. Focusing a thread panel does
 not end its mark, because reading a thread means focusing it. If `q`
 closes the thread panel and the group goes with it, the thread place is
-cleared, so the next `t` makes the split again
+cleared, so the next `t` looks for a place as the first one did, and
+makes the split again where the centre is not split
 ([Repair](#navigation-panels-and-links)).
 
 With `threads.open_in = "tab"`, the thread opens as a tab in the
@@ -1670,7 +1689,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
 | Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; the profile's other accounts for the shared rooms and the devices' names; built 2026-12-22 ([Profile](#profile), D440 to D443) | `kyubi-ui` | yes; opens a shared room or space as any account in it, and the direct chat |
-| Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
+| Search | `MessageSearch` | (account, room), one account, or all accounts of the window | each account's own message index, looked up by its actor; built 2026-12-22, the index 2026-12-25, all accounts at once 2026-12-26 ([Search](#search), D360, D361, D890, D892) | `kyubi-ui` | yes; opens a message in its room |
 | Settings editor | `SettingsEditor` | The window, with a tab for all profiles, its profile and each of the profile's accounts (D660); or one room or space through an account | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
@@ -2036,7 +2055,9 @@ it there and puts it away again.
   when. Looking at it marks the line read, and so does "Mark read";
   neither sends anything. "Join again" (`room::JoinAgain`, `space i j`)
   is on the bar, in the row's right-click menu and in the palette. After
-  a ban it is offered only once the ban was lifted. A panel that already
+  a ban it is offered only once the ban was lifted. A room that takes
+  requests to join and does not let the account in opens the question
+  for one ([Asking to join](#asking-to-join)). A panel that already
   shows the room gets the bar at once, and keeps the messages it has.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
@@ -2594,7 +2615,19 @@ rooms are a tree.
   focused panel's, or from the navigator the one last looked at. It
   browses that account, keeps the browsed space if the room is in it and
   takes the first that holds it otherwise, unfolds what is above it and
-  selects it. Focus does not move.
+  selects it. Focus does not move. Of several rows of the room it
+  selects the one nearest to the selection.
+- **Always show the open room** (`navigator.follow_open_room`, off by
+  default; D453, built 2026-12-25) does the same by itself, once, when
+  the focus goes to a panel of another room. It keeps the tree it shows
+  where that has the room, waits while there is text in the filter or
+  the form that creates or joins is open, and scrolls after the room
+  when new messages move its row. A right click on the button that shows
+  the open room turns it on and off, and the button looks pressed while
+  it is on.
+- **The selection stays on its room** when the list changes, and goes to
+  the row that takes its place when the room leaves the list (D824,
+  built 2026-12-25).
 - **On screen** lists the panels that are shown below the tree, one for
   each tab group, from left to right and from top to bottom, once there
   are two.
@@ -2629,15 +2662,17 @@ and `space n r` reveals the room in view in it, from any panel
 direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
 in the next order (`navigator::NextSort`), `space n u` takes the shown
 space's own order away (`navigator::UseUsualOrder`), `space n v` changes
-the rows (`navigator::ToggleRows`) and `space n c` creates or joins
-(`navigator::OpenCreateJoin`). `navigator::SetSort {sort}` and
-`navigator::SetRows {rows}` name an order and the rows for a keymap.
-`navigator::Select {entry, under}` selects a row by its room's key, and
-by the subspace it stands under where it has several rows. Every
-selection move, on the rail, the space tabs and the room tree, is the
-core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
-2026-12-01): it stops at the ends without wrapping. The rail shows each
-account's avatar, the browsed one underlined and with no ring (D127;
+the rows (`navigator::ToggleRows`), `space n a` has the navigator always
+show the open room or stops that (`navigator::ToggleFollow`), and
+`space n c` creates or joins (`navigator::OpenCreateJoin`).
+`navigator::SetSort {sort}` and `navigator::SetRows {rows}` name an
+order and the rows for a keymap. `navigator::Select {entry, under}`
+selects a row by its room's key, and by the subspace it stands under
+where it has several rows. Every selection move, on the rail, the space
+tabs and the room tree, is the core's
+`kyubi_core::navigator::move_selection` (NV-1 to NV-5, 2026-12-01): it
+stops at the ends without wrapping. The rail shows each account's
+avatar, the browsed one underlined and with no ring (D127;
 [Account identity markers](#account-identity-markers)); the tree's
 heading names the browsed account, so its entries carry no marker.
 
@@ -2750,6 +2785,58 @@ other people wrote, it says only that there is one and how long it is.
 Of what the device knows it gives the verification, the encryption, how
 many rooms and spaces are shared, and for each one listed its number, as
 the profile's snapshot gives it, and the accounts in it.
+
+#### Asking to join
+
+**Built on 2026-12-23**
+([D740 to D742](architecture.md#decision-records); the core's rules are
+[verification.md §144](verification.md#144-asking-to-join)).
+
+Where a room's join rule is `knock`, "Ask to join" stands in place of
+"Join": in a space's [browser](#spacebrowser), on a link or an address,
+for `/knock`, and after "Join again" was refused. A room with the rule
+`knock_restricted` is joined first, and asked when the homeserver
+refuses that. While a request waits the browser's row has no button, and
+opening it shows the request.
+
+**The question** opens in the panel the user is in. It names the account
+that asks, says that the room's members will see its name, its picture
+and the reason, and has a field for that reason, which may stay empty.
+While it is open the panel's key context is `KnockQuestion`, and in the
+field `KnockReason`. A request that failed leaves the question open with
+its reason. An answer of the homeserver that comes after the user has
+typed or opened something else opens nothing and says so in the status
+line.
+
+**The page of a request** is the invitation's page above, with "Withdraw
+request". Once it ends the page says how: turned down, with the reason
+that came with it, or banned. "Ask again…" opens the question anew,
+except after a ban. The panel keeps the room's name, which the room list
+has lost by then. A room that lets the account in shows its invitation,
+headed "You asked to join, and were let in".
+
+**Those who can answer** see a button with the number who ask in the
+room's header and in the Manage view, and "Who asks to join" in the
+room's menu. Each opens the members view at *Asking to join*, where a
+row has the reason under the name, on one line, and the whole of it in
+its tooltip, and the buttons "Let in" and "Turn down" where the account
+may do that. While people are marked the acts are for them all, by key
+or from the menu. The other acts there are those on any member. The
+inbox's tab of requests is planned
+([TODO.md](../TODO.md)).
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `y`, `secondary-enter` | the question | send the request (`knock::Confirm`); in the field `secondary-enter` alone | yes |
+| `n`, `escape` | the question | send nothing (`knock::Cancel`) | yes |
+| `r`, `tab` | the question | go to the reason (`knock::FocusReason`) | yes |
+| `enter`, `escape`, `tab` | the reason's field | back to the buttons (`knock::LeaveReason`) | |
+| `a`, `secondary-enter` | the page of a request that was turned down | ask again (`room::AskToJoin`) | yes |
+| `space o shift-m` | a timeline, the navigator, the Manage view | who asks to join (`timeline::OpenRequests`) | yes |
+
+`enter` alone never sends a request. A snapshot gives the question as
+`knock` and the lists as `requests`; of a reason it says only how long
+it is, and of a room's name only whether there is one.
 
 #### SpaceBrowser
 
@@ -3441,7 +3528,7 @@ hosted by `kyubi-ui`.
 
 | Keys | Action | Not in text |
 |---|---|---|
-| `g r` | select the thread root | yes |
+| `g r` | select the thread root; in a long thread the oldest message loaded so far, which has the panel load the ones before it | yes |
 | `g p` | focus the parent room's timeline panel, opening it if closed | yes |
 | `q` | close the thread panel and focus the parent timeline | yes |
 | `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
@@ -3729,18 +3816,22 @@ is and what its question warns of. No server's name is in either.
 `kyubi-matrix`'s `account/search.rs`). `search::InRoom` opens it for the
 room in focus: the focused panel's, or the one selected in the
 navigator. `search::InAccount` opens it for every joined room of the
-account in focus. In an open search both only narrow or widen it.
+account in focus, and `search::InAllAccounts` for those of every account
+of the profile ([D892](architecture.md#decision-records), built
+2026-12-26). In an open search they only narrow or widen it.
 
 | Keys | Where | Action |
 |---|---|---|
 | `/` | a timeline, room info | search this room (`search::InRoom`) |
 | `space o /` | outside text | search every room of the account (`search::InAccount`) |
-| `secondary-f` / `secondary-shift-f` | the `kyubi` preset, text too | the two of them |
+| `space /` | outside text | search all accounts (`search::InAllAccounts`) |
+| `secondary-f` / `secondary-shift-f` / `alt-shift-f` | the `kyubi` preset, text too | the three of them |
 | `j` / `down`, `k` / `up` | the messages found | the next / previous one (`search::SelectNext`, `SelectPrev`) |
 | `g g` / `home`, `shift-g` / `end` | the messages found | the newest / the oldest shown (`search::SelectFirst`, `SelectLast`) |
 | `enter`, `o`, `l` | the messages found | go to the message (`search::Open`), as a click does |
 | `/` | the messages found | back to the field (`search::FocusField`) |
-| `a`; `alt-a` in the field | the search | every room, or the one room again (`search::ToggleScope`), as its button does |
+| `a`; `alt-a` in the field | the search | the next of this room, this account and all accounts (`search::ToggleScope`); the buttons over the field go to each (`search::SetScope`) |
+| `shift-a` | the messages found | have the selected one open as the next of the accounts that found it (`search::NextAccount`); a click on an account's badge opens it as that one at once |
 | `b` | the messages found | load older messages of the room and search them (`search::LoadOlder`), as its button does |
 | `enter`, `down` | the field | go to the messages found (`search::LeaveField`) |
 | `escape` | the field | clear the search and go to the list (`search::ClearField`) |
@@ -3749,11 +3840,19 @@ account in focus. In an open search both only narrow or widen it.
   first, with the words found marked, the sender, the time and, in a
   search of every room, the room. At most 200 are shown, with how many
   there are.
+- **It looks words up in the account's message index** (built
+  2026-12-25, [D890, D891](architecture.md#decision-records)), which
+  holds every message this computer has had since. Right after the
+  update that brought the index, the rooms are read into it once; a
+  search of every room shows what it finds as they are, and says that it
+  goes on. A search of one room has that room read first.
 - **A line under the field** says how many messages it looked through,
-  how far back they go, and how many could not be decrypted. A search
-  finds only what this computer holds, so a search of one room can load
-  older messages, and a search of every room that finds nothing says
-  where to do that.
+  how far back they go, and how many could not be decrypted. Where
+  several accounts answered it names how many accounts instead, since a
+  message that two of them have would count twice. A search finds only
+  what this computer holds, so a search of one room can load older
+  messages, and a search of every room that finds nothing says where to
+  do that.
 - **Every word has to be in the message**, anywhere in it and in any
   case. `from:hana` finds one person's messages, and `has:image` those
   with an image; `has:` also takes `video`, `audio`, `file`, `link`,
@@ -3763,16 +3862,34 @@ account in focus. In an open search both only narrow or widen it.
 - **Opening a message** selects it in its room's timeline, and opens it
   in an event panel (D68) where the timeline has not loaded it. The
   search stays open.
+- **In a search of all accounts** every account looks through its own
+  messages, and one list shows what they found. A message that several
+  have stands once, with the badge of each; the outlined one is the
+  account it opens as, the search's own where that one has it. Where two
+  accounts hold different text for one message, both are listed. The
+  count says "Up to" where accounts found more than they list and may
+  share some. An account that is paused or stopped is not searched, and
+  the line under the field says so, as it does where an account could
+  not read its messages. With one account the choice is not there.
+- **Where and when to look** can be typed: `in:garden` for the rooms
+  with that in their name or address, `account:work` for one's own
+  accounts by name, user ID or tag, `before:2025-03` and `after:2025`
+  for a time. The date is a year, a month or a day, which itself is left
+  out. These alone, without another word, list all there is. The line
+  under the field says so where a date cannot be read.
 - **Kept with the layout** are the panel and its room, never what was
-  typed.
+  typed. A search of all accounts comes back as one of its own account.
 
 Key contexts `Navigation MessageSearch` and, in the field,
 `SearchField > Input`. Accessibility IDs `kyubi.panel.search.<p>`, its
-`.field`, `.scope`, `.state` (a `Status`), `.list` (a `List`),
-`.result.<k>` (each a `ListItem`) and `.older`. The snapshot's `search`
-model (automation protocol 43) has the counts and, for each message
-found, a `found:<k>` reference and its room by number; the query and the
-messages are redacted unless values are asked for.
+`.field`, `.scope` (a `RadioGroup`, with `.scope.room`, `.scope.account`
+and `.scope.all`), `.state` (a `Status`), `.list` (a `List`),
+`.result.<k>` (each a `ListItem`), `.result.<k>.as.<n>` for account
+`n`'s badge, and `.older`. The snapshot's `search` model (automation
+protocol 43; the scope and the accounts, 74) has the counts and, for
+each message found, a `found:<k>` reference, its room by number and the
+accounts that found it; the query and the messages are redacted unless
+values are asked for.
 
 #### Room info
 
@@ -4082,13 +4199,14 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
 | `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`, [D860](architecture.md#decision-records)); from the navigator, of the group its rooms open in |
 | `alt-shift-1` … `alt-shift-9`; on macOS `ctrl-alt-1` … `ctrl-alt-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
-| `secondary-f` / `secondary-shift-f` | everywhere, text too | search the messages of the room in focus / of every room of its account (`search::InRoom`, `search::InAccount`; [Search](#search)) |
+| `secondary-f` / `secondary-shift-f` / `alt-shift-f` | everywhere, text too | search the messages of the room in focus / of every room of its account / of all accounts (`search::InRoom`, `search::InAccount`, `search::InAllAccounts`; [Search](#search)) |
 | `secondary-k` | everywhere, text too | go to a room of any account, a space, an open panel or a view by its name (`switcher::Open`, the [quick switcher](#quick-switcher), D370); until 2026-12-22 `navigator::FindRoom`, which the palette still has |
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
 | `secondary-shift-k` | everywhere, text too | lock Kyubi (`app::Lock`, [Locking](#locking)) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
+| `secondary-shift-l` | everywhere, text too | open the log (`workspace::OpenLog`, D813) |
 | `secondary-shift-y` | everywhere, text too | open the privacy dashboard (`privacy::OpenDashboard`, D598); in the `standard` preset too |
 | `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
@@ -4549,6 +4667,7 @@ mouse must reach by itself, is in
 | The title bar's back and forward buttons, or the mouse's own (D205, D494) | `alt-left` and `alt-right`, on macOS `cmd-[` and `cmd-]`; `ctrl-o` and `ctrl-i` too with Vim keys |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
+| Click the number who ask to join, in a room's header | `space o shift-m` |
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
 | Click a message a search found | `enter`, `o` or `l` on it |
 | Scroll the timeline | `j`/`k`, `ctrl-down`/`ctrl-up`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -4589,6 +4708,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
+| A room where people ask to join, if the account may answer | who asks to join, besides |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; notifications; settings, reset settings; leave |
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
@@ -4660,6 +4780,32 @@ names the subject by its per-process key and `at` a place in the window.
 - **How long a list is** is known only once each row was drawn. Until
   then a message is taken to be 44 pixels tall, so the bar spans the
   whole list, and its thumb settles as rows are drawn.
+
+### Thrown to the edge
+
+**Decided** ([D812](architecture.md#decision-records)), built on
+2026-12-25. In a window that fills the screen, the screen's edge stops
+the pointer, so what stands there can be hit by throwing the pointer at
+it, without aiming. Every control beside an edge of the window takes the
+outermost pixel for that.
+
+- **The window bar.** The mark, the profile's chip, both halves of the
+  field in the middle and the buttons are as high as the bar. The mark
+  takes the corner beside it, and the last button the other corner where
+  the window's own buttons are not there.
+- **The other three sides.** The pointer in a narrow band along the
+  left, right or bottom edge acts as it would just inside the band
+  (`kyubi-ui`'s `edges.rs`), in every panel: it takes the thumb of a
+  scroll bar, points at a button and opens a menu there. A side that
+  still resizes the window has no band.
+- **Scroll bars** stand at the edge of their panel, not at that of its
+  text: a list inside a panel's padding says so with `past_inset`.
+- **The media viewer** covers the window bar, so its top edge has a band
+  too, and its Close button takes the corner. A text file with no next
+  file has its scroll bar at the window's edge.
+
+Nothing looks different for it. A new button in the window bar is a
+`bar_button`; a panel needs nothing of its own unless its list is inset.
 
 ### Selecting text
 
@@ -4858,106 +5004,102 @@ is quieter on purpose: its colour is mixed 40% into the theme's
 
 ### User keymap files
 
-**Proposed.** The user keymap is `<config>/keymap.{jsonc|yaml|toml}`
+**Decided** ([D531](architecture.md#decision-records)). The user keymap
+is `<config>/keymap.{jsonc|yaml|toml}`
 ([architecture.md](architecture.md#on-disk-layout)), in any of the three
-formats, read and edited through `kyubi-settings`' adapters
-([configuration.md](configuration.md)). GPUI has no keymap-file loader,
-so kyubi writes its own. Zed's `keymap_file` is GPL-3.0-or-later, and
-under D21 its code may be adapted, keeping its notices and recording its
-origin ([research/gpui.md](research/gpui.md) §3). kyubi still needs its
-own loader, because the file format is kyubi's, in three formats, with
-feature-module layers and kyubi's diagnostics:
+formats. `keymap::OpenFile` ("Edit keyboard shortcuts") makes it, with
+examples in comments, and opens it in the user's editor.
+
+```toml
+#:schema ./schemas/keymap.schema.json
+
+# This is <config>/keymap.toml.
+# Ctrl+J on Windows and Linux, Command+J on macOS.
+[[bindings]]
+keys = "secondary-j"
+action = "timeline::SelectNextRow"
+when = "Timeline"
+
+# Two keys for one action, on one system only.
+[[bindings]]
+keys = ["f4", "ctrl-alt-n"]
+action = "workspace::ToggleDock"
+args = { side = "left" }
+when = "Workspace && os=macos"
+
+# Take a key away.
+[[bindings]]
+keys = "l"
+action = false
+when = "Timeline"
+```
 
 ```jsonc
-// <config>/keymap.jsonc
+// <config>/keymap.jsonc: the first entry again
 {
   "$schema": "./schemas/keymap.schema.json",
-  "groups": { "space g": "Go to" },             // which-key labels for prefixes
-  "sections": [
-    {
-      "context": "Timeline && !Input",
-      "bindings": {
-        "ctrl-j": "timeline::SelectNext",
-        "space g u": "timeline::JumpToFirstUnread",
-        "q": false                              // remove the default binding of q here
-      }
-    },
-    {
-      "context": "TabGroup && !Input",
-      "bindings": {
-        "ctrl-w |": { "action": "workspace::Split", "args": { "axis": "horizontal", "side": "after" } }
-      }
-    }
-  ],
-  "unbind": [ { "keys": "ctrl-w o", "action": "workspace::ToggleZoom" } ]
+  "bindings": [
+    { "keys": "secondary-j", "action": "timeline::SelectNextRow", "when": "Timeline" }
+  ]
 }
 ```
 
-```toml
-# <config>/keymap.toml: the same file
-[groups]
-"space g" = "Go to"
-
-[[sections]]
-context = "Timeline && !Input"
-[sections.bindings]
-"ctrl-j" = "timeline::SelectNext"
-"space g u" = "timeline::JumpToFirstUnread"
-"q" = false
-```
-
-- **Values.** A binding is an action name, an `{ action, args }` table,
-  or `false`. `false` is used instead of `null` because TOML has no
-  null. It becomes GPUI's `zed::NoAction`, which disables
-  lower-precedence bindings for those keys in that context. An `unbind`
-  entry becomes `zed::Unbind(action)`, which removes the named action
-  from those keys in every context. Both actions exist in `gpui-pre`
-  0.3.14 (`src/action.rs`).
-- **Loading.** For each entry the loader builds the action with
-  `App::build_action(name, args)`, parses the predicate with
-  `KeyBindingContextPredicate::parse`, and builds the binding with the
-  fallible `KeyBinding::load`. Each binding is tagged with a
-  `KeyBindingMetaIndex` naming its source layer (defaults, a feature
-  module by ID, or the user file). An invalid entry becomes a diagnostic
-  with file, line and reason, and the rest of the file still applies.
-- **Layers.** `App::clear_key_bindings` removes every binding, including
-  the ones `gpui_component::init` installed, and `gpui-base`'s
-  per-component `init` functions are `pub(crate)`. So right after
-  `gpui_component::init`, kyubi snapshots that layer:
-  `App::key_bindings()` returns the `Keymap`, whose `bindings()`
-  iterator yields `KeyBinding`s, which are `Clone` (`gpui-pre` 0.3.14
-  `src/app.rs`, `src/keymap.rs`). On every reload the keymap is rebuilt
-  with `clear_key_bindings` and `bind_keys` in a fixed order: the
-  snapshot, kyubi defaults, feature modules in ID order, the user file.
-  Because later bindings win at equal depth, the user file overrides
-  everything at the same context depth. A test asserts that the snapshot
-  is non-empty and that `Input` editing keys still work after a reload.
-  The snapshot approach is untried
+- **`keys`** is one binding or a list of them, each a keystroke or
+  several pressed in turn, separated by spaces (`"g g"`). Modifiers are
+  `ctrl`, `alt`, `shift`, `cmd` (`super` and `win` are the same key) and
+  `secondary`, which is Command on macOS and Ctrl elsewhere.
+- **`action`** is an action's name, as the palette's actions are named
+  in the schema, or `false`. `false` takes the keys away where `when`
+  holds: it becomes GPUI's `zed::NoAction`, which disables every binding
+  of those keys that is not in a deeper context.
+- **`args`** are the action's arguments.
+- **`when`** says where the entry holds; without it, everywhere, text
+  fields included. It is GPUI's predicate language: a
+  [key context](#key-contexts) such as `Timeline`, a value such as
+  `mode=switcher`, `!`, `&&`, `||`, parentheses, and `A > B` for a B
+  somewhere inside an A. `context` is accepted for `when`, as Zed names
+  it.
+- **The operating system** is `os=linux`, `os=macos` or `os=windows`.
+  Its answer is put in when the file is read
+  ([verification.md §120](verification.md#120-the-operating-system-in-when)):
+  the rest of the condition is what GPUI is given, and an entry that can
+  only hold on another system is checked and not bound. `os != macos`
+  and `!(os=macos)` work. The system may stand on a side of `>` only
+  where some other condition is left there on every system on which the
+  side can hold: `(Timeline && os=macos) > Input` is right, while
+  `os=macos > Input` and `(Timeline || os=macos) > Input` are errors on
+  every system.
+- **Which entry wins.** GPUI prefers the binding whose context is
+  deepest at the focus, then the later one. The layers are the component
+  library's bindings, the preset, the modules' fragments and the user
+  file, so the file wins at equal depth. An entry for `Workspace` does
+  not win over a preset's key for `Timeline`; give the entry the deeper
+  context.
+- **Problems.** An entry with an error is left out, and the rest of the
+  file applies. Errors are an unknown action, arguments the action does
+  not take, keys or a condition that do not parse, an unknown system,
+  and a member no entry has. Warnings are keys the operating system
+  takes before kyubi sees them
+  ([Conflict detection](#conflict-detection)), a bare letter that would
+  act while text is typed, an old name of an action, and a key name GPUI
+  does not know. The status bar says how many problems a read found and
+  names the first; `kyubi config check` lists all.
+- **When it is read.** At the start, whenever it is saved
+  ([configuration.md](configuration.md#watching-files)), and by
+  `keymap::Reload` ("Read the keyboard shortcuts file again"). A file
+  that no longer parses leaves the keys of its last good read, and the
+  status bar says what is wrong. Of two keymap files neither is used.
+- **Loading.** After `gpui_component::init`, the preset and the modules'
+  fragments are bound, kyubi keeps a copy of every binding in the
+  keymap. Each read of the user file clears the keymap and binds that
+  copy, then the file's entries. So the component library's own bindings
+  survive, although its `init` functions are private
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
-- **Schema.** `kyubi-settings` generates
-  `<config>/schemas/keymap.schema.json` at startup and whenever the set
-  of active modules changes. It is built from GPUI's action registry:
-  `App::all_action_names()`, `App::action_schemas(&mut generator)` for
-  argument schemas, `App::action_documentation()` for descriptions, and
-  `App::deprecated_actions_to_preferred_actions()` for deprecation
-  messages ([research/gpui.md](research/gpui.md) §3). A binding value
-  validates against a `oneOf` of `false`, the string names of actions
-  that take no arguments, and one `{ action, args }` object per action
-  with arguments. `context` is a string with the registered key-context
-  names offered as completions; the expression itself is checked by the
-  loader, since JSON Schema cannot parse it. The same schema validates
-  all three formats after parsing, as for settings
-  ([configuration.md](configuration.md)).
 - **Profiles.** A profile has no keymap of its own: GPUI holds one
   keymap for all windows, and the user's file serves every profile
   ([Q366](open-questions.md#for-the-user)).
-
-The **keymap editor** view lists every binding with its source layer,
-context and action, edits the user file losslessly, and shows the
-conflict checker's findings. A YAML keymap file is read-only there:
-yaml-edit failed the lossless test
-([Q8](open-questions.md#settled-by-a-test-or-prototype), answered
-2026-12-01).
+- **Not built:** names for key groups, the keymap editor, and the whole
+  conflict checker on the user's file ([TODO.md](../TODO.md)).
 
 ### Feature-module bindings
 
@@ -5149,6 +5291,16 @@ on them). The trigger (the rows, the first row on screen, the selected
 row and the in-flight flag in, paginate or not out) is a `kyubi-core`
 decision.
 
+A thread panel does the same for its thread (built 2026-12-25, B616): it
+opens with the thread's 30 newest messages and asks for 20 more each
+time, until the thread's first message is there
+(`workspace/thread_paging.rs`, `ThreadCommand::Page`). A request for a
+thread takes its account's turn in the same queue as a room's, and is
+one request to the server, or two where the replies held came by sync
+and the server's newest page adds nothing to them. A thread's start is
+taken from its first message being loaded, not from the SDK's word,
+which calls such a thread complete (matrix-sdk 0.20.1).
+
 *Specified and verified, 2026-12-07:* the mapping, the selection's moves
 and its place after a batch, and the trigger are
 [verification.md, Timeline list](verification.md#36-timeline-list) (TL-1
@@ -5320,9 +5472,11 @@ timeline, a thread panel and an event panel.
 - **What is replaced.** A file that was there when the dialog answered,
   which the dialog asked about, and no other. A window saves at most
   eight files at once. Quitting removes what is half written.
-- **At the end** the status line says that the file was saved, that the
-  disk could not mark it as coming from the internet, or why it was not
-  saved. It names neither the file nor the folder.
+- **At the end** the status line says that the file was saved, or why it
+  was not. It adds that the file is not marked as coming from the
+  internet only where the disk could have held that mark
+  ([D304](architecture.md#decision-records)). It names neither the file
+  nor the folder.
 - **For scripts** the action takes a `path`, which skips the dialog and
   never replaces a file that is there. A log or a snapshot never holds
   the path. The snapshot's row says `rich.file` (`here`, `fetching`,
@@ -5492,7 +5646,9 @@ closes the viewer.
   viewer. A reply closes the viewer and goes to the composer; a reaction
   leaves it open, unless it has to be confirmed.
 - **Who sent it,** when, the file's name, and which of how many images
-  it is stand at the top, a caption at the bottom.
+  it is stand at the top, a caption at the bottom. A message of the
+  status bar, which the viewer covers, lies over the lower edge of the
+  image or text and moves nothing. A click dismisses it.
 - **When it closes by itself:** its message is deleted, its account is
   removed, the palette opens, or something it covers takes the focus. A
   message that only left the loaded rows is still shown. A menu's key is
@@ -6310,9 +6466,9 @@ question is the `AlertDialog` `kyubi.panel.<view>.<p>.send_confirm`.
 ### Sending to several rooms
 
 **Decided**
-([D132, D230, D231, D232](architecture.md#decision-records)), built on
-2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`, `broadcast_tree.rs` and
-`broadcast_view.rs`).
+([D132, D230, D231, D232, D236](architecture.md#decision-records)),
+built on 2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`,
+`broadcast_tree.rs` and `broadcast_view.rs`).
 
 One message can go to several rooms at once. `secondary-shift-enter` in
 a composer, *Send to several rooms…* in the composer's right-click menu
@@ -6342,6 +6498,13 @@ checkbox, and ticking it under a second account moves it there.
 A press on a row ticks it, and a press on its triangle folds it. The
 summary names each account that would send, with its number of rooms.
 
+**Mentions** stay mentions in every room
+([D236](architecture.md#decision-records)): a person is notified in the
+rooms they are in and is a link in the others. The picker and the
+question say how many people the message mentions and in how many rooms
+`@room` may notify everyone, and the row of a room where it will not
+says that.
+
 | Keys, in the filter field | Action |
 |---|---|
 | `up` / `down` | previous / next row (`broadcast::SelectPrev`, `SelectNext`) |
@@ -6357,12 +6520,15 @@ Plain `enter` does nothing, so the key that sends one message never
 sends many.
 
 **The question** comes when more than one account would send, when a
-flag picks a room of another account than the composer's, or when a
-room's `composer.confirm_send` asks. It shows the text, or the file with
-its name, type, size and small picture, names every account with its
-number of rooms and their names, and says what gives the accounts away
-as one person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape`
-goes back (`broadcast::Decline`), to the picker with its ticks or to the
+flag picks a room of another account than the composer's, when the
+message notifies somebody the picker did not say, or when a room's
+`composer.confirm_send` asks. The third is so after a flag and when
+trying again, which show no picker, and when `@room` notifies more rooms
+by now than was said. It shows the text, or the file with its name,
+type, size and small picture, names every account with its number of
+rooms and their names, and says what gives the accounts away as one
+person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape` goes
+back (`broadcast::Decline`), to the picker with its ticks or to the
 composer.
 
 **While it sends**, the [status bar](#the-status-bar) counts
@@ -6664,7 +6830,7 @@ documents is the message in it, the text an action leaves.
 | A message to several rooms, while it is sent or when rooms were not reached | how far it is, or the rooms ([Sending to several rooms](#sending-to-several-rooms)) | its buttons: stop, try again, dismiss | `broadcast::Stop`, `RetryFailed`, `DismissFailed` |
 | Privacy, while a finding of high severity is open | how many are | opens [the privacy dashboard](#the-privacy-dashboard) | `privacy::OpenDashboard` |
 | Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
-| Log | a scroll | shows the [log viewer](#logviewer), or hides its dock while it is shown | `workspace::ToggleLog` |
+| Log | a scroll, and how many warnings and errors nobody has seen yet ([D814](architecture.md#decision-records)), in the danger colour behind an exclamation mark with an error among them | shows the [log viewer](#logviewer), or hides its dock while it is shown | `workspace::ToggleLog` |
 | Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | shows the inbox, or hides its dock while it is shown | `notifications::ToggleInbox` |
 | Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
 
@@ -6692,7 +6858,11 @@ documents is the message in it, the text an action leaves.
   front and gives it the keyboard. Where the view is on screen in a
   dock, the button has a ground of its own, and a press hides that dock;
   one that hides itself is left instead. In the centre a press only goes
-  to the view.
+  to the view. The tooltip has the key that does the same: the toggle's,
+  or while the view is not shown the one that opens it (D813).
+- **The log's count** goes on from the start of the run and ends when a
+  log panel is on screen, in any window. The button's name and tooltip
+  say it in words: "Log, 2 errors and 3 warnings not seen yet".
 - **A right click** on the bar offers to hide the keys, the log's
   button, the accounts or the bar, and to keep messages until they are
   dismissed. The same are palette entries (`status_bar::Toggle`) and
@@ -7579,14 +7749,15 @@ the test boundary in
   the centre with `space m c` keeps its links and puts it beside the
   conversation, not over it; `ctrl-w h` from the leftmost centre group
   focuses the left dock; focusing a collapsed group draws it in full;
-  `q` in a thread panel and then `t` on another event makes a new split
-  rather than a tab over the timeline; and in the composer, `ctrl-w`
-  followed by typing "quick" deletes a word and types "quick", closing
-  nothing. A session file with one bad weight loads every other region,
-  and is renamed to `windows.enc.rejected-1` before the next save. The 1
-  s timeout is tested by advancing the deterministic clock past it with
-  `BackgroundExecutor::advance_clock`. All of these exist in `gpui-pre`
-  0.3.14 (`src/app/test_context.rs`, `src/executor.rs`).
+  with the centre unsplit, `q` in a thread panel and then `t` on another
+  event makes a new split rather than a tab over the timeline; with two
+  rooms side by side `t` makes none (D615); and in the composer,
+  `ctrl-w` followed by typing "quick" deletes a word and types "quick",
+  closing nothing. A session file with one bad weight loads every other
+  region, and is renamed to `windows.enc.rejected-1` before the next
+  save. The 1 s timeout is tested by advancing the deterministic clock
+  past it with `BackgroundExecutor::advance_clock`. All of these exist
+  in `gpui-pre` 0.3.14 (`src/app/test_context.rs`, `src/executor.rs`).
 - **The AccountHandle fake.** GPUI's test dispatcher does not run tokio
   tasks, so views never see a real `matrix_sdk::Client`. A `FakeAccount`
   implements `AccountHandle` with scripted streams: room-list diffs,
