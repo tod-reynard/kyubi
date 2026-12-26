@@ -154,6 +154,10 @@
 //! about first, what of the answer is remembered and where, and the file's
 //! kind and caption ([`long_message`]).
 //!
+//! For received pictures and video, which a confined process of its own
+//! decodes: when it may be given a file, which of its answers are believed,
+//! and when it is asked or started again ([`decoding`]).
+//!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
@@ -229,6 +233,8 @@ pub mod ctl;
 pub mod custom_event;
 
 pub mod database;
+
+pub mod decoding;
 
 pub mod device_name;
 
