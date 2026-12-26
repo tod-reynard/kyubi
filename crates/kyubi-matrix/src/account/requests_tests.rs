@@ -419,10 +419,10 @@ fn looks_in_between_put_nothing_off() {
     assert!(!mine.is_over(&room, 1_000));
     assert_eq!(mine.look, Some(1_000 + DOUBT_MS));
     mine.look_at_all = Some(1_100);
-    assert_eq!(mine.due(1_100), [room.clone()]);
+    assert_eq!(mine.due(1_100), std::slice::from_ref(&room));
     assert!(!mine.is_over(&room, 1_100));
     assert_eq!(mine.look, Some(1_000 + DOUBT_MS));
-    assert_eq!(mine.due(1_000 + DOUBT_MS), [room.clone()]);
+    assert_eq!(mine.due(1_000 + DOUBT_MS), std::slice::from_ref(&room));
     assert!(mine.is_over(&room, 1_000 + DOUBT_MS));
 }
 

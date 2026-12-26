@@ -1019,11 +1019,11 @@ impl Workspace {
             reason_chars: read
                 .and_then(|i| i.reason.as_ref())
                 .map_or(0, |reason| reason.text.chars().count()),
+            answered: self.answered_name(account, room),
             verified: read.map(|i| i.verified.name()),
             encrypted: read.is_some_and(|i| i.encrypted),
             rooms: read.map_or_default(|i| keys(&i.rooms)),
             spaces: read.map_or_default(|i| keys(&i.spaces)),
-            answered: self.answered_name(account, room),
             sending: self
                 .membership
                 .sent((account, room))
