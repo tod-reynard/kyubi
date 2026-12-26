@@ -10530,3 +10530,20 @@ found is answered under I or V, which would have come before it.
   Windows window. The screenshots are taken with `on-ci.yml`.
 - **Fixed by**: this entry's commit: `kyubi_platform::draw_behind` makes
   both calls, and asks for Acrylic the documented way too.
+
+### B916. 2026-12-26, a second set of window buttons behind Kyubi's own
+
+- **Found by**: a screenshot taken on Windows of the repair of B915. It
+  had not landed.
+- **Where**: `kyubi-platform`'s `windows.rs`, `draw_behind`.
+- **What goes wrong**: with the frame extended from every side, as
+  Microsoft's example does, Windows draws its own minimise, maximise and
+  close buttons on it. They show faintly through the window bar, beside
+  Kyubi's.
+- **Since**: the repair of B915.
+- **Would have caught it first**: the same as for B915: a comparison of
+  the window bar's pixels in a real window with those of a solid one.
+- **Regression test**: none that runs by itself, as for B915.
+- **Fixed by**: this entry's commit: the frame is extended from the
+  bottom alone. Of four ways tried in a small window, that one drew the
+  backdrop and no buttons, and leaves the window its system menu.

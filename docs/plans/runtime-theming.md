@@ -138,9 +138,13 @@ Read in the locked sources on 2026-12-25; the first row was read on
 
 GPUI's acrylic uses the undocumented `SetWindowCompositionAttribute`.
 Windows documents `DWMSBT_TRANSIENTWINDOW`, which GPUI does not offer
-and Kyubi can set through the window's handle. Both are to be tried.
-Microsoft keeps acrylic for flyouts and menus and Mica for a window's
-base
+and Kyubi can set through the window's handle. Tried on Windows Server
+2025 on 2026-12-26, the first is black there, and so are the second and
+Mica until `DwmExtendFrameIntoClientArea` extends the frame, which GPUI
+0.3.0 does not do. So Kyubi sets both itself (B915, B916). The machine
+has no graphics card, where Windows draws one colour instead of a blur;
+the blur itself has not been seen yet. Microsoft keeps acrylic for
+flyouts and menus and Mica for a window's base
 ([materials](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/materials),
 read 2026-12-25), so `wallpaper` is what the bundled system theme uses.
 
