@@ -285,6 +285,10 @@ const WRITERS: &[(&str, &str)] = &[
         "the null device, as a child's output",
     ),
     (
+        "crates/kyubi-settings/src/profiles.rs",
+        "the copy of a renamed profile's settings folder",
+    ),
+    (
         "crates/kyubi-settings/src/schema.rs",
         "the settings' schemas",
     ),

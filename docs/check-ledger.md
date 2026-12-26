@@ -6954,3 +6954,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the list of files that write files, slip
+
+- **Check**: `inventory::every_place_that_writes_a_file_is_listed`, in
+  the cloud container.
+- **Change under test**: renaming and deleting profiles (D243, D244),
+  after `master` was merged and before landing.
+- **What failed**: `kyubi-settings`' `profiles.rs`, which copies a
+  renamed profile's settings folder, was not on the list.
+- **Cause**: the list came to `master` while the change was made (D637).
+- **Bug**: none. It copies settings files, with their permissions, and
+  nothing received.
+- **Follow-up**: it is listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
