@@ -22,7 +22,7 @@
 //! What a bot wrote on a button is a stranger's text: no identifier in it is
 //! in a label or in the snapshot (D92).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -30,7 +30,7 @@ use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use kyubi_core::bot_button::Press;
+use kyubi_core::bot_button::{Press, Why};
 use kyubi_core::send::PrivacyRead;
 use kyubi_matrix::account::bots::{Argument, BotCommand};
 use kyubi_matrix::account::buttons::{
@@ -38,7 +38,9 @@ use kyubi_matrix::account::buttons::{
     off_text,
 };
 use kyubi_matrix::account::mentions::DraftText;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendFailure, TimelineRow};
+use kyubi_matrix::account::rows::{
+    RoomKey, RowContent, RowKey, RowThread, SendFailure, TimelineRow,
+};
 use tokio::sync::oneshot;
 
 use super::Workspace;
@@ -64,13 +66,31 @@ pub mod actions {
     /// Press a button under the selected message, as a click on it does. A
     /// link and a text to copy are asked about first, and a command that takes
     /// values asks for them.
-    #[derive(
-        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
-    )]
+    #[derive(Clone, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
     #[action(namespace = timeline)]
     pub struct PressButton {
         /// The button's place, from 1, in the order they are drawn.
         pub nth: usize,
+        /// What the buttons were drawn from when this was offered, if it was
+        /// offered then: nothing is pressed once the bot has edited its
+        /// message. A key presses what is drawn when it is pressed.
+        #[serde(default)]
+        pub shown: Option<u64>,
+    }
+
+    impl PressButton {
+        /// Presses the button at place `nth`, from 1, of what is drawn then.
+        #[must_use]
+        pub const fn nth(nth: usize) -> Self {
+            Self { nth, shown: None }
+        }
+    }
+
+    impl PartialEq for PressButton {
+        /// By the place alone, so that a menu finds the key of its entry.
+        fn eq(&self, other: &Self) -> bool {
+            self.nth == other.nth
+        }
     }
 }
 
@@ -83,24 +103,53 @@ type Marked = (usize, RoomKey, RowKey, ButtonKey);
 /// What the workspace keeps of buttons.
 #[derive(Default)]
 pub(super) struct ButtonsUi {
-    /// Those whose press is on its way.
-    under_way: HashSet<Marked>,
+    /// Those whose press is on its way, by the number of the press.
+    under_way: HashMap<u64, Marked>,
+    /// How many presses there were.
+    presses: u64,
     /// The open forms, by `PanelId`.
     pub(super) forms: HashMap<u64, ButtonForm>,
+    /// The forms that were sent and that the account has not answered yet, by
+    /// `PanelId`: one that is refused is opened again.
+    pub(super) sent: HashMap<u64, ButtonForm>,
 }
 
 impl ButtonsUi {
     /// Forgets what a removed account had.
     pub(super) fn forget_account(&mut self, account: usize) {
-        self.under_way.retain(|(of, ..)| *of != account);
+        self.under_way.retain(|_, (of, ..)| *of != account);
         self.forms.retain(|_, form| form.at.account != account);
+        self.sent.retain(|_, form| form.at.account != account);
+    }
+
+    /// Has what is kept of messages in `room` of `account` follow their keys
+    /// into a timeline that was built anew.
+    pub(super) fn carry(&mut self, account: usize, room: RoomKey, carried: &HashMap<u64, u64>) {
+        let moved = |key: &mut RowKey| {
+            if let Some(to) = carried.get(&key.0) {
+                *key = RowKey(*to);
+            }
+        };
+        for (of, there, row, _) in self.under_way.values_mut() {
+            if (*of, *there) == (account, room) {
+                moved(row);
+            }
+        }
+        for form in self.forms.values_mut().chain(self.sent.values_mut()) {
+            if (form.at.account, form.at.room) == (account, room) {
+                form.carry(moved);
+            }
+        }
     }
 
     /// The panels this keeps state for, by what it keeps, for the workspace
     /// walk's check that each names a live panel.
     #[cfg(test)]
     pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
-        vec![("ButtonsUi.forms", self.forms.keys().copied().collect())]
+        vec![
+            ("ButtonsUi.forms", self.forms.keys().copied().collect()),
+            ("ButtonsUi.sent", self.sent.keys().copied().collect()),
+        ]
     }
 }
 
@@ -110,7 +159,9 @@ pub(super) fn name_of(button: &Button, reader: Reader) -> String {
     match (&button.label, &button.icon) {
         (Some(label), _) if reader == Reader::Eye => label.to_string(),
         (Some(label), _) => spoken(label),
-        (None, Some(Sign::Emoji(emoji))) => emoji.to_string(),
+        // Any short text may stand there.
+        (None, Some(Sign::Emoji(emoji))) if reader == Reader::Eye => emoji.to_string(),
+        (None, Some(Sign::Emoji(emoji))) => spoken(emoji),
         (None, _) => "a button with a picture".to_owned(),
     }
 }
@@ -154,13 +205,23 @@ impl Workspace {
         self.bots_on(account, room).then_some(buttons)
     }
 
-    /// What the buttons under message `row` of `at` are called, in the order
-    /// they are drawn.
-    pub(super) fn button_names(&self, at: MessagesAt, row: &TimelineRow) -> Vec<Text> {
-        let buttons = self.buttons_of(at.account, at.room, row);
-        let drawn = buttons.iter().flat_map(|buttons| buttons.drawn.iter());
+    /// What presses each button that is under message `row` of `at` now, and
+    /// what it is called, in the order they are drawn.
+    pub(super) fn button_names(
+        &self,
+        at: MessagesAt,
+        row: &TimelineRow,
+    ) -> Vec<(actions::PressButton, Text)> {
+        let Some(buttons) = self.buttons_of(at.account, at.room, row) else {
+            return Vec::new();
+        };
+        let shown = Some(buttons.stamp);
+        let drawn = (1..).zip(buttons.drawn.iter());
         drawn
-            .map(|(_, button)| Text::new(|reader| name_of(button, reader)))
+            .map(|(nth, (_, button))| {
+                let name = Text::new(|reader| name_of(button, reader));
+                (actions::PressButton { nth, shown }, name)
+            })
             .collect()
     }
 
@@ -178,7 +239,7 @@ impl Workspace {
     /// Whether the last press of `button` is still on its way.
     pub(super) fn is_under_way(&self, at: MessagesAt, row: RowKey, button: &Button) -> bool {
         let marked = (at.account, at.room, row, button.key());
-        self.buttons.under_way.contains(&marked)
+        self.buttons.under_way.values().any(|of| *of == marked)
     }
 
     /// What a press on `button` of message `row` does now.
@@ -187,11 +248,11 @@ impl Workspace {
         button.press(&[], self.may_press(at), true, under_way)
     }
 
-    /// `timeline::PressButton`: presses the `nth` button, from 1, of the
-    /// focused panel's selected message.
+    /// `timeline::PressButton`: presses a button of the focused panel's
+    /// selected message.
     pub(super) fn press_button(
         &mut self,
-        nth: usize,
+        &actions::PressButton { nth, shown }: &actions::PressButton,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -201,6 +262,10 @@ impl Workspace {
         let Some(buttons) = self.buttons_of(at.account, at.room, &row) else {
             return self.refuse("Refused: the message has no buttons", cx);
         };
+        // What a menu offers may be of an earlier revision.
+        if shown.is_some_and(|shown| shown != buttons.stamp) {
+            return self.press_refused(Why::Outdated, cx);
+        }
         let pressed = nth.checked_sub(1).and_then(|i| buttons.pressed(i, row.key));
         let Some(pressed) = pressed else {
             return self.refuse("Refused: the message has no button at that place", cx);
@@ -209,10 +274,7 @@ impl Workspace {
             self.press_does(at, row.key, &pressed.button),
             &pressed.button.does,
         ) {
-            (Press::Off(why), _) => {
-                self.status = Some(StatusLine::refused(format!("Refused: {}", off_text(why))));
-                cx.notify();
-            }
+            (Press::Off(why), _) => self.press_refused(why, cx),
             (Press::Open, Does::Link(address)) => {
                 let address = address.to_string();
                 self.go_to_link(at.panel.raw(), at.account, address, window, cx);
@@ -287,7 +349,12 @@ impl Workspace {
                 ..DraftText::default()
             },
         };
-        self.send_pressed(at, order, pressed, window, cx);
+        // It goes to the thread of its message, also from the room's timeline.
+        let thread = at.thread.or(match &row.thread {
+            Some(RowThread::Reply { thread }) => Some(*thread),
+            _ => None,
+        });
+        self.send_pressed(at, thread, order, pressed, window, cx);
     }
 
     /// Holds the button of `pressed` as under way until `over` says that its
@@ -300,13 +367,15 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let marked = (at.account, at.room, pressed.row, pressed.button.key());
-        self.buttons.under_way.insert(marked.clone());
+        self.buttons.presses += 1;
+        let press = self.buttons.presses;
+        self.buttons.under_way.insert(press, marked);
         cx.spawn(async move |this, cx| {
             // Nothing was sent where the actor dropped it, and its answer says
             // why.
             let failure = over.await.ok().flatten();
             let _updated = this.update(cx, |this, cx| {
-                this.buttons.under_way.remove(&marked);
+                this.buttons.under_way.remove(&press);
                 if let Some(failure) = failure {
                     let why = format!("The bot did not get your press: {}", failure.text());
                     this.status = Some(StatusLine::failed(why));
@@ -327,7 +396,7 @@ impl Workspace {
         let mut rows: Vec<(usize, Vec<AnyElement>)> = Vec::new();
         let all = buttons.drawn.len();
         for (i, (line, button)) in buttons.drawn.iter().enumerate() {
-            let drawn = self.render_button(at, r, (i, all), button);
+            let drawn = self.render_button(at, r, (i, all), (button, buttons.stamp));
             match rows.last_mut() {
                 Some((last, drawn_there)) if last == line => drawn_there.push(drawn),
                 _ => rows.push((*line, vec![drawn])),
@@ -363,13 +432,14 @@ impl Workspace {
         )
     }
 
-    /// The button at place `i` of `all` under message `r`.
+    /// The button at place `i` of `all` under message `r`, drawn from the
+    /// revision `shown`.
     fn render_button(
         &self,
         at: MessagesAt,
         r: &TimelineRow,
         (i, all): (usize, usize),
-        button: &Button,
+        (button, shown): (&Button, u64),
     ) -> AnyElement {
         let tokens = &self.tokens;
         let (view, p, row) = (at.view(), at.panel.raw(), r.key.0);
@@ -399,7 +469,10 @@ impl Workspace {
         } else {
             says(Reader::Eye)
         };
-        let press = actions::PressButton { nth: i + 1 };
+        let press = actions::PressButton {
+            nth: i + 1,
+            shown: Some(shown),
+        };
         // The keys press buttons of the selected message alone.
         let keyed = self.chosen_message(at) == Some(r.key) && self.selection_shown(p);
         let tip = self.key_tip_for(Words::naming(&words, &[writer_id]), Some(p), {
@@ -443,7 +516,12 @@ impl Workspace {
         });
         let said = format!("{}: {}", name_of(button, Reader::Tree), says(Reader::Tree));
         div()
-            .id(SharedString::from(format!("button-{p}-{row}-{i}")))
+            // A button that takes its place while the pointer is down is
+            // another element, and is not clicked.
+            .id(SharedString::from(format!(
+                "button-{p}-{row}-{:x}",
+                button.stamp()
+            )))
             .debug_selector(|| id.clone())
             .role(Role::Button)
             .aria_label(said)

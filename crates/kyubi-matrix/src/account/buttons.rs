@@ -24,7 +24,8 @@
 //! the characters that are not seen, and nothing of it goes into a log.
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::hash::{BuildHasher as _, Hash, RandomState};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use kyubi_core::bot_button::{
     Audience, ButtonFacts, Deed, Given, Press, PressFacts, Report, Stand, Why, address_opens,
@@ -34,7 +35,7 @@ use kyubi_core::bot_command::ParameterFacts;
 use kyubi_core::send::PrivacyRead;
 use kyubi_core::text_file::{CharShown, char_name, char_shown};
 use matrix_sdk::ruma::events::MessageLikeEventType;
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, TransactionId};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, TransactionId};
 use matrix_sdk::send_queue::{LocalEcho, RoomSendQueueUpdate, SendHandle};
 use matrix_sdk::{Room, RoomState};
 use serde_json::{Value, json};
@@ -43,6 +44,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::oneshot;
 
 use super::bots::{Argument, HIDDEN_INVOCATION, Parameter, clean, own_parameters, short};
+use super::held::refused;
 use super::links::link_facts;
 use super::previews::locked;
 use super::rows::{RowKey, RowSource, SendFailure};
@@ -202,6 +204,9 @@ impl std::fmt::Debug for Button {
 pub struct Buttons {
     /// The event of the revision they are of.
     revision: Arc<str>,
+    /// Tells this revision from others while Kyubi runs: what is drawn of it
+    /// carries this, so that a later press is known to be on what was drawn.
+    pub stamp: u64,
     /// Those that are drawn, each with its row, from 0.
     pub drawn: Arc<[(usize, Arc<Button>)]>,
     /// How many more the bot sent.
@@ -303,7 +308,8 @@ impl Buttons {
             .iter()
             .filter_map(|place| Some((place.row, Arc::new(read.get_mut(place.at)?.take()?))))
             .collect();
-        (!drawn.is_empty()).then_some(Self {
+        (!drawn.is_empty()).then(|| Self {
+            stamp: stamp(&*revision),
             revision,
             drawn,
             more: places.more,
@@ -328,6 +334,12 @@ impl Buttons {
         let mut drawn = self.drawn.iter().map(|(_, button)| button);
         drawn.find(|button| button.id == other.id)
     }
+}
+
+/// A number for `text` that says nothing of it and is another one in each run.
+fn stamp(text: impl Hash) -> u64 {
+    static KEYS: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    KEYS.hash_one(text)
 }
 
 /// The ID of the button `value`, if it has one.
@@ -416,6 +428,19 @@ impl Button {
         ButtonKey(Arc::clone(&self.id))
     }
 
+    /// Tells it from another that takes its place or its ID under the pointer,
+    /// while Kyubi runs.
+    #[must_use]
+    pub fn stamp(&self) -> u64 {
+        let does = match &self.does {
+            Does::Nothing | Does::Unknown => "",
+            Does::Link(address) => address,
+            Does::Copy(text) => text,
+            Does::Command(command) => &command.name,
+        };
+        stamp((&self.id, &self.label, does))
+    }
+
     /// Whether a form comes first, which its label tells.
     #[must_use]
     pub fn has_form(&self) -> bool {
@@ -492,7 +517,7 @@ impl Does {
 }
 
 /// A press on a button that sends a command.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Pressed {
     /// The message.
     pub row: RowKey,
@@ -502,7 +527,35 @@ pub struct Pressed {
     pub button: Arc<Button>,
 }
 
+impl std::fmt::Debug for Pressed {
+    /// Without the event's ID.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pressed")
+            .field("row", &self.row)
+            .field("button", &self.button)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Pressed {
+    /// Whether the command `name` that is sent to the thread of root `goes`,
+    /// or to the room, is this button's, of the message `event` that stands
+    /// in the thread of root `stands`, if in any: it goes to the thread of its
+    /// message, or to the one that its message is the root of.
+    pub(crate) fn is_for(
+        &self,
+        name: &str,
+        (event, stands): (&EventId, Option<&EventId>),
+        goes: Option<&EventId>,
+    ) -> bool {
+        let there = match (stands, goes) {
+            (Some(stands), goes) => goes == Some(stands),
+            (None, Some(goes)) => goes == event,
+            (None, None) => true,
+        };
+        there && matches!(&self.button.does, Does::Command(command) if *command.name == *name)
+    }
+
     /// The same press on `now`, the buttons that are drawn when a form is sent
     /// and that still have its button: what the message says may have been
     /// edited meanwhile.
@@ -565,8 +618,17 @@ pub(crate) type Mark = (OwnedRoomId, OwnedEventId, Arc<str>);
 
 /// The buttons whose press is on its way to the homeserver. A press that an
 /// earlier run left in the send queue is not among them.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct UnderWay(Arc<Mutex<HashSet<Mark>>>);
+
+impl std::fmt::Debug for UnderWay {
+    /// Without the rooms, the events and the buttons.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("UnderWay")
+            .field(&locked(&self.0).len())
+            .finish()
+    }
+}
 
 impl UnderWay {
     pub(crate) fn holds(&self, mark: &Mark) -> bool {
@@ -597,7 +659,11 @@ impl UnderWay {
                         }
                         report(&update, handle.transaction_id())
                     }
-                    Err(RecvError::Lagged(_)) => Some(waits(&room, handle.transaction_id()).await),
+                    Err(RecvError::Lagged(_)) => {
+                        let (report, why) = waits(&room, handle.transaction_id()).await;
+                        refused = why.or(refused);
+                        Some(report)
+                    }
                     Err(RecvError::Closed) => Some(Report::Gone),
                 };
                 match report.map(reported) {
@@ -643,13 +709,18 @@ fn report(update: &RoomSendQueueUpdate, transaction: &TransactionId) -> Option<R
     (**of == *transaction).then_some(report)
 }
 
-/// Whether the event of `transaction` is still in the queue of `room`, after
-/// updates were missed. A queue that cannot be read is taken to hold it.
-async fn waits(room: &Room, transaction: &TransactionId) -> Report {
-    let is_it = |echo: &LocalEcho| *echo.transaction_id == *transaction;
-    match room.send_queue().subscribe().await {
-        Ok((echoes, _)) if !echoes.iter().any(is_it) => Report::Gone,
-        _ => Report::Waits,
+/// How the event of `transaction` stands in the queue of `room`, after updates
+/// were missed: one that was refused for good meanwhile is told by no other,
+/// and comes with the reason. A queue that cannot be read is taken to hold it.
+async fn waits(room: &Room, transaction: &TransactionId) -> (Report, Option<SendFailure>) {
+    let is_it = |echo: &&LocalEcho| *echo.transaction_id == *transaction;
+    let Ok((echoes, _)) = room.send_queue().subscribe().await else {
+        return (Report::Waits, None);
+    };
+    match echoes.iter().find(is_it).map(refused) {
+        None => (Report::Gone, None),
+        Some(None) => (Report::Waits, None),
+        Some(why) => (Report::Failed { recoverable: false }, why),
     }
 }
 
@@ -657,9 +728,14 @@ async fn waits(room: &Room, transaction: &TransactionId) -> Report {
 mod tests {
     use kyubi_core::bot_button::Press;
     use kyubi_core::send::PrivacyRead;
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk::ruma::{event_id, room_id};
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+    use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
     use serde_json::{Value, json};
 
-    use super::{Allowed, BUTTONS, Buttons, Does, Icon, Style, Why, shown_whole};
+    use super::*;
 
     const ALLOWED: Allowed = Allowed {
         joined: true,
@@ -812,11 +888,73 @@ mod tests {
         let buttons = read(&json!([button])).expect("a button");
         let (_, only) = &buttons.drawn[0];
         assert!(matches!(only.does, Does::Copy(_)));
-        let said = format!("{buttons:?} {only:?} {:?}", only.key());
-        assert!(!said.contains("secret"), "{said}");
+        let pressed = buttons.pressed(0, RowKey(1)).expect("a button");
+        let marks = UnderWay::default();
+        let (room, event) = (room_id!("!r:hs.test"), event_id!("$e:hs.test"));
+        let mark = pressed.mark(room.to_owned(), event.to_owned());
+        locked(&marks.0).insert(mark);
+        let said = format!(
+            "{buttons:?} {only:?} {:?} {pressed:?} {marks:?}",
+            only.key()
+        );
+        assert!(
+            !said.contains("secret") && !said.contains("hs.test"),
+            "{said}"
+        );
         assert_eq!(
             shown_whole("a\u{202e}b\n\tc\r"),
             "a[U+202E]b\n[tab]c[U+000D]"
         );
+    }
+
+    /// A press goes to the thread of its message, or to the one its message is
+    /// the root of, and carries its button's command.
+    #[test]
+    fn a_press_goes_where_its_message_is() {
+        let action = json!({ "type": "command", "command": "a" });
+        let button = json!({ "id": "a", "label": "a", "action": action });
+        let buttons = read(&json!([button])).expect("a button");
+        let pressed = buttons.pressed(0, RowKey(1)).expect("a button");
+        let (event, root) = (event_id!("$e:hs.test"), event_id!("$root:hs.test"));
+        let goes = |stands, to| pressed.is_for("a", (event, stands), to);
+        assert!(goes(None, None) && goes(None, Some(event)) && goes(Some(root), Some(root)));
+        assert!(!goes(None, Some(root)) && !goes(Some(root), None));
+        assert!(!goes(Some(root), Some(event)));
+        assert!(!pressed.is_for("b", (event, None), None));
+    }
+
+    /// After updates were missed, an event that the homeserver refused for
+    /// good is not taken for one that waits, since no update of it comes any
+    /// more.
+    #[tokio::test]
+    async fn a_refusal_that_was_missed_is_found() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let id = room_id!("!r:hs.test");
+        let room = server.sync_joined_room(&client, id).await;
+        let refused = json!({ "errcode": "M_FORBIDDEN", "error": "no" });
+        Mock::given(method("PUT"))
+            .and(path_regex("/send/"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(refused))
+            .mount(server.server())
+            .await;
+        let queue = room.send_queue();
+        let (_, mut updates) = queue.subscribe().await.expect("the queue");
+        let content = Raw::new(&json!({ "body": "a" })).expect("JSON");
+        let handle = queue.send_raw(content.cast_unchecked(), "m.a".to_owned());
+        let handle = handle.await.expect("queued");
+        let transaction = handle.transaction_id();
+        loop {
+            let update = updates.recv().await.expect("an update");
+            if let Some(Report::Failed { recoverable }) = report(&update, transaction) {
+                assert!(!recoverable);
+                break;
+            }
+        }
+        let found = waits(&room, transaction).await;
+        let failed = Report::Failed { recoverable: false };
+        assert_eq!(found, (failed, Some(SendFailure::Other)));
+        handle.abort().await.expect("taken out");
+        assert_eq!(waits(&room, transaction).await, (Report::Gone, None));
     }
 }

@@ -253,14 +253,27 @@ impl Workspace {
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
             .children(self.render_emoji_picker(p, false))
+            .child(
+                // One taller than the panel scrolls, so its answers and the
+                // composer stay in reach.
+                scrolled(
+                    format!("thread-asked-{p}-scroll"),
+                    div().min_h_0(),
+                    div()
+                        .id(SharedString::from(format!("thread-asked-{p}")))
+                        .flex()
+                        .flex_col()
+                        .px(scaled(14.))
+                        .children(self.render_link_ask(p, false))
+                        .children(self.render_button_form(p, cx)),
+                ),
+            )
             .children(
                 // As wide as the composer they ask for.
-                self.render_link_ask(p, false)
+                self.render_who_reacted(panel)
                     .into_iter()
-                    .chain(self.render_who_reacted(panel))
                     .chain(self.render_emoji_card(panel))
                     .chain(self.render_rooms_question(p, THREAD_VIEW))
-                    .chain(self.render_button_form(p, cx))
                     .chain(self.render_paste_ask(THREAD_VIEW, panel))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )

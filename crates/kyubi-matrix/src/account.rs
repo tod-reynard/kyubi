@@ -23,6 +23,8 @@ pub mod avatars;
 pub mod bots;
 pub mod broadcast;
 pub mod buttons;
+#[cfg(test)]
+mod buttons_property_tests;
 pub mod crypto;
 mod databases;
 pub mod deed;

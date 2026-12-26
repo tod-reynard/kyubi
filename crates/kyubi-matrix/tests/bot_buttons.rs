@@ -15,9 +15,10 @@ use kyubi_core::bot_button::Why;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command, SendError};
 use kyubi_matrix::account::bots::{Argument, BotCommandSend, ButtonPress};
 use kyubi_matrix::account::buttons::{Buttons, Does, Pressed};
-use kyubi_matrix::account::rows::{RowContent, SendFailure, TimelineRow};
+use kyubi_matrix::account::rows::{RowContent, SendFailure, TimelineRow, UserKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
+use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use serde_json::{Value, json};
@@ -130,6 +131,17 @@ async fn press(
     pressed: Pressed,
     arguments: Vec<(&str, Argument)>,
 ) -> Pressing {
+    press_as(account, (row, thread), pressed, arguments, |_| {}).await
+}
+
+/// The same with the command changed by `other`.
+async fn press_as(
+    account: &mut Account,
+    (row, thread): (&TimelineRow, Option<ThreadKey>),
+    pressed: Pressed,
+    arguments: Vec<(&str, Argument)>,
+    other: impl FnOnce(&mut BotCommandSend),
+) -> Pressing {
     let command = match &pressed.button.does {
         Does::Command(command) => Some(command.clone()),
         _ => None,
@@ -138,7 +150,7 @@ async fn press(
     let (over, is_over) = oneshot::channel();
     let (done, answer) = oneshot::channel();
     let acct = account.handle.acct();
-    account.command(Command::SendToBot(BotCommandSend {
+    let mut send = BotCommandSend {
         send_as: SendAs::new(acct),
         room: account.room,
         target: Target {
@@ -156,9 +168,15 @@ async fn press(
         body: "Clicked".to_owned(),
         hidden: command.hidden,
         confirmed: false,
-        button: Some(ButtonPress { pressed, over }),
+        button: Some(ButtonPress {
+            pressed,
+            shown_in: thread,
+            over,
+        }),
         done,
-    }));
+    };
+    other(&mut send);
+    account.command(Command::SendToBot(send));
     (account.answer(answer).await, is_over)
 }
 
@@ -229,8 +247,8 @@ async fn a_press_goes_out_as_the_command_of_its_button() {
     account.stop().await;
 }
 
-/// A press on a message of a thread stays in the thread, also when the thread
-/// is not open.
+/// A press on a message of a thread stays in the thread, and so does one on
+/// the thread's root in the thread's timeline.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_press_in_a_thread_stays_in_it() {
     let mut reply = message("$reply:hs.test", "reply", &json!([command("a", "a", true)]));
@@ -270,6 +288,12 @@ async fn a_press_in_a_thread_stays_in_it() {
     let relation = &went[0]["m.relates_to"];
     assert_eq!(relation["rel_type"], "m.thread");
     assert_eq!(relation["event_id"], "$first:hs.test");
+
+    // The room's own timeline is no place to send it to.
+    let pressed = buttons(&reply).pressed(0, reply.key).expect("a button");
+    let to_room = |send: &mut BotCommandSend| send.thread = None;
+    let (answer, _) = press_as(&mut account, at, pressed, Vec::new(), to_room).await;
+    assert_eq!(off(&answer), Some(Why::Changed), "{answer:?}");
     account.stop().await;
 }
 
@@ -357,5 +381,145 @@ async fn a_press_on_what_was_edited_sends_nothing() {
     assert_eq!(end(over).await, None);
     let went = sent(&account, HIDDEN, 1).await;
     assert_eq!(went[0][PRESS]["event_id"], "$ask:hs.test", "not the edit's");
+    account.stop().await;
+}
+
+/// A press on a message that is the root of a thread goes to the thread when
+/// it was made there, and to the room when it was made in the room.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_on_a_root_goes_where_it_was_made() {
+    let shown = json!([command("a", "a", true)]);
+    let events = vec![message("$ask:hs.test", "ask", &shown)];
+    let (mut account, _, _) = start("buttons-root", events).await;
+    let ask = row(&account, "ask");
+    let (done, thread) = oneshot::channel();
+    account.command(Command::Threads(ThreadCommand::Resolve {
+        room: account.room,
+        row: ask.key,
+        done,
+    }));
+    let thread = account.answer(thread).await.expect("the thread's key");
+    let pressed = buttons(&ask).pressed(0, ask.key).expect("a button");
+    let at = (&ask, None);
+    for goes in [Some(thread), None] {
+        let there = |send: &mut BotCommandSend| send.thread = goes;
+        let (answer, over) = press_as(&mut account, at, pressed.clone(), Vec::new(), there).await;
+        answer.expect("queued");
+        assert_eq!(end(over).await, None);
+    }
+    let went = sent(&account, HIDDEN, 2).await;
+    assert_eq!(went[0]["m.relates_to"]["event_id"], "$ask:hs.test");
+    assert_eq!(went[1].get("m.relates_to"), None);
+    account.stop().await;
+}
+
+/// The account sends the button's own command to who wrote its message, and
+/// nothing once the message is deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_is_the_buttons_own_or_nothing() {
+    let shown = json!([command("a", "a", true)]);
+    let events = vec![message("$ask:hs.test", "ask", &shown)];
+    let (mut account, server, _) = start("buttons-own", events).await;
+    let ask = row(&account, "ask");
+    let at = (&ask, None);
+    let pressed = buttons(&ask).pressed(0, ask.key).expect("a button");
+    let named = |send: &mut BotCommandSend| send.name = "b".into();
+    let (answer, _) = press_as(&mut account, at, pressed.clone(), Vec::new(), named).await;
+    assert_eq!(off(&answer), Some(Why::Changed), "{answer:?}");
+    let other = |send: &mut BotCommandSend| send.bot = UserKey(send.bot.0 + 1_000);
+    let (answer, _) = press_as(&mut account, at, pressed.clone(), Vec::new(), other).await;
+    assert_eq!(off(&answer), Some(Why::Changed), "{answer:?}");
+
+    let deleted = json!({
+        "type": "m.room.redaction",
+        "event_id": "$gone:hs.test",
+        "sender": KNOWN,
+        "origin_server_ts": 3_000,
+        "redacts": "$ask:hs.test",
+        "content": { "redacts": "$ask:hs.test" },
+    });
+    server.now().sync = Some(json!({ "pos": "3", "rooms": { ROOM: { "timeline": [deleted] } } }));
+    let key = ask.key;
+    account
+        .until(|account| {
+            let mut rows = account.rows.iter().filter(|row| row.key == key);
+            rows.all(|row| !matches!(row.content, RowContent::Message { .. }))
+        })
+        .await;
+    let (answer, _) = press(&mut account, at, pressed, Vec::new()).await;
+    assert_eq!(off(&answer), Some(Why::Changed), "{answer:?}");
+    account.stop().await;
+}
+
+/// The power level asked for is that of the event which goes out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_needs_the_right_to_send_its_event() {
+    let shown = json!([command("a", "a", true), command("b", "b", false)]);
+    let levels = json!({
+        "type": "m.room.power_levels",
+        "state_key": "",
+        "event_id": "$levels:hs.test",
+        "sender": KNOWN,
+        "origin_server_ts": 1_500,
+        "content": { "events": { HIDDEN: 50 } },
+    });
+    let events = vec![message("$ask:hs.test", "ask", &shown)];
+    let (mut account, server, _) = start("buttons-levels", events).await;
+    let state = json!({ ROOM: { "required_state": [levels], "timeline": [
+        message("$last:hs.test", "last", &shown),
+    ] } });
+    server.now().sync = Some(json!({ "pos": "3", "rooms": state }));
+    account
+        .until(|account| {
+            let mut rows = account.rows.iter();
+            rows.any(
+                |row| matches!(&row.content, RowContent::Message { body, .. } if body == "last"),
+            )
+        })
+        .await;
+    let ask = row(&account, "ask");
+    let at = (&ask, None);
+    let pressed = |nth| buttons(&ask).pressed(nth, ask.key).expect("a button");
+    let (answer, _) = press(&mut account, at, pressed(0), Vec::new()).await;
+    assert_eq!(off(&answer), Some(Why::CannotWrite), "{answer:?}");
+    let (answer, over) = press(&mut account, at, pressed(1), Vec::new()).await;
+    answer.expect("a message may go");
+    assert_eq!(end(over).await, None);
+    account.stop().await;
+}
+
+/// An error that may pass keeps the button under way, and the press goes out
+/// once it has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_outlasts_an_error_that_may_pass() {
+    let shown = json!([command("a", "a", true)]);
+    let events = vec![message("$ask:hs.test", "ask", &shown)];
+    let (mut account, _, sends) = start("buttons-passes", events).await;
+    let down = || ResponseTemplate::new(502);
+    sends
+        .0
+        .lock()
+        .expect("one test")
+        .extend(std::iter::repeat_with(down).take(20));
+    let ask = row(&account, "ask");
+    let at = (&ask, None);
+    let pressed = buttons(&ask).pressed(0, ask.key).expect("a button");
+    let room = account.client.rooms().into_iter().next().expect("a room");
+    let (_, mut updates) = room.send_queue().subscribe().await.expect("the queue");
+    let (answer, over) = press(&mut account, at, pressed.clone(), Vec::new()).await;
+    answer.expect("queued");
+    loop {
+        let update = tokio::time::timeout(STEP, updates.recv()).await;
+        let update = update.expect("in time").expect("an update");
+        if let RoomSendQueueUpdate::SendError { is_recoverable, .. } = update {
+            assert!(is_recoverable);
+            break;
+        }
+    }
+    let (answer, _) = press(&mut account, at, pressed, Vec::new()).await;
+    assert_eq!(off(&answer), Some(Why::UnderWay), "{answer:?}");
+    sends.0.lock().expect("one test").clear();
+    room.send_queue().set_enabled(true);
+    assert_eq!(end(over).await, None);
     account.stop().await;
 }

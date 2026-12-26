@@ -810,6 +810,11 @@ impl Workspace {
             {
                 moved(key);
             }
+            if let Some(PendingSend::ToBot(send)) = ui.send_confirm.as_mut()
+                && let Some(key) = send.pressed_on()
+            {
+                moved(key);
+            }
             ui.spoilers = ui
                 .spoilers
                 .drain()
@@ -826,6 +831,7 @@ impl Workspace {
         self.carry_viewer((account, room), &moved, cx);
         self.source.carry(account, room, carried);
         self.reports.carry(account, room, carried);
+        self.buttons.carry(account, room, carried);
     }
 
     /// A gate or a setting may have changed what the rows of `account`'s

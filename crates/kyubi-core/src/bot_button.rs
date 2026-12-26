@@ -1427,6 +1427,11 @@ pub proof fn lemma_bb1_drawn_in_values()
             )
             // Two without an ID are not alike.
             &&& spec_placed(seq![nameless, nameless]) == (Seq::<Place>::empty(), 0int)
+            // One with a picture alone holds its ID against a later one too.
+            &&& spec_placed(seq![ButtonFacts { id: Some(1), ..picture }, one]) == (
+                seq![Place { at: 0, row: 0 }],
+                0int,
+            )
         }),
 {
     assert(({
@@ -1449,6 +1454,11 @@ pub proof fn lemma_bb1_drawn_in_values()
         )
         &&& spec_placed(seq![bare, one]) == (seq![Place { at: 1, row: 0 }], 0int)
         &&& spec_placed(seq![nameless, nameless]) == (Seq::<Place>::empty(), 0int)
+            // One with a picture alone holds its ID against a later one too.
+            &&& spec_placed(seq![ButtonFacts { id: Some(1), ..picture }, one]) == (
+                seq![Place { at: 0, row: 0 }],
+                0int,
+            )
     })) by (compute_only);
 }
 
@@ -1575,6 +1585,18 @@ pub proof fn lemma_bb3_rows_in_values()
                 seq![Place { at: 0, row: 0 }, Place { at: 1, row: 0 }, Place { at: 3, row: 0 }],
                 0int,
             )
+            // So does the later of two with one ID.
+            &&& spec_placed(
+                seq![
+                    a,
+                    ButtonFacts { row: Some(2), ..b },
+                    ButtonFacts { row: None, ..a },
+                    ButtonFacts { row: Some(3), ..d },
+                ],
+            ) == (
+                seq![Place { at: 0, row: 0 }, Place { at: 1, row: 0 }, Place { at: 3, row: 0 }],
+                0int,
+            )
         }),
 {
     assert(({
@@ -1639,6 +1661,14 @@ pub proof fn lemma_bb3_rows_in_values()
                 a,
                 ButtonFacts { row: Some(2), ..b },
                 ButtonFacts { id: None, label: false, row: None, ..a },
+                ButtonFacts { row: Some(3), ..d },
+            ],
+        ) == (seq![Place { at: 0, row: 0 }, Place { at: 1, row: 0 }, Place { at: 3, row: 0 }], 0int)
+        &&& spec_placed(
+            seq![
+                a,
+                ButtonFacts { row: Some(2), ..b },
+                ButtonFacts { row: None, ..a },
                 ButtonFacts { row: Some(3), ..d },
             ],
         ) == (seq![Place { at: 0, row: 0 }, Place { at: 1, row: 0 }, Place { at: 3, row: 0 }], 0int)

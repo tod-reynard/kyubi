@@ -10,15 +10,15 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::OpenKind;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
-use kyubi_matrix::account::bots::Argument;
+use kyubi_matrix::account::bots::{Argument, BotCommandSend};
 use kyubi_matrix::account::rows::{
-    RoomKey, RowKey, RowSource, SendFailure, SendState, TimelineRow, UserKey,
+    RoomKey, RowKey, RowSource, RowThread, SendFailure, SendState, TimelineRow, UserKey,
 };
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -45,6 +45,7 @@ struct Got {
     arguments: Vec<(String, Argument)>,
     body: String,
     thread: Option<ThreadKey>,
+    shown_in: Option<ThreadKey>,
     hidden: bool,
     confirmed: bool,
 }
@@ -65,15 +66,9 @@ struct Account {
     asked: Arc<Mutex<Asked>>,
 }
 
-impl AccountHandle for Account {
-    fn acct(&self) -> AcctId {
-        self.acct
-    }
-
-    fn command(&self, command: Command) -> Result<(), ActorGone> {
-        let Command::SendToBot(send) = command else {
-            return Ok(());
-        };
+impl Account {
+    /// Notes what is sent and answers it as the test wants.
+    fn answer(&self, send: BotCommandSend) {
         let mut asked = self.asked.lock().expect("one test");
         assert_eq!((send.bot, send.room), (BOT, ROOM));
         let button = send.button.expect("a button's");
@@ -87,6 +82,7 @@ impl AccountHandle for Account {
                 .collect(),
             body: send.body,
             thread: send.thread,
+            shown_in: button.shown_in,
             hidden: send.hidden,
             confirmed: send.send_as.confirmed_for == Some(self.acct),
         });
@@ -99,6 +95,18 @@ impl AccountHandle for Account {
             }
         }
         let _answered = send.done.send(refusal.map_or(Ok(()), Err));
+    }
+}
+
+impl AccountHandle for Account {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::SendToBot(send) = command {
+            self.answer(send);
+        }
         Ok(())
     }
 
@@ -109,10 +117,15 @@ impl AccountHandle for Account {
 
 /// A message of the bot with `buttons`.
 fn message(key: u64, buttons: &Value) -> TimelineRow {
+    revision(key, &format!("$e{key}:example.org"), buttons)
+}
+
+/// The same as its revision `event` has it.
+fn revision(key: u64, event: &str, buttons: &Value) -> TimelineRow {
     let mut row = html_row(key, "What now?", "What now?");
     let event = json!({
         "type": "m.room.message",
-        "event_id": format!("$e{key}:example.org"),
+        "event_id": event,
         "sender": "@fox:example.org",
         "content": { "msgtype": "m.text", "body": "What now?", BUTTONS: buttons },
     });
@@ -165,6 +178,7 @@ struct Window<'a> {
     ws: Entity<Workspace>,
     cx: &'a mut VisualTestContext,
     asked: Arc<Mutex<Asked>>,
+    edits: usize,
 }
 
 impl<'a> Window<'a> {
@@ -178,7 +192,13 @@ impl<'a> Window<'a> {
         };
         cx.update(|cx| crate::features::install(Modules::collect(), cx));
         let (ws, cx) = workspace(cx, Arc::new(handle));
-        let mut window = Self { ws, cx, asked };
+        let edits = 0;
+        let mut window = Self {
+            ws,
+            cx,
+            asked,
+            edits,
+        };
         window.ws.update_in(window.cx, |ws, window, cx| {
             ws.open_room(0, ROOM, OpenKind::Target, window, cx);
         });
@@ -214,7 +234,9 @@ impl<'a> Window<'a> {
 
     /// Has the bot edit message 5 into one with `buttons`.
     fn edited(&mut self, buttons: &Value) {
-        let value = message(5, buttons);
+        self.edits += 1;
+        let event = format!("$edit{}:example.org", self.edits);
+        let value = revision(5, &event, buttons);
         feed(&self.ws, self.cx, vec![VectorDiff::Set { index: 0, value }]);
         self.settle();
     }
@@ -242,6 +264,31 @@ impl<'a> Window<'a> {
 
     fn click(&mut self, end: &str) {
         click(self.cx, end);
+        self.settle();
+    }
+
+    /// Opens a thread that holds message 5 with `buttons`, and selects it.
+    fn in_thread(&mut self, buttons: &Value) {
+        self.ws.update_in(self.cx, |ws, window, cx| {
+            let from = ws.layout.focused_panel();
+            ws.open_thread(from, 0, ROOM, THREAD, window, cx);
+        });
+        self.settle();
+        self.ws.update(self.cx, |ws, cx| {
+            let event = ThreadEvent::Timeline {
+                room: ROOM,
+                thread: THREAD,
+                diffs: vec![VectorDiff::Reset {
+                    values: std::iter::once(message(5, buttons)).collect(),
+                }],
+            };
+            ws.threads.apply(0, event);
+            ws.data_revision += 1;
+            cx.notify();
+        });
+        self.settle();
+        self.cx
+            .dispatch_action(threads_actions::SelectRow { row: 5 });
         self.settle();
     }
 
@@ -285,6 +332,7 @@ fn got(name: &str, arguments: &[(&str, Argument)], body: &str) -> Got {
             .collect(),
         body: body.to_owned(),
         thread: None,
+        shown_in: None,
         hidden: false,
         confirmed: false,
     }
@@ -318,7 +366,7 @@ fn every_way_presses_the_same_button(cx: &mut TestAppContext) {
     );
     w.asked().sent.clear();
 
-    w.cx.dispatch_action(super::super::buttons_actions::PressButton { nth: 2 });
+    w.cx.dispatch_action(super::super::buttons_actions::PressButton::nth(2));
     let at = drawn(w.cx, "kyubi.panel.timeline.", ".row.5.button.1");
     right_click(w.cx, at);
     draw(w.cx);
@@ -335,7 +383,7 @@ fn every_way_presses_the_same_button(cx: &mut TestAppContext) {
         offer
             .buttons
             .into_iter()
-            .map(|b| b.label)
+            .map(|(_, name)| name.label)
             .collect::<Vec<_>>()
     });
     assert_eq!(offered, ["Yes", "No"]);
@@ -375,6 +423,11 @@ fn labels_say_what_a_press_does(cx: &mut TestAppContext) {
     ] {
         assert!(tree.contains(said), "{said}");
     }
+    // A picture may be any short text.
+    let signs = json!([{ "id": "a", "icon": { "emoji": "@carol:hs.test" } }]);
+    w.edited(&signs);
+    let tree = [tree, w.tree()].concat();
+    w.edited(&all);
     assert!(!tree.contains("@carol") && !tree.contains("@fox") && !tree.contains("$e5"));
 
     for (keys, said) in [
@@ -587,33 +640,14 @@ fn a_form_is_of_the_button_it_was_opened_on(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_press_in_a_thread_goes_there(cx: &mut TestAppContext) {
     let mut w = Window::new(cx, &json!([button("Yes", &command("yes"))]));
-    w.ws.update_in(w.cx, |ws, window, cx| {
-        let from = ws.layout.focused_panel();
-        ws.open_thread(from, 0, ROOM, THREAD, window, cx);
-    });
-    w.settle();
-    w.ws.update(w.cx, |ws, cx| {
-        let values = [message(5, &json!([asks(), button("No", &command("no"))]))];
-        let event = ThreadEvent::Timeline {
-            room: ROOM,
-            thread: THREAD,
-            diffs: vec![VectorDiff::Reset {
-                values: values.into_iter().collect(),
-            }],
-        };
-        ws.threads.apply(0, event);
-        ws.data_revision += 1;
-        cx.notify();
-    });
-    w.settle();
-    w.cx.dispatch_action(threads_actions::SelectRow { row: 5 });
-    w.settle();
+    w.in_thread(&json!([asks(), button("No", &command("no"))]));
     w.keys("b 2");
     w.keys("b 1 alt-down tab tab");
     w.typed("snow");
     w.keys("enter");
     let there = |got: Got| Got {
         thread: Some(THREAD),
+        shown_in: Some(THREAD),
         ..got
     };
     let arguments = [
@@ -662,4 +696,156 @@ fn no_buttons_where_there_are_none(cx: &mut TestAppContext) {
     );
     assert!(!w.tree().contains(list));
     assert_eq!(w.asked().sent, []);
+}
+
+/// A menu and the palette press the button they named, and nothing once the
+/// bot has edited its message since they were opened.
+#[gpui::test]
+fn what_was_offered_before_an_edit_presses_nothing(cx: &mut TestAppContext) {
+    let (yes, no) = (button("Yes", &command("yes")), button("No", &command("no")));
+    let mut w = Window::new(cx, &json!([yes, no]));
+    let at = drawn(w.cx, "kyubi.panel.timeline.", ".row.5.button.1");
+    right_click(w.cx, at);
+    draw(w.cx);
+    let offered = w.cx.update(|_, cx| {
+        let ws = w.ws.read(cx);
+        ws.palette_offer(None, crate::palette::Listing::Actions, cx)
+    });
+    w.edited(&json!([no, yes]));
+    draw(w.cx);
+    pick(w.cx, "button_2");
+    w.settle();
+    let said = "Refused: the bot has edited this message since";
+    assert_eq!(w.said().as_deref(), Some(said));
+    let (press, _) = offered.buttons.into_iter().next().expect("a button");
+    w.cx.dispatch_action(press);
+    w.settle();
+    assert_eq!(w.said().as_deref(), Some(said));
+    assert_eq!(w.asked().sent, []);
+    w.keys("b 1");
+    assert_eq!(w.asked().sent, [got("no", &[], "Clicked “No”")]);
+}
+
+/// What the account refuses leaves the form open with what was typed, and so
+/// does the user who does not confirm the send, once they press again.
+#[gpui::test]
+fn a_form_that_is_not_sent_keeps_its_values(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx, &json!([asks()]));
+    let why = kyubi_core::bot_button::Why::CannotWrite;
+    w.asked().refusals = vec![SendError::ButtonOff(why), SendError::ConfirmSend];
+    w.keys("b 1 alt-down tab tab");
+    w.typed("snow");
+    w.keys("enter");
+    let said = "Refused: this account may not write in this room";
+    assert_eq!(w.said().as_deref(), Some(said));
+    assert!(w.form_open());
+    assert!(w.tree().contains("snow"));
+    // The keys are in the form again.
+    w.keys("ctrl-enter");
+    assert!(!w.form_open());
+    assert!(waiting(&w.ws, w.cx).is_some());
+    w.keys("escape");
+    assert_eq!(waiting(&w.ws, w.cx), None);
+    w.keys("b 1");
+    assert!(w.tree().contains("snow"));
+    w.keys("ctrl-enter");
+    assert!(!w.form_open());
+    assert_eq!(w.asked().sent.len(), 3);
+    w.keys("b 1");
+    assert!(!w.tree().contains("snow"), "it was sent");
+}
+
+/// A button of a message that is in a thread writes in the thread, also where
+/// the message stands in the room's timeline. Where the thread's first message
+/// was opened with another account's keys, that is asked in the thread alone.
+#[gpui::test]
+fn a_reply_shown_in_the_room_is_answered_in_its_thread(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx, &json!([]));
+    let mut value = message(5, &json!([button("Yes", &command("yes"))]));
+    value.thread = Some(RowThread::Reply { thread: THREAD });
+    feed(&w.ws, w.cx, vec![VectorDiff::Set { index: 0, value }]);
+    w.settle();
+    w.asked().refusals = vec![SendError::NeedsConfirmation];
+    w.keys("b 1");
+    let said = w.said().expect("why");
+    assert!(
+        said.ends_with("Open the thread and press the button there"),
+        "{said}"
+    );
+    w.keys("b 1");
+    let there = Got {
+        thread: Some(THREAD),
+        ..got("yes", &[], "Clicked “Yes”")
+    };
+    assert_eq!(w.asked().sent, [there.clone(), there]);
+}
+
+/// A timeline that is built anew gives its rows other keys: an open form and a
+/// press under way follow their message.
+#[gpui::test]
+fn a_form_and_a_press_follow_their_message(cx: &mut TestAppContext) {
+    let two = json!([asks(), button("Yes", &command("yes"))]);
+    let mut w = Window::new(cx, &two);
+    w.asked().held = true;
+    w.keys("b 2 b 1 alt-down tab tab");
+    w.typed("snow");
+    w.ws.update(w.cx, |ws, _| {
+        let carried = std::collections::HashMap::from([(5, 9)]);
+        ws.buttons.carry(0, ROOM, &carried);
+    });
+    let value = message(9, &two);
+    let source = message(5, &two).source;
+    feed(
+        &w.ws,
+        w.cx,
+        vec![VectorDiff::Set {
+            index: 0,
+            value: TimelineRow { source, ..value },
+        }],
+    );
+    w.settle();
+    w.keys("enter");
+    assert!(!w.form_open());
+    assert_eq!(w.asked().sent.last().map(|sent| sent.row), Some(RowKey(9)));
+    w.select(9);
+    w.keys("b 2");
+    let waits = "Refused: your last press is still on its way";
+    assert_eq!(w.said().as_deref(), Some(waits));
+    let first = w.asked().under_way.remove(0);
+    first.send(None).expect("it is waited for");
+    w.settle();
+    w.keys("b 2");
+    assert_eq!(w.asked().sent.len(), 3);
+}
+
+/// A text of many lines leaves its answers in reach of the pointer, in a
+/// thread's narrow panel too.
+#[gpui::test]
+fn a_long_text_leaves_its_answers_in_reach(cx: &mut TestAppContext) {
+    let long = json!([button(
+        "Code",
+        &json!({ "type": "copy", "text": "a\n".repeat(900) })
+    )]);
+    let mut w = Window::new(cx, &long);
+    w.in_thread(&long);
+    w.keys("b 1");
+    assert!(w.question());
+    let answers = |w: &mut Window<'_>| {
+        w.cx.update(|window, cx| {
+            let drawn = crate::a11y::Pressables::drawn(window, cx);
+            drawn.iter().any(|d| d.id.ends_with(".link.cancel"))
+        })
+    };
+    assert!(!answers(&mut w), "the text is taller than the panel");
+    // The composer stays in sight below it.
+    let composer = drawn(w.cx, "kyubi.panel.thread.", ".composer");
+    w.cx.simulate_event(ScrollEvent {
+        position: composer - point(px(0.), px(100.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
+        ..ScrollEvent::default()
+    });
+    w.settle();
+    assert!(answers(&mut w));
+    w.click(".link.cancel");
+    assert!(!w.question());
 }

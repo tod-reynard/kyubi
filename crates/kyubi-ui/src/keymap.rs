@@ -927,7 +927,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             "b 1", "b 2", "b 3", "b 4", "b 5", "b 6", "b 7", "b 8", "b 9",
         ];
         for row in [ROW, THREAD_ROW] {
-            let press = |(keys, nth)| bare(keys, buttons::PressButton { nth }, row);
+            let press = |(keys, nth)| bare(keys, buttons::PressButton::nth(nth), row);
             rows.extend(nth.into_iter().zip(1..).map(press));
         }
         rows.extend([

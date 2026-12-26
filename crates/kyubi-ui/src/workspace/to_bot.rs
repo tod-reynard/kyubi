@@ -19,7 +19,9 @@ use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::bots::{BotCommandSend, ButtonPress};
 use kyubi_matrix::account::buttons::Pressed;
+use kyubi_matrix::account::rows::RowKey;
 use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::threads::ThreadKey;
 
 use super::Workspace;
 use super::bot_commands::{BotName, Order};
@@ -37,11 +39,19 @@ fn sent_hidden(bot: &BotName) -> String {
     )
 }
 
+/// What is said where a button would write in a thread whose first message
+/// another account's keys opened, which only the thread's panel asks about.
+const ASKED_IN_THREAD: &str = "Refused: this thread's first message was opened with another \
+                               account's keys. Open the thread and press the button there";
+
 /// A command to send a bot from a panel.
 #[derive(Clone, Debug)]
 pub(super) struct ToBot {
     /// The panel's messages.
     at: MessagesAt,
+    /// The thread it goes to: the panel's, or that of the message whose button
+    /// was pressed.
+    thread: Option<ThreadKey>,
     order: Box<Order>,
     /// The button that was pressed, if it is no draft's (`buttons.rs`).
     pressed: Option<Pressed>,
@@ -54,6 +64,11 @@ impl ToBot {
     /// What its bot is called.
     pub(super) const fn bot(&self) -> &BotName {
         &self.order.bot
+    }
+
+    /// The message whose button was pressed, if one was.
+    pub(super) fn pressed_on(&mut self) -> Option<&mut RowKey> {
+        self.pressed.as_mut().map(|pressed| &mut pressed.row)
     }
 
     /// Has it wait in panel `now`, which a loaded layout carried its panel
@@ -78,24 +93,27 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.order_sent(at, order, None, window, cx);
+        self.order_sent(at, at.thread, order, None, window, cx);
     }
 
-    /// Sends `order`, that of the button `pressed`. No draft goes with it.
+    /// Sends `order`, that of the button `pressed` of a message in `thread`.
+    /// No draft goes with it.
     pub(super) fn send_pressed(
         &mut self,
         at: MessagesAt,
+        thread: Option<ThreadKey>,
         order: Order,
         pressed: Pressed,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.order_sent(at, order, Some(pressed), window, cx);
+        self.order_sent(at, thread, order, Some(pressed), window, cx);
     }
 
     fn order_sent(
         &mut self,
         at: MessagesAt,
+        thread: Option<ThreadKey>,
         order: Order,
         pressed: Option<Pressed>,
         window: &mut Window,
@@ -106,10 +124,10 @@ impl Workspace {
         }
         let send = ToBot {
             at,
+            thread,
             order: Box::new(order),
             pressed,
-            root_confirmed: at
-                .thread
+            root_confirmed: thread
                 .is_some_and(|thread| self.threads.root_confirmed(at.account, at.room, thread)),
         };
         self.send_to_bot(send, false, window, cx);
@@ -136,7 +154,13 @@ impl Workspace {
             Some(pressed) => {
                 let (over, is_over) = tokio::sync::oneshot::channel();
                 let pressed = pressed.clone();
-                (Some(ButtonPress { pressed, over }), Some(is_over))
+                let shown_in = at.thread;
+                let press = ButtonPress {
+                    pressed,
+                    shown_in,
+                    over,
+                };
+                (Some(press), Some(is_over))
             }
         };
         let command = Command::SendToBot(BotCommandSend {
@@ -149,7 +173,7 @@ impl Workspace {
                 acct,
                 room: at.room,
             },
-            thread: at.thread,
+            thread: send.thread,
             bot: order.command.bot,
             name: Arc::clone(&order.command.name),
             parameters: Arc::clone(&order.command.parameters),
@@ -196,6 +220,9 @@ impl Workspace {
         // Another layout may have been opened since, whose panel of the same
         // number shows something else.
         let here = self.messages_at(at.panel) == Some(at);
+        if let Some(pressed) = &send.pressed {
+            self.form_answered(at, pressed, outcome.as_ref().err(), window, cx);
+        }
         let waits = match outcome {
             Ok(()) => {
                 if send.pressed.is_none() {
@@ -219,6 +246,10 @@ impl Workspace {
                 self.load_bots(at.account, at.room);
                 let why = format!("Refused: {e}. Your draft is kept");
                 self.status = Some(StatusLine::refused(why));
+                None
+            }
+            Err(SendError::NeedsConfirmation) if send.thread.is_some() => {
+                self.status = Some(StatusLine::refused(ASKED_IN_THREAD));
                 None
             }
             Err(e @ SendError::ButtonOff(_)) => {

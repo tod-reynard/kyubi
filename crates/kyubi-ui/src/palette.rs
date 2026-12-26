@@ -37,6 +37,7 @@ use crate::features::{self, PaletteOffer};
 use crate::live_region;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::workspace::Workspace;
+use crate::workspace::buttons_actions::PressButton;
 use crate::workspace::forward::{Tick, actions as forward};
 use crate::workspace::key_tip::key_cap;
 use crate::workspace::switcher::{Destination, How, Places};
@@ -280,7 +281,7 @@ pub struct Offer {
     pub reactions: Vec<String>,
     /// The buttons a bot put under the selected message, by what they are
     /// called.
-    pub buttons: Vec<Text>,
+    pub buttons: Vec<(PressButton, Text)>,
     /// Whether an invite of the focused timeline's room failed and waits
     /// for a choice.
     pub failed_invite: bool,

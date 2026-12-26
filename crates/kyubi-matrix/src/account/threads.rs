@@ -995,13 +995,17 @@ impl Threads {
         thread: ThreadKey,
         main: Option<Arc<Timeline>>,
     ) -> bool {
-        let Some(open) = self.timelines.get(&(room, thread)) else {
+        let open = self.timelines.get(&(room, thread));
+        let open = open.map(|open| Arc::clone(&open.timeline));
+        // A button of a message that stands in the room's timeline may write
+        // in a thread that no panel shows.
+        let Some(timeline) = open.or_else(|| main.clone()) else {
             return false;
         };
         let Some((_, root)) = self.ids.root(thread) else {
             return false;
         };
-        let provenance = self.root_provenance(&open.timeline, main, &root).await;
+        let provenance = self.root_provenance(&timeline, main, &root).await;
         needs_confirmation(RowAction::Reply, provenance)
     }
 
@@ -1085,7 +1089,12 @@ impl Threads {
                     .map_err(ThreadError::SendAs)?
             }
         };
-        // The user replied in the thread: they took part in it (TH-2).
+        self.took_part(thread).await;
+        Ok(handle)
+    }
+
+    /// Notes that the user wrote in `thread`: they took part in it (TH-2).
+    pub(crate) async fn took_part(&self, thread: ThreadKey) {
         if let Some((room_id, root)) = self.ids.root(thread) {
             let _held = self
                 .memory
@@ -1099,7 +1108,6 @@ impl Threads {
                 )
                 .await;
         }
-        Ok(handle)
     }
 
     /// Whose keys decrypted the thread's root: the core's `row_provenance`

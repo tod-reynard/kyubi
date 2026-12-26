@@ -393,6 +393,9 @@ pub struct BotCommandSend {
 pub struct ButtonPress {
     /// The button and its message.
     pub pressed: Pressed,
+    /// The thread whose timeline the message stands in; none for the room's,
+    /// also for one there that is in a thread.
+    pub shown_in: Option<ThreadKey>,
     /// Answered once the press is on its way no more: with the reason if the
     /// homeserver refused it.
     pub over: oneshot::Sender<Option<SendFailure>>,
@@ -496,21 +499,17 @@ impl Invocation {
         self
     }
 
-    /// Says which button of which message it comes from, and puts it in the
-    /// thread of that message, whose `relation` that is, if it is in one.
+    /// Says which button of the message `event` it comes from, and puts it in
+    /// the thread of `root`, if it goes to one.
     pub(crate) fn of_button(
         mut self,
         (key, press): (&str, Value),
         event: &EventId,
-        relation: Option<&Value>,
+        root: Option<&EventId>,
     ) -> Self {
         self.content.insert(key.to_owned(), press);
-        let threaded = relation.filter(|relation| {
-            relation.get("rel_type").and_then(Value::as_str) == Some("m.thread")
-        });
-        let root = threaded.and_then(|relation| relation.get("event_id")?.as_str());
-        match root.and_then(|root| EventId::parse(root).ok()) {
-            Some(root) => self.in_thread(&root, event),
+        match root {
+            Some(root) => self.in_thread(root, event),
             None => self,
         }
     }

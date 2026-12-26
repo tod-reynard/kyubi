@@ -2172,10 +2172,9 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
 
 /// The buttons under the selected message.
 fn press_buttons(offer: &Offer) -> Vec<Filled> {
-    use crate::workspace::buttons_actions::PressButton;
-    let buttons = (1..).zip(&offer.buttons);
+    let buttons = offer.buttons.iter();
     buttons
-        .map(|(nth, name)| naming(PressButton { nth }, "Press the button", name))
+        .map(|(press, name)| naming(press.clone(), "Press the button", name))
         .collect()
 }
 

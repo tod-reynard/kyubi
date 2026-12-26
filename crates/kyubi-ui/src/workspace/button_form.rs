@@ -25,9 +25,10 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_core::bot_button::{Gap, Given, Press, Why, filled};
+use kyubi_matrix::account::actor::SendError;
 use kyubi_matrix::account::bots::{Argument, Parameter};
 use kyubi_matrix::account::buttons::{Does, Pressed, off_text};
-use kyubi_matrix::account::rows::TimelineRow;
+use kyubi_matrix::account::rows::{RowKey, TimelineRow};
 
 use super::Workspace;
 use super::bot_commands::{self as bot, BotName, spoken};
@@ -104,6 +105,19 @@ pub(super) struct ButtonForm {
     wrong: Option<(usize, String)>,
 }
 
+impl ButtonForm {
+    /// Whether it is of the button `pressed`.
+    fn is_of(&self, pressed: &Pressed) -> bool {
+        self.pressed.row == pressed.row && self.pressed.button == pressed.button
+    }
+
+    /// Has it follow its message's key, which `moved` changes.
+    pub(super) fn carry(&mut self, moved: impl Fn(&mut RowKey)) {
+        moved(&mut self.pressed.row);
+        moved(&mut self.row.key);
+    }
+}
+
 /// One of the form's actions, as [`Workspace::button_form_step`] takes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FormStep {
@@ -150,10 +164,15 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let p = at.panel.raw();
+        // One whose question was answered with no is there still.
+        if !self.buttons.forms.contains_key(&p)
+            && let Some(form) = self.buttons.sent.remove(&p)
+            && form.is_of(&pressed)
+        {
+            self.buttons.forms.insert(p, form);
+        }
         let open = self.buttons.forms.get(&p);
-        let same = open.is_some_and(|form| {
-            form.pressed.row == pressed.row && form.pressed.button == pressed.button
-        });
+        let same = open.is_some_and(|form| form.is_of(&pressed));
         if open.is_some() && !same {
             return self.refuse(LINK_WAITS, cx);
         }
@@ -373,8 +392,10 @@ impl Workspace {
                 };
                 let handle = self.handle_for(at.panel, cx);
                 window.focus(&handle, cx);
-                let pressed = form.pressed.on(&now);
-                self.send_press(at, pressed, form.bot, &form.row, values, window, cx);
+                let pressed = form.pressed.clone().on(&now);
+                let (bot, row) = (form.bot.clone(), form.row.clone());
+                self.buttons.sent.insert(p, form);
+                self.send_press(at, pressed, bot, &row, values, window, cx);
                 self.data_revision += 1;
                 cx.notify();
             }
@@ -385,9 +406,42 @@ impl Workspace {
         }
     }
 
-    /// Says why the form's command is not sent. The form stays, with what was
-    /// typed.
-    fn press_refused(&mut self, why: Why, cx: &mut Context<'_, Self>) {
+    /// Opens the form of `pressed` in the panel of `at` again, with what was
+    /// typed, where the account refused its command with `error`; and forgets
+    /// it once the command is queued. The keys go back to the form if they are
+    /// still where sending it left them.
+    pub(super) fn form_answered(
+        &mut self,
+        at: MessagesAt,
+        pressed: &Pressed,
+        error: Option<&SendError>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let p = at.panel.raw();
+        let sent = self.buttons.sent.get(&p);
+        let asks = matches!(
+            error,
+            Some(SendError::ConfirmSend | SendError::NeedsConfirmation)
+        );
+        if !sent.is_some_and(|form| form.is_of(pressed)) || asks {
+            return;
+        }
+        if let Some(form) = self.buttons.sent.remove(&p)
+            && error.is_some()
+            && !self.buttons.forms.contains_key(&p)
+            && self.messages_at(at.panel) == Some(at)
+        {
+            self.buttons.forms.insert(p, form);
+            let left = self.focus_handles.get(&p);
+            if left.is_some_and(|handle| handle.is_focused(window)) {
+                self.focus_field(p, 0, window, cx);
+            }
+        }
+    }
+
+    /// Says why a press sends nothing.
+    pub(super) fn press_refused(&mut self, why: Why, cx: &mut Context<'_, Self>) {
         self.status = Some(StatusLine::refused(format!("Refused: {}", off_text(why))));
         cx.notify();
     }
@@ -422,12 +476,13 @@ impl Workspace {
     /// Forgets the forms of panels that are gone, or that show something else
     /// by now. `live` lists the open panels' raw IDs.
     pub(super) fn keep_button_forms(&mut self, live: &[u64]) {
-        let forms = self.buttons.forms.iter();
+        let forms = self.buttons.forms.iter().chain(&self.buttons.sent);
         let gone = forms.filter(|(raw, form)| {
             !live.contains(raw) || self.messages_at(form.at.panel) != Some(form.at)
         });
         for raw in gone.map(|(raw, _)| *raw).collect::<Vec<_>>() {
             self.buttons.forms.remove(&raw);
+            self.buttons.sent.remove(&raw);
         }
     }
 

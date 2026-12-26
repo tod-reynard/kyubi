@@ -4893,7 +4893,7 @@ impl Render for Workspace {
             }))
             .on_action(
                 cx.listener(|this, a: &buttons::actions::PressButton, w, cx| {
-                    this.press_button(a.nth, w, cx);
+                    this.press_button(a, w, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &button_form::actions::Next, w, cx| {

@@ -37,6 +37,7 @@ use kyubi_settings::groups::RoomSort;
 
 use self::actions::{At, Subject};
 use super::account_page::actions as account_actions;
+use super::buttons::actions::PressButton;
 use super::forward::actions::Forward;
 use super::inbox::Line;
 use super::members::MemberAct;
@@ -314,11 +315,10 @@ impl Items {
         self.push(id, label, Box::new(action), true);
     }
 
-    /// The buttons that a bot put under the menu's message (D921), called
-    /// `names`.
-    fn buttons(&mut self, names: Vec<Text>) {
-        for (at, name) in names.into_iter().enumerate() {
-            let press = super::buttons::actions::PressButton { nth: at + 1 };
+    /// The `buttons` that a bot put under the menu's message (D921): what
+    /// presses each, and what it is called.
+    fn buttons(&mut self, buttons: Vec<(PressButton, Text)>) {
+        for (at, (press, name)) in buttons.into_iter().enumerate() {
             self.push("button", "", Box::new(press), true);
             if let Some(item) = self.all.last_mut() {
                 item.place = Some(at + 1);

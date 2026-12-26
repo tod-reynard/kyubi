@@ -71,7 +71,7 @@ use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
     file_wait,
 };
-use super::buttons::{Allowed, Buttons, Does, UnderWay, off_text};
+use super::buttons::{Allowed, Buttons, UnderWay, off_text};
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
     IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryKey, RecoveryOutcome,
@@ -5414,41 +5414,43 @@ impl Actor {
     }
 
     /// Sends the command of a button that was pressed (D921), as the core
-    /// allows it for what the message and its room are now.
+    /// allows it for what the message and its room are now. It goes to
+    /// `send.thread`, which every question before it is asked of too.
     async fn press_button(
         &mut self,
         send: &BotCommandSend,
         button: ButtonPress,
     ) -> Result<(), SendError> {
-        let ButtonPress { pressed, over } = button;
-        let (permit, _) = self.may_send_to_bot(send).await?;
-        let room = self.permitted_room(&permit)?;
         let place = edits::Place {
-            room,
-            thread: send.thread,
-            row: pressed.row,
+            room: send.room,
+            thread: button.shown_in,
+            row: button.pressed.row,
         };
+        let (timeline, item) = self.message_at(send.room, place).await?;
+        let (permit, _) = self.may_send_to_bot(send).await?;
+        self.permitted_room(&permit)?;
+        let ButtonPress { pressed, over, .. } = button;
         let changed = || SendError::ButtonOff(Why::Changed);
-        let gone = |_| changed();
-        let (timeline, item) = self.message_at(room, place).await.map_err(gone)?;
         let event = item.event_id().ok_or_else(changed)?.to_owned();
+        let goes = match send.thread {
+            None => None,
+            Some(thread) => Some(self.threads.root_of(thread).ok_or(SendError::NotOpen)?.1),
+        };
         let sdk_room = timeline.room();
         let own = sdk_room.own_user_id();
         let original = item.original_json().map(|raw| raw.json().get());
         let edit = item.latest_edit_json().map(|raw| raw.json().get());
         let now = Buttons::read(original, edit, own.as_str());
-        let Does::Command(command) = &pressed.button.does else {
-            return Err(changed());
-        };
-        // The command is the button's, for who wrote the message.
-        if self.keys.user(item.sender()) != send.bot || command.name != send.name {
+        let bots = self.keys.user(item.sender()) == send.bot;
+        let stands = item.content().thread_root();
+        if !bots || !pressed.is_for(&send.name, (&event, stands.as_deref()), goes.as_deref()) {
             return Err(changed());
         }
         let mark = pressed.mark(sdk_room.room_id().to_owned(), event.clone());
         // `ReadOnly::admit` refused the command where the setting is on or
         // cannot be read.
         let read_only = PrivacyRead::Value(false);
-        let allowed = Allowed::in_room(sdk_room, command.hidden, read_only).await;
+        let allowed = Allowed::in_room(sdk_room, send.hidden, read_only).await;
         let under_way = self.pressed.holds(&mark);
         let hidden = pressed
             .now(now.as_ref(), &send.arguments, allowed, under_way)
@@ -5456,11 +5458,7 @@ impl Actor {
         let invocation = Invocation::of(&self.client, &self.keys, send, hidden)
             .await
             .ok_or(SendError::NotNamed)?;
-        let content = original.and_then(|json| serde_json::from_str(json).ok());
-        let relation = content
-            .as_ref()
-            .and_then(|event: &serde_json::Value| event.get("content")?.get("m.relates_to"));
-        let invocation = invocation.of_button(pressed.said(&event), &event, relation);
+        let invocation = invocation.of_button(pressed.said(&event), &event, goes.as_deref());
         let (content, kind) = invocation
             .into_raw()
             .map_err(|e| SendError::Queue(Box::new(e)))?;
@@ -5470,6 +5468,9 @@ impl Actor {
         let handle = queue.send_raw(content, kind).await.map_err(failed)?;
         self.pressed
             .follow(mark, sdk_room.clone(), handle, updates, over);
+        if let Some(thread) = send.thread {
+            self.threads.took_part(thread).await;
+        }
         Ok(())
     }
 

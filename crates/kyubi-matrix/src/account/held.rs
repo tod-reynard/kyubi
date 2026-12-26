@@ -149,7 +149,7 @@ fn read(echo: &LocalEcho) -> (What, &SendHandle) {
 }
 
 /// Why `echo` was refused for good, if it was.
-fn refused(echo: &LocalEcho) -> Option<SendFailure> {
+pub(super) fn refused(echo: &LocalEcho) -> Option<SendFailure> {
     match &echo.content {
         LocalEchoContent::Event { send_error, .. }
         | LocalEchoContent::Redaction { send_error, .. } => {
