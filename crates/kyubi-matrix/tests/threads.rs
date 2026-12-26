@@ -431,7 +431,7 @@ async fn an_unknown_thread_is_refused() {
         .expect("the account's own send in its joined room");
     let send = Some((
         permit,
-        RoomMessageEventContentWithoutRelation::text_plain("hello"),
+        RoomMessageEventContentWithoutRelation::text_plain("hello").into(),
     ));
     a.threads.command(command, |_| None, send).await;
     assert!(matches!(answer.await, Ok(Err(ThreadError::NotOpen))));
