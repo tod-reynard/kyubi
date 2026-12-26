@@ -52,6 +52,10 @@ disallowed-methods = [
   { path = "std::env::set_var", reason = "pass configuration explicitly; Command::env for children" },
   { path = "std::env::remove_var", reason = "pass configuration explicitly; Command::env for children" },
 
+  # What the taskbar shows of other programs' windows is not kyubi's (B843).
+  { path = "windows::Win32::UI::Shell::ITaskbarList::ActivateTab", reason = "a click on any program's button then restores its window instead of minimizing it, until Explorer restarts (B843)", allow-invalid = true },  # behind the crate's Win32_UI_Shell feature
+  { path = "windows::Win32::UI::Shell::ITaskbarList::SetActiveAlt", reason = "names the active button to the taskbar, as ActivateTab does (B843)", allow-invalid = true },  # behind the crate's Win32_UI_Shell feature
+
   # One network constructor (architecture boundary 3). Sanctioned site: kyubi_net::make_http_client.
   { path = "reqwest::Client::new", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
   { path = "reqwest::Client::builder", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
