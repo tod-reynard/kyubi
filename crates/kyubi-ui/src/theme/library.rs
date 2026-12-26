@@ -667,7 +667,8 @@ pub fn load(config: &Path) -> Rc<Library> {
 }
 
 /// The themes as the choices of the settings `appearance.theme` and
-/// `appearance.from.*`, and the fonts as those of `appearance.fonts.*`, with the chosen theme as the first of the latter.
+/// `appearance.from.*`, the latter with the chosen theme first, and the
+/// fonts as those of `appearance.fonts.*`.
 pub(crate) fn choices(key: &str) -> Option<Vec<Choice>> {
     let chosen = match key {
         "appearance.theme" => None,
@@ -676,13 +677,11 @@ pub(crate) fn choices(key: &str) -> Option<Vec<Choice>> {
             label: "The chosen theme".to_owned(),
             description: "Use the theme's own colours.".to_owned(),
         }),
-        "appearance.from.shape" | "appearance.from.icons" | "appearance.from.fonts" => {
-            Some(Choice {
-                value: String::new(),
-                label: "The chosen theme".to_owned(),
-                description: "Use the theme's own.".to_owned(),
-            })
-        }
+        key if key.starts_with("appearance.from.") => Some(Choice {
+            value: String::new(),
+            label: "The chosen theme".to_owned(),
+            description: "Use the theme's own.".to_owned(),
+        }),
         _ => return super::fonts::choices(key),
     };
     let library = library();
