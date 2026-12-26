@@ -263,7 +263,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
-| 160 | Bot commands | `kyubi-core::bot_command` | BO-1 to BO-15 | A bot's command never takes a name of Kyubi's own, two bots' commands of one name are never guessed between, and each command offered can be run by naming its bot, which the menu does in the shortest form that means it, and no name holds a character that is not seen; the words behind the name are shared among the required parameters in order, all of them and each at least one, or the command is refused with the first parameter without a word or the first word too many, and what the hint says of a word, now and at the earliest once more words follow, is what running does with it; any text can be given as a value; and what a mention says is never read as a number, a boolean, a server or a fixed value ([D920](architecture.md#decision-records)); specified and audited twice 2026-12-25, not proved |
+| 160 | Bot commands | `kyubi-core::bot_command` | BO-1 to BO-15 | A bot's command never takes a name of Kyubi's own, two bots' commands of one name are never guessed between, and each command offered can be run by naming its bot, which the menu does in the shortest form that means it, and no name holds a character that is not seen; the words behind the name are shared among the required parameters in order, all of them and each at least one, or the command is refused with the first parameter without a word or the first word too many, and what the hint says of a word, now and at the earliest once more words follow, is what running does with it; any text can be given as a value; and what a mention says is never read as a number, a boolean, a server or a fixed value ([D920](architecture.md#decision-records)); specified and audited twice 2026-12-25; verified 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -36480,8 +36480,11 @@ localpart, which is typed too, and a word that may be a boolean.
 entry "Bot commands, not verified"), audited by the verus-auditor the
 same day, and frozen again with what followed from its nine findings;
 audited a second time, and frozen a third time with what followed from
-nine more. Not proved. It decides which command runs and what is sent to
-whom, so it belongs on the
+nine more. Verified on 2026-12-26, BO-1 to BO-15, against the third
+freeze and with no assumption (ledger entry "Bot commands, verified").
+The third freeze has not been audited, its mutants have not run (D84),
+and its property test is not written (D77). It decides which command
+runs and what is sent to whom, so it belongs on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (as frozen):*
@@ -36805,7 +36808,11 @@ fails it.
 **What the contracts rest on.** `value_words` runs on every key press
 over drafts of up to 64 KiB; its rule reads the text once from the left,
 as 114's helpers do. `kept` and `offered` run when a room's state
-changes, over as many entries as a bot or a server sends.
+changes, over as many entries as a bot or a server sends. They compare
+each entry with those before it, so their time grows with the square of
+the number. `resolve` and `written`, which run on a key press, do not
+build that list: they go through the descriptions and ask whether one is
+offered only of one that could be meant.
 
 **Not proved.** What the shell owes, above; that the numbers tell bots,
 localparts, names and keys apart; that `readable`, `default_fits`, a

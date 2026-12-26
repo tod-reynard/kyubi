@@ -1085,7 +1085,6 @@ proof fn lemma_parted_gap(
     ) by {
         if b >= at {
             lemma_gap(text, mentions, b);
-            assert(spec_break(text, mentions, b));
         }
     }
 }
@@ -1130,19 +1129,12 @@ proof fn lemma_parted_word(
             mentions,
             b,
         ) implies spec_marked(text, mentions, more[i]) by {
-        if i < words.len() {
-            assert(more[i] == words[i]);
-        } else {
+        if i >= words.len() {
             lemma_gap(text, mentions, b);
         }
     }
     assert forall|i: int, j: int| 0 <= i < j < more.len() implies (#[trigger] more[i]).end < (
-    #[trigger] more[j]).start by {
-        assert(more[i] == words[i]);
-        if i < words.len() - 1 {
-            assert(words[i].end < words[words.len() - 1].start);
-        }
-    }
+    #[trigger] more[j]).start by {}
 }
 
 /// [`spec_first_many`] with quantifiers.
@@ -1285,9 +1277,7 @@ proof fn lemma_amount_grows(digits: Seq<u8>, upto: int)
         0 <= spec_amount(digits.take(upto)) <= spec_amount(digits),
     decreases digits.len(),
 {
-    if digits.len() == 0 {
-        assert(digits.take(upto) =~= digits);
-    } else {
+    if digits.len() > 0 {
         let less = digits.drop_last();
         lemma_amount_grows(less, 0);
         if upto == digits.len() {
@@ -1376,10 +1366,6 @@ proof fn lemma_has_key(parameters: Seq<ParameterFacts>, key: u64)
         let less = parameters.drop_last();
         lemma_has_key(less, key);
         assert forall|i: int| 0 <= i < less.len() implies #[trigger] parameters[i] == less[i] by {}
-        if spec_has_key(less, key) {
-            let i = choose|i: int| 0 <= i < less.len() && (#[trigger] less[i]).key == key;
-            assert(parameters[i].key == key);
-        }
     }
 }
 
@@ -1400,15 +1386,11 @@ proof fn lemma_push(list: Seq<usize>, place: usize)
         assert(more[list.len() as int] == place);
         if more.contains(i) {
             let k = choose|k: int| 0 <= k < more.len() && more[k] == i;
-            if k < list.len() {
-                assert(list[k] == i);
-            }
         }
     }
     if spec_rising(list) && (forall|i: usize| #[trigger] list.contains(i) ==> i < place) {
         assert forall|k: int, l: int| 0 <= k < l < more.len() implies #[trigger] more[k]
             < #[trigger] more[l] by {
-            assert(more[k] == list[k]);
             assert(list.contains(list[k]));
         }
     }
@@ -1444,31 +1426,9 @@ proof fn lemma_kept(parameters: Seq<ParameterFacts>)
         lemma_kept(less);
         lemma_has_key(less, last.key);
         assert forall|i: int| 0 <= i < less.len() implies #[trigger] parameters[i] == less[i] by {}
-        if spec_hidden(less) {
-            if exists|i: int, j: int|
-                0 <= i < j < less.len() && (#[trigger] less[i]).key == (#[trigger] less[j]).key {
-                let (i, j) = choose|i: int, j: int|
-                    0 <= i < j < less.len() && (#[trigger] less[i]).key == (#[trigger] less[j]).key;
-                assert(parameters[i].key == parameters[j].key);
-            } else if exists|i: int|
-                0 <= i < less.len() && !(#[trigger] less[i]).readable && !less[i].optional {
-                let i = choose|i: int|
-                    0 <= i < less.len() && !(#[trigger] less[i]).readable && !less[i].optional;
-                assert(!parameters[i].readable);
-            } else {
-                let i = choose|i: int|
-                    0 <= i < less.len() && (#[trigger] less[i]).readable && !less[i].default_fits;
-                assert(parameters[i].readable);
-            }
-        } else if spec_has_key(less, last.key) {
-            let i = choose|i: int| 0 <= i < less.len() && (#[trigger] less[i]).key == last.key;
-            assert(parameters[i].key == parameters[parameters.len() - 1].key);
-        }
         if let Some(before) = spec_kept(less) {
             lemma_push(before, (parameters.len() - 1) as usize);
         }
-    } else {
-        assert(spec_kept(parameters) == Some(Seq::<usize>::empty()));
     }
 }
 
@@ -1515,12 +1475,6 @@ proof fn lemma_listed(described: Seq<Described>, list: Seq<usize>, command: BotC
         let less = list.drop_last();
         lemma_listed(described, less, command);
         assert forall|k: int| 0 <= k < less.len() implies #[trigger] list[k] == less[k] by {}
-        if spec_listed(described, less, command) {
-            let k = choose|k: int|
-                0 <= k < less.len() && described[(#[trigger] less[k]) as int].command.bot
-                    == command.bot && described[less[k] as int].command.name == command.name;
-            assert(list[k] == less[k]);
-        }
     }
 }
 
@@ -1546,9 +1500,7 @@ proof fn lemma_offered(described: Seq<Described>)
         assert forall|i: int| 0 <= i < n implies spec_is_offered(less, i) == spec_is_offered(
             described,
             i,
-        ) by {
-            assert(forall|k: int| 0 <= k < i ==> #[trigger] less[k] == described[k]);
-        }
+        ) by {}
         if last.joined && last.usable {
             if spec_listed(described, before, last.command) {
                 let k = choose|k: int|
@@ -1556,17 +1508,14 @@ proof fn lemma_offered(described: Seq<Described>)
                         == last.command.bot && described[before[k] as int].command.name
                         == last.command.name;
                 assert(before.contains(before[k]));
-                assert(!spec_is_offered(described, n));
             } else if !spec_is_offered(described, n) {
                 let i = choose|i: int|
                     0 <= i < n && (#[trigger] described[i]).joined && described[i].usable
                         && described[i].command.bot == last.command.bot && described[i].command.name
                         == last.command.name;
                 let first = lemma_first_offered(described, i);
-                assert(spec_is_offered(less, first));
                 assert(before.contains(first as usize));
                 let k = choose|k: int| 0 <= k < before.len() && before[k] == first as usize;
-                assert(described[before[k] as int].command.bot == last.command.bot);
             }
         }
     }
@@ -1618,7 +1567,6 @@ fn listed(described: &[Described], list: &[usize], command: BotCommand) -> (r: b
         let other = described[list[k]].command;
         if other.bot == command.bot && other.name == command.name {
             proof {
-                assert(described@[list@[k as int] as int].command == other);
                 lemma_listed(described@, list@, command);
             }
             return true;
@@ -1657,7 +1605,6 @@ fn is_offered(described: &[Described], at: usize) -> (r: bool)
         let other = described[i];
         if other.joined && other.usable && other.command.bot == one.command.bot
             && other.command.name == one.command.name {
-            assert(described@[i as int] == other);
             return false;
         }
         i += 1;
@@ -1698,9 +1645,7 @@ proof fn lemma_first_meant(
     decreases places.len() - from,
 {
     if from < places.len() {
-        if spec_meant(described[places[from] as int].command, asked, name) {
-            assert(places[from] == places[from] as int);
-        } else {
+        if !spec_meant(described[places[from] as int].command, asked, name) {
             lemma_first_meant(described, places, asked, name, from + 1);
         }
     }
@@ -1816,11 +1761,7 @@ proof fn lemma_resolve(own: bool, asked: Asked, name: u64, described: Seq<Descri
         if let Some(at) = spec_first_meant(described, spec_offered(described), asked, name, 0) {
             let bot = described[at].command.bot;
             lemma_meant(described, asked, name, bot);
-            if spec_others(described, asked, name, bot) {
-                let j = choose|j: int| #[trigger]
-                    spec_is_meant(described, j, asked, name) && described[j].command.bot != bot;
-                assert(at < j);
-            } else {
+            if !spec_others(described, asked, name, bot) {
                 assert forall|i: int| #[trigger] spec_is_meant(described, i, asked, name) implies i
                     == at by {
                     lemma_one_meant(described, i, at, asked, name);
@@ -2010,7 +1951,6 @@ proof fn lemma_uncut(text: Seq<u8>, mentions: Seq<Mention>, at: int, words: Seq<
     if start < text.len() {
         if start > at {
             assert(spec_break(text, mentions, start - 1));
-            assert(text[start - 1] < 0x80u8);
         }
         if spec_quoted(text, mentions, start) {
             lemma_close(text, mentions, text[start], start + 1);
@@ -2019,14 +1959,8 @@ proof fn lemma_uncut(text: Seq<u8>, mentions: Seq<Mention>, at: int, words: Seq<
         }
         if let WordReach::At(end) = spec_word_reach(text, mentions, start) {
             if start < end <= text.len() {
-                if spec_quoted(text, mentions, start) {
-                    assert(text[end - 1] < 0x80u8);
-                }
-                assert(spec_boundary(text, end));
                 lemma_uncut(text, mentions, end, words.push(spec_span(mentions, start, end)));
             }
-        } else if let WordReach::Behind(behind) = spec_word_reach(text, mentions, start) {
-            assert(text[behind - 1] < 0x80u8);
         }
     }
 }
@@ -2042,8 +1976,6 @@ proof fn lemma_written(number: nat)
     if number >= 10 {
         lemma_written(number / 10);
         lemma_amount_push(spec_written(number / 10), (0x30 + number % 10) as u8);
-    } else {
-        assert(spec_written(number).drop_last() =~= Seq::empty());
     }
 }
 
@@ -2424,9 +2356,7 @@ pub fn whole_number(bytes: &[u8]) -> (r: Option<i64>)
             0
         };
         let digits = bytes@.skip(from);
-        if minus {
-            assert(digits =~= bytes@.drop_first());
-        } else {
+        if !minus {
             assert(digits =~= bytes@);
         }
         if amount is Some {
@@ -2436,7 +2366,6 @@ pub fn whole_number(bytes: &[u8]) -> (r: Option<i64>)
                     assert(digits[i - from] == bytes@[i]);
                 }
             }
-            assert(digits.last() == bytes@.last());
         }
         if bytes@.len() == 1 {
             reveal_with_fuel(spec_amount, 2);
@@ -2637,9 +2566,6 @@ pub fn kept(parameters: &[ParameterFacts]) -> (r: Option<Vec<usize>>)
             proof {
                 let before = parameters@.take(i as int);
                 lemma_has_key(before, one.key);
-                let k = choose|k: int|
-                    0 <= k < before.len() && (#[trigger] before[k]).key == one.key;
-                assert(parameters@[k].key == parameters@[i as int].key);
             }
             return None;
         }
@@ -2649,7 +2575,6 @@ pub fn kept(parameters: &[ParameterFacts]) -> (r: Option<Vec<usize>>)
             !one.optional
         };
         if hides {
-            assert(parameters@[i as int] == one);
             return None;
         }
         if one.readable && (one.typable || !one.optional) {
@@ -2847,7 +2772,6 @@ pub fn key_typable(key: &[u8]) -> (r: bool)
         if !(b'a' <= byte && byte <= b'z' || b'A' <= byte && byte <= b'Z' || b'0' <= byte && byte
             <= b'9' || byte == b'-') {
             proof {
-                assert(!spec_key_byte(key@[i as int]));
                 lemma_key_from(key@, 0);
             }
             return false;
@@ -2897,7 +2821,6 @@ pub fn name_typable(name: &[u8]) -> (r: bool)
         if byte == b'@' || space(byte) || byte < 0x20 || byte == 0x7f || wide(name, i) != 0
             || hides(name, i) {
             proof {
-                assert(!spec_name_byte(name@, i as int));
                 lemma_name_byte(name@, i as int);
                 lemma_name_from(name@, 0);
             }
@@ -2977,14 +2900,10 @@ pub proof fn lemma_bo1_any_text_can_be_a_word(bytes: Seq<u8>, mark: u8)
     let len = text.len() as int;
     assert(text.subrange(1, len - 1) =~= spec_escaped(bytes, mark));
     lemma_escaped(text, 1, bytes, mark);
-    assert(spec_word_start(text, Seq::empty(), 0) == 0);
-    assert(spec_word_reach(text, Seq::empty(), 0) == WordReach::At(len));
     let word = spec_span(Seq::empty(), 0, len);
-    assert(word == spec_plain(0, len as usize));
     assert(spec_words_on(text, Seq::empty(), len, seq![word]) == Ok::<Seq<Span>, BrokenWords>(
         seq![word],
     ));
-    assert(Seq::<Span>::empty().push(word) =~= seq![word]);
 }
 
 /// BO-1. No word cuts a character, in a text where, as in every UTF-8 text, a
@@ -3269,10 +3188,6 @@ pub proof fn lemma_bo5_the_hint_is_what_runs(word: int, words: int, parameters: 
         },
 {
     lemma_first_many(parameters, 0);
-    if let Ok(shares) = spec_share(words, parameters) {
-        let at = spec_parameter_at(word, words, parameters)->Some_0;
-        assert(0 <= at < shares.len());
-    }
 }
 
 /// BO-5. The hint's range is where running may put the word, however many words
@@ -3413,7 +3328,6 @@ pub proof fn lemma_bo6_what_is_written_is_read(number: nat)
     let digits = spec_written(number);
     lemma_written(number);
     assert((seq![b'-'] + digits).drop_first() =~= digits);
-    assert(b'0' <= digits[0]);
 }
 
 /// BO-6, in values.
@@ -3932,13 +3846,9 @@ pub proof fn lemma_bo12_a_handle_reads_back(name: Seq<u8>, local: Seq<u8>, serve
         == 0x40 <==> i == 1 + name.len()) by {
         let behind = 2 + name.len() as int;
         if 1 <= i < 1 + name.len() {
-            assert(text[i] == name[i - 1]);
             assert(spec_name_byte(name, i - 1));
         } else if behind <= i < behind + local.len() {
-            assert(text[i] == local[i - behind]);
             assert(spec_name_byte(local, i - behind));
-        } else if behind + local.len() <= i {
-            assert(text[i] == server[i - behind - local.len()]);
         }
     }
     lemma_word_start_is(text, Seq::empty(), 0, 0);

@@ -61867,3 +61867,105 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   far, as the loop will. The other walks go from the end, but for those
   of BO-3, BO-10 and BO-13. `Debug` for the new types is in `fmt.rs`
   (D30).
+
+### 2026-12-26, Bot commands, verified
+
+- **Component and properties**:
+  [160. Bot commands](verification.md#160-bot-commands), against the
+  spec of the third freeze (e090b68e). Proved: BO-1 to BO-15, which are
+  the contracts of the fourteen functions and all 25 lemmas. Not proved:
+  none. The entry of the specification is "Bot commands, not verified",
+  above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in that entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model,
+    no subagent, and no escalation to the specifier.
+
+- **Size**: `bot_command.rs` went from 2461 to 3983 lines, and from 1883
+  to 3310 without blank and comment lines. Of the 1427 added, about 420
+  are exec code and 1010 specification, contracts and proof, by a script
+  that counts `spec fn`, `proof fn`, clauses, `proof` blocks and asserts
+  as proof: a ratio of 2.4. New and private: 13 exec functions, 25
+  lemmas and 5 specification functions.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. All bodies and proofs were written before the first run.
+  Runs of the module (`focus`, `--verify-module bot_command`, 85 to 153
+  s where they reached the solver):
+  - One stopped before the solver: a lemma of component 114 that became
+    `pub(crate)` named a specification function that was not.
+  - 114 verified and 6 errors. In three functions a `return` inside a
+    loop needed its lemma called there, since a loop knows nothing from
+    before it; one lemma lacked a trigger; and in two the prover did not
+    know that a slice has no more than `usize::MAX` elements.
+  - 120 verified, 0 errors: every obligation, at the second run that
+    reached the solver.
+  - 119 and 1: clippy's `usize::from` of a boolean has no specification.
+    Written with two calls instead; 120 and 0.
+  - Trimming: one run without any of the 87 one-line asserts, 8 on a
+    copy outside the tree that took one hint in each function away, and
+    one that showed a hint of `lemma_forms` to be needed after all,
+    which the copy had passed without. 42 went.
+  - The whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,966 verified, 0 errors, in 8 min 31 s before trimming and 5 min 58
+    s after it. The module took 2.9 s of solver time; the dearest
+    function is `lemma_bo5_the_range_is_where_it_may_come_to`, with 6.9
+    million units.
+  - `cargo clippy -p kyubi-core --all-targets -- -D warnings`, rustdoc
+    with warnings denied, the plain build, verusfmt and
+    `scripts/verus-api-check.py` (807 files, 0 findings) passed. So did
+    `cargo test -p kyubi-core`, which holds no test.
+
+- **Exec bugs a failed proof exposed**: none; every failure was a
+  missing hint, or a library function without a specification.
+
+- **Second statements**: as in the specification's entry; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  bot commands" stays open, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: `usize::from(bool)` has no
+  specification. No assumption was needed.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The verus-auditor audited the first two freezes
+  and not the third, which is the one proved (D89). On the high-stakes
+  list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 160 lists under *Not proved*.
+
+- **Notes**:
+  - In component 114, eight exec helpers (`parts`, `word_start`,
+    `word_end`, `span`, `quoted`, `close`, `space`, `wide`), eight
+    lemmas (seven of `command/words.rs`, and `lemma_escaped` of
+    `command/built.rs`) and three specification functions (`spec_apart`,
+    `spec_passed`, `spec_none`) became `pub(crate)`. Their bodies and
+    contracts did not change.
+  - `resolve` and `written` do not call `offered`. `first_meant` and
+    `others` go through the descriptions and ask whether one is offered
+    only where it could be meant, and `lemma_meant` ties them to the
+    walks of the specification.
+  - Measured once in a release build outside the tree, with no claim
+    beyond that container: `value_words` took 0.6 ms or less on 64 KiB,
+    with 32,768 mentions too, and grew with the length; `resolve` and
+    `written` took under 0.02 ms on 5,000 descriptions, and `offered` 34
+    ms.
