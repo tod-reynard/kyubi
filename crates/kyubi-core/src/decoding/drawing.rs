@@ -31,15 +31,14 @@
 //! [`super::Again`] for a drawing.
 use vstd::prelude::*;
 
-use super::DecodePermit;
 #[cfg(verus_only)]
 use super::{Bound, PROTOCOL, spec_answer_bytes, spec_askable, spec_pixel_bytes, spec_side};
-use crate::egress::PreviewFetch;
-#[cfg(verus_only)]
-use crate::egress::PreviewFile;
+use super::{DecodePermit, MOST_LONGER_SIDE};
+use crate::egress::{PreviewFetch, PreviewFile};
+use crate::text_file::{characters, folded, type_places};
 #[cfg(verus_only)]
 use crate::text_file::{
-    lemma_type_parts, spec_before_parameters, spec_folded, spec_without_first_spaces,
+    lemma_type_parts, spec_before_parameters, spec_folded, spec_small, spec_without_first_spaces,
     spec_without_last_spaces,
 };
 
@@ -340,8 +339,7 @@ impl DrawingRequest {
             limit == DRAWING_LIMIT_MS,
             limit == 2_000,
     {
-        // A stub until the verus-prover writes the body: no time at all.
-        0
+        DRAWING_LIMIT_MS
     }
 
     /// Decides whether an answer of `width` by `height` pixels fits what was
@@ -375,9 +373,32 @@ impl DrawingRequest {
             r is Some ==> r->0 as int == 4 * (width as int) * (height as int) && r->0
                 <= 268_435_456,
     {
-        // A stub until the verus-prover writes the body: no answer fits.
-        let _ = (self, width, height);
-        None
+        proof {
+            use_type_invariant(self);
+        }
+        let (shorter, longer) = if width <= height {
+            (width, height)
+        } else {
+            (height, width)
+        };
+        let asked = if self.side == 0 {
+            1
+        } else {
+            self.side
+        };
+        if longer == asked && shorter >= 1 {
+            proof {
+                let (w, h) = (width as int, height as int);
+                assert(4 * w * h <= 268_435_456) by (nonlinear_arith)
+                    requires
+                        1 <= w <= 8_192,
+                        1 <= h <= 8_192,
+                ;
+            }
+            Some(4 * u64::from(width) * u64::from(height))
+        } else {
+            None
+        }
     }
 }
 
@@ -397,9 +418,23 @@ pub fn declares_drawing(declared: &str) -> (r: bool)
         // DS-7. By places, and nothing of component 124.
         r <==> exists|at: int, end: int| #[trigger] spec_svg_at(declared@, at, end),
 {
-    // A stub until the verus-prover writes the body: nothing is a drawing.
-    let _ = declared;
-    false
+    let declared = characters(declared);
+    let declared = declared.as_slice();
+    let places = type_places(declared);
+    let named = folded(declared, places.0, places.1);
+    let r = named.as_str() == "image/svg+xml";
+    proof {
+        let (from, to, end) = (places.0 as int, places.1 as int, places.2 as int);
+        lemma_declared_so(declared@, from, to, end);
+        if r {
+            lemma_named_by_places(declared@, from, to, end);
+        }
+        assert forall|at: int, end: int| #[trigger]
+            spec_svg_at(declared@, at, end) implies spec_declares_drawing(declared@) by {
+            lemma_places_declare(declared@, at, end);
+        }
+    }
+    r
 }
 
 /// Decides whether a received file is drawn, that is asked for by
@@ -428,9 +463,56 @@ pub fn is_drawing(fetch: PreviewFetch, file: &[u8]) -> (r: bool)
             &&& exists|at: int| #[trigger] spec_opens_at(file@, at)
         },
 {
-    // A stub until the verus-prover writes the body: nothing is a drawing.
-    let _ = (fetch, file);
-    false
+    match fetch {
+        PreviewFetch::Fetch(PreviewFile::ServerThumbnail)
+        | PreviewFetch::NeedsClick
+        | PreviewFetch::TooLarge => false,
+        PreviewFetch::Fetch(
+            PreviewFile::SenderThumbnail
+            | PreviewFile::Image
+            | PreviewFile::Drawing,
+        )
+        | PreviewFetch::Stored => opens_as_a_drawing(file),
+    }
+}
+
+/// Whether a file's first byte is `<`, after a byte order mark and white space
+/// (DS-6).
+fn opens_as_a_drawing(file: &[u8]) -> (r: bool)
+    ensures
+        r == {
+            let text = spec_without_white(spec_without_mark(file@));
+            text.len() > 0 && text[0] == 0x3C
+        },
+        r <==> exists|at: int| #[trigger] spec_opens_at(file@, at),
+{
+    let marked = file.len() >= 3 && file[0] == 0xEF && file[1] == 0xBB && file[2] == 0xBF;
+    let start: usize = if marked {
+        3
+    } else {
+        0
+    };
+    let mut at = start;
+    while at < file.len() && matches!(file[at], b' ' | b'\t' | b'\n' | b'\r')
+        invariant
+            start <= at <= file@.len(),
+            forall|k: int| start <= k < at ==> spec_white(#[trigger] file@[k]),
+        decreases file@.len() - at,
+    {
+        at += 1;
+    }
+    let r = at < file.len() && file[at] == b'<';
+    proof {
+        let text = spec_without_mark(file@);
+        lemma_without_white(text, at - start);
+        if r {
+            assert(spec_opens_at(file@, at as int));
+        }
+        assert forall|other: int| #[trigger] spec_opens_at(file@, other) implies r by {
+            assert(other == at);
+        }
+    }
+    r
 }
 
 /// Decides whether a drawing of `bytes` bytes may be asked for at all, from the
@@ -466,10 +548,94 @@ pub fn request_drawing(permit: DecodePermit, side: u32, bytes: u64) -> (r: Optio
             &&& !report.new_code
         }),
 {
-    // A stub until the verus-prover writes the body: nothing is asked for.
+    proof {
+        use_type_invariant(&permit);
+    }
     let _ = permit;
-    let _ = (side, bytes);
-    None
+    if side <= MOST_LONGER_SIDE && bytes <= MOST_DRAWING_BYTES {
+        Some(DrawingRequest { side, bytes })
+    } else {
+        None
+    }
+}
+
+/// DS-6. What is left of bytes that begin with so many of white space, and with
+/// no more.
+proof fn lemma_without_white(bytes: Seq<u8>, count: int)
+    requires
+        0 <= count <= bytes.len(),
+        forall|k: int| 0 <= k < count ==> spec_white(#[trigger] bytes[k]),
+        count < bytes.len() ==> !spec_white(bytes[count]),
+    ensures
+        spec_without_white(bytes) == bytes.skip(count),
+    decreases count,
+{
+    if count > 0 {
+        lemma_without_white(bytes.drop_first(), count - 1);
+    } else {
+        assert(bytes.skip(0) =~= bytes);
+    }
+}
+
+/// DS-7. What has `small` for its small letter, where that is no capital: itself
+/// or its capital.
+proof fn lemma_itself_or_its_capital(c: char, small: char)
+    requires
+        !('A' <= small <= 'Z'),
+    ensures
+        spec_small(c) == small <==> {
+            ||| c == small
+            ||| 'a' <= small <= 'z' && c as int + 32 == small as int
+        },
+{
+}
+
+/// DS-7. A type that names a drawing does so by its places too.
+proof fn lemma_named_by_places(declared: Seq<char>, from: int, to: int, end: int)
+    requires
+        0 <= from <= to <= end <= declared.len(),
+        end < declared.len() ==> declared[end] == ';',
+        forall|k: int| 0 <= k < from || to <= k < end ==> #[trigger] declared[k] == ' ',
+        spec_folded(declared.subrange(from, to)) == "image/svg+xml"@,
+    ensures
+        spec_svg_at(declared, from, end),
+{
+    let named = "image/svg+xml"@;
+    reveal_strlit("image/svg+xml");
+    let small = spec_folded(declared.subrange(from, to));
+    assert(small.len() == 13);
+    assert forall|k: int| 0 <= k < 13 implies ({
+        let c = declared[from + k];
+        ||| c == #[trigger] named[k]
+        ||| 'a' <= named[k] <= 'z' && c as int + 32 == named[k] as int
+    }) by {
+        assert(small[k] == spec_small(declared[from + k]));
+        lemma_itself_or_its_capital(declared[from + k], named[k]);
+    }
+}
+
+/// DS-7. A type that names a drawing by its places does so without its
+/// parameters, spaces and case.
+proof fn lemma_places_declare(declared: Seq<char>, at: int, end: int)
+    requires
+        spec_svg_at(declared, at, end),
+    ensures
+        spec_declares_drawing(declared),
+{
+    let named = "image/svg+xml"@;
+    reveal_strlit("image/svg+xml");
+    assert forall|k: int| 0 <= k < 13 implies spec_small(#[trigger] declared[at + k]) == named[k]
+        && declared[at + k] != ';' && declared[at + k] != ' ' by {
+        lemma_itself_or_its_capital(declared[at + k], named[k]);
+    }
+    assert forall|k: int| 0 <= k < end implies #[trigger] declared[k] != ';' by {
+        if at <= k < at + 13 {
+            assert(declared[at + (k - at)] != ';');
+        }
+    }
+    assert(declared[at + 0] != ' ' && declared[at + 12] != ' ');
+    lemma_declared_so(declared, at, at + 13, end);
+    assert(spec_folded(declared.subrange(at, at + 13)) =~= named);
 }
 
 /// DS-1. What may be asked for, in values: 1 MiB is 1,048,576 bytes, and the

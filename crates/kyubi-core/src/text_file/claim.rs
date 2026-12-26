@@ -258,7 +258,7 @@ pub closed spec fn spec_text_claim(name: Seq<char>, declared: Seq<char>) -> Text
 }
 
 /// The characters of a text.
-fn characters(text: &str) -> (characters: Vec<char>)
+pub(crate) fn characters(text: &str) -> (characters: Vec<char>)
     ensures
         characters@ == text@,
 {
@@ -286,7 +286,7 @@ fn small(c: char) -> (r: char)
 
 /// The characters from `from` up to `to`, each ASCII capital as its small
 /// letter.
-fn folded(text: &[char], from: usize, to: usize) -> (folded: String)
+pub(crate) fn folded(text: &[char], from: usize, to: usize) -> (folded: String)
     requires
         from <= to <= text@.len(),
     ensures
@@ -415,10 +415,18 @@ fn name_claim(name: &[char]) -> (claim: TextClaim)
     }
 }
 
-/// What a declared type claims by itself (TF-3).
-fn type_claim(declared: &[char]) -> (claim: TextClaim)
+/// The places of a declared type's parts (TF-3): where what it names begins,
+/// where that ends, and where its parameters begin, or its end.
+pub(crate) fn type_places(declared: &[char]) -> (places: (usize, usize, usize))
     ensures
-        claim == spec_type_claim(declared@),
+        ({
+            let (from, to, end) = places;
+            &&& from <= to <= end <= declared@.len()
+            &&& forall|k: int| 0 <= k < end ==> #[trigger] declared@[k] != ';'
+            &&& end < declared@.len() ==> declared@[end as int] == ';'
+            &&& forall|k: int| 0 <= k < from || to <= k < end ==> #[trigger] declared@[k] == ' '
+            &&& from < to ==> declared@[from as int] != ' ' && declared@[to - 1] != ' '
+        }),
 {
     let mut end: usize = 0;
     while end < declared.len() && declared[end] != ';'
@@ -447,6 +455,16 @@ fn type_claim(declared: &[char]) -> (claim: TextClaim)
     {
         to -= 1;
     }
+    (from, to, end)
+}
+
+/// What a declared type claims by itself (TF-3).
+fn type_claim(declared: &[char]) -> (claim: TextClaim)
+    ensures
+        claim == spec_type_claim(declared@),
+{
+    let places = type_places(declared);
+    let (from, to) = (places.0, places.1);
     let named = folded(declared, from, to);
     let named = named.as_str();
     let head = folded(
@@ -460,7 +478,7 @@ fn type_claim(declared: &[char]) -> (claim: TextClaim)
     );
     proof {
         reveal_strlit("text/");
-        lemma_type_parts(declared@, from as int, to as int, end as int);
+        lemma_type_parts(declared@, from as int, to as int, places.2 as int);
         assert(head@ == "text/"@ <==> "text/"@.is_prefix_of(named@)) by {
             if to - from >= 5 {
                 assert(head@ =~= named@.subrange(0, 5));

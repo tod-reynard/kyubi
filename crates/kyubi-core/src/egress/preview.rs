@@ -392,10 +392,18 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
             &&& image.size->0 > 1_048_576
         }),
 {
-    // Until the verus-prover writes it, a drawing is answered as any other
-    // image, which PI-10's clauses refuse.
     if image.pending {
         return PreviewFetch::Stored;
+    }
+    if image.drawing {
+        return match image.size {
+            Some(bytes) => if bytes <= MOST_DRAWING_BYTES {
+                PreviewFetch::Fetch(PreviewFile::Drawing)
+            } else {
+                PreviewFetch::TooLarge
+            },
+            None => PreviewFetch::Fetch(PreviewFile::Drawing),
+        };
     }
     if !image.encrypted {
         return PreviewFetch::Fetch(PreviewFile::ServerThumbnail);
@@ -475,8 +483,7 @@ pub fn preview_limit(fetch: PreviewFetch, clicked: bool) -> (limit: u64)
             } else {
                 PREVIEW_AUTO_BYTES
             },
-            // A stub until the verus-prover writes it: nothing is accepted.
-            PreviewFile::Drawing => 0,
+            PreviewFile::Drawing => MOST_DRAWING_BYTES,
         },
         PreviewFetch::Stored => PREVIEW_CLICK_BYTES,
         PreviewFetch::NeedsClick | PreviewFetch::TooLarge => 0,

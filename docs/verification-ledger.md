@@ -65694,6 +65694,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   builds a `PreviewImage` and matches on `PreviewFile`. The session that
   builds the shell changes it.
 
+### 2026-12-26, Received drawings and their previews, verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-1
+  to DS-7, and [82. Image previews](verification.md#82-image-previews),
+  PI-1 to PI-10, against the spec frozen in `2056ad509`, of the two
+  entries before this one. All proved, but for DS-4, which the types
+  hold and the doctests check. No specification function, contract or
+  lemma's statement was changed.
+
+  In `text_file::claim`, component 124, the loops that find a declared
+  type's parts are a function of their own, `type_places`, which
+  `type_claim` calls, and `characters` and `folded` are `pub(crate)`.
+  Its contracts are as they were and it verifies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification as in the two entries before.
+  The proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+  session that builds the shell (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. No escalation to the specifier, no
+  switch of model.
+
+- **Size**: the seven bodies, two private exec functions
+  (`opens_as_a_drawing` and `type_places`) and four private lemmas. The
+  bodies for component 82 need no proof step. `drawing.rs` has 899
+  lines, 733 of them before the proof.
+
+- **Effort**: one session. The bodies were written from the contracts,
+  without the specifier's. The focused run on the changed modules
+  (`decoding`, `decoding::drawing`, `egress::preview` and `text_file`
+  with its three) passed the first time, 257 verified and 0 errors, in 2
+  minutes 33 s with the build. One failed run, from a trim that took out
+  six hints: three were needed (the length of the folded type, and that
+  its characters are neither a semicolon nor, at its ends, a space) and
+  went back in. The trimmed text verifies with eight seeds of the solver
+  (`--smt-option smt.random_seed=<n>`), each 109 verified and 0 errors
+  for the three modules changed. `decoding::drawing` takes 4.9 million
+  rlimit units in all.
+
+  What made the specifier's body for `declares_drawing` unstable, the
+  step from a letter to its capital, is `lemma_itself_or_its_capital`
+  from the start. Each direction of the clause on `spec_svg_at` has a
+  lemma of its own.
+
+  The gate, in the container and not on CI, as the launching session
+  asked: `cargo verus verify -p kyubi-core` with
+  `--fwd-verus-args-to roots --check-toolchain -- --no-cheating`, 9,983
+  verified, 0 errors, in 7 minutes 54 s. `scripts/verus-api-check.py`: 0
+  findings. The doctests of `decoding` (14),
+  `cargo doc -p kyubi-core --no-deps` with warnings denied,
+  `CARGO_BUILD_WARNINGS=deny cargo clippy -p kyubi-core --all-targets`
+  and verusfmt 0.7.4: passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the two entries before list them, all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  two entries before stand as they are, for the independent mutation
+  pass.
+
+- **Second check**: missing for DS-1 to DS-7 and PI-10, as the entries
+  before say: the `TODO.md` item "The tests of received drawings".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entries before. The revised spec has
+  not been audited, and the owner has not read the clauses of DS-1 to
+  DS-3, DS-6 and PI-10. The prover found no gap in the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 161 lists under *Not proved*, and
+  the shell's calls. `kyubi-matrix` does not compile at this commit,
+  since its caller names neither the new field nor the new file yet; the
+  session that builds the shell writes that part.
+
 ### 2026-12-25, Quick reactions, not verified
 
 - **Component and properties**:
