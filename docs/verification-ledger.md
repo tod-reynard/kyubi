@@ -41278,6 +41278,158 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   LR-10's statement is unchanged. The five values that hold no secret
   are read off `lemma_no_secret`, which asks where `ac` and `au` stand.
 
+### 2026-12-26, Sharing history with somebody already in the room, not verified
+
+- **Component and properties**:
+  [186. Sharing history with somebody already in the room](verification.md#186-sharing-history-with-somebody-already-in-the-room),
+  a new component, HX-1 to HX-19, in a new module,
+  `kyubi-core::history_share` (`share_history`, `device_gets`,
+  `session_goes`, `Offers`, `offer_judged`, `download_goes_on`,
+  `bundle_keys`, `row_says`), for
+  [D1100 to D1103](architecture.md#decision-records). Specified and
+  frozen with stub bodies; not proved. The entry stands here and not
+  with those of its day because other branches add at the end.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: 48 specification functions (three views and a type invariant
+  among them), 16 lemmas with empty bodies and 15 exec functions. Ten of
+  these are stubs; `Offers::none` and the four that read a field have
+  their bodies. The file has 2,241 lines, comments among them.
+
+- **Effort**: one session, with Verus in its own container. The module
+  in the crate: 48 verified, 23 errors, all postconditions, of the ten
+  stubs and of thirteen lemmas; the other three lemmas verify with empty
+  bodies. Each stub fails the clause on its specification function and a
+  literal one, so a function that always refuses, never lets a bundle in
+  or never changes the offers does not pass. Before the freeze the
+  statements were tried against a throwaway implementation and proof
+  outside the repository, with the standalone `verus`: 126 verified, no
+  errors, in some 10 s, so every clause and lemma is provable. The
+  throwaway text is not in the repository.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: section 186 names them for each property. In
+  short: HX-1 to HX-4, the literal clauses of `share_history`,
+  `spec_stands` with `spec_rank`, `lemma_hx1_shares_in_values` and
+  `lemma_hx3_mentions_in_values`. HX-5 and HX-6, the literal clauses of
+  `device_gets` and `session_goes`, and
+  `lemma_hx5_a_share_reaches_a_device`. HX-7 to HX-12,
+  `spec_step_in_words`, a clause of `Offers::step` that speaks of who is
+  in the list before and after, and the lemmas named after them. HX-13,
+  the literal clauses of `Offers::restored` and
+  `lemma_hx13_restored_in_values`. HX-14, the literal clauses of
+  `offer_judged`. HX-15, that of `wanted` and
+  `lemma_hx15_only_what_was_approved`. HX-16 and HX-17, the literal
+  clauses of `download_goes_on` and `bundle_keys`, `lemma_hx16_the_edge`
+  and `lemma_hx17_keys_in_values`. HX-18, the literal clauses of
+  `row_says` and `lemma_hx18_rows_in_values`. HX-19 has none: a function
+  without a precondition is total if it verifies.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - HX-1. Misreadings: `shared` history counts as closed (tried); an
+    unread list of accounts counts as naming nobody (tried); unknown
+    encryption counts as encrypted. Slip: somebody who knocked counts as
+    a member.
+  - HX-2. Misreading: a verified person of a name nobody else has needs
+    no question (tried). Slip: the question and the permit exchanged.
+  - HX-3. Misreading: a device that is unsigned and blocked counts as
+    blocked too (tried). Slip: `not_verified` inverted.
+  - HX-4. Misreading: the permit is for the person, in whatever room, so
+    its room is left at 0. Slip: the room and the person exchanged
+    (tried).
+  - HX-5. Misreadings: `all-devices` gives an unsigned device the key
+    (tried); a changed identity is one that is not verified (tried); a
+    blocked device gets it, as in the SDK. Slip: `verified-devices` lets
+    everybody through.
+  - HX-6. Misreading: a session of the room goes whatever its creator
+    marked (tried). Slip: the room is not compared.
+  - HX-7. Misreadings: the SDK takes a bundle at 24 hours too (tried);
+    whoever invited counts, not the sender (tried). Slip: the account's
+    own user is not looked at.
+  - HX-8. Misreadings: five for a room (tried); the person's own older
+    offer counts against the limit (tried); the newest pushes out the
+    oldest of somebody else. Slip: `<=` for `<` at 32.
+  - HX-9. Misreading: a newer offer keeps the key of the one it
+    replaces. Slip: the counter does not move.
+  - HX-10. Misreadings: an approval of an offer being fetched fetches
+    again (tried); a refused approval drops the offer. Slip: the phase
+    is not changed.
+  - HX-11. Misreadings: a failure that can pass ends the offer (tried);
+    an end counts for an offer that waits as well (tried). Slip:
+    *Not now* does nothing to an offer that is being fetched.
+  - HX-12. Misreadings: an accepted invitation ends all offers of the
+    room (tried); ignoring somebody ends one of theirs alone. Slip:
+    leaving a room ends the waiting offers alone.
+  - HX-13. Misreadings: of two entries of one person for one room the
+    first counts; a list past the limits is taken whole. Slip: the first
+    key is 0 whatever was asked for.
+  - HX-14. Misreading: somebody not verified cannot be approved (tried).
+    Slips: the sender's membership is not looked at; `Verified` for
+    everybody.
+  - HX-15. Misreading: a bundle may be imported while its offer is there
+    in any phase (tried). Slip: always true.
+  - HX-16. Misreadings: exactly 32 MiB is too much (tried); exactly
+    50,000 keys are too many (tried). Slip: a larger bundle is cut, not
+    refused.
+  - HX-17. Misreadings: a session is the account's only where both keys
+    are (tried); an unusable key hides a later one of its session
+    (tried). Slip: the last of a session is taken.
+  - HX-18. Misreadings: a red shield turns grey when somebody shared the
+    key (tried); every grey reason gives way (tried). Slip: no shield
+    stays none with a sharer.
+  - HX-19. Slip: `next + 1` without a look at the largest number.
+
+  The 24 marked *tried* were run on the throwaway text, to see whether
+  the statements suffice. Verus rejected each: one by one in a literal
+  clause, a lemma in values, or the second form of the step, and not
+  only in a proof hint. The others were not run. The independent pass
+  (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of shared history").
+
+- **Human help**: the owner's request behind D1100; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: against D1100 to D1103 and the design's section by
+  its author, with matrix-sdk 0.20.1's sharing, accepting and importing
+  of bundles and its shields read for what the callers pass. The shell
+  is not written yet; section 186 says what each caller is to do. The
+  readings are there, and Q1100 is for the owner. The component is on
+  the high-stakes list: it decides what leaves the machine and what is
+  imported. The owner has not read its top-level statements yet. The
+  audit (D89) is to come before the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 186's *Not proved*
+  lists.
+
+- **Notes**: for the prover: the clauses of `Offers::step` follow most
+  easily from one lemma for each of the four kinds of change to the list
+  (without some, one pushed, one in another phase, none), each saying
+  which offers are in the list after it, and from the fact that keys
+  ascend, so that a key has one place. The clauses of `bundle_keys` that
+  look into `places` run into a matching loop unless `spec_taken_by` and
+  `spec_has_session` stay hidden in the loop. The check for a repeated
+  session is quadratic when written as the specification reads; 50,000
+  keys call for a set, for which `u64` is a key `vstd` knows.
+
 ### 2026-12-21, Docks and the centre's edits, not verified
 
 - **Component and properties**:

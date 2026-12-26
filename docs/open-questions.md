@@ -5864,6 +5864,23 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
 
+- **Q1100. Offers of older messages that nobody sees.** (Raised
+  2026-12-26 by the specification of component 186.)
+  [D1101](architecture.md#decision-records) lets 4 offers wait for a
+  room and 32 for an account, and shows only those that may be approved.
+  An offer for a room the account is only invited to, or from somebody
+  who is not in the room, waits unseen, since it can become one that is
+  shown. Every invitation that comes with history makes such an offer
+  until it is accepted. Somebody who invites the account to many rooms
+  could fill the 32 places so, and a real offer would then be dropped
+  without a word. Choose: (a) as specified: an offer never pushes out
+  another person's, and declining an invitation, which ends the offers
+  of its room, makes room again; or (b) an offer that may be shown takes
+  the place of the oldest one that may not. Recommended: (a), since
+  refusing beats losing something the user may have been about to
+  approve, and the invitations themselves are in plain sight. Built as
+  (a). [verification.md §186]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

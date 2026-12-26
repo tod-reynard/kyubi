@@ -171,6 +171,11 @@
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
 //!
+//! For sharing a room's older messages with somebody already in it: whether
+//! their keys may go and what is asked first, which offers of others wait for
+//! the user, what of an approved one is imported, and what a message read with
+//! such a key says ([`history_share`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -250,6 +255,8 @@ pub mod emoji;
 pub mod exposure;
 
 pub mod gate;
+
+pub mod history_share;
 
 pub mod id_escape;
 

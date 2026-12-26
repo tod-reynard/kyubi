@@ -75,20 +75,20 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it. Kept sends (component 99) are `send_queue`'s. Message edits and
-forwarding (component 93) are `message_edit`'s, completion (component
-108) is `completion`'s, and a broadcast's message in its room's send
-queue (component 91) is `broadcast_queue`'s. What a file gives away
-(component 125) is `exposure`'s. Sealed settings (component 129) are
-`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
-`badges` module. The message a reply answers (component 139) is
-`replied`'s. Vim keys (component 123) are `vim`'s. Long messages
-(component 135) are `long_message`'s. The message index (component 157)
-is `message_index`'s. Beyond the two crates,
+`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`,
+`history_share`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it. Kept sends (component 99) are `send_queue`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s. What a
+file gives away (component 125) is `exposure`'s. Sealed settings
+(component 129) are `sealed_settings`'s. Key badges (component 154) are
+in `keys`, in its `badges` module. The message a reply answers
+(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
+Long messages (component 135) are `long_message`'s. The message index
+(component 157) is `message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -261,6 +261,8 @@ From
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
+- **`HX-`** is the prefix of sharing history with somebody already in
+  the room (component 186).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
@@ -336,6 +338,7 @@ file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 `HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
 edit of a space's children), `LeavePermit` (leaving one room, one way),
 `KnockPermit` (asking to join one room, with one reason or none),
+`SharePermit` (giving one person the keys of one room's older messages),
 `ActPermit` (one act on one person in one room), `EditPermit` (one edit
 of a room's settings), `LevelsPermit` (one edit of its power levels),
 `AclPermit` (one server access list for one room), `RevealPermit`
@@ -1836,6 +1839,11 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
+Component 186 (sharing history) is on it too: HX-1 to HX-6, when keys
+leave the machine, to which devices and which of them, HX-7, HX-10,
+HX-14 and HX-15, when an offered bundle is fetched and imported, HX-16
+and HX-17, how much and what of it, and HX-18, what a row read with a
+shared key says.
 
 ### Checking a spec by mutating it
 

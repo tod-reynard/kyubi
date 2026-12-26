@@ -6081,6 +6081,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       own calls would replace the detour of D1103 (upstream wait
       `matrix-sdk-history-share`).
 
+- [ ] **The property test of shared history** (HX-1 to HX-19,
+      [verification.md §186](docs/verification.md#186-sharing-history-with-somebody-already-in-the-room)),
+      in `kyubi-matrix`, by neither Verus role (D77), from D1100 to
+      D1102, the design and the prose of the properties, without reading
+      `history_share`'s specification functions. Problem: nothing checks
+      the specification apart from its author. Done when every
+      combination of a share's facts, with up to three devices, is
+      checked against the design's list of refusals; random runs of
+      arrivals, approvals, ends, invitations, leavings and ignored
+      people against a model of the test's own; lists to read back that
+      hold anything; the limits (4, 32, 24 hours, 32 MiB, 50,000 keys)
+      one below, at and one above; random keys of few sessions; and
+      every shield with and without a sharer; the table of property
+      tests says so, and the test fails on the frozen stubs.
+
 ## Work from questions decided by recommendation
 
 What the answers of 2026-12-23 call for and no other item holds

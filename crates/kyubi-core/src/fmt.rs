@@ -10356,3 +10356,206 @@ debug_variants!(crate::message_index::Kind {
     Sticker,
     Poll
 });
+
+// Sharing history (HX-1 to HX-19). Rooms, people and sessions are the shell's
+// interned keys, and the rest are names and counts, which name nothing.
+debug_variants!(crate::history_share::HistoryVisibility {
+    WorldReadable,
+    Shared,
+    Invited,
+    Joined,
+    Unknown
+});
+debug_variants!(crate::history_share::OwnSigning {
+    NoIdentity,
+    DeviceNotSigned,
+    DeviceSigned
+});
+debug_variants!(crate::history_share::PersonIdentity {
+    Missing,
+    Changed,
+    NotVerified,
+    Verified
+});
+debug_variants!(crate::history_share::ShareRefusal {
+    Yourself,
+    AccountsNotRead,
+    OwnAccount,
+    NotJoined,
+    EncryptionUnknown,
+    NotEncrypted,
+    HistoryUnknown,
+    HistoryClosed,
+    OnlyInvited,
+    PersonNotHere,
+    NoOwnIdentity,
+    ThisDeviceNotSigned,
+    NoIdentity,
+    IdentityChanged,
+    VerifiedPeopleOnly,
+    NoSignedDevice,
+    DevicesBlocked,
+    BackupNotRead,
+    NoKeys
+});
+debug_variants!(crate::history_share::SenderDevice {
+    Unknown,
+    NotSigned,
+    Signed
+});
+debug_variants!(crate::history_share::KnownAs {
+    NotVerified,
+    Verified
+});
+debug_variants!(crate::history_share::OfferRefusal {
+    NotJoined,
+    SenderNotHere,
+    Ignored,
+    DeviceUnknown,
+    DeviceNotSigned,
+    IdentityChanged
+});
+debug_variants!(crate::history_share::OfferPhase {
+    Waiting,
+    Fetching,
+    Failed
+});
+debug_variants!(crate::history_share::FetchEnd {
+    Done,
+    FailedForNow,
+    FailedForGood
+});
+debug_variants!(crate::history_share::ShieldCode {
+    AuthenticityNotGuaranteed,
+    UnknownDevice,
+    UnsignedDevice,
+    UnverifiedIdentity,
+    VerificationViolation,
+    MismatchedSender,
+    SentInClear
+});
+debug_variants!(crate::history_share::ShieldLook { Nothing, Grey, Red });
+debug_variants!(crate::history_share::SharedWords {
+    CannotTell,
+    SaysFromYou
+});
+
+impl fmt::Debug for crate::history_share::Mentions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Mentions")
+            .field("not_signed", &self.not_signed)
+            .field("blocked", &self.blocked)
+            .field("same_name", &self.same_name)
+            .field("not_verified", &self.not_verified)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::SharePermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SharePermit")
+            .field("room", &self.room())
+            .field("person", &self.person())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::ShareAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(why) => f.debug_tuple("Refused").field(why).finish(),
+            Self::Ask(mentions) => f.debug_tuple("Ask").field(mentions).finish(),
+            Self::Go(permit) => f.debug_tuple("Go").field(permit).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::history_share::Offer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offer")
+            .field("key", &self.key)
+            .field("room", &self.room)
+            .field("sender", &self.sender)
+            .field("phase", &self.phase)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::SavedOffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SavedOffer")
+            .field("room", &self.room)
+            .field("sender", &self.sender)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::Offers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offers")
+            .field("next", &self.next_key())
+            .field("offers", &self.offers())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::OfferAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Fetch { key, room, sender } => f
+                .debug_struct("Fetch")
+                .field("key", key)
+                .field("room", room)
+                .field("sender", sender)
+                .finish(),
+            Self::Refused { key, why } => f
+                .debug_struct("Refused")
+                .field("key", key)
+                .field("why", why)
+                .finish(),
+            Self::Ended {
+                key,
+                room,
+                sender,
+                end,
+            } => f
+                .debug_struct("Ended")
+                .field("key", key)
+                .field("room", room)
+                .field("sender", sender)
+                .field("end", end)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::history_share::BundleAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooManyKeys => f.write_str("TooManyKeys"),
+            Self::NothingUsable => f.write_str("NothingUsable"),
+            Self::Take(places) => f.debug_tuple("Take").field(&places.len()).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::history_share::SdkShield {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Grey(code) => f.debug_tuple("Grey").field(code).finish(),
+            Self::Red(code) => f.debug_tuple("Red").field(code).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::history_share::RowSays {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RowSays")
+            .field("look", &self.look)
+            .field("reason", &self.reason)
+            .field("shared", &self.shared)
+            .finish()
+    }
+}
