@@ -322,6 +322,8 @@ pub mod saved_layouts;
 
 pub mod sealed_settings;
 
+pub mod see_through;
+
 pub mod send;
 
 pub mod send_queue;
