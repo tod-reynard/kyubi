@@ -1579,6 +1579,17 @@ What M6 built is under Done. What is left of the rules in
       it is specified again and proved, or the design is changed to
       match it with the owner's word.
 
+- [ ] The tests of previews of rooms not joined (RV-1 to RV-13,
+      component 143;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::room_preview`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D730 and D731](docs/architecture.md#decision-records). What they
+      cover is in the row "Previews of rooms not joined". Done when
+      those of the functions fail on the frozen spec's stub bodies, and
+      all pass on the proved ones.
+
 - [ ] A benchmark of the log redactor's running time
       ([verification.md §6](docs/verification.md#6-log-redactor),
       *Not proved*). Verus proves that `find` and `apply` end, not how

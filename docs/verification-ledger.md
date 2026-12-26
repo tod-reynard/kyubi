@@ -63253,6 +63253,184 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
 
+### 2026-12-23, Previews of rooms not joined, not verified
+
+- **Component and properties**:
+  [143. Previews of rooms not joined](verification.md#143-previews-of-rooms-not-joined),
+  RV-1 to RV-13, in the new module `kyubi-core::room_preview`, for
+  [D730 and D731](architecture.md#decision-records). Specified and
+  frozen as `be00f077`, audited, and frozen again, which holds the state
+  of a preview in the core and adds RV-12 and RV-13; the eight deciding
+  functions have stub bodies. Not proved: all thirteen.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, both freezes:
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds the shell (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: counted without blank and comment lines, `room_preview.rs`
+  has 1,220 lines: twelve types, two of them, the state and the permit,
+  with a type invariant, four ghost types, eight deciding functions with
+  stub bodies and the permit's three readers, 46 specification
+  functions, the views, the invariants and the examples included, and
+  ten lemmas, three of them worked examples proved by computation.
+
+- **Effort**: two sessions, one for each freeze. Verus ran on CI alone.
+  First freeze: `702f9694` did not type-check, since three clauses used
+  a name behind the `&&` that bound it
+  ([check-ledger.md](check-ledger.md)); `be00f077` says the same and is
+  well formed (CI run 51374829712: 8,136 verified and 5 errors, the four
+  stubs and the induction of RV-5). Second freeze: the text was tried on
+  CI before it was committed. The first such run (51382317305) did not
+  type-check, since `->` does not read a field that two variants of an
+  enum have ([check-ledger.md](check-ledger.md)). With a `match` in its
+  place it did. Before that a script outside the tree, in Python,
+  modelled the specification functions: over 60,000 random runs of acts
+  and answers, which reached 2,836 states, the literal clauses, the type
+  invariant and the lemmas over a run held; and from 250 of these
+  states, over 2,250 steps, no other state and permit met the literal
+  clauses. It found one gap on the way: the literal clauses let a
+  request stay under way after an answer that leads to nothing, and a
+  clause was added. The clauses of `drawn` had been compared the same
+  way for the first freeze, before edits had a class. The script is not
+  kept, since it was written from the specification and checks only that
+  its two forms agree.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RV-1: the literal clauses of `act` and
+  `answered` on `joined`, on what is under way and on `Summary`, and
+  `lemma_rv1_what_a_permit_stands_for`. RV-2: the clauses on `Newest`,
+  and `lemma_rv2_only_its_summary_opens_a_room`. RV-3: the clauses on
+  `Older`, and `lemma_rv3_the_bounds_in_values`. RV-4: the clauses on
+  `limit`, and the same lemma. RV-5: relations over a run,
+  `lemma_rv5_one_act_sends_little` and
+  `lemma_rv5_a_preview_sends_little`, with the clauses on `asked` and
+  `lemma_rv5_one_act_in_values`. RV-6: the literal clause, and
+  `lemma_rv6_what_is_offered_is_what_is_asked_for`. RV-7: three literal
+  clauses of `drawn` and `lemma_rv7_to_rv9_by_example`. RV-8: the
+  literal clause and the example. RV-9: three literal clauses and the
+  example. RV-10: the ten literal clauses of `says`, the one on
+  `Loading`, and `lemma_rv13_what_stays_in_values`. RV-11 is the
+  signatures, which have no `requires`. RV-12: the clauses of
+  `page_room` and those of `answered` on a page, and
+  `lemma_rv12_whatever_comes`. RV-13: the clauses of `act` and
+  `answered` on `summary` and `messages`, and
+  `lemma_rv13_what_stays_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together. RV-1: (1) opening asks for the summary again although one
+  stands; (2) an act sends while another request is under way, or (3)
+  once the account has joined; (4) an answer that fits no request under
+  way, such as a second summary, is taken in: each by the literal
+  clauses, (2) and (4) by the runs of RV-5 too. RV-2: (5) the newest
+  messages are asked for when the summary came, whatever it says: the
+  literal clause and `lemma_rv1_what_a_permit_stands_for`. RV-3: (6)
+  older messages are asked for without looking at the summary, so also
+  after a reload that failed: the literal clause and RV-13's values; (7)
+  "at most 10 found" for "fewer than 10", (8) "at most 5 sent" for
+  "fewer than 5", (9) "at most 2,000 held" for "fewer than 2,000": the
+  literal clauses and the values, (8) by RV-5 and the type invariant
+  too; (10) the bounds of 10 and 5 hold back the user as well; (11) all
+  messages drawn are counted, not those since the user's act: the
+  literal clause and the values. RV-4: (12) 20 are always asked for: the
+  clause on `limit` and the values. RV-5: (13) the count of requests
+  starts anew with each page: the clauses on `asked`, and the runs.
+  RV-6: (14) nothing is offered while a request is under way: the
+  literal clause and `lemma_rv6_what_is_offered_is_what_is_asked_for`;
+  (15) the offer outlives a reload that failed: the same clause and
+  RV-13's values. RV-7: (16) the last place of an ID counts and not the
+  first; (17) a deletion that another page brought is not looked at;
+  (18) the messages of ignored people are drawn: each by the literal
+  clauses and the example. RV-8: (19) newest first: the literal clause
+  and the example. RV-9: (20) the oldest edit is taken; (21) an edit by
+  anybody applies; (22) a deleted edit applies where an earlier place
+  still has it; (23) only an edit that stands before its message
+  applies; (24) an edit of any class applies: each by the literal
+  clauses and the example. RV-10: (25) the summary is looked at before
+  `joined`, or (26) before the page that is held; (27) a refused summary
+  says that the request failed, or that only members may read; (28)
+  `Empty` and `NoneYet` are swapped; (29) a first page with no event and
+  no more says `Empty`: each by the literal clauses and RV-13's values.
+  RV-12: (30) what a homeserver sends too much is counted as held: the
+  clauses on a page, the type invariant and `lemma_rv12_whatever_comes`;
+  (31) `page_room` is what was asked for, 20: its literal clauses; (32)
+  the newest messages are added to what is held: the clause on a page.
+  RV-13: (33) loading again drops the page; (34) a summary that says
+  "members only" keeps it; (35) newest messages that failed drop it, or
+  that were refused keep it: each by the literal clauses and the values.
+  Slips, the body alone: (36) `rows_before` not set for older messages,
+  or not set to 0 for the newest; (37) the permit made before `asked` is
+  counted, or with another number, or with the limit of a full page;
+  (38) `events` added without a check against the greatest `u64`; (39)
+  the request stays under way after an answer that leads to nothing;
+  (40) `rows - rows_before` where a deletion left fewer rows; (41) the
+  search for an edit starts behind the message's place, or stops before
+  it; (42) the loop over the events leaves out the first or the last;
+  (43) an edit's text taken for the next row too; (44) `rows >= 1` read
+  as `rows > 1`.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of previews
+  of rooms not joined", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the first freeze was checked by the specifier against
+  D730, D731, ruma-client-api 0.26.0's `get_summary` and
+  `get_message_events`, and matrix-sdk-ui 0.20.1's `resolve_edits`. The
+  verus-auditor (D89; Claude Fable 5.2, `high`) read it, `be00f077`,
+  before any proof. The specifier had its findings and what was decided
+  on each from the session that started both, not the auditor's report.
+  Ten findings, six of them gaps and four doubts, all answered in the
+  second freeze: (1) the bounds of RV-1, RV-3 and RV-5 rested on counts
+  the shell kept, and the model that stated RV-5 was ghost: accepted,
+  the core holds the state in `Preview`, whose steps are the ones RV-5's
+  run is made of; (2) a summary reported twice sent the newest messages
+  each time: gone with (1), since an answer that fits no request under
+  way changes nothing; (3) the permit named neither account nor room:
+  accepted, it names the preview, and the actor, which belongs to one
+  account, keeps one room for each number; (4) after a reload that
+  failed `older_left` and what the panel says disagreed: decided, a
+  reload forgets the last summary's word and keeps the page, so what is
+  on screen stays and nothing older is offered until a summary stands
+  again (RV-13); (5) an open room that gives no event and no more was
+  called empty: accepted, `NotGiven`, and `Empty` takes at least one
+  event; (6) an edit applied whatever its type: accepted, `Class` on
+  messages and edits (RV-9); (7) a homeserver that sends more than it
+  was asked for could take the preview past 2,000 events: accepted,
+  `page_room`, and in the type invariant (RV-12); (8) the panel had five
+  empty states where D730 named four: D730 was amended and names six
+  reasons; (9) a summary that is refused read as a failed request:
+  accepted, `NoSuchRoom`; (10) `limit` was said to be always sent, while
+  ruma leaves out 10: the sentence is corrected. Checked by the
+  specifier beyond the findings: each stub fails its contract; the sum
+  of a page and what is held is stated for every `u64`; and the state in
+  which the account joined between the summary and the messages has
+  words of its own and does not say that it loads for ever. The second
+  freeze has not been audited. The shell that calls it is not written
+  yet. The component is on the high-stakes list, for RV-1 to RV-5; the
+  owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the inductions of RV-5 and RV-12 and
+  the loops of `drawn`, the verus-prover's; what section 143 lists under
+  *Not proved*.
+
+- **Notes**: until the proof lands no preview asks for anything, none
+  draws a message, and every one says that it is loading.
+
 ### 2026-12-23, Key badges, not verified
 
 - **Component and properties**:

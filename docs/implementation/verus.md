@@ -108,6 +108,10 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
+Previews of rooms not joined (component 143) are `room_preview`'s: their
+properties are `RV-`, and `PreviewPermit` (one request of a preview) is
+one more of the capability tokens below.
+
 Text files (component 124) are `text_file`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
@@ -1793,6 +1797,9 @@ start, and what is kept of one that has ended.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
+
+Component 143 (previews of rooms not joined) is on it too: RV-1 to RV-5,
+what a preview asks the homeserver.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
