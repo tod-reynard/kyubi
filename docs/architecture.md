@@ -9872,24 +9872,33 @@ that sentence in D438; the rest of D438 stays.
 
 - **Which bans are quiet.** One by somebody else from a room that the
   client had never heard of, and one from such a room again after its
-  ban was lifted. A ban from a room the account was in, was invited to,
-  asked to join or left keeps its loud entry (D438). After a new sign-in
-  no room is known yet, so old bans are quiet, too.
-- **One folded line** at the end of the Notifications tab, "Banned from
-  12 other rooms" (**proposed**). It opens in place by a click, by Enter
-  and by an action of its own, and then lists each room, who, the reason
-  and when, newest first. The user can open the room's panel for the
-  whole text. The line starts folded each time kyubi starts.
+  ban was lifted, also where the list below no longer has the first: a
+  room that the account is out of only since a ban was lifted, and of
+  which there is no loud entry, counts as never heard of. A ban from a
+  room the account was in, was invited to, asked to join or left keeps
+  its loud entry (D438). After a new sign-in no room is known yet, so
+  old bans are quiet, too.
+- **One folded line** at the end of the Notifications tab under "All",
+  and under no other filter: "Banned from 12 other rooms"
+  (**proposed**). The number is of those listed, which are the ones not
+  marked read, or all with "Show read". Those of a muted account wait
+  until it is no longer muted, as in D438. The line opens in place by a
+  click, by Enter and by an action of its own, and then lists each room,
+  who, the reason and when, newest first. The user can open the room's
+  panel for the whole text. The line starts folded each time kyubi
+  starts.
 - **It asks for nothing.** No desktop notification, no number on the tab
   or in the status bar, no mark at a room, no place under "Mentions",
   and "next unread" passes it by.
 - **It can be put away.** Marking the line read hides it until another
-  such ban comes; "Show read" brings it back. "Mark all read" covers it.
-  Nothing is sent. A single entry is marked read by opening it.
-- **A list of its own**, of at most 100 an account, one a room, so that
-  a bot that bans one from hundreds of rooms pushes out no entry of a
-  room one was in. A room stands in one of the two lists at most.
-- **A ban that is lifted** stays and says so, as in D438. Being invited
+  such ban comes; "Show read" brings it back. "Mark all read" covers it
+  where it is listed. Nothing is sent. A single entry is marked read by
+  opening it.
+- **A list of its own**, of the latest 100 an account, one a room, so
+  that a bot that bans one from hundreds of rooms pushes out no entry of
+  a room one was in. A room stands in one of the two lists at most.
+- **A ban that is lifted** stays and says so, as in D438. One lifted and
+  made again while kyubi was closed is no new ban to it. Being invited
   to the room, asking to join it or joining it takes the entry out
   (**proposed**): from then on the account has to do with the room.
 - **A room without a known name** is shown by its ID. No homeserver is
