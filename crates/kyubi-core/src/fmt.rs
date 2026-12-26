@@ -7545,7 +7545,7 @@ impl fmt::Debug for crate::identity_reset::SaferWays {
     }
 }
 
-// Sending to several rooms (BR-1 to BR-14). The numbers are interned and name
+// Sending to several rooms (BR-1 to BR-15). The numbers are interned and name
 // nothing, but a list of targets ties accounts together: a selection, a plan, a
 // question and a run print how many they hold, never which.
 impl fmt::Debug for crate::broadcast::Target {
@@ -7590,6 +7590,15 @@ impl fmt::Debug for crate::broadcast::TargetFacts {
             .field("may_send_encrypted", &self.may_send_encrypted)
             .field("threads_active", &self.threads_active)
             .field("online", &self.online)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Calls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Calls")
+            .field("people", &self.people)
+            .field("everyone", &self.everyone)
             .finish()
     }
 }
