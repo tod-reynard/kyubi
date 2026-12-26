@@ -19,8 +19,9 @@
 //! account's names the title takes is the core's too (NT-15, NT-25).
 //!
 //! Activating a notification dispatches `notifications::Open` to this
-//! window (`crate::notify`), which opens the room the notification names
-//! through its account; `space o n` opens the latest the same way.
+//! window (`crate::notify`), which opens the message the notification is of
+//! through its account (`landing.rs`, D435); `space o n` opens the latest
+//! the same way.
 //!
 //! Records are kept for the window's life: GPUI reports no dismissal or
 //! expiry (read in `gpui_platform_windows` 0.3.0's `system_notifications.rs`,
@@ -39,9 +40,10 @@
 //! serves the actors' room-scope lookups, so an event that arrives after
 //! the end is read with the toggle ended. Each window's status line says
 //! when a timed one has ended. Its times are milliseconds on GPUI's
-//! executor clock, which never runs backwards and which tests move. The
-//! window title shows the core's `badge_total` over the window's
-//! accounts.
+//! executor clock, which never runs backwards and which tests move. The core's `badge_total`
+//! over the workspace's accounts is what the profile switcher and the rail
+//! show; the window's title and the taskbar have the total of
+//! `crate::taskbar`.
 //!
 //! What it posts goes out through `crate::notify::post`, which an
 //! automation session withholds from the operating system and counts.
@@ -58,6 +60,7 @@ use kyubi_matrix::account::notify::NotifyFacts;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
+use super::landing::{Target, Way};
 use crate::accounts::AccountModel;
 use crate::notify;
 use crate::settings::SettingsGlobal;
@@ -79,9 +82,9 @@ pub(super) struct Notifier {
     /// by the event's room and ID: what its tag and `opens` go by, so that
     /// two rooms' events with one ID never share a notification (NT-4).
     numbers: HashMap<(u64, u64), u64>,
-    /// Each posted notification's context, by its number: the account, by
-    /// its index, and the room.
-    opens: HashMap<u64, (usize, RoomKey)>,
+    /// The message each posted notification is of, by its number, in the
+    /// account it opens in.
+    opens: HashMap<u64, Target>,
     /// The numbers of the notifications that open a room's requests to join
     /// and not its messages (D742).
     requests: HashSet<u64>,
@@ -178,9 +181,19 @@ impl Notifier {
         self.latest_text = Some((noted.title, noted.body));
         self.shown.push(notification.record);
         let number = self.number(facts.event);
-        self.opens
-            .insert(number, (opens, RoomKey(notification.opens.room)));
+        self.opens.insert(
+            number,
+            Target {
+                account: opens,
+                room: RoomKey(notification.opens.room),
+                event: facts.event,
+                root: facts.root,
+            },
+        );
         self.latest = Some(number);
+        // The icon flashes for each message once, whichever account is told
+        // of it first (D831).
+        crate::taskbar::notified(!merges, cx);
         let tag = notify::tag(window, profile, number);
         if merges && !notify::REPLACES {
             // The first account's notification of this event stays the only
@@ -217,14 +230,23 @@ impl Notifier {
         shared: u64,
         cx: &mut App,
     ) -> (SharedString, u64) {
-        let number = self.number(SharedEvent {
+        let event = SharedEvent {
             room: shared,
             id: REQUESTS,
-        });
-        self.opens.insert(number, opens);
+        };
+        let number = self.number(event);
+        let (account, room) = opens;
+        let target = Target {
+            account,
+            room,
+            event,
+            root: None,
+        };
+        self.opens.insert(number, target);
         self.requests.insert(number);
         self.latest = Some(number);
         self.latest_text = Some((ASKED.to_owned(), String::new()));
+        crate::taskbar::notified(true, cx);
         let tag = notify::tag(window, profile, number);
         notify::post(
             SystemNotification {
@@ -249,8 +271,8 @@ impl Notifier {
         self.latest_text.clone()
     }
 
-    /// The context notification `id` opens, or the latest's.
-    pub(super) fn opens(&self, id: Option<u64>) -> Option<(usize, RoomKey)> {
+    /// The message notification `id` opens, or the latest's.
+    pub(super) fn opens(&self, id: Option<u64>) -> Option<Target> {
         id.or(self.latest)
             .and_then(|id| self.opens.get(&id).copied())
     }
@@ -395,15 +417,6 @@ pub(super) fn account_counts(rooms: impl Iterator<Item = u64>, muted: bool) -> A
     kyubi_core::notify::account_counts(&rooms, muted)
 }
 
-/// The window title for a badge total.
-fn title(total: u64) -> String {
-    if total == 0 {
-        "Kyubi".to_owned()
-    } else {
-        format!("({total}) Kyubi")
-    }
-}
-
 impl Workspace {
     /// Asks the core about an event account `account`'s push rules flagged,
     /// and posts what it answers.
@@ -414,6 +427,16 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         self.note_arrived(account, facts);
+        self.post_notification(account, facts, cx);
+    }
+
+    /// Asks the core about an event alone, and posts what it answers.
+    pub(super) fn post_notification(
+        &mut self,
+        account: usize,
+        facts: &NotifyFacts,
+        cx: &mut Context<'_, Self>,
+    ) {
         let accounts = &self.accounts;
         let names = |index: usize| {
             accounts.get(index).map_or(
@@ -440,24 +463,30 @@ impl Workspace {
         self.decided(account, facts.event, outcome);
     }
 
-    /// `notifications::Open`: opens the room notification `id` names, or
-    /// the latest's, through the account it names first.
+    /// `notifications::Open`: opens the message notification `id` is of, or
+    /// the latest's, in its room, through the account it names first (D435).
     pub(crate) fn open_notified(
         &mut self,
         id: Option<u64>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some((account, room)) = self.notifier.opens(id) else {
+        let Some(target) = self.notifier.opens(id) else {
             self.status = Some("Refused: no notification to open".into());
             cx.notify();
             return;
         };
         if self.notifier.is_of_requests(id) {
-            self.open_requests(account, room, window, cx);
-        } else {
-            self.open_room(account, room, OpenKind::Target, window, cx);
+            self.open_requests(target.account, target.room, window, cx);
+            return;
         }
+        self.for_a_notification(|this| {
+            this.open_room(target.account, target.room, OpenKind::Target, window, cx);
+            // What the panel says of being put out is not one of its rows.
+            if this.put_out_of(target.account, target.room).is_none() {
+                this.land_on(target, Way::Go, window, cx);
+            }
+        });
         self.data_revision += 1;
         cx.notify();
     }
@@ -538,15 +567,6 @@ impl Workspace {
         badge_total(&counts)
     }
 
-    /// Shows the badge total in the window title, when it changed.
-    pub(super) fn update_title(&mut self, window: &mut Window) {
-        let title = title(self.badge());
-        if self.title.as_deref() != Some(title.as_str()) {
-            window.set_window_title(&title);
-            self.title = Some(title);
-        }
-    }
-
     /// After a settings write: where `notifications.enabled` now reads off
     /// for the profile of an account here and did not before, kyubi's toast
     /// history is cleared (D62). The history is the whole application's, so
@@ -592,20 +612,18 @@ mod tests {
     use kyubi_matrix::account::rows::RoomKey;
 
     use super::super::quiet::NO_HOURS;
-    use super::{Notifier, account_counts, title};
+    use super::{Notifier, account_counts};
 
-    /// The title shows the core's total over unmuted accounts, and an
-    /// account's rooms add up without wrapping (NT-5).
+    /// The profile's total is over unmuted accounts, and an account's rooms
+    /// add up without wrapping (NT-5).
     #[test]
-    fn the_title_shows_the_unmuted_highlights() {
+    fn a_profile_shows_the_unmuted_highlights() {
         let one = account_counts([2, 0, 3].into_iter(), false);
         let muted = account_counts([7].into_iter(), true);
         let full = account_counts([u64::MAX, 1].into_iter(), false);
         assert_eq!(one.highlights, 5);
         assert_eq!(full.highlights, u64::MAX);
         assert_eq!(kyubi_core::notify::badge_total(&[one, muted]), 5);
-        assert_eq!(title(0), "Kyubi");
-        assert_eq!(title(5), "(5) Kyubi");
     }
 
     const SENDER_NAME: &str = "a sender's name";
@@ -639,9 +657,11 @@ mod tests {
             },
             at: 0,
             root: None,
+            read: false,
             sender: 500,
             encrypted: false,
             push_notify: true,
+            loud: false,
             push_highlight: false,
             thread: None,
             sender_name: SENDER_NAME.to_owned(),
@@ -737,8 +757,15 @@ mod tests {
         let withheld = if crate::notify::REPLACES { 2 } else { 1 };
         assert_eq!(counts, (crate::notify::Delivery::Withheld, 0, withheld));
         // The records are kept: the latest still opens its room.
-        assert_eq!(notifier.opens(None), Some((0, RoomKey(10))));
-        assert_eq!(notifier.opens(Some(1)), Some((0, RoomKey(10))));
+        let latest = notifier.opens(None).expect("the latest opens");
+        assert_eq!((latest.account, latest.room), (0, RoomKey(10)));
+        assert_eq!(
+            latest.event,
+            SharedEvent { room: 40, id: 22 },
+            "its message"
+        );
+        let first = notifier.opens(Some(1)).expect("the first opens");
+        assert_eq!(first.event, SharedEvent { room: 40, id: 21 });
     }
 
     /// An own-account sender, a thread reply the room's
@@ -796,7 +823,8 @@ mod tests {
         }
         let (title, _) = notifier.latest_text().expect("one was decided");
         assert_eq!(title, "Account 1, Account 2", "the snapshot names both");
-        assert_eq!(notifier.opens(None), Some((0, RoomKey(10))));
+        let opens = notifier.opens(None).expect("it opens");
+        assert_eq!((opens.account, opens.room), (0, RoomKey(10)));
     }
 
     /// Bug B63: an event of another room with the same ID, which a server
@@ -815,7 +843,8 @@ mod tests {
         for (account, facts) in [(0, &first), (1, &forged)] {
             let posted = cx.update(|cx| notifier.post((1, 0), account, facts, &LOUD, &names, cx));
             let posted = posted.and_then(Result::ok);
-            opened.push(notifier.opens(posted.map(|(_, id)| id)));
+            let opens = notifier.opens(posted.map(|(_, id)| id));
+            opened.push(opens.map(|to| (to.account, to.room)));
         }
         assert_eq!(
             opened,

@@ -3,7 +3,7 @@
 
 //! Asking to join a room, through one account
 //! ([D740](../../../../docs/architecture.md#decision-records); inventory
-//! rows 60 and 61).
+//! rows 62 and 63).
 //!
 //! The window first looks at the room ([`KnockCommand::Look`]): the
 //! account's homeserver gives the room's summary, with its name and its
@@ -335,7 +335,7 @@ fn held(client: &Client, room: &OwnedRoomId) -> Option<Membership> {
 }
 
 /// The room's summary, by one request to the account's own homeserver
-/// (inventory row 60). `None` where it gives none: an older server, a room
+/// (inventory row 62). `None` where it gives none: an older server, a room
 /// it cannot find or one it keeps to itself.
 async fn summary(client: &Client, target: &Target) -> Option<get_summary::v1::Response> {
     let request = get_summary::v1::Request::new(target.id.clone(), target.via.clone());
@@ -407,7 +407,7 @@ async fn room_id(client: &Client, target: &mut Target) -> Result<OwnedRoomId, Kn
 /// go into the request's URL.
 const MOST_SERVERS: usize = 5;
 
-/// Sends the request `permit` stands for (inventory row 61): the one place
+/// Sends the request `permit` stands for (inventory row 63): the one place
 /// that asks to join. After a 429 or a server error matrix-sdk 0.20.1 sends
 /// it again by itself, until [`ASK_WAITS`] is over; its `knock` takes no
 /// request configuration, and only that call notes the room in the store.
@@ -473,12 +473,13 @@ pub(super) async fn run(
                 Some(target) => Ok(look(client, keys, target, join_refused).await),
                 None => Err(KnockError::UnknownRoom),
             };
-            tracing::info!(
+            log_events::ended!(
+                outcome.is_ok(), debug | warn,
                 name: log_events::ACCOUNT_WAY_IN_READ,
                 outcome = match &outcome {
                     Ok(looked) => way_name(looked.way),
                     Err(error) => error.name(),
-                },
+                }
             );
             let _gone = done.send(outcome);
         }
@@ -493,12 +494,13 @@ pub(super) async fn run(
                 Some(target) => ask(client, keys, target, named, &reason, confirmed).await,
                 None => Err(KnockError::UnknownRoom),
             };
-            tracing::info!(
+            log_events::ended!(
+                outcome.is_ok(), info | warn,
                 name: log_events::ACCOUNT_KNOCKED,
                 outcome = match &outcome {
                     Ok(_) => "asked",
                     Err(error) => error.name(),
-                },
+                }
             );
             if let Ok(room) = &outcome {
                 asked(*room);

@@ -607,13 +607,172 @@ pub struct Keyboard {
     /// fewer, hint mode does not start.
     #[setting(max_scope = "profile", keywords = ["hint", "labels", "vimium"])]
     pub hint_alphabet: String,
+    /// # Show keys while a modifier is held
+    /// Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has
+    /// a key with it, which key that is.
+    #[setting(max_scope = "profile", keywords = ["badges", "shortcuts", "hints", "modifier"])]
+    pub key_badges: bool,
+    /// # Delay before the keys show
+    /// How many milliseconds the modifier is held before its keys show,
+    /// from 0, which shows them at once, to 5000.
+    #[setting(max_scope = "profile", keywords = ["badges", "shortcuts", "hints", "modifier"])]
+    pub key_badges_delay_ms: BadgeDelay,
 }
 
 impl Default for Keyboard {
     fn default() -> Self {
         Self {
             hint_alphabet: "asdfghjklqwertyuiop".to_owned(),
+            key_badges: true,
+            key_badges_delay_ms: BadgeDelay::default(),
         }
+    }
+}
+
+/// # Mouse
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "mouse", order = 125)]
+pub struct Mouse {
+    /// # Fast scrolling
+    /// How many times faster everything scrolls while `alt` is held, from
+    /// 1 to 20.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "alt"])]
+    pub fast_scroll: ScrollFactor,
+    /// # Zoom with the wheel
+    /// Scrolling with `ctrl` held, or `cmd` on macOS, draws everything
+    /// larger or smaller.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "zoom", "ctrl"])]
+    pub wheel_zoom: bool,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Self {
+            fast_scroll: ScrollFactor::default(),
+            wheel_zoom: true,
+        }
+    }
+}
+
+/// How long a modifier is held before its keys show, in milliseconds: from
+/// 0, at once, to 5000 (D861).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct BadgeDelay(u32);
+
+impl BadgeDelay {
+    /// The least value.
+    pub const MIN: u32 = 0;
+    /// The greatest value.
+    pub const MAX: u32 = 5000;
+
+    /// The delay in milliseconds.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for BadgeDelay {
+    /// Half a second (D861).
+    fn default() -> Self {
+        Self(500)
+    }
+}
+
+impl TryFrom<u32> for BadgeDelay {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<BadgeDelay> for u32 {
+    fn from(value: BadgeDelay) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for BadgeDelay {
+    fn schema_name() -> Cow<'static, str> {
+        "BadgeDelay".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
+/// How many times faster everything scrolls while `alt` is held: from 1 to
+/// 20 (D862).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct ScrollFactor(u32);
+
+impl ScrollFactor {
+    /// The least value.
+    pub const MIN: u32 = 1;
+    /// The greatest value.
+    pub const MAX: u32 = 20;
+
+    /// The factor.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for ScrollFactor {
+    /// Five times, as in VS Code (D862).
+    fn default() -> Self {
+        Self(5)
+    }
+}
+
+impl TryFrom<u32> for ScrollFactor {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<ScrollFactor> for u32 {
+    fn from(value: ScrollFactor) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for ScrollFactor {
+    fn schema_name() -> Cow<'static, str> {
+        "ScrollFactor".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
     }
 }
 
@@ -636,20 +795,55 @@ impl JsonSchema for MarkerTag {
     }
 }
 
-/// # Account markers
-/// How each account is marked on panels, tabs and composers. Its colour is
-/// the account's identity colour or neutral
+/// What an account does when its profile is connected (D595). Variants are
+/// listed from the one that connects least to the one that connects most.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum StartMode {
+    /// Stay paused each time, until you connect the account yourself.
+    Paused,
+    /// Stay paused until you turn to the account: you move to one of its
+    /// panels, open one, or choose the account in the navigator or a
+    /// switcher.
+    OnDemand,
+    /// Connect together with the profile.
+    #[default]
+    Auto,
+}
+
+/// # Accounts
+/// How each account is marked on panels, tabs and composers, and when it
+/// connects. A marker's colour is the account's identity colour or neutral
 /// (`appearance.identity_colours.account_marker`), never its place in the
 /// list (D140), and never the only signal: the tag or the account's label is
 /// always shown too.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "accounts", order = 200)]
-pub struct AccountMarkers {
+pub struct Accounts {
     /// # Account tag
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
     #[setting(max_scope = "account", identifies = true)]
     pub marker_tag: MarkerTag,
+
+    /// # When the account connects
+    /// What the account does when its profile is connected. While it is
+    /// paused, Kyubi has no connection to its homeserver: nothing is fetched
+    /// or sent for it, and it notifies you of nothing. An account you paused
+    /// yourself stays paused until you connect it, whatever this says.
+    #[setting(max_scope = "account", safe = "variants", tags = ["privacy", "network"], keywords = ["pause", "start", "connect", "online", "linking", "on demand"])]
+    pub start_mode: StartMode,
+
+    /// # Pause when unused after
+    /// For an account that connects on demand: how many minutes after you
+    /// last used one of its panels it pauses again, and up to a quarter of
+    /// that longer, at random. It waits while something is still being sent.
+    /// Messages that arrive while it is paused are neither fetched nor
+    /// notified until you turn to it again. 0 never pauses it.
+    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["pause", "idle", "unused", "minutes", "linking", "on demand"])]
+    pub idle_pause_minutes: u32,
 }
 
 /// Which profile Kyubi connects when it starts: `last`, `ask`, or a
@@ -851,6 +1045,67 @@ impl Default for Composer {
     }
 }
 
+/// Whether a long message goes as a file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendAsFile {
+    /// Send it as a file without asking. One that hides text, and one sent
+    /// with `/me` or `/notice`, still asks, since a file cannot do that.
+    Automatic,
+    /// Ask each time.
+    #[default]
+    Ask,
+    /// Send it as a message. One too long for Matrix still asks.
+    Off,
+}
+
+/// The kind of file a long message is sent as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LongFileType {
+    /// Markdown, `message.md`. A message that is not read as Markdown is
+    /// plain text all the same.
+    #[default]
+    Markdown,
+    /// Plain text, `message.txt`.
+    Text,
+}
+
+/// # Long messages
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "composer.long_messages", order = 505)]
+pub struct LongMessages {
+    /// # Send long messages as a file
+    /// What happens to a message that is longer than the limits below. The
+    /// `/paste` command sends a file whatever this says.
+    #[setting(keywords = ["long", "file", "paste", "markdown", "attachment", "automatic", "ask"])]
+    pub send_as_file: SendAsFile,
+    /// # Characters before a message is long
+    /// A message with more characters than this is long. 0 for no limit.
+    #[setting(keywords = ["long", "limit", "length", "size"])]
+    pub characters: u32,
+    /// # Lines before a message is long
+    /// A message with more lines than this is long. 0 for no limit.
+    #[setting(keywords = ["long", "limit", "length", "size"])]
+    pub lines: u32,
+    /// # File type
+    /// The kind of file a long message is sent as.
+    #[setting(keywords = ["markdown", "text", "md", "txt", "paste"])]
+    pub file_type: LongFileType,
+}
+
+impl Default for LongMessages {
+    /// Asking, past 4,000 characters or 100 lines (D670).
+    fn default() -> Self {
+        Self {
+            send_as_file: SendAsFile::default(),
+            characters: 4000,
+            lines: 100,
+            file_type: LongFileType::default(),
+        }
+    }
+}
+
 /// # Spell checking
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "composer.spellcheck", order = 510)]
@@ -984,6 +1239,73 @@ pub struct Privacy {
     /// set in the account manager's rename dialog is not kept here.
     #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
+}
+
+/// Where Kyubi keeps the keys of what it stores on this computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyStorage {
+    /// In the system's keyring, which opens when you log in. Where there is
+    /// none, a passphrase.
+    #[default]
+    Keyring,
+    /// Behind a passphrase, which Kyubi asks for each time it starts.
+    Passphrase,
+}
+
+/// # On this computer
+/// How Kyubi keeps what it stores here from others who use or find this
+/// computer.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.at_rest", order = 645)]
+pub struct AtRest {
+    /// # Keep the keys
+    /// Where a new installation keeps its keys: in the system's keyring, or
+    /// behind a passphrase. Where there are accounts already, this changes
+    /// nothing; "Protect with a passphrase" and "Keep the keys in the
+    /// system's keyring" in the command palette move their keys.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["password", "passphrase", "keyring", "keychain", "encryption"])]
+    pub key_storage: KeyStorage,
+    /// # Lock after
+    /// Lock Kyubi after this many minutes without a key, a click or a
+    /// pointer movement in one of its windows. 0 is never. A locked Kyubi
+    /// receives no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "idle", "timeout", "passphrase"])]
+    pub auto_lock_minutes: u32,
+    /// # Lock with the screen
+    /// Lock Kyubi when the system locks its screen. A locked Kyubi receives
+    /// no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "screen", "passphrase"])]
+    pub lock_on_screen_lock: bool,
+    /// # Lock before sleep
+    /// Lock Kyubi when the computer goes to sleep, so that no key stays in
+    /// its memory meanwhile. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "sleep", "suspend", "hibernate", "passphrase"])]
+    pub lock_on_sleep: bool,
+}
+
+impl Default for AtRest {
+    fn default() -> Self {
+        Self {
+            key_storage: KeyStorage::Keyring,
+            auto_lock_minutes: 0,
+            lock_on_screen_lock: false,
+            lock_on_sleep: true,
+        }
+    }
+}
+
+/// # Log files
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.logs", order = 650)]
+pub struct Logs {
+    /// # Write log files
+    /// Keep Kyubi's log in encrypted files too, the newest ten of up to
+    /// 8 MB each. They hold what the log view shows with names and
+    /// addresses replaced. `kyubi logs` reads them. Off, the log is only in
+    /// memory and gone when Kyubi quits.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
+    pub to_file: bool,
 }
 
 /// When media and avatars load without a click. Variants are listed from the
@@ -1417,15 +1739,40 @@ pub struct Timing {
     /// it starts or stops. 0 is no wait.
     #[setting(max_scope = "application", tags = ["privacy"], keywords = ["delay", "startup", "linking", "accounts"])]
     pub startup_delay_max_secs: u32,
+    /// # Profiles that never run together
+    /// Groups of profiles, such as `[["work", "home"]]`, by the names of
+    /// their folders. Kyubi never connects two of a group at the same time:
+    /// it asks before it disconnects the other, and waits a random time
+    /// before it connects the one you chose.
+    ///
+    /// Whoever sees both profiles still sees that one goes when the other
+    /// comes, and what both do over weeks. Kyubi keeps no record of when a
+    /// profile ran, so nothing waits after Kyubi was restarted.
+    #[setting(max_scope = "application", tags = ["privacy", "network"], keywords = ["profile", "linking", "together", "same time", "exclusive", "separate"])]
+    pub apart: Vec<Vec<String>>,
+    /// # Shortest wait between such profiles
+    /// The least number of minutes between the end of a profile and the
+    /// start of another that never runs together with it. Each wait is drawn
+    /// at random between this and the longest one.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "linking", "wait", "minutes"])]
+    pub apart_min_minutes: u32,
+    /// # Longest wait between such profiles
+    /// The greatest number of minutes between the two.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "linking", "wait", "minutes"])]
+    pub apart_max_minutes: u32,
 }
 
 impl Default for Timing {
     /// No delays within a profile (D134); 30 seconds where they are on
-    /// (D11).
+    /// (D11). No profiles are kept apart, and those that are wait between 5
+    /// and 30 minutes for each other (D596).
     fn default() -> Self {
         Self {
             within_profile: false,
             startup_delay_max_secs: 30,
+            apart: Vec::new(),
+            apart_min_minutes: 5,
+            apart_max_minutes: 30,
         }
     }
 }
@@ -1561,6 +1908,21 @@ pub enum DefaultPolicy {
     Proxy,
 }
 
+/// How a TLS connection agrees on its key. Variants are listed from the
+/// safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyExchange {
+    /// Post-quantum with every server that supports it, and one of the older
+    /// methods with the others.
+    #[default]
+    PostQuantum,
+    /// Never post-quantum. A connection then starts with a shorter message.
+    Classical,
+}
+
 /// # Network
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network", order = 800)]
@@ -1578,6 +1940,17 @@ pub struct Network {
     /// with. On Tails and Whonix the form starts with the system's own Tor.
     #[setting(max_scope = "profile", tags = ["network", "privacy"], keywords = ["tor", "proxy", "socks", "direct", "login"])]
     pub default_policy: DefaultPolicy,
+
+    /// # Key exchange of connections
+    /// How the encrypted connection to a homeserver agrees on its key.
+    /// Post-quantum keeps traffic that someone records today safe from
+    /// computers that break the older methods later. Choose classical only if
+    /// a server cannot be reached otherwise, because an old device on the way
+    /// cannot take the longer first message. A login uses a new value at
+    /// once. This is about the connection only: the end-to-end encryption of
+    /// messages stays as it is.
+    #[setting(max_scope = "account", safe = "variants", tags = ["network", "privacy", "security"], keywords = ["post-quantum", "quantum", "tls", "ml-kem", "kyber", "fingerprint", "https", "encryption"])]
+    pub key_exchange: KeyExchange,
 }
 
 /// # Direct connections
@@ -1725,6 +2098,44 @@ pub enum DirectLevel {
     Same,
 }
 
+/// What Kyubi's icon in the taskbar or the dock shows of the unread messages
+/// that notify (D830).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconBadge {
+    /// How many there are.
+    #[default]
+    Number,
+    /// A dot while there are any.
+    Dot,
+    /// Nothing.
+    Off,
+}
+
+/// Which profiles the number on the icon is of (D830).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconBadgeProfiles {
+    /// Every connected profile, also in the background.
+    #[default]
+    Active,
+    /// The profile the window shows.
+    Shown,
+}
+
+/// How Kyubi's icon asks for attention (D831).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconFlash {
+    /// A few flashes.
+    #[default]
+    Brief,
+    /// Until you open Kyubi.
+    UntilOpened,
+    /// Not at all.
+    Off,
+}
+
 /// # Notifications
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
@@ -1807,6 +2218,25 @@ pub struct Notifications {
     /// Days that are quiet from midnight to midnight, such as a weekend.
     #[setting(keywords = ["quiet", "days", "weekend", "whole day"])]
     pub quiet_whole_days: BTreeSet<QuietDay>,
+    /// # Badge on the taskbar icon
+    /// What Kyubi's icon in the taskbar or the dock shows while unread
+    /// messages that notify wait: their `number`, a `dot`, or nothing. Quiet
+    /// hours and "Do not disturb" leave it as it is. Not every desktop can
+    /// show one; the window's title always has the number.
+    #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "count", "counter", "unread", "number"])]
+    pub badge: IconBadge,
+    /// # Profiles the badge counts
+    /// Which profiles the badge and the window's title count: every
+    /// connected one (`active`), or only the one the window shows
+    /// (`shown`).
+    #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "total", "profiles", "accounts"])]
+    pub badge_profiles: IconBadgeProfiles,
+    /// # Flash the taskbar icon
+    /// Flash Kyubi's icon when a notification is shown while you are in
+    /// another program: a few times, or until you open Kyubi. Linux desktops
+    /// mark the icon in their own way, the same for both.
+    #[setting(max_scope = "application", keywords = ["flash", "blink", "bounce", "attention", "urgent", "taskbar", "dock", "icon"])]
+    pub flash: IconFlash,
 }
 
 impl Default for Notifications {
@@ -1826,6 +2256,9 @@ impl Default for Notifications {
             quiet_to: QuietTime("08:00".to_owned()),
             quiet_days: BTreeSet::from(QuietDay::ALL),
             quiet_whole_days: BTreeSet::new(),
+            badge: IconBadge::Number,
+            badge_profiles: IconBadgeProfiles::Active,
+            flash: IconFlash::Brief,
         }
     }
 }

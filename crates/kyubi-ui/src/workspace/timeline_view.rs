@@ -19,7 +19,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, Animation, AnimationExt as _, AnyElement, App, Context, Div, ExternalPaths,
     FocusHandle, Focusable as _, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
-    IntoElement as _, MouseButton, ParentElement as _, Role, SharedString, Stateful,
+    IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query, div, list,
     px, relative,
 };
@@ -36,6 +36,7 @@ use kyubi_matrix::account::rows::{
     TimelineRow, UserKey,
 };
 
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
 use super::head_line::{self, HeadText};
@@ -355,11 +356,12 @@ impl Workspace {
         // The rows' places among those drawn, for the feed's set positions,
         // are counted once a frame.
         let positions = Rc::new(self.drawn_positions(account, room, &modules, setting));
+        let line = self.readers.line(p);
         // Which rows have a head is asked for the whole list once a frame,
         // and a row whose answer changed is measured again before the list
         // lays its rows out (D264). A day's rule is drawn and is no message.
         let runs = Rc::new(model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            let runs = runs::runs(rows, |ix, row| match row.content {
+            let runs = runs::runs(rows, line, |ix, row| match row.content {
                 RowContent::Virtual(divider) => divider_text(divider).is_some(),
                 _ => positions.0.get(ix).copied().flatten().is_some(),
             });
@@ -377,6 +379,20 @@ impl Workspace {
                         runs: &runs,
                     };
                     let row = this.render_timeline_row(panel, account, room, ix, &drawn, cx);
+                    // The line is part of the row it stands over, so that the
+                    // list's places are those of the mirror.
+                    let row = if line.is_some() && line == this.key_at(account, room, ix) {
+                        let line = this.render_new_line(p);
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(line)
+                            .child(row)
+                            .into_any_element()
+                    } else {
+                        row
+                    };
                     // The list's latest layout is the source of the rows
                     // on screen (verification.md §36, reading 38).
                     this.lists.drawn_row(p, ix, row)
@@ -420,7 +436,7 @@ impl Workspace {
                             .list(p)
                             .map(|l| list_scroll_bar(l, px(ROW_ABOUT))),
                     )
-                    .children(self.newest_button(p))
+                    .children(self.reader_buttons(p))
                     // A selection stays in its list (D207).
                     .contain_text_selection("text"),
             );
@@ -461,7 +477,9 @@ impl Workspace {
             )
             .child(self.render_typing(p, account, room))
             .children(self.render_emoji_picker(p, false))
-            .children(if self.reads_only(panel) {
+            .children(if self.is_out_of(panel) {
+                self.render_put_out("timeline", panel)
+            } else if self.reads_only(panel) {
                 Some(self.render_read_only("timeline", p, account))
             } else {
                 self.composers.get(&p).map(|state| {
@@ -555,12 +573,14 @@ impl Workspace {
             .child("Drop a file to attach it")
     }
 
-    /// The room as the account's lists hold it.
+    /// The room as the account's lists hold it, or as it was when the
+    /// account was put out of it (D438).
     pub(super) fn timeline_entry(model: &AccountModel, room: RoomKey) -> Option<&RoomEntry> {
         model
             .rooms
             .iter()
             .chain(model.tab_rooms.iter())
+            .chain(model.out.iter().map(|out| &out.room))
             .find(|e| e.room == room)
     }
 
@@ -886,7 +906,7 @@ impl Workspace {
             .id(SharedString::from(format!("timeline-more-{p}")))
             .role(Role::Button)
             .aria_label("More")
-            .tooltip(self.key_tip(Words::say("More"), Some(p), Box::new(named)))
+            .key_tipped(self.badge_tip(Words::say("More"), Some(p), Box::new(named)))
             .pressable(
                 format!("kyubi.panel.timeline.{p}.more"),
                 move |event, window, cx| {
@@ -929,7 +949,7 @@ impl Workspace {
         let on = self.sidebar_on(p, SidebarList::Threads);
         // The button's own action has no key from the messages, where the one
         // that also takes the keys to the list does as much.
-        let tip = self.key_tip_for(Words::say("Threads"), Some(p), |cx| {
+        let tip = self.badge_tip_for(Words::say("Threads"), Some(p), |cx| {
             [SHOW_THREADS, "threads::FocusList"]
                 .into_iter()
                 .filter_map(|name| module_action(name, cx))
@@ -943,7 +963,7 @@ impl Workspace {
             Some(p),
             action,
         );
-        Some(keeps_keys(button).tooltip(tip).aria_toggled(on.into()))
+        Some(keeps_keys(button).key_tipped(tip).aria_toggled(on.into()))
     }
 
     /// What an empty composer says: whether the message will be encrypted,
@@ -1161,9 +1181,11 @@ impl Workspace {
                 ),
             );
         }
-        // It names the account the send goes out as.
-        if ui.send_confirm.is_some() {
-            let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        if let Some(long) = self.render_long_ask(p, &id) {
+            asked.push(long);
+        } else if ui.send_confirm.is_some() {
+            // It names the account the send goes out as.
             let text = Text::new(|reader| send_as::confirm_text(model.name(reader)));
             asked.push(self.ask_send(p, &id, text, model));
         }
@@ -1241,7 +1263,7 @@ impl Workspace {
             .collect();
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
             let named = then.last().map(|action| action.boxed_clone());
-            let tip = self.key_tip_in(Words::say(label), places.clone(), move |_| {
+            let tip = self.badge_tip_in(Words::say(label), places.clone(), move |_| {
                 named.iter().map(|action| action.boxed_clone()).collect()
             });
             div()
@@ -1249,7 +1271,7 @@ impl Workspace {
                 .debug_selector(|| format!("composer-{name}-{p}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(tip)
+                .key_tipped(tip)
                 .pressable(format!("kyubi.panel.{view}.{p}.{name}"), click_all(p, then))
                 .cursor_pointer()
                 .flex_none()
@@ -1398,6 +1420,12 @@ impl Workspace {
 
     /// The row at place `ix` of a timeline panel's list: the mirror's row
     /// there as the panel draws it, or nothing for a row it does not draw.
+    /// The key of row `ix` of (`account`, `room`).
+    fn key_at(&self, account: usize, room: RoomKey, ix: usize) -> Option<u64> {
+        let rows = self.accounts.get(account)?.timelines.get(&room)?;
+        Some(rows.get(ix)?.key.0)
+    }
+
     fn render_timeline_row(
         &self,
         panel: PanelId,
@@ -1427,7 +1455,7 @@ impl Workspace {
         };
         let p = panel.raw();
         let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(r.key);
-        let shown = self.selection_shown(p);
+        let shown = self.selection_shown(p) || self.readers.points_out(p);
         let (mut label, body) = if r.content.is_dispatched() {
             let setting = drawn_rows.setting;
             let resolutions = self.features.resolutions(account, Some(room));
@@ -2190,58 +2218,6 @@ impl Workspace {
         .w_auto()
         .h(scaled(26.))
         .into_any_element()
-    }
-
-    /// The button back to the newest message (D265), over the lower edge of
-    /// panel `p`'s messages for as long as the panel is scrolled away from
-    /// it. It does what `shift-g` and `end` do.
-    fn newest_button(&self, p: u64) -> Option<AnyElement> {
-        // None before the list's first layout, which starts at its end.
-        let list = self.lists.list(p)?;
-        if list.is_following_tail() || list.is_scrolled_to_end() != Some(false) {
-            return None;
-        }
-        let t = &self.tokens;
-        let button = self.icon_button(
-            format!("kyubi.panel.timeline.{p}.newest"),
-            Icon::Newest,
-            "Newest message",
-            false,
-            // Bringing the panel forward gives its messages the keys, so
-            // the panel that has them already is left alone.
-            Some(p).filter(|p| self.layout.focused_panel().raw() != *p),
-            Box::new(accounts::SelectNewestRow),
-        );
-        Some(
-            // In the middle, clear of the messages' own buttons and readers,
-            // which stand at the right.
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(scaled(10.))
-                .flex()
-                .flex_row()
-                .justify_center()
-                .child(
-                    div()
-                        .relative()
-                        .occlude()
-                        // Whoever is writing here goes on writing.
-                        .on_mouse_down(MouseButton::Left, |_, window, _| {
-                            window.prevent_default();
-                        })
-                        .rounded_full()
-                        .border_1()
-                        .border_color(t.divider)
-                        .bg(t.overlay)
-                        .p(scaled(2.))
-                        .shadow_sm()
-                        .child(crate::paint::overlay_mark())
-                        .child(button.rounded_full()),
-                )
-                .into_any_element(),
-        )
     }
 
     /// The buttons of [`Self::render_row_buttons`], each with its key and its

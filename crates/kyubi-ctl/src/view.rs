@@ -13,8 +13,9 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot,
-    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
+    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, LongMessageSnapshot,
+    NodeSnapshot, PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
+    VimSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -230,6 +231,19 @@ fn rich_attrs(article: Node, row: &RowSnapshot) -> Node {
         .attr_opt("text_file", rich.text.clone())
 }
 
+/// The question about a long message.
+fn long_message_node(long: &LongMessageSnapshot) -> Node {
+    let text = match &long.note {
+        Some(note) => format!("{} {note}", long.text),
+        None => long.text.clone(),
+    };
+    Node::new("alertdialog", text)
+        .attr("asks", "long-message")
+        .flag("as-message", long.message)
+        .attr_opt("remember-in", long.remember_in.clone())
+        .flag("remember", long.remember)
+}
+
 /// A link's question, while it waits.
 fn link_node(link: &LinkAskSnapshot) -> Node {
     Node::new("alertdialog", link.text.clone())
@@ -366,7 +380,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rooms,
             emoji_picker,
             send_as,
+            long_message,
             read_only,
+            put_out,
             paste,
             link,
             poll,
@@ -383,6 +399,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("room", room.clone())
                 .attr("draft", format!("{draft_chars} chars"))
                 .flag("read-only", *read_only)
+                .attr_opt("put-out", put_out.as_ref().map(|out| out.how.clone()))
                 .attr_opt("typing", (*typing > 0).then(|| typing.to_string()))
                 .attr_opt("editing", editing.clone())
                 .attr_opt("selected", selected.clone())
@@ -460,6 +477,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
                 );
+            }
+            if let Some(long) = long_message {
+                panel = panel.child(long_message_node(long));
             }
             if let Some(question) = paste {
                 panel =
@@ -699,7 +719,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rooms,
             emoji_picker,
             send_as,
+            long_message,
             read_only,
+            put_out,
             paste,
             link,
         } => {
@@ -710,6 +732,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("draft", format!("{draft_chars} chars"))
                 .attr_opt("editing", editing.clone())
                 .flag("read-only", *read_only)
+                .attr_opt("put-out", put_out.as_ref().map(|out| out.how.clone()))
                 .attr_opt("selected", selected.clone())
                 .attr("mark", mark.clone())
                 .attr("count", count.to_string())
@@ -764,6 +787,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
                 );
+            }
+            if let Some(long) = long_message {
+                panel = panel.child(long_message_node(long));
             }
             if let Some(question) = paste {
                 panel =
@@ -928,7 +954,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             banner,
             verified,
             membership,
-            role,
             profile,
             profile_name,
             status,
@@ -940,8 +965,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             devices,
             devices_followed,
             devices_asked,
+            names_through,
             rooms,
+            spaces,
             rooms_asked,
+            rooms_note,
             selected,
             chat,
             report,
@@ -957,7 +985,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("banner", banner.clone())
                 .attr_opt("verified", verified.clone())
                 .attr_opt("membership", membership.clone())
-                .attr_opt("role", role.clone())
                 .attr_opt("profile", profile.clone())
                 .attr_opt("profile_name", profile_name.clone())
                 .attr_opt("status", status.clone())
@@ -968,7 +995,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("fields_open", *fields_open)
                 .flag("devices_followed", *devices_followed)
                 .attr_opt("devices_asked", devices_asked.clone())
+                .attr_opt("names_through", names_through.clone())
                 .attr_opt("rooms_asked", rooms_asked.clone())
+                .attr_opt("rooms_note", rooms_note.clone())
                 .attr_opt("selected", selected.clone());
             for (at, device) in devices.iter().enumerate() {
                 let mut item = Node::new("listitem", format!("device {}", at + 1))
@@ -977,9 +1006,19 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 item.text.clone_from(&device.name);
                 panel = panel.child(item);
             }
-            for room in rooms {
+            let kinds = rooms
+                .iter()
+                .map(|room| (false, room))
+                .chain(spaces.iter().map(|space| (true, space)));
+            for (space, room) in kinds {
                 let mut item = Node::new("button", room.reference.clone())
                     .with_ref(room.reference.clone())
+                    .flag("space", space)
+                    .attr("account", room.account.clone())
+                    .attr("accounts", room.accounts.join(" "))
+                    .attr_opt("nick", room.nick.clone())
+                    .attr_opt("role", room.role.clone())
+                    .attr_opt("power", room.power.map(|power| power.to_string()))
                     .flag("selected", selected.as_ref() == Some(&room.reference));
                 item.text = Some(room.name.clone());
                 panel = panel.child(item);
@@ -1218,12 +1257,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .attr("shield", shield.clone())
             .attr_opt("shield_code", shield_code.clone()),
         PanelModel::Inbox {
+            tab,
             filter,
             show_read,
             waiting,
+            invites,
+            to_look,
             rows,
             selected,
             asking,
+            leaving,
         } => {
             let mut list = Node::new("listbox", "inbox rows");
             for (at, row) in rows.iter().enumerate() {
@@ -1242,15 +1285,62 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 );
             }
             let mut panel = panel
+                .attr("tab", tab.clone())
                 .attr("filter", filter.clone())
                 .flag("show_read", *show_read)
                 .attr("waiting", waiting.to_string())
+                .attr("invites", invites.to_string())
+                .attr_opt("to_look", (*to_look > 0).then(|| to_look.to_string()))
                 .child(list);
             if let Some(rooms) = asking {
                 panel = panel
                     .child(Node::new("dialog", "mark all read").attr("rooms", rooms.to_string()));
             }
+            if let Some(question) = leaving {
+                panel = panel.child(leaving_node(question));
+            }
             panel
+        }
+        PanelModel::Privacy {
+            severity,
+            account,
+            shows_addresses,
+            shows_dismissed,
+            dismissed,
+            high,
+            accounts,
+            findings,
+            selected,
+        } => {
+            let mut list = Node::new("listbox", "what the accounts give away");
+            for account in accounts {
+                list = list.child(
+                    Node::new("option", account.route.clone())
+                        .flag("selected", account.selected)
+                        .attr("account", account.account.clone())
+                        .attr("checked", account.checked.clone()),
+                );
+            }
+            for finding in findings {
+                list = list.child(
+                    Node::new("option", finding.title.clone())
+                        .flag("selected", *selected == Some(finding.number))
+                        .attr("finding", finding.number.to_string())
+                        .attr("kind", finding.kind.clone())
+                        .attr("severity", finding.severity.clone())
+                        .attr("accounts", finding.accounts.join(" "))
+                        .flag("dismissed", finding.dismissed)
+                        .attr("ways", finding.ways.join(" | ")),
+                );
+            }
+            panel
+                .attr("severity", severity.clone())
+                .attr_opt("account", account.clone())
+                .flag("shows_addresses", *shows_addresses)
+                .flag("shows_dismissed", *shows_dismissed)
+                .attr("dismissed", dismissed.to_string())
+                .attr("high", high.to_string())
+                .child(list)
         }
         PanelModel::Log {
             query,

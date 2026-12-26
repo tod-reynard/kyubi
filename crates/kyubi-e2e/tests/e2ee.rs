@@ -204,6 +204,7 @@ impl Account {
             ipv4_only: false,
             require_tor: false,
             detect_environment: true,
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             backup_download: how.backup,
             receive_from: how.receive_from,
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -238,6 +239,7 @@ impl Account {
             notify: None,
             facts_timer: None,
             own_users: None,
+            linked: None,
             restart_bounds: None,
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,
@@ -300,9 +302,12 @@ impl Account {
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
+            | AccountEvent::Unread(_)
+            | AccountEvent::Looks(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
             | AccountEvent::Levels(_)
+            | AccountEvent::AccountMuted(_)
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
@@ -324,6 +329,8 @@ impl Account {
             | AccountEvent::Person(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
+            | AccountEvent::PutOut(_)
+            | AccountEvent::PutOutNotifies(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
             | AccountEvent::ServiceStatus { .. } => {}

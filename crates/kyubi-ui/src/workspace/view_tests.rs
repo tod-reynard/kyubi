@@ -151,6 +151,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
         levels: std::collections::HashMap::new(),
+        muted_by_level: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -161,6 +162,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
+        out: Vec::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
         own_profile: None,
@@ -1257,9 +1259,11 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         event: SharedEvent { room: 1, id: event },
         at: 0,
         root: None,
+        read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
+        loud: false,
         push_highlight: false,
         thread: None,
         sender_name: "a sender".to_owned(),
@@ -1944,7 +1948,7 @@ mod moderation;
 
 /// The navigator's tree, filter and reveal, the avatars and the member
 /// sidebar (`view_tests/navigator.rs`).
-mod navigator;
+pub(super) mod navigator;
 
 /// Identity colours: each element's switch, the focused panel's border,
 /// round avatars and the rails' choices without a ring, and an account's
@@ -1954,6 +1958,10 @@ mod identity;
 
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
+
+/// The question about a long message, and `/paste`
+/// (`view_tests/long_messages.rs`, D670).
+mod long_messages;
 
 /// What is marked by what is on screen and what was used last: docks'
 /// buttons, dimmed panels, the keys' row, fields and the way back
@@ -2038,6 +2046,9 @@ mod switches;
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
 
+/// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
+mod privacy;
+
 /// The log viewer: its filter, copies, revealed values and session filter
 /// (`view_tests/log_view.rs`, D108).
 mod log_view;
@@ -2052,6 +2063,10 @@ mod space_order;
 
 /// The person view (`view_tests/person.rs`, D440).
 mod person;
+
+/// What it takes from the profile's other accounts
+/// (`view_tests/shared_rooms.rs`, D442, D443).
+mod shared_rooms;
 
 /// The search view and the room info view.
 mod search;
@@ -2096,7 +2111,7 @@ mod message_edit;
 mod drafts;
 
 /// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
-mod commands;
+pub(super) mod commands;
 /// The completion menu and the emoji picker, with a fake account that says
 /// whom it may mention (`view_tests/completion.rs`).
 mod completion;
@@ -2130,8 +2145,9 @@ mod broadcast;
 
 /// Emoji typed in the fields.
 mod typed_emoji;
-/// The jump to the first unread message (`unread.rs`).
-mod unread;
+
+/// Opening at the first unread message, and the ways through a room (`reading.rs`).
+mod reading;
 
 /// Vim's modes in the composers (`view_tests/vim.rs`).
 mod vim;

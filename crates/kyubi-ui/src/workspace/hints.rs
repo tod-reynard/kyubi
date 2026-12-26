@@ -283,26 +283,31 @@ impl Workspace {
     /// window's for a panel bound to none. The default when the setting
     /// cannot be read.
     fn hint_alphabet(&self, cx: &gpui::App) -> Vec<u32> {
-        let profile = self
-            .panel_account(self.layout.focused_panel())
-            .and_then(|account| self.accounts.get(account))
-            .filter(|model| !model.removed)
-            .map_or(self.window_profile(), |model| model.profile.as_str());
-        let read = cx
-            .try_global::<crate::settings::SettingsGlobal>()
-            .and_then(|settings| {
-                settings
-                    .0
-                    .stack(&kyubi_settings::store::Context::Window { profile })
-                    .and_then(|stack| stack.group::<kyubi_settings::groups::Keyboard>())
-                    .ok()
-            })
+        let read = self
+            .window_settings::<kyubi_settings::groups::Keyboard>(cx)
             .map(|keyboard| keyboard.hint_alphabet);
         read.as_deref()
             .unwrap_or(DEFAULT_ALPHABET)
             .chars()
             .map(u32::from)
             .collect()
+    }
+
+    /// The settings of group `G`, one a profile may hold, for the focused
+    /// panel: of the profile of the account the panel is bound to (D37), or
+    /// of the window's for a panel bound to none. `None` when they cannot be
+    /// read.
+    pub(super) fn window_settings<G: kyubi_settings::Setting>(&self, cx: &gpui::App) -> Option<G> {
+        let profile = self
+            .panel_account(self.layout.focused_panel())
+            .and_then(|account| self.accounts.get(account))
+            .filter(|model| !model.removed)
+            .map_or(self.window_profile(), |model| model.profile.as_str());
+        cx.try_global::<crate::settings::SettingsGlobal>()?
+            .0
+            .stack(&kyubi_settings::store::Context::Window { profile })
+            .and_then(|stack| stack.group::<G>())
+            .ok()
     }
 
     /// The targets a start in `mode` labels, from the last frame: the tab
@@ -429,7 +434,7 @@ impl Workspace {
                 // run, before the target acts: the overlay that had it is
                 // not drawn again.
                 if let Some(back) = &active.back {
-                    window.focus(back, cx);
+                    self.leave_hints(back, window, cx);
                 }
                 let chosen = usize::try_from(target)
                     .ok()
@@ -443,11 +448,23 @@ impl Workspace {
             }
             HintState::Cancelled => {
                 if let Some(back) = self.hints.active.take().and_then(|a| a.back) {
-                    window.focus(&back, cx);
+                    self.leave_hints(&back, window, cx);
                 }
                 cx.notify();
             }
         }
+    }
+
+    /// Gives the keys back to `back`, which had them when hint mode began.
+    /// Where that is a panel's own element, the panel's rule says again who
+    /// takes them: a dialog may have opened in it meanwhile (B599).
+    fn leave_hints(&mut self, back: &FocusHandle, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let to = if self.focus_handles.values().any(|own| own == back) {
+            self.focus_target(self.layout.focused_panel(), cx)
+        } else {
+            back.clone()
+        };
+        window.focus(&to, cx);
     }
 
     /// Carries out a completed label; `split` runs a pressed target's

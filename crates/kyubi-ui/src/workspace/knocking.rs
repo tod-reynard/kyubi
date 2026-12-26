@@ -272,7 +272,7 @@ impl Workspace {
             done,
         });
         if !self.send_knock(wish.account, command) {
-            self.tell_no_knock(&wish.from, "the account has stopped");
+            self.tell_no_knock(&wish.from, "the account is not connected");
             return;
         }
         self.status = Some("Asking the homeserver about the room…".into());
@@ -327,7 +327,7 @@ impl Workspace {
         let looked = match looked {
             Some(Ok(looked)) => looked,
             Some(Err(error)) => return self.tell_no_knock(&wish.from, &error.to_string()),
-            None => return self.tell_no_knock(&wish.from, "the account has stopped"),
+            None => return self.tell_no_knock(&wish.from, "the account is not connected"),
         };
         if let Some(why) = no_question(looked.way) {
             return self.tell_no_knock(&wish.from, why);
@@ -535,7 +535,7 @@ impl Workspace {
             done,
         });
         if !self.send_knock(account, command) {
-            return self.refuse(StatusLine::failed("The account has stopped"), cx);
+            return self.refuse(StatusLine::failed("The account is not connected"), cx);
         }
         if let Some(question) = self.knocking.question.as_mut() {
             question.sending = true;
@@ -582,7 +582,7 @@ impl Workspace {
                         "No answer came back: the request may have been sent".to_owned()
                     }
                     Some(Err(error)) => format!("The request was not sent: {error}"),
-                    _ => "The account has stopped".to_owned(),
+                    _ => "The account is not connected".to_owned(),
                 };
                 self.status = Some(StatusLine::failed(why));
                 return;

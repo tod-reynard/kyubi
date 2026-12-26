@@ -698,6 +698,11 @@ constant before its outline is trusted.
   that is a path into that crate's `log_events` module. A string
   literal, a `format!` or a missing `name:` fails, and so does a field
   set at the call site that the declaration does not list.
+  *Built 2026-12-23* for levels and fields too
+  ([D770](architecture.md#decision-records)), over the source's text
+  rather than with `syn`: `every_event_call_site_is_as_declared` in
+  `crates/kyubi-matrix/tests/log_events.rs`. A declared event that
+  nothing emits fails as well.
 - **Declared fields match emitted fields.** The integration tests run
   with a capturing layer (`tracing::subscriber::with_default` on a
   current-thread runtime, as the rust skill's
@@ -1343,20 +1348,21 @@ behaviour, where D23 lets kyubi's privacy defaults stand out.
   with an insta snapshot. JA4 is used rather than JA3, because rustls
   randomizes extension order; the extension list is compared as a set,
   and the client random, session ID and key-share bytes are left out.
-  The research's value for rustls 0.23.46 with aws-lc-rs and without
-  `prefer-post-quantum`, which is what matrix-sdk's default feature set
-  produces, is JA4 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3` with groups
+  The research's value for rustls 0.23.46 in matrix-sdk's default
+  feature set is JA4 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3` with groups
   `X25519, secp256r1, secp384r1, X25519MLKEM768`; it was computed from
-  source and matches a public capture of plain reqwest, and has not been
-  captured from kyubi. [Q105](open-questions.md#for-the-user) settled
-  that kyubi makes no post-quantum or cipher change of its own, so a
-  diff here is a bug or an upstream change to review, never a choice.
-  The test runs for the `direct` client and, through the fake SOCKS
-  recorder forwarding to this listener, for `tor-external`. A
-  `cargo tree -e features -i rustls` check in the
-  [feature-unification audits](dependencies.md#feature-unification-audits)
-  catches a crate that would turn `prefer-post-quantum` on in the root
-  graph through feature unification.
+  source and matches a public capture of plain reqwest. Since 2026-12-23
+  ([D720](architecture.md#decision-records)) the golden has the same
+  JA4, the groups `X25519MLKEM768, secp384r1, X25519, secp256r1` and key
+  shares for the first two; with `network.key_exchange` at `classical`,
+  the hybrid and its share are missing. A diff here is a bug or an
+  upstream change to review, never a choice. The test runs for the
+  `direct` client and, through the fake SOCKS recorder forwarding to
+  this listener, for `proxy` and `tor-external`. What a server then ends
+  up with is tested in memory in `kyubi-net` (`src/tls.rs`): servers
+  with the hybrid, without it, with X25519 or P-256 alone and with TLS
+  1.2 alone, and that `classical` never sends a long message to any of
+  them.
 - **No device display name at login.** Against `MatrixMockServer`, the
   password and SSO login requests are captured, and the test asserts
   that the body has no `initial_device_display_name` key: absent, not
@@ -1423,9 +1429,11 @@ wire has them the other way round. `crates/kyubi-e2e/tests/tls.rs` holds
 `tests/golden/client-hello.txt`, JA4
 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3`, and the first also asserts that
 the extension order changes between connections
-([Q79](open-questions.md#settled-by-a-test-or-prototype)). JA4 is
-computed in the test with `sha2`; insta is still not installed, so the
-goldens are plain files.
+([Q79](open-questions.md#settled-by-a-test-or-prototype)).
+`proxy_client_hello_matches_the_golden_fingerprint` and
+`classical_client_hello_matches_the_golden_fingerprint` joined them on
+2026-12-23 (D720). JA4 is computed in the test with `sha2`; insta is
+still not installed, so the goldens are plain files.
 
 **Command:** `just test` runs the in-process cases on every platform;
 the identifier scan runs in `just e2e`.
@@ -3912,26 +3920,28 @@ frozen spec aside.
    of its branch that still waits keeps that one's place in the line.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
-   request that waits and merges, the oldest first, six features at most
-   ([D220](architecture.md#decision-records)). The branch is the lock:
-   while a run without this feature holds it, the script waits, then
-   starts again at 1 from the new master. Meanwhile it already merges
-   what would follow that run, since a dozen requests take minutes to
-   merge. When a run holds this feature, whoever started it, the script
-   waits for that run. A lock left behind is taken over by moving the
-   branch to the new landing's commit: at once when the lock's commit is
-   on master already or CI failed on it, and otherwise when its CI runs
-   have been over for 30 minutes, since its threads then died. A run
-   that passed is not thrown away: if its last request still stands and
-   nobody has pushed it to master for five minutes, a script that waits
-   does so, and then takes its own turn. The script that takes it over
-   also ends the CI run of the commit it replaced, with GitHub's
-   force-cancel: the push cancels that run, but the new one starts only
-   when it is over, and a job that ignored the cancellation, or `gate`
-   waiting for a runner, kept it open for 5 to 10 minutes (runs
-   51166855107 and 51162763926, 2026-12-22). A landing whose script was
-   cut off goes on when the same command is run again, as long as HEAD
-   and the message are the same.
+   request that waits and merges, the oldest first, twelve at most
+   ([D335](architecture.md#decision-records)). A repair of a test, check
+   or proof on master that fails the runs of others goes before the
+   rest, if its message ends with a trailer `Unblocks-Landings:` and
+   what it repairs (D336). The branch is the lock: while a run without
+   this feature holds it, the script waits, then starts again at 1 from
+   the new master. Meanwhile it already merges what would follow that
+   run, since a dozen requests take minutes to merge. When a run holds
+   this feature, whoever started it, the script waits for that run. A
+   lock left behind is taken over by moving the branch to the new
+   landing's commit: at once when the lock's commit is on master already
+   or CI failed on it, and otherwise when its CI runs have been over for
+   30 minutes, since its threads then died. A run that passed is not
+   thrown away: if its last request still stands and nobody has pushed
+   it to master for five minutes, a script that waits does so, and then
+   takes its own turn. The script that takes it over also ends the CI
+   run of the commit it replaced, with GitHub's force-cancel: the push
+   cancels that run, but the new one starts only when it is over, and a
+   job that ignored the cancellation, or `gate` waiting for a runner,
+   kept it open for 5 to 10 minutes (runs 51166855107 and 51162763926,
+   2026-12-22). A landing whose script was cut off goes on when the same
+   command is run again, as long as HEAD and the message are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends the run, with the command that
    prints the failed job's log. If the feature was alone in it, the
@@ -4410,9 +4420,9 @@ raised here.
   [Q83](open-questions.md#for-the-user) (`--data-root` in every build,
   `KYUBI_DATA_ROOT` in development builds only, a visible indicator in
   release builds; D26) and [Q105](open-questions.md#for-the-user) (no
-  post-quantum or cipher changes; D23). Changing the audit policy on a
-  development machine for the OS-level leak tier still needs the user's
-  go-ahead, and no question records it.
+  post-quantum or cipher changes; D23, answered anew in D720). Changing
+  the audit policy on a development machine for the OS-level leak tier
+  still needs the user's go-ahead, and no question records it.
 - Answered by the user on 2026-12-07:
   [Q156](open-questions.md#for-the-user) (each worktree's `just check`
   builds in a `target/check` of its own, seeded from the main

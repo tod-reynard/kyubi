@@ -678,6 +678,45 @@ async fn accept(client: &Client, room: &Room) -> MembershipOutcome {
     }
 }
 
+/// Joins a room the account was put out of again (D438), over the servers
+/// of the members its client knows, since the account's own may have nobody
+/// left there (inventory row 29).
+pub async fn rejoin(
+    client: &Client,
+    keys: &Keys,
+    key: RoomKey,
+    done: oneshot::Sender<MembershipOutcome>,
+) {
+    let outcome = match room_of(client, keys, key) {
+        None => Err(MembershipError::UnknownRoom),
+        Some(room) => {
+            // A store that fails to read leaves the homeserver to find it.
+            let via = room.route().await.unwrap_or_default();
+            let answered = within(ASK_WAITS, async {
+                client
+                    .join_room_by_id_or_alias(room.room_id().into(), &via)
+                    .await
+                    .map_err(|e| MembershipError::of(&e))
+            })
+            .await;
+            let space = room.is_space();
+            match answered {
+                Err(error) if room.state() != RoomState::Joined => Err(error),
+                _ => Ok(MembershipChange::Joined { space }),
+            }
+        }
+    };
+    tracing::info!(
+        name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
+        ask = "rejoin",
+        outcome = match &outcome {
+            Ok(change) => change.name(),
+            Err(error) => error.name(),
+        },
+    );
+    let _gone = done.send(outcome);
+}
+
 /// Carries out one ask.
 async fn change(
     client: &Client,
@@ -728,13 +767,14 @@ pub async fn run(
         done,
     } = command;
     let outcome = change(client, keys, room, ask, confirmed, reason.as_ref()).await;
-    tracing::info!(
+    log_events::ended!(
+        outcome.is_ok(), info | warn,
         name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
         ask = ask.name(),
         outcome = match &outcome {
             Ok(change) => change.name(),
             Err(error) => error.name(),
-        },
+        }
     );
     if ask == MembershipAsk::Withdraw && outcome.is_ok() {
         withdrew(room);

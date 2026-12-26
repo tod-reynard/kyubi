@@ -7,7 +7,7 @@
 //! **Those of others.** For each joined room that takes requests and where
 //! this account may answer them, the people who ask are read from the
 //! account's own homeserver (`GET /rooms/{roomId}/members?membership=knock`,
-//! inventory row 62): once the room list is complete after a start, and
+//! inventory row 64): once the room list is complete after a start, and
 //! again after a change there that the sync tells of. How long a room waits
 //! between two reads (`read_wait`), whom the account is told of
 //! (`listing`), who is listed where many ask (`newest`) and what is drawn of
@@ -22,7 +22,7 @@
 //! ([`Answered`]). A sync can fail to bring that: a homeserver tells a new
 //! connection nothing of a room the account is out of. So while a request
 //! waits the homeserver is asked for the account's membership too, after a
-//! start, a while after asking and once an hour (inventory row 60).
+//! start, a while after asking and once an hour (inventory row 62).
 //!
 //! Names, user IDs and reasons are other people's text and are in no log.
 
@@ -667,7 +667,7 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
         .with_request_config(RequestConfig::new().disable_retry().timeout(READ_WAITS))
         .await;
     let Ok(answer) = answer else {
-        tracing::info!(name: log_events::ACCOUNT_REQUESTS_READ, ok = false, total = 0, listed = 0);
+        tracing::warn!(name: log_events::ACCOUNT_REQUESTS_READ, ok = false, total = 0, listed = 0);
         return Read::Failed;
     };
     // One entry a person: the answer is a list of state events, whose keys
@@ -729,7 +729,7 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
             }
         })
         .collect();
-    tracing::info!(
+    tracing::debug!(
         name: log_events::ACCOUNT_REQUESTS_READ,
         ok = true,
         total = times.len(),

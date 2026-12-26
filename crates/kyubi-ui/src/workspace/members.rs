@@ -96,7 +96,7 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::moderation::Rights;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
-use super::acting::{ROLES, Target, Wanted};
+use super::acting::{ROLES, RoleWords, Target, Wanted, role_words};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
@@ -832,7 +832,7 @@ impl Workspace {
             return;
         };
         if model.handle.command(Command::Members(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1275,6 +1275,34 @@ impl Workspace {
             .is_some_and(|(account, room)| !self.acted_on(panel, account, room).is_empty())
     }
 
+    /// The role of whom panel `panel` would act on, where that is one joined
+    /// member.
+    pub(super) fn chosen_role(&self, panel: u64) -> Option<RoleWords> {
+        let (account, room) = self.members_of_raw(panel)?;
+        match self.acted_on(panel, account, room).as_slice() {
+            [member] if member.membership == Membership::Joined => {
+                // Without the room's levels it is not known what the ordinary
+                // one is called.
+                let rights = self.members.lists.get(&(account, room))?.rights?;
+                Some(role_words(member.role, member.power, rights.users_default))
+            }
+            _ => None,
+        }
+    }
+
+    /// The role `user` has in `room` now, by the account's member list, if
+    /// that was read.
+    pub(super) fn role_now(
+        &self,
+        account: usize,
+        room: RoomKey,
+        user: UserKey,
+    ) -> Option<(MemberRole, Power)> {
+        let members = self.member_list(account, room);
+        let member = members.iter().find(|m| m.user == user)?;
+        Some((member.role, member.power))
+    }
+
     /// The acts panel `panel` offers for whom it would take, with what each
     /// is called: those the core allows for one of them at least.
     pub(super) fn member_acts(&self, panel: u64) -> Vec<(MemberAct, &'static str)> {
@@ -1480,7 +1508,7 @@ impl Workspace {
             .command(Command::Members(MembersCommand::OpenChat { member, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1499,7 +1527,9 @@ impl Workspace {
                     Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
                     Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });
@@ -1573,7 +1603,7 @@ impl Workspace {
             .command(Command::Members(MembersCommand::StartChat { member, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1601,7 +1631,9 @@ impl Workspace {
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });
@@ -1783,7 +1815,7 @@ impl Workspace {
         // With people marked the acts are for them all, from the menu.
         let answers =
             (member.membership == Membership::Asking && !marking && !self.members_shown(panel))
-                .then(|| self.answer_buttons(panel, (account, room), member));
+                .then(|| self.asker_buttons(panel, (account, room), member));
         div()
             .id(SharedString::from(format!("members-{panel}-{key}")))
             .role(Role::ListItem)
@@ -1893,7 +1925,7 @@ impl Workspace {
 
     /// The buttons that let in and turn down `member`, who asks to join:
     /// those of the two that the account may do.
-    fn answer_buttons(
+    fn asker_buttons(
         &self,
         panel: u64,
         (account, room): (usize, RoomKey),
