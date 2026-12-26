@@ -10912,7 +10912,7 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: a field of the wrong kind counts as
   missing.
 
-### B1120. 2026-12-26, a permit judged for other power levels than were shown is used
+### B1170. 2026-12-26, a permit judged for other power levels than were shown is used
 
 - **Found by**: the verus-auditor (Claude Fable 5.2), reading the first
   frozen spec of several rooms at once (MR-11), before its proof.
