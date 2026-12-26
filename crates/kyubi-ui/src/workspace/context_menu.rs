@@ -113,6 +113,11 @@ pub mod actions {
             /// The navigator's panel number.
             panel: u64,
         },
+        /// The navigator's button that shows the open room.
+        OpenRoom {
+            /// The navigator's panel number.
+            panel: u64,
+        },
         /// An account of the navigator's rail.
         Account {
             /// Its position on the rail, from 1.
@@ -625,6 +630,7 @@ impl Workspace {
             }
             // Their actions name them.
             Subject::RoomOrder { .. }
+            | Subject::OpenRoom { .. }
             | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
@@ -705,6 +711,18 @@ impl Workspace {
             Subject::RoomOrder { .. } => {
                 self.order_items(&mut items);
                 "Room order"
+            }
+            Subject::OpenRoom { .. } => {
+                items.named("show", "Show the open room", navigator::RevealFocused);
+                if self.browses_an_account() {
+                    let label = if self.nav_style().follow_open_room {
+                        "Stop always showing the open room"
+                    } else {
+                        "Always show the open room"
+                    };
+                    items.named("follow", label, navigator::ToggleFollow);
+                }
+                "Open room"
             }
             Subject::Account { account } => {
                 self.account_items(&mut items, *account);
@@ -1644,6 +1662,7 @@ impl Workspace {
             }
             Subject::Space { tab, .. } => (NAVIGATOR, format!(".tab.{tab}")),
             Subject::RoomOrder { panel } => (NAVIGATOR, format!(".{panel}.sort")),
+            Subject::OpenRoom { panel } => (NAVIGATOR, format!(".{panel}.reveal")),
             Subject::Account { account } => (NAVIGATOR, format!(".account.{account}")),
             Subject::Panel { panel } => {
                 of(*panel);

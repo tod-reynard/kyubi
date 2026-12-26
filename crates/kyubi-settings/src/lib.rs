@@ -22,7 +22,10 @@ pub mod convert;
 pub mod edit;
 pub mod groups;
 pub mod jsonc;
+pub mod keymap;
+pub mod look;
 pub mod read;
+pub mod reformat;
 mod registry;
 pub mod rooms;
 pub mod schema;
@@ -31,6 +34,7 @@ pub mod store;
 pub mod text;
 pub mod toml;
 pub mod tree;
+pub mod watch;
 pub mod write;
 pub mod yaml;
 
@@ -53,8 +57,6 @@ mod trusted;
 } // verus!
 
 use kyubi_core as _;
-use notify as _;
-use notify_debouncer_full as _;
 use tracing as _;
 
 /// What `#[derive(Setting)]` expands to. Not API.

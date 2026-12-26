@@ -88,7 +88,7 @@ use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, row_actions};
 use crate::accounts::Reader;
 use crate::features::Looks;
-use crate::scroll::list_scroll_bar;
+use crate::scroll::{list_scroll_bar, past_inset};
 use crate::snapshot::{ModelSnap, RowSnap};
 use kyubi_core::changes::{Look, Place};
 
@@ -873,7 +873,7 @@ impl Workspace {
                 )
             })
             .child(
-                div()
+                past_inset(div())
                     .id(SharedString::from(format!("event-{p}-rows")))
                     .role(Role::List)
                     .aria_label("The message and those around it")
