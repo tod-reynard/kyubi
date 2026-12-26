@@ -7721,6 +7721,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit: the entry holds in the fields too.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, two findings on the poll dialog joined with master, the change
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features`,
+  and `nothing_moves_as_a_name_is_typed_or_a_save_asks` in the whole
+  suite of `kyubi-ui`, in a cloud container, before landing.
+- **Change under test**: what using the poll dialog in the running app
+  led to (D1050).
+- **What failed**: two lints on the dialog; and the *Manage* view moved
+  by a line as a name was typed.
+- **Cause**: `Scrolled::turn` had been made to show its child in the
+  same frame too, for a test's sake, before the new height is known. The
+  tests run until then were chosen by name and missed the *Manage*
+  view's.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: the scroll helper is as it was; the poll's test takes
+  steps that need no second frame. The lints are settled.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `message_search_rules::a_place_is_wanted_by_every_word_about_it`, bug
 
 - **Check**: property test of the core's rules in `kyubi-matrix`, in a

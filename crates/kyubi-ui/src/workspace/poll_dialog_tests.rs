@@ -370,7 +370,9 @@ fn a_poll_takes_twenty_answers(cx: &mut TestAppContext) {
     click(cx, ".poll.several");
     press(cx, "alt-m");
     assert!(drawn(cx, ".poll.send"));
-    press(cx, "enter");
+    for step in ["up", "enter", "enter"] {
+        press(cx, step);
+    }
     assert!(drawn(cx, ".poll.answer_20"));
     write(cx, "B");
     press(cx, "enter");

@@ -197,7 +197,7 @@ impl RenderOnce for Scrolled {
                 (None, Some(at)) => handle.scroll_to_item(at),
                 (None, None) => {}
             };
-            if kept.followed != follow || kept.turn != turn {
+            if kept.followed != follow {
                 kept.followed = follow;
                 show(&handle);
             }
