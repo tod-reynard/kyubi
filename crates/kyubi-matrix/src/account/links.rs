@@ -577,6 +577,15 @@ async fn resolve(client: &Client, alias: OwnedRoomAliasId) -> Option<Room> {
     client.get_room(&answer.ok()?.room_id)
 }
 
+/// The room a link names, for a preview of it (D730).
+pub(super) fn room_target(href: &str) -> PreviewOutcome<Target> {
+    MatrixUri::parse_link(href)
+        .filter(|uri| !matches!(uri.kind(), UriKind::User))
+        .and_then(|uri| target(&uri).ok())
+        .map(|(id, via)| Target { id, via })
+        .ok_or(PreviewError::NoRoomNamed)
+}
+
 /// What a link opens among `rooms`, the rooms the client holds that the
 /// link's identifier names, in the client's order: the core's answer, with
 /// `confirmed` saying whether the user agreed to a join or a chat. The
@@ -610,6 +619,23 @@ pub(super) async fn locate(
     LinkedEvent::NotLoaded(links.number(room, event))
 }
 
+/// The room the link names, and the servers to join it over.
+fn target(uri: &MatrixUri) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), LinkError> {
+    let id =
+        OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
+    let via = uri
+        .via()
+        .iter()
+        .map(|name| {
+            std::str::from_utf8(name)
+                .ok()
+                .and_then(|text| OwnedServerName::try_from(text).ok())
+                .ok_or(LinkError::Identifier)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((id, via))
+}
+
 /// The event that row `row` of `room`'s live timeline replies to.
 async fn replied_to(
     keys: &Keys,
@@ -640,28 +666,6 @@ pub async fn join(
     uri: &MatrixUri,
     reason: Option<&Reason>,
 ) -> Result<OwnedRoomId, LinkError> {
-    let (id, via) = room_named(uri)?;
-    if let Some(reason) = reason {
-        return join_with_reason(client, id, via, reason).await;
-    }
-    client
-        .join_room_by_id_or_alias(&id, &via)
-        .await
-        .map(|room| room.room_id().to_owned())
-        .map_err(|_failed| LinkError::JoinFailed)
-}
-
-/// The room a link names, for a preview of it (D730).
-pub(super) fn room_target(href: &str) -> PreviewOutcome<Target> {
-    MatrixUri::parse_link(href)
-        .filter(|uri| !matches!(uri.kind(), UriKind::User))
-        .and_then(|uri| room_named(&uri).ok())
-        .map(|(id, via)| Target { id, via })
-        .ok_or(PreviewError::NoRoomNamed)
-}
-
-/// The room a link names, and its routing servers.
-fn room_named(uri: &MatrixUri) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), LinkError> {
     let id =
         OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
     let via = uri
@@ -674,7 +678,14 @@ fn room_named(uri: &MatrixUri) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerNam
                 .ok_or(LinkError::Identifier)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok((id, via))
+    if let Some(reason) = reason {
+        return join_with_reason(client, id, via, reason).await;
+    }
+    client
+        .join_room_by_id_or_alias(&id, &via)
+        .await
+        .map(|room| room.room_id().to_owned())
+        .map_err(|_failed| LinkError::JoinFailed)
 }
 
 /// How long a room that was joined with a reason may take to come with the

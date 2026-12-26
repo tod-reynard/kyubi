@@ -2358,6 +2358,9 @@ pub async fn start_prepared(
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
+    let room_previews =
+        RoomPreviews::new(client.clone(), keys.clone(), events.clone(), busy.clone())
+            .with_rooms(previewed);
     let people = People::new(
         client.clone(),
         keys.clone(),
@@ -2365,9 +2368,6 @@ pub async fn start_prepared(
         busy.clone(),
         options.send_to,
     );
-    let room_previews =
-        RoomPreviews::new(client.clone(), keys.clone(), events.clone(), busy.clone())
-            .with_rooms(previewed);
     let searches = Searches::new(client.clone(), keys.clone(), events.clone(), busy.clone())
         .with_numbers(found);
     let focused =
@@ -4279,6 +4279,21 @@ impl Actor {
         ));
     }
 
+    /// [`Command::Rejoin`], on a task of its own as the asks above are.
+    fn rejoin(&mut self, room: RoomKey, done: oneshot::Sender<room_membership::MembershipOutcome>) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                room_membership::rejoin(&client, &keys, room, done).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
     /// [`PreviewCommand::Join`], on a task of its own as the asks above are.
     fn join_previewed(
         &mut self,
@@ -4297,21 +4312,6 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 let _answered = done.send(join.await);
-                drop(busy);
-            }
-            .in_current_span(),
-        ));
-    }
-
-    /// [`Command::Rejoin`], on a task of its own as the asks above are.
-    fn rejoin(&mut self, room: RoomKey, done: oneshot::Sender<room_membership::MembershipOutcome>) {
-        let client = self.client.clone();
-        let keys = self.keys.clone();
-        let busy = self.busy.raise();
-        self.tasks.retain(|task| !task.is_finished());
-        self.tasks.push(tokio::spawn(
-            async move {
-                room_membership::rejoin(&client, &keys, room, done).await;
                 drop(busy);
             }
             .in_current_span(),
