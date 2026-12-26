@@ -14204,3 +14204,76 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1040. The wheel and jumps to a message scroll smoothly (accepted; the choices listed as proposed are proposed)
+
+The owner asked for smooth scrolling on 2026-12-26 and said yes to this:
+the mouse wheel glides, jumps to a message do too, one setting turns
+both off, and so does a system that asks for less motion.
+
+- **The wheel.** A notch scrolls as far as before, over 150 ms in place
+  of at once, fastest at its start (**proposed**). Notches during a
+  glide add to what is left, so that a wheel turned fast goes as far as
+  its notches say. Turning back drops what is left and answers at once.
+  It works in everything that scrolls, and with `alt` for the faster
+  scroll (D862).
+- **What is smooth already stays as it is.** A touchpad tells pixels,
+  and Windows gives it a glide of its own. A wheel of high resolution,
+  and a touchpad on X11, send many turns shorter than a line. Neither is
+  smoothed a second time. A touchpad on X11 that sends a line or more in
+  one event cannot be told from a wheel, and glides.
+- **What ends a glide.** A key, a mouse button, and a pointer that
+  leaves the panel it scrolls: what is left is dropped, so that nothing
+  moves under a click and no other panel scrolls.
+- **Jumps to a message.** Going to another message in a room, a thread
+  or an event panel, by key or by mouse, slides there from the side the
+  message is on. Of a long way only the last screenful is shown
+  (**proposed**), so that the way to a message from last week takes no
+  longer than the way to the next one. Where rows on the way were never
+  measured the list jumps as before.
+- **A key that repeats does not wait.** A key that moves the selection
+  during a slide ends the slide at once, and its own step is not
+  animated (**proposed**). So the first press slides and a held key is
+  as fast as it was.
+- **The setting** is `appearance.smooth_scrolling`, on by default, per
+  profile. While the system asks for less motion, everything jumps
+  whatever the setting says.
+- **Not included** (**proposed**): lists that follow a selection, such
+  as the rooms and the palette, and the settings when a section is
+  chosen. They move by a row or two, or are looked at only after the
+  move.
+
+Reason: the owner's choice. A list that is suddenly elsewhere has to be
+read anew to see where it went.
+
+### D1041. A glide is the wheel's own event in parts, and a jump is done before it is shown (accepted)
+
+How D1040 is built on GPUI 0.3.0, which has no glide for a wheel and
+gives an application its scroll events and its frames (read in its
+source on 2026-12-26: `ScrollDelta::Lines` is a wheel's,
+`ScrollDelta::Pixels` a touchpad's, `Window::on_next_frame` runs before
+the next frame is drawn).
+
+- **The wheel.** The place that hears the wheel first (D862) keeps the
+  event back and sends it again in parts, one before each frame, until
+  the whole of it was sent. Every list, field and page scrolls by them
+  as by any event, with its own height of a line and its own end, and
+  what follows a scroll follows these: older messages, read receipts,
+  the unread marks. The parts are ways and not places, so messages that
+  load above during a glide move nothing.
+- **A jump** is first made as it always was, which decides where the
+  list ends up. The list is then put back by what is to be shown and
+  scrolls that way by the same rule. A list that is to follow its newest
+  message follows it from the end of the slide on.
+- **The core decides** (`kyubi_core::glide`, component 179 of
+  [verification.md](verification.md)) how a notch is added, what each
+  frame scrolls, when it ends, and how much of a jump is shown. It
+  counts in whole 1024ths of a line or a pixel, so that nothing is lost
+  between frames.
+- **No frame is asked for once a glide has ended.** Automation and the
+  end-to-end tests ask for less motion and see none.
+
+Reason: one place serves everything that scrolls, the views that a
+component library draws included, and none of them has to know of it. An
+animation of each list's position would have to know each list, and
+would fight with the messages that load during it.

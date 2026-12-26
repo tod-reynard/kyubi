@@ -151,6 +151,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
   - [167. What an address says](#167-what-an-address-says)
+  - [179. Smooth scrolling](#179-smooth-scrolling)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -280,6 +281,7 @@ attempt, successful or not, is recorded in
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
+| 179 | Smooth scrolling | `kyubi-core::glide` | GL-1 to GL-10 | A turn of the wheel passes as it came exactly where gliding is off, the system asks for less motion, or it is short and nothing glides; any other is added to what is left, or replaces it when it turns back; however the frames come, they scroll exactly what was asked, never back and never past it, and nothing is left after 150 ms; a jump shows at most its last screenful, and nothing right after another ([D1040, D1041](architecture.md#decision-records)); specified 2026-12-26, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -642,6 +644,7 @@ existing one:
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the window bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
+| How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040, D1041](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | Whether a long message goes as a message or a file or is asked about; whether its content fits into an event; what "Remember my choice" writes and where; the kind, extension and caption of the file | [135. Long messages](#135-long-messages) | [D670](architecture.md#decision-records) |
 | How an account starts with its profile, what connects one that rests and when one pauses by itself; which profiles have to end before another is connected, and how long that one waits | [146. When an account is connected](#146-when-an-account-is-connected) | [D594 to D596](architecture.md#decision-records) |
@@ -40155,6 +40158,130 @@ registry needs a new freeze of AF-2, and no table depends on it.
 **Effort.** The ledger entry gives what the specification and the proof
 took.
 
+### 179. Smooth scrolling
+
+**Purpose.** A notch of the mouse wheel and a jump to a message scroll
+over a few frames instead of at once
+([D1040, D1041](architecture.md#decision-records)). How far each frame
+scrolls, what a further notch does and when it is over are choices over
+plain numbers, so under D15 the core makes them: `kyubi-core::glide`,
+specified on 2026-12-26.
+
+*Sketch (as frozen):*
+
+```rust
+pub const LASTS: u64 = 150_000; // microseconds
+pub const UNIT: i64 = 1024;     // of a line of the wheel, or of a pixel of a jump
+pub struct Way { pub across: i64, pub down: i64 }
+pub struct Turn { pub now: u64, pub over: u64, pub by: Way, pub asked: bool,
+    pub less_motion: bool }
+pub struct Glide { /* began, over, whole, owed */ }
+pub struct Turned { pub glide: Glide, pub passes: bool }
+pub struct Stepped { pub glide: Glide, pub way: Way }
+pub fn Glide::still() -> (glide: Glide);
+pub fn Glide::moving(&self) -> (moving: bool);
+pub fn turned(glide: Glide, turn: Turn) -> (answer: Turned);
+pub fn step(glide: Glide, now: u64, over: u64) -> (answer: Stepped);
+pub struct Jump { pub now: u64, pub last: Option<u64>, pub from: i64, pub to: i64, pub view: i64,
+    pub measured: bool, pub asked: bool, pub less_motion: bool }
+pub fn arrival(jump: Jump) -> (shown: i64);
+```
+
+**The callers**, planned with D1040, both in `kyubi-ui`:
+
+- the workspace's wheel gives `turned` each scroll event that counts in
+  lines, before any list hears it. Where the turn passes, the event goes
+  on as it came. Otherwise it is stopped, and before each frame, while
+  `moving`, `step` says how many lines to send on;
+- a jump in a list of messages is made, `arrival` says how much of the
+  way is shown, the list is put back by that, and `turned` from
+  `Glide::still` and `step` scroll it in pixels.
+
+A key, a mouse button and anything else that ends a glide put
+`Glide::still` in its place.
+
+**What the specification assumes**, and does not check:
+
+- `now` is one clock's. A clock that goes back scrolls nothing until it
+  has caught up (GL-6).
+- `over` is a number for the panel under the pointer, and another one
+  for no panel. For a jump it is always the same.
+- GPUI gives a wheel's turns as lines (`ScrollDelta::Lines`) and a
+  touchpad's as pixels, which never reach `turned`. The number of lines
+  is a float; the caller rounds it to a unit, a 1024th of a line, which
+  is a fiftieth of a pixel.
+- A frame may come late or not at all, as in a window that is hidden:
+  the next one scrolls all that is due by then.
+
+**Properties.**
+
+- GL-1. What passes. A turn passes as it came where `asked` is off or
+  the system asks for less motion, and a glide under way ends then;
+  where it goes nowhere, and the glide goes on; and where it is shorter
+  than a line both ways while nothing glides here. Any other is in the
+  glide. Second statements: the literal clauses of `turned` for
+  `passes`, and `lemma_gl2_turns_in_values`.
+- GL-2. What a turn adds. Each of the two ways by itself: the turn is
+  added to what is left, but replaces it where it goes the other way.
+  The time starts anew. A sum is held at what an `i64` has. Second
+  statement: `lemma_gl2_turns_in_values`.
+- GL-3. Nothing is lost. What a step scrolls and what is left after it
+  are together what was left before, so the frames of a glide together
+  scroll exactly what was asked, whenever they come. Second statement:
+  the clause of `step`, and over any run of frames
+  `lemma_gl3_nothing_is_lost`.
+- GL-4. A step goes the way of what is owed or nowhere, and never past
+  it. Second statement: the four literal clauses of `step`.
+- GL-5. After 150 ms nothing is left, and a glide with nothing left asks
+  for no frame. Second statements: the clause of `step`, that of
+  `Glide::moving`, and `lemma_gl6_steps_in_values`.
+- GL-6. What is left is the whole times the square of the share of the
+  time that is left, so the speed falls evenly to nothing. It follows
+  from the time alone and not from the frames before. Second statements:
+  `lemma_gl6_frames_do_not_matter` and `lemma_gl6_steps_in_values`.
+- GL-7. A jump shows its whole way where that is at most a screenful,
+  and otherwise its last screenful, from the side it comes from. Second
+  statements: the literal clauses of `arrival`, and
+  `lemma_gl7_arrivals_in_values`.
+- GL-8. Every function is total: none has a precondition or panics. The
+  contracts have no `requires`.
+- GL-9. A glide belongs to what it was over. A step or a turn over
+  something else drops what is left. Second statements: the clauses of
+  `turned` and `step` that name `over`, and the same lemmas in values.
+- GL-10. A jump is shown only where gliding is asked for, the system
+  does not ask for less motion, the height of every row on the way is
+  known, and no list went to a message in the 150 ms before, so that the
+  steps of a held key are not. Second statement: the clauses of
+  `arrival` for `shown == 0`.
+
+**Readings chosen**, where D1040 is silent:
+
+1. **A turn sideways during a glide up or down** keeps what is left of
+   it and starts the time anew for both.
+2. **A short turn during a glide** is added to it, since sent on by
+   itself it would reach a list between two parts of the glide.
+3. **A short turn over something else** passes and ends the glide.
+4. **What a step has already scrolled** is not taken back when a turn
+   goes the other way.
+5. **A turn between two frames** adds to what was left at the frame
+   before it.
+6. **One clock for all lists**: a jump right after one in another list
+   is not shown either. A person does not follow two at once.
+7. **Every jump counts as one before**, also one that was not shown or
+   went nowhere. D1040 says that a key during a slide is not animated;
+   by the words alone every second step of a held key would be.
+8. **With `alt`** (D862) the longer way is judged, not the one the
+   device sent. A part of a touchpad's scroll on X11 that `alt` makes a
+   line or longer glides, since it is a jump to look at.
+9. **A fraction of a line passes on macOS too**, where a slow notch of a
+   plain wheel is one (GPUI hands on what the system says). It scrolls a
+   few pixels at once.
+
+**Not proved.** That the shell sends each part once, and that a list
+scrolls by it: tests of the shell check both. That a slide looks good.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -40394,6 +40521,7 @@ island lands.
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
+| Smooth scrolling | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of smooth scrolling"), by neither Verus role ([D77](architecture.md#decision-records)), from D1040 and D1041 without reading the specification functions |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |

@@ -3275,6 +3275,15 @@ What M6 built is under Done. What is left of the rules in
     that takes it back (0.3.0, read 2026-12-23). Done when the end of a
     flash (TB-6) clears it (upstream wait `gpui-attention-end`).
 
+- [ ] **The property test of smooth scrolling** (GL-1 to GL-10,
+      [verification.md §179](docs/verification.md#179-smooth-scrolling)),
+      in `kyubi-ui`, by neither Verus role (D77), from D1040 and D1041
+      without reading `glide`'s specification functions. Done when
+      random runs of turns and frames are checked against a model that
+      keeps what was asked and what was scrolled, `arrival` over random
+      places and views, the row in the property-test table says so, and
+      the tests fail on the frozen stubs.
+
 - [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
       [verification.md §152](docs/verification.md#152-the-taskbars-icon)),
       in `kyubi-ui`, by neither Verus role (D77), from D830 and D831

@@ -66546,3 +66546,85 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: how long the sort takes, which is tested.
 - **Notes**: the ledger's sketch of 2026-12-07 already allowed another
   sort, since MB-5 fixes the answer.
+
+### 2026-12-26, Smooth scrolling, not verified
+
+- **Component and properties**:
+  [179. Smooth scrolling](verification.md#179-smooth-scrolling), a new
+  component, GL-1 to GL-10, in a new module, `kyubi-core::glide`
+  (`turned`, `step`, `arrival`, `Glide::still`, `Glide::moving`), for
+  [D1040 and D1041](architecture.md#decision-records). Specified and
+  frozen with stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that builds the feature, in the role of the verus-specifier
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: 21 specification functions, five of them views of `Glide`,
+  five lemmas with empty bodies and five exec functions, four of them
+  stubs (`still` has its body, which is the start state).
+
+- **Effort**: one session, with Verus in its own container. The module
+  alone: 14 verified, 7 errors, all postconditions, of the four stubs
+  and of three lemmas. `lemma_gl2_turns_in_values` and
+  `lemma_gl7_arrivals_in_values` verify with empty bodies. Each stub
+  fails the clause on its specification function and a literal one, but
+  for `arrival`, which fails that on the function alone at the first
+  error Verus names. Runs before it refused three things: an `int` where
+  an `i64` was due, a function `turn` with a parameter of its name, and
+  a lemma that built a `Glide` though its fields are private to the
+  crate. Whether every clause can be proved was not tried beforehand.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: those that section 179 names with each
+  property.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - GL-1. Misreadings: a short turn is swallowed; reduced motion lets a
+    glide under way go on. Slip: a line exactly counts as short.
+  - GL-2. Misreadings: a new notch replaces what is left; turning back
+    is subtracted from what is left; a notch keeps the old start time.
+    Slip: a sum that wraps.
+  - GL-3, GL-4. Slip: the step taken from the whole and not from what is
+    owed, so that parts are sent twice.
+  - GL-5. Slip: `moving` asks only about up and down.
+  - GL-6. Misreading: an even speed. Slip: the square of the time gone.
+  - GL-7. Misreadings: the first screenful in place of the last; a view
+    of no height shows all. Slip: the sign of a way up.
+  - GL-9. Misreading: a glide goes on over the next panel.
+  - GL-10. Misreadings: a jump right after another is shown; the first
+    jump of all is not.
+
+  None was run. The independent pass (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of smooth scrolling").
+
+- **Human help**: the owner's words behind D1040; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (`claude-fable-5-2`, D89) read the
+  frozen text the same day and found no wrong clause, one weak one and
+  three doubts. (1) *Weak*: `arrival` had no input for rows on the way
+  whose height is not known, so the shell decided that alone. Answered
+  with `Jump::measured` in GL-10. (2) *Doubts*: a slow notch on macOS is
+  a fraction of a line and passes; with `alt` the longer way is judged;
+  and a jump that was not shown also counts as one before. All three
+  stay and are now readings 7 to 9 of section 179. The amendment was not
+  audited.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 179 lists under *Not proved*.

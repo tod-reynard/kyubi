@@ -108,7 +108,8 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
-Text files (component 124) are `text_file`'s.
+Text files (component 124) are `text_file`'s. Smooth scrolling
+(component 179) is `glide`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -246,8 +247,9 @@ From
   `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
   (image packs), `PA-` (the palette's order), `AE-` (editing an
   account), `RX-` (reactions of one meaning; `RG-` is the registry's),
-  `TB-` (the taskbar's icon). The ranges are in the
-  [summary table](../verification.md#summary). `LM-` is long messages.
+  `TB-` (the taskbar's icon), `GL-` (smooth scrolling). The ranges are
+  in the [summary table](../verification.md#summary). `LM-` is long
+  messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
