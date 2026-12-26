@@ -3590,6 +3590,7 @@ pub proof fn lemma_ol2_mentions_by_example(
             LinePartModel::Text { source: 3, len: 1, style: plain },
         ],
 {
+    hide(spec_line);
     lemma_letters(input, 4);
     assert(plain == spec_plain());
     let t = seq![
@@ -3728,6 +3729,7 @@ pub proof fn lemma_ol2_by_example(
             },
         ],
 {
+    hide(spec_line);
     lemma_a_whole_text(input, 2);
     lemma_a_whole_text(input, 4);
     lemma_a_whole_text(input, 8);
@@ -3978,6 +3980,7 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
             LinePartModel::Text { source: 6, len: 1, style: plain },
         ],
 {
+    hide(spec_line);
     lemma_letters(input, 7);
     assert(plain == spec_plain());
     let t = spec_mixed();
@@ -4146,6 +4149,7 @@ proof fn lemma_own_summary_second(input: Seq<HtmlToken>, plain: LineStyle)
             LinePartModel::Text { source: 3, len: 1, style: plain },
         ],
 {
+    hide(spec_line);
     lemma_letters(input, 6);
     let t = seq![
         RichTokenModel::Open { kind: KindModel::Details, source: 9 },
@@ -4225,6 +4229,7 @@ proof fn lemma_own_summary_nested(input: Seq<HtmlToken>, plain: LineStyle)
             LinePartModel::Text { source: 5, len: 1, style: plain },
         ],
 {
+    hide(spec_line);
     lemma_letters(input, 6);
     let t = spec_nested();
     assert(t.len() == 14);
@@ -4299,6 +4304,7 @@ proof fn lemma_own_summary_further_in(input: Seq<HtmlToken>, plain: LineStyle)
             LinePartModel::Text { source: 2, len: 1, style: plain },
         ],
 {
+    hide(spec_line);
     lemma_letters(input, 6);
     let t = seq![
         RichTokenModel::Open { kind: KindModel::Details, source: 9 },
@@ -4774,10 +4780,16 @@ pub proof fn lemma_ol7_by_bytes(input: Seq<HtmlToken>, parts: Seq<LinePartModel>
                     byte == 9 || byte == 10 || byte == 12 || byte == 13 || byte == 32
                 },
             LinePartModel::Space { .. } => true,
-        } by {}
+        } by {
+            assert(!spec_part_shows(input, parts[i]));
+        }
     } else {
         let i = choose|i: int| 0 <= i < parts.len() && spec_part_shows(input, #[trigger] parts[i]);
         if let LinePartModel::Text { source, len, .. } = parts[i] {
+            let bytes = spec_bytes_at(input, source);
+            let b = choose|b: int|
+                0 <= b < len && b < bytes.len() && !spec_ascii_space(#[trigger] bytes[b]);
+            assert(spec_bytes_at(input, source)[b] == bytes[b]);
         }
     }
 }
@@ -4871,6 +4883,7 @@ pub proof fn lemma_ol7_by_example(input: Seq<HtmlToken>, plain: LineStyle)
             &&& spec_line_shows(spec_nothing_to_draw(input, letter), input, parts) is Parts
         }),
 {
+    hide(spec_line);
     let bytes = spec_bytes_at(input, 0);
     let folded = seq![
         RichTokenModel::Open { kind: KindModel::Details, source: 9 },
@@ -5103,6 +5116,7 @@ proof fn lemma_first_line_text(input: Seq<HtmlToken>, plain: LineStyle, code: Li
             LinePartModel::Text { source: 2, len: 1, style: plain },
         ],
 {
+    hide(spec_line);
     assert(plain == spec_plain());
     assert(code == (LineStyle { code: true, ..spec_plain() }));
     let bytes0 = spec_bytes_at(input, 0);
@@ -5188,6 +5202,7 @@ proof fn lemma_first_line_break(input: Seq<HtmlToken>, plain: LineStyle, code: L
             ],
         ) == seq![LinePartModel::Text { source: 1, len: 1, style: code }],
 {
+    hide(spec_line);
     assert(plain == spec_plain());
     assert(code == (LineStyle { code: true, ..spec_plain() }));
     let bytes1 = spec_bytes_at(input, 1);
@@ -5246,6 +5261,7 @@ proof fn lemma_first_line_leading_feed(input: Seq<HtmlToken>, plain: LineStyle, 
             ],
         ) == seq![LinePartModel::Text { source: 3, len: 6, style: code }],
 {
+    hide(spec_line);
     assert(plain == spec_plain());
     assert(code == (LineStyle { code: true, ..spec_plain() }));
     let bytes3 = spec_bytes_at(input, 3);
