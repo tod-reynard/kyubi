@@ -14212,6 +14212,19 @@ spec.
   space".
 - **An encryption state that is not known is not "off"**: it counts as
   not read.
+- **Permissions of one room are judged together, as they go out**: the
+  list asks about all of the room's ticked permissions at once and asks
+  again when a tick changes, since two changes can open to everyone what
+  neither opens alone. The warning stands at the permission it is about.
+  The levels before and after that the warnings rest on come from the
+  same reading as the list, which the shell answers for: the permit does
+  not hold them.
+- **Done means as the list said.** A room that already has the rule but
+  lets in members of other spaces than the list named is not done: it is
+  left alone, and the list says that its spaces differ.
+- **No line ends without a word.** Where a change and its permit do not
+  fit together, the room's changes are given back, to be read again or
+  told.
 - **The banned servers come later.** They are added to a list rather
   than set, so they need a list of changes of their own. Until then the
   page has no line for them.
