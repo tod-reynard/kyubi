@@ -254,8 +254,7 @@ pub open spec fn spec_first_field(fields: Seq<Field>, setting: Setting, at: int)
 /// twice the first counts.
 pub open spec fn spec_first_room(rooms: Seq<RoomModel>, at: int) -> bool {
     &&& 0 <= at < rooms.len()
-    &&& forall|before: int|
-        0 <= before < at ==> (#[trigger] rooms[before]).room != rooms[at].room
+    &&& forall|before: int| 0 <= before < at ==> (#[trigger] rooms[before]).room != rooms[at].room
 }
 
 /// Whether a room is among these.
@@ -343,10 +342,8 @@ pub closed spec fn spec_state(rooms: Seq<RoomModel>, setting: Setting) -> StateM
 /// MR-2, in the terms of the rooms: some room has the setting at this value,
 /// and every other one has it at the same or has no such setting.
 pub open spec fn spec_all_have(rooms: Seq<RoomModel>, setting: Setting, value: Value) -> bool {
-    &&& exists|i: int|
-        #[trigger] spec_first_room(rooms, i) && spec_held(rooms[i].fields, setting) == Held::Is(
-            value,
-        )
+    &&& exists|i: int| #[trigger]
+        spec_first_room(rooms, i) && spec_held(rooms[i].fields, setting) == Held::Is(value)
     &&& forall|i: int| #[trigger]
         spec_first_room(rooms, i) ==> {
             ||| spec_held(rooms[i].fields, setting) == Held::Is(value)
@@ -878,6 +875,14 @@ impl Change {
                 now@.fields,
                 self@.setting,
             ) == Held::Is(self@.new),
+            check == Check::Stop(Stop::Another) <==> now.room == self@.room && match spec_held(
+                now@.fields,
+                self@.setting,
+            ) {
+                Held::Without => true,
+                Held::Unread => false,
+                Held::Is(value) => value != self@.old && value != self@.new,
+            },
             check == Check::Stop(Stop::Unread) <==> now.room != self@.room || spec_held(
                 now@.fields,
                 self@.setting,
@@ -1192,11 +1197,7 @@ impl LevelsWrite {
     /// MR-11. The permit is for what the changes say, in their room.
     #[verifier::type_invariant]
     spec fn is_one_edit(self) -> bool {
-        spec_levels_fit(
-            spec_clear_line(self.default),
-            spec_clear_lines(self.levels@),
-            self.permit@,
-        )
+        spec_levels_fit(spec_clear_line(self.default), spec_clear_lines(self.levels@), self.permit@)
     }
 
     /// The change of the default level, if it is among them.
@@ -1218,11 +1219,7 @@ impl LevelsWrite {
     pub fn levels(&self) -> (lines: Vec<Line>)
         ensures
             lines@ == spec_clear_lines(self.cleared_levels()),
-            spec_levels_fit(
-                spec_clear_line(self.cleared_default()),
-                lines@,
-                self.permission()@,
-            ),
+            spec_levels_fit(spec_clear_line(self.cleared_default()), lines@, self.permission()@),
     {
         // A stub until the verus-prover writes the body.
         let _ = &self.levels;
@@ -1306,8 +1303,8 @@ pub fn held_in(room: &RoomFacts, setting: Setting) -> (held: Held)
     ensures
         held == spec_held(room@.fields, setting),
         // MR-1, by the field.
-        (forall|at: int| !#[trigger] spec_first_field(room@.fields, setting, at)) ==> held
-            is Unread,
+        (forall|at: int| !#[trigger] spec_first_field(room@.fields, setting, at))
+            ==> held is Unread,
         forall|at: int| #[trigger]
             spec_first_field(room@.fields, setting, at) ==> match room@.fields[at].held {
                 Held::Is(value) => held == if spec_known(setting, value) {
@@ -1561,8 +1558,8 @@ pub proof fn lemma_mr4_what_was_not_edited_is_not_in_the_list(
 )
     requires
         forall|j: int|
-            0 <= j < rows.len() && (#[trigger] rows[j]).setting == setting ==> rows[j].edited
-                is None,
+            0 <= j < rows.len() && (#[trigger] rows[j]).setting == setting
+                ==> rows[j].edited is None,
     ensures
         forall|k: int|
             0 <= k < spec_pairs(rooms, rows).len() ==> (#[trigger] spec_pairs(
@@ -1606,8 +1603,11 @@ pub proof fn lemma_mr5_what_is_not_known_is_not_changed(
     edited: EditedModel,
 )
     ensures
-        edited.allowed.len() == 0 ==> !(spec_fate(room, setting, edited) is Change)
-            && !(spec_fate(room, setting, edited) is LeftOut),
+        edited.allowed.len() == 0 ==> !(spec_fate(room, setting, edited) is Change) && !(spec_fate(
+            room,
+            setting,
+            edited,
+        ) is LeftOut),
         spec_held(room.fields, setting) is Unread ==> spec_fate(room, setting, edited)
             == Fate::Cannot(Why::Unread),
         room.fields.len() == 0 ==> spec_fate(room, setting, edited) == Fate::Cannot(Why::Unread),
@@ -1683,13 +1683,7 @@ pub open spec fn spec_page_rooms() -> Seq<RoomModel> {
 /// between them that are not. In room 5 the user may change neither.
 pub open spec fn spec_page_rows() -> Seq<RowModel> {
     let edited = |new: Value|
-        Some(
-            EditedModel {
-                new,
-                allowed: seq![1u64, 2, 3, 4, 6],
-                left_out: Seq::empty(),
-            },
-        );
+        Some(EditedModel { new, allowed: seq![1u64, 2, 3, 4, 6], left_out: Seq::empty() });
     seq![
         RowModel { setting: Setting::Topic, edited: None },
         RowModel { setting: Setting::Join, edited: edited(Value::Join(JoinRule::Invite)) },
@@ -1793,9 +1787,7 @@ pub proof fn lemma_mr9_in_values()
             let check = |room: u64, held: Held|
                 spec_check(line, spec_with(room, Setting::Join, held));
             &&& check(1, Held::Is(Value::Join(JoinRule::Public))) == CheckModel::Go(line)
-            &&& check(1, Held::Is(Value::Join(JoinRule::Invite))) == CheckModel::Stop(
-                Stop::Already,
-            )
+            &&& check(1, Held::Is(Value::Join(JoinRule::Invite))) == CheckModel::Stop(Stop::Already)
             &&& check(1, Held::Is(Value::Join(JoinRule::Knock))) == CheckModel::Stop(Stop::Another)
             &&& check(1, Held::Is(Value::Join(JoinRule::Other))) == CheckModel::Stop(Stop::Unread)
             &&& check(1, Held::Unread) == CheckModel::Stop(Stop::Unread)
@@ -1839,8 +1831,7 @@ pub proof fn lemma_mr10_every_change_can_be_asked_about(setting: Setting, new: V
 pub proof fn lemma_mr11_in_values()
     ensures
         ({
-            let edit = |old: i64, new: i64|
-                LevelEdit { old: Some(old), new: Some(new) };
+            let edit = |old: i64, new: i64| LevelEdit { old: Some(old), new: Some(new) };
             let line = |setting: Setting, old: i64, new: i64|
                 Line { room: 1, setting, old: Value::Level(old), new: Value::Level(new) };
             let seven = line(Setting::Level(7), 0, 50);
@@ -1879,8 +1870,8 @@ pub proof fn lemma_mr11_no_level_changes_without_a_line(
             None => None,
         },
         forall|k: int|
-            0 <= k < permit.edits.len() ==> k < levels.len() && levels[k].room == permit.room
-                && (#[trigger] permit.edits[k]).new is Some && levels[k].new == Value::Level(
+            0 <= k < permit.edits.len() ==> k < levels.len() && levels[k].room == permit.room && (
+            #[trigger] permit.edits[k]).new is Some && levels[k].new == Value::Level(
                 permit.edits[k].new->0,
             ),
 {
