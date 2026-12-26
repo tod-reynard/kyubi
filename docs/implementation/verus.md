@@ -116,6 +116,8 @@ Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
+Quick reactions (component 165) are `quick_reactions`'s.
+
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
 [Property tests in the shell](../verification.md#property-tests-in-the-shell)).
@@ -274,6 +276,7 @@ From
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
+- **`QR-`** is the prefix of quick reactions (component 165).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`DC-`** is the prefix of the decoding process (component 153).

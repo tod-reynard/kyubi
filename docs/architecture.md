@@ -8643,7 +8643,8 @@ how they are drawn, not how they are chosen).
 - **The most recent first.** What was picked in this window since it
   opened stands first, and common ones fill the two rows behind it. It
   is kept in memory only (**proposed**): what a person reacts with is
-  about them, and a file of it would need a reason.
+  about them, and a file of it would need a reason. (Since D515 the
+  account's most used reactions, which D516 keeps, stand behind it.)
 - **`:` completes the same emoji** by short code in the composer (D410).
 - **The filter** matches a name or a short code that holds what was
   typed, best first by the core's `rank`. Letters scattered over a name,
@@ -11050,6 +11051,77 @@ ones alike.
 
 Reason: the owner's request. A small emoji is hard to tell apart and its
 name says what the sender meant; the code is what to type for it.
+
+### D515. The quick reactions are a list of the user's own, and the ones they use most stand behind it (accepted; the choices listed as proposed are proposed)
+
+The quick reactions were three emoji in the source: thumbs up, a heart
+and thumbs down, on `l`, `h` and `d` and under an image in the media
+viewer. The owner asked on 2026-12-25 to choose them, to be offered what
+they use most, or both.
+
+- **Two settings.** `timeline.quick_reactions` is the list, by default
+  the three there were. `timeline.most_used_reactions` is how many of
+  the most used stand behind it, from 0 to 6, by default 3
+  (**proposed**). Both can be set for all profiles, a profile, an
+  account, a space or a room.
+- **The keys follow the list alone.** `timeline::QuickReact` sends the
+  `nth` of it, and the `kyubi` preset has the first three on `l`, `h`
+  and `d`. A key whose reaction changed by itself as habits do would
+  send the wrong one, so what is used most gets buttons and no key.
+- **An entry** is an emoji, or the name of one, with or without colons:
+  `:tada:`. A name that is no emoji of Unicode's is looked up among the
+  custom emoji of the room, by the first pack that has it. An address of
+  a picture is not taken: it names a homeserver, and a settings file is
+  plain text.
+- **Places stay.** An entry that is no emoji, or a custom one the room
+  does not have, shows no button, and its key says so. Those behind it
+  keep their keys. The first eight entries count. An entry that means
+  the same as one before it is shown once.
+- **Where they are offered.** Under an image in the media viewer, those
+  the message does not have yet, since the others stand beside them as
+  its reactions. At the top of a message's menu, all of them, the ones
+  the account has sent marked, since a press takes those back (D513).
+  The menu opens on its first entry as before, so that `enter` never
+  sends a reaction nobody pointed at; `up` from there goes to the emoji.
+  They stand in one line, and the menu is as wide as that line needs.
+  The buttons over a message stay as they are: *React* opens the picker
+  there.
+- **In the picker** the account's most used emoji stand behind what was
+  picked in this window, before the common ones.
+- **What is used most** is counted as D516 says.
+
+Reason: a fixed list is learnt by the fingers and a changing one is
+right without being set up. Each is wrong in the other's place.
+
+### D516. How often each reaction was sent is counted per account and kept sealed (accepted; the choices listed as proposed are proposed)
+
+D411 kept recently picked emoji in memory only, since a file of them
+would need a reason. Offering the most used ones is that reason.
+
+- **What counts.** Each reaction the account sends from this computer,
+  however it was chosen. Taking one back counts nothing, and neither
+  does what is sent elsewhere. Only an emoji of Unicode's or a custom
+  one is counted, never another text.
+- **Per account.** Accounts never share counts, also in one profile: a
+  reaction offered in one account because another one uses it could tell
+  others that both are one person.
+- **Habits change.** The counts are halved when one reaches 64, so that
+  what was used long ago gives way (**proposed**). Of two used equally
+  often, the one used last stands first. 64 reactions are kept
+  (**proposed**).
+- **Where.** One value in the account's own store, sealed under its
+  store key for this purpose alone, as its drafts are (D412). It holds
+  no room, message, person or time. It goes with the account's data.
+- **Off means gone.** Where `timeline.most_used_reactions` is 0 for a
+  room, what is sent there is not counted. Where it is 0 for the account
+  as a whole, the stored counts are deleted and nothing is counted in
+  any of its rooms, also in one with a value of its own.
+- **Nothing is sent.** Neither the settings nor the counts leave the
+  computer.
+
+Reason: which emoji a person sends says something about them, so it is
+kept as their drafts are, only as much as the ranking needs, and not at
+all where they turn it off.
 
 ### D520. A room opens at the first unread message (accepted as a feature; the choices listed as proposed are proposed)
 

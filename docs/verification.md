@@ -281,6 +281,7 @@ attempt, successful or not, is recorded in
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); specified 2026-12-25, not proved yet |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
@@ -40071,6 +40072,171 @@ timer) fail both contracts.
 
 **Effort.** The ledger entry gives it.
 
+### 165. Quick reactions
+
+**Purpose.** Which quick reactions are offered for a message, which one
+a key sends, how the account's most used ones are counted, and where
+they are not ([D515, D516](architecture.md#decision-records)), where a
+menu that has a row of them opens and where a step leads in it are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::quick_reactions`.
+
+**Status.** Specified on 2026-12-25 by the verus-specifier, audited the
+same day (D89), and frozen again with `menu_start`, `counting` and
+QR-10, which the audit asked for; not proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub const LISTED: usize = 8;
+pub const MOST_USED: usize = 6;
+pub const KEPT: usize = 64;
+pub const AGES_AT: u32 = 64;
+pub struct Use { pub key: u64, pub count: u32 }
+pub struct Offered { pub key: u64, pub nth: Option<usize> }
+pub enum MenuPlace { Quick(usize), Entry(usize) }
+pub enum Counting { Count, Skip, Forget }
+pub fn offered(list: &[Option<u64>], used: &[u64], most: usize, hidden: &[u64]) -> (r: Vec<Offered>);
+pub fn listed(list: &[Option<u64>], nth: usize) -> (r: Option<u64>);
+pub fn well_kept(uses: &[Use]) -> (r: bool);
+pub fn counted(uses: &[Use], key: u64) -> (r: Vec<Use>);
+pub fn counting(account: usize, room: usize) -> (r: Counting);
+pub fn menu_start(quick: usize, entries: usize) -> (r: MenuPlace);
+pub fn menu_step(at: MenuPlace, step: GridStep, quick: usize, entries: usize) -> (r: MenuPlace);
+```
+
+**The callers** come in the same feature, in `kyubi-ui` (what is
+offered, the keys, the menu) and `kyubi-matrix` (the counts). What the
+shell is to do:
+
+- **It gives each meaning one number**, the same in `list`, `used`,
+  `hidden` and `uses` of one call, so that an emoji and its name are one
+  reaction (D513). A number need not outlive the session: what is stored
+  is the emoji or the custom one, and the shell numbers it anew.
+- **It looks up the list's entries** and gives `None` for one that is no
+  emoji, or a custom one that the room does not have. It never leaves
+  such an entry out, since the places behind it would move.
+- **`used` holds only what is to be had in the room**, in the order of
+  the stored counts. The shell drops the others first, so that one that
+  the room does not have takes no place.
+- **`hidden`** is what the message has, in the media viewer, and empty
+  in a message's menu, where all are shown (D515).
+- **It asks `counting` before it counts**, and when it looks at the
+  setting, with the setting's value for the account as a whole and the
+  one for the room; where no room is in question, it passes the
+  account's for both. It does as the answer says, and gives `counted`
+  nothing but reactions that were sent and that D516 counts.
+- **It opens the menu where `menu_start` says**, with the numbers it
+  then gives `menu_step`.
+
+**Properties.**
+
+- QR-1. The user's list. Of the first eight entries, each that can be
+  had is offered, in the order of the list, with its place as the user
+  wrote it, from 1; one that means the same as an earlier one is not
+  offered again. Stated by a walk (`spec_from_list`); with quantifiers
+  over the list by `spec_chosen`; and by `lemma_qr1_and_qr2_by_example`.
+- QR-2. The most used. Behind the list stand the first of `used` that
+  its first eight entries do not hold, each once, in their order: as
+  many as the setting says, at most six, and fewer only where `used` has
+  no more. Stated by a walk (`spec_from_used`), by the clauses of
+  `spec_chosen` on `used`, and by the same example.
+- QR-3. Hiding. What is hidden is left out after the choice was made, so
+  it brings no other in, and the rest keep their order. Stated by a
+  filter (`spec_offered`), by `spec_left`, by the relation
+  `lemma_qr3_hiding_brings_nothing_in`, and by `lemma_qr3_by_example`.
+- QR-4. The keys. The nth quick reaction sends what the nth entry stands
+  for, and nothing where there is no such place, for one past the
+  eighth, and for an entry that cannot be had. What is offered with a
+  place is what that place sends. Stated by cases (`spec_listed`), by
+  the clause of `listed` on `spec_stands_at`, by the relation
+  `lemma_qr4_keys_send_what_is_offered`, and by `lemma_qr4_by_example`.
+- QR-5. Counts as they are kept. There are at most 64, each reaction
+  stands once, each count is from 1 to 63, and none is higher than the
+  one before it. `well_kept` says exactly whether this holds, and
+  whatever `counted` gives meets it. Stated with quantifiers
+  (`spec_well_kept`) and at its bounds by `lemma_qr5_by_example`.
+- QR-6. One more. The reaction's count is one more than before, 1 where
+  it is new, and it stands before every other with that count or a lower
+  one and behind those with a higher one. The others keep their order
+  and, but for QR-7, their counts. Counts that are not as QR-5 says
+  count as none: the answer is the one reaction, sent once. Stated by a
+  walk (`spec_counted`, `spec_put`), with quantifiers by `spec_is_next`
+  and `spec_counts`, by the literal clause for such counts, and by
+  `lemma_qr6_by_example`.
+- QR-7. Ageing and the limit. Where the new count is 64, every count is
+  halved, rounded up, and the order stays. Where the reaction is new and
+  64 are kept already, the last of them goes, and nothing else ever
+  does. Stated by the same walk (`spec_halved`), by `spec_is_aged` and
+  the clause of `spec_counts` on what stays, and by
+  `lemma_qr7_by_example`.
+- QR-8. The menu. It opens on its first entry, or without any on the
+  first quick reaction, so that `enter` never sends a reaction nobody
+  pointed at. Left and right move within the row, stay at its ends, and
+  change nothing on an entry. Down leads from the row to the first entry
+  and goes round the entries, so it never leads into the row where there
+  is an entry. Up leads from the first entry to the row's first cell, or
+  without a row to the last entry, and from the row to the last entry.
+  From a place that is not in the menu every step leads to the menu's
+  start, where it opens. Stated by cases (`spec_menu_start`,
+  `spec_menu_step`), by the literal clauses of `menu_start` and
+  `menu_step`, and by `lemma_qr8_by_example`.
+- QR-9. Totality. No function has a precondition, and none panics or
+  overflows, whatever it is given. The signatures state it.
+- QR-10. Off means gone. Where the setting is 0 for the account, the
+  counts are deleted and nothing is counted, whatever the room says.
+  Where it is 0 for the room alone, what is sent there is not counted
+  and the stored counts stay. Otherwise it is counted. Stated by cases
+  (`spec_counts_become`), by the clauses of `counting` that give each
+  answer its exact condition, and by `lemma_qr10_by_example`.
+
+QR-1 to QR-8 and QR-10 leave one answer to each function for any input.
+
+**Readings chosen**, where D515 and D516 are silent:
+
+1. **`counted` starts afresh by itself** on counts that are not well
+   kept. The shell need not ask `well_kept` before it counts, only
+   before it offers what is stored.
+2. **A key goes by its entry, not by its button.** The key of an entry
+   that repeats an earlier one still sends that reaction, and so does
+   the key of a hidden one.
+3. **An entry past the eighth counts for nothing**, so what it stands
+   for can be offered among the most used.
+4. **A new reaction gets in where 64 are kept already**, and the last
+   other one goes for it, even if that was sent more often. Otherwise
+   none could ever get in once all 64 were sent twice.
+5. **Counts that ageing makes equal keep their order**, which is not
+   always that of the last use.
+6. **In a menu of quick reactions alone**, up and down lead to the first
+   of them, and left and right move as ever.
+7. **A menu with nothing in it** has no place to answer; the answer is
+   `Entry(0)`. The shell opens no such menu.
+8. **The row is one line** (D515), so there is no down within it: down
+   leads from any of its cells to the first entry.
+9. **New reactions can push one another out.** Once all 64 kept counts
+   are 2 or more, a new reaction stands last with a count of 1, and the
+   next new one takes its place. Several that take turns then never get
+   past 1, until ageing makes room. Accepted as harmless: every other
+   one kept was sent more often.
+10. **A key has one message for having nothing to send.** `listed`
+    answers `None` for an entry that cannot be had and for a place that
+    is not there, and the shell says the same for both.
+
+Readings 8 to 10 were named by the audit or its answers, and accepted.
+
+**Not proved.**
+
+- What the shell is to do, as listed above. That it asks `counting` with
+  the right two values, and deletes what is stored where the answer is
+  `Forget`, is for a test
+  ([Property tests in the shell](#property-tests-in-the-shell)).
+- The order in the emoji picker, where the most used stand behind what
+  was picked in this window (D515).
+- The cost. `offered` and `counted` may compare each with each: a list
+  has eight entries that count, and 64 reactions are kept.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 167. What an address says
 
 **Purpose.** The privacy dashboard says of the address that a homeserver
@@ -40515,6 +40681,7 @@ island lands.
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
+| Quick reactions | `kyubi-ui` for what is offered and the menu, `kyubi-matrix` for the counts | Not built: an open item of [TODO.md](../TODO.md) ("The property test of quick reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D515, D516 and the prose of QR-1 to QR-10 and not from the specification functions: random lists of up to ten entries over few reactions, some not to be had, with random most used and hidden ones and every setting from 0 to 9, against a model with the standard library's sets, and each button against the key of its place; random runs of some hundred sent reactions, of few and of more than 64 kinds, against a model that keeps count and time of last use and sorts, halving as D516 says; stored counts that break one rule each; and every step from every place, in and just outside the menu, for up to three quick reactions and three entries, the steps listed through a `match` with no wildcard, against a table written by hand, with the place the menu opens at for each of these sizes; and what becomes of the counts for every pair of settings from 0 to 6, against a table written by hand. In the shell: where the setting is 0 for the room nothing is counted, and where it is 0 for the account the counts are gone and nothing is counted, also in a room with a value of its own |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
 
