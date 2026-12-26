@@ -273,9 +273,9 @@ From
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`KB-`** is the prefix of key badges (component 154).
 - **`BO-`** is the prefix of bot commands (component 160).
 - **`BB-`** is the prefix of bot buttons (component 170).
-- **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
