@@ -10034,6 +10034,15 @@ impl fmt::Debug for crate::vim::Done {
     }
 }
 
+// The keys when another tab is shown (TK-1 to TK-6): parts of a tab, which
+// name nothing.
+debug_variants!(crate::tab_keys::TabKeys {
+    Typing,
+    Commands,
+    Messages,
+    List
+});
+
 // The room's sidebar (RB-1 to RB-7): which list and a flag, which name
 // nothing.
 debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });

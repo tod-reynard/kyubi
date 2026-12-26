@@ -129,7 +129,8 @@
 //! what a dismissal covers ([`privacy_audit`]). For the sidebar of a timeline
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
-//! ([`room_sidebar`]). For image packs: which are listed and in which order,
+//! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
+//! ([`tab_keys`]). For image packs: which are listed and in which order,
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
@@ -359,6 +360,8 @@ pub mod switcher;
 pub mod sync_restart;
 
 pub mod text_file;
+
+pub mod tab_keys;
 
 pub mod taskbar;
 

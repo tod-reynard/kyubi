@@ -65982,3 +65982,59 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Trusted assumptions added**: none.
 
 - **Spec review**: as in the entry of the spec.
+
+### 2026-12-26, The keys when another tab is shown, verified
+
+- **Component and properties**:
+  [178. The keys when another tab is shown](verification.md#178-the-keys-when-another-tab-is-shown),
+  TK-1 to TK-6, in `kyubi-core::tab_keys`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, one session for the
+  specification, the proof and the shell, at a reasoning-effort setting
+  of 8.
+
+- **Size**: 205 lines, some 130 of them the specification with its
+  documentation; no proof text but two lemmas with empty bodies.
+
+- **Effort**: verified at the first run, and again after four clauses
+  were added to `keys_given` that state its fallbacks in values.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: nine, each in the body alone and in the body and the
+  specification function together, all 18 refused: a list the tab lacks,
+  no fallback without a composer, typing that becomes commands, messages
+  that go to the composer, a fallback that types under Vim's keys, a tab
+  without a composer that counts, a list gone to that does not, nothing
+  carried through a tab, and the messages in place of a missing list.
+
+- **Second check**: `kyubi-ui`'s `the_rule_over_every_case`, exhaustive,
+  by the author of the specification and so not independent (D77).
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor` (Fable 5.2) on the frozen text,
+  five findings, none on `keys_given`'s values over all 80 inputs. No
+  clause was changed. Three were places where D964 said less or
+  something else than the specification: a tab that lacks only a list, a
+  list gone to in a tab without a composer, and Vim's Replace. The
+  design's text now states them. One was a doubt, whether members and
+  threads are one kind of list; they are. The last was a doubt about the
+  caller, which asked the core also where the shown tab stayed, so that
+  something that is no part of the conversation could lose the keys to
+  the composer. The auditor's example, the field for a deletion's
+  reason, was safe already, since an open question keeps the keys. The
+  caller now asks only for another tab, and a view test covers the
+  example.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that every way to another tab asks the core, and
+  what GPUI does with the focus (section 178, *Not proved*).
