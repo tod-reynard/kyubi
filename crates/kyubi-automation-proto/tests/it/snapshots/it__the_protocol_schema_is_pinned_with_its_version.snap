@@ -921,6 +921,14 @@ expression: schema
                   "null"
                 ]
               },
+              "reply_bell": {
+                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 79).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
               "editing": {
                 "description": "`msg:<k>`: the row the composer edits (protocol 48).",
                 "type": [

@@ -19,6 +19,7 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
+use super::super::drafts::ReplyTo;
 use super::super::row_actions::{Act, Pending};
 use super::super::send_as::PendingSend;
 use super::super::{PanelKind, Workspace};
@@ -154,7 +155,10 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
     let source = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
     workspace.update(cx, |ws, _| {
         let ui = ws.timeline_ui.entry(panel).or_default();
-        ui.reply_to = Some((RowKey(2), false, target));
+        ui.reply_to = Some(ReplyTo {
+            notify: false,
+            ..ReplyTo::of(2, target)
+        });
         ui.confirm = Some(Pending {
             act: Act::Pin,
             row: RowKey(4),
@@ -174,7 +178,7 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
         let ui = ws.timeline_ui.entry(panel).or_default();
         assert_eq!(ui.selected, Some(RowKey(13)), "the selection");
         assert_eq!(
-            ui.reply_to.as_ref().map(|r| r.0),
+            ui.reply_to.as_ref().filter(|r| !r.notify).map(|r| r.row),
             Some(RowKey(12)),
             "the reply target"
         );

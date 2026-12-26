@@ -28,6 +28,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, Timeline
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
+use super::drafts::ReplyTo;
 use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SendNumber};
 use super::status::StatusLine;
@@ -48,7 +49,7 @@ pub(super) struct TimelineUi {
     /// The row the composer's next message replies to, whether the user
     /// confirmed acting on it, and the context of the panel it was selected
     /// in (the send-as check's relation, SA-5).
-    pub(super) reply_to: Option<super::drafts::ReplyTo>,
+    pub(super) reply_to: Option<ReplyTo>,
     /// A send that waits for the confirmation `composer.confirm_send` asks
     /// for (`send_as.rs`).
     pub(super) send_confirm: Option<PendingSend>,
@@ -553,8 +554,17 @@ impl Workspace {
                     acct: model.acct,
                     room,
                 };
-                self.timeline_ui.entry(panel).or_default().reply_to =
-                    Some((row.key, confirmed, target));
+                let new = self.new_reply_notifies(account, room);
+                let reply_to = &mut self.timeline_ui.entry(panel).or_default().reply_to;
+                // The bell stays as it was turned where the message is the
+                // same: the confirmation may come after that.
+                let same = reply_to.filter(|reply| reply.row == row.key);
+                *reply_to = Some(ReplyTo {
+                    row: row.key,
+                    confirmed,
+                    target,
+                    notify: same.map_or(new, |reply| reply.notify),
+                });
                 self.focus_composer(window, cx);
             }
             Act::Quote => {

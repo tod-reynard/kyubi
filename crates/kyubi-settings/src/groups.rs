@@ -1016,6 +1016,13 @@ pub struct Composer {
     /// messages go out exactly as typed.
     #[setting(keywords = ["markdown", "formatting", "spoiler", "bold", "highlight"])]
     pub markdown: bool,
+    /// # Notify the person you reply to
+    /// How the bell of a new reply stands: whether the reply mentions the
+    /// person it answers, so that they are notified. You can turn the bell
+    /// on each reply. Somebody you name in the text is notified all the
+    /// same.
+    #[setting(keywords = ["reply", "bell", "mention", "ping", "notification", "silent"])]
+    pub notify_on_reply: bool,
     /// # Ask before pasting from another account
     /// Ask first when text copied as one of your accounts is pasted into a
     /// message of another. Only copies made in Kyubi are known.
@@ -1033,11 +1040,12 @@ pub struct Composer {
 }
 
 impl Default for Composer {
-    /// Markdown is on (D180).
+    /// Markdown is on (D180), and a reply notifies (D695).
     fn default() -> Self {
         Self {
             confirm_send: ConfirmSend::default(),
             markdown: true,
+            notify_on_reply: true,
             paste_check: PasteCheck::default(),
             read_only: false,
             send_key: SendKey::default(),

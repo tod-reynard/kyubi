@@ -74,12 +74,26 @@ impl std::fmt::Debug for StoredReply {
 }
 
 /// A draft as the UI gives it to be stored, and gets it back.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Draft {
     /// The text and its mentions.
     pub text: DraftText,
     /// The message it answers.
     pub answers: Option<Answers>,
+    /// Whether such an answer notifies the person who wrote the message: the
+    /// bell's choice (D695).
+    pub notify: bool,
+}
+
+impl Default for Draft {
+    /// Nothing typed. An answer notifies unless it is told not to.
+    fn default() -> Self {
+        Self {
+            text: DraftText::default(),
+            answers: None,
+            notify: true,
+        }
+    }
 }
 
 /// What reading the stored drafts gave.
@@ -167,6 +181,10 @@ struct Saved {
     mentions: Vec<SavedMention>,
     #[serde(default, rename = "a", skip_serializing_if = "Option::is_none")]
     answers: Option<OwnedEventId>,
+    /// Whether the answer notifies nobody by itself. Kept only then, so that
+    /// a draft stored before there was a choice reads as it was meant.
+    #[serde(default, rename = "q", skip_serializing_if = "std::ops::Not::not")]
+    silent: bool,
 }
 
 /// The stored drafts of one room: its own, and its threads' by their root.
@@ -180,6 +198,13 @@ struct SavedRoom {
 
 /// Everything stored, by room.
 type SavedDrafts = BTreeMap<OwnedRoomId, SavedRoom>;
+
+/// A draft to be stored, with the event of the message it answers.
+pub(crate) struct GivenDraft {
+    pub(crate) text: DraftText,
+    pub(crate) answers: Option<OwnedEventId>,
+    pub(crate) notify: bool,
+}
 
 /// A draft that was given and is not written yet.
 struct Given {
@@ -276,14 +301,13 @@ impl DraftStore {
     }
 
     /// Takes `draft` to be stored for `place`, or none to take away what is
-    /// stored for it; [`Self::write_given`] writes it. The event is the
-    /// message it answers, and `whole` whether that is all the UI gave.
+    /// stored for it; [`Self::write_given`] writes it. `whole` says whether that is all the UI gave.
     /// `done` is answered whether the store took it whole. A place the
     /// account does not know stores nothing.
     pub(crate) fn give(
         &mut self,
         place: DraftPlace,
-        draft: Option<(DraftText, Option<OwnedEventId>)>,
+        draft: Option<GivenDraft>,
         whole: bool,
         done: oneshot::Sender<bool>,
     ) {
@@ -291,7 +315,7 @@ impl DraftStore {
             let _gone = done.send(false);
             return;
         };
-        let draft = draft.map(|(text, answers)| self.saved(text, answers));
+        let draft = draft.map(|draft| self.saved(draft));
         self.given.push_back(Given {
             room,
             root,
@@ -360,7 +384,12 @@ impl DraftStore {
     }
 
     /// A draft as the store holds it.
-    fn saved(&self, text: DraftText, answers: Option<OwnedEventId>) -> Saved {
+    fn saved(&self, draft: GivenDraft) -> Saved {
+        let GivenDraft {
+            text,
+            answers,
+            notify,
+        } = draft;
         let mentions = text.mentions.into_iter().filter_map(|mention| {
             let to = match mention.to {
                 MentionTo::User(key) => SavedTo::User(self.keys.user_id(key)?),
@@ -380,6 +409,7 @@ impl DraftStore {
         Saved {
             mentions: mentions.collect(),
             text: text.text,
+            silent: answers.is_some() && !notify,
             answers,
         }
     }
@@ -406,6 +436,7 @@ impl DraftStore {
                 .answers
                 .clone()
                 .map(|e| Answers::Stored(StoredReply(e))),
+            notify: !saved.silent,
         }
     }
 }
@@ -467,22 +498,28 @@ mod tests {
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk_test::LeftRoomBuilder;
 
-    use matrix_sdk::ruma::OwnedEventId;
     use tokio::sync::oneshot;
 
-    use super::{Answers, DRAFTS_KEY, Draft, DraftPlace, DraftStore, StoredReply};
+    use super::{
+        Answers, DRAFTS_KEY, Draft, DraftPlace, DraftStore, GivenDraft, Saved, StoredReply,
+    };
     use crate::account::mentions::{DraftMention, DraftText, MentionTo};
     use crate::account::rows::Keys;
     use crate::account::threads::ThreadKeys;
     use crate::storage::{AcctId, FileStore, StoreKey};
 
+    /// A draft of `text`, which answers nothing.
+    fn given(text: impl Into<DraftText>) -> GivenDraft {
+        GivenDraft {
+            text: text.into(),
+            answers: None,
+            notify: true,
+        }
+    }
+
     impl DraftStore {
         /// Gives one draft and writes it; whether the store took it.
-        async fn store(
-            &mut self,
-            place: DraftPlace,
-            draft: Option<(DraftText, Option<OwnedEventId>)>,
-        ) -> bool {
+        async fn store(&mut self, place: DraftPlace, draft: Option<GivenDraft>) -> bool {
             let (done, written) = oneshot::channel();
             self.give(place, draft, true, done);
             self.write_given().await;
@@ -536,10 +573,13 @@ mod tests {
             ],
             ..DraftText::default()
         };
-        store
-            .store(whole, Some((written.clone(), Some(answered.clone()))))
-            .await;
-        store.store(thread, Some(("secret".into(), None))).await;
+        let silent = GivenDraft {
+            answers: Some(answered.clone()),
+            notify: false,
+            ..given(written.clone())
+        };
+        store.store(whole, Some(silent)).await;
+        store.store(thread, Some(given("secret"))).await;
 
         let held = client
             .state_store()
@@ -573,13 +613,14 @@ mod tests {
                     Draft {
                         text: back,
                         answers: Some(Answers::Stored(StoredReply(answered))),
+                        notify: false,
                     }
                 ),
                 (
                     thread,
                     Draft {
                         text: "secret".into(),
-                        answers: None,
+                        ..Draft::default()
                     }
                 ),
             ]
@@ -616,7 +657,7 @@ mod tests {
                 room: keys.room(room),
                 thread: None,
             };
-            assert!(store.store(place, Some(("text".into(), None))).await);
+            assert!(store.store(place, Some(given("text"))).await);
         }
         server.sync_room(&client, LeftRoomBuilder::new(left)).await;
         for _start in 0..2 {
@@ -649,7 +690,7 @@ mod tests {
             room: keys.room(room_id!("!room:hs.test")),
             thread: None,
         };
-        store.store(place, Some(("again".into(), None))).await;
+        store.store(place, Some(given("again"))).await;
         assert_eq!(store.load().await.map(|drafts| drafts.len()), Some(1));
 
         // A write that failed is made again, and only that.
@@ -691,7 +732,7 @@ mod tests {
             let mut store = start();
             let answers = ["half a", "half a tho"].map(|text| {
                 let (done, written) = oneshot::channel();
-                store.give(place, Some((text.into(), None)), true, done);
+                store.give(place, Some(given(text)), true, done);
                 written
             });
             let ended = {
@@ -725,6 +766,23 @@ mod tests {
         let _removed = std::fs::remove_dir_all(dir);
     }
 
+    /// A reply stored before there was a bell notifies whom it answers, as it
+    /// did then (D695), and one whose bell is on is stored as it was then.
+    #[test]
+    fn a_reply_stored_before_the_bell_notifies() {
+        let before = r#"{"x":"hi","a":"$answered:hs.test"}"#;
+        let saved: Saved = serde_json::from_str(before).expect("a stored draft");
+        assert!(!saved.silent);
+        let again = serde_json::to_string(&saved).expect("JSON");
+        assert_eq!(again, before);
+        let silent = Saved {
+            silent: true,
+            ..saved
+        };
+        let stored = serde_json::to_string(&silent).expect("JSON");
+        assert_eq!(serde_json::from_str::<Saved>(&stored).ok(), Some(silent));
+    }
+
     /// What people wrote and whom they answer is not printed.
     #[test]
     fn a_draft_prints_no_content() {
@@ -733,6 +791,7 @@ mod tests {
             answers: Some(Answers::Stored(StoredReply(owned_event_id!(
                 "$answered:hs.test"
             )))),
+            notify: true,
         };
         let printed = format!("{draft:?}");
         assert!(!printed.contains("secret") && !printed.contains("hs.test"));

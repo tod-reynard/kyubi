@@ -1594,6 +1594,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             pinned,
             report,
             reply_to,
+            reply_bell,
             confirm,
             editing,
             deletion,
@@ -1674,6 +1675,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: selected.map(|k| format!("msg:{k}")),
             selection_shown: *selection_shown,
             reply_to: reply_to.map(|k| format!("msg:{k}")),
+            reply_bell: reply_bell.map(str::to_owned),
             confirm: confirm.as_ref().map(|c| ConfirmSnapshot {
                 action: c.action.to_owned(),
                 row: format!("msg:{}", c.row),

@@ -3031,9 +3031,9 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The property test of the message a reply answers
       ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
-      RP-1 to RP-12, D690 to D692), by neither Verus role and by an
-      agent that has not read `replied`'s specification functions (D77).
-      What it covers is in verification.md,
+      RP-1 to RP-14, D690 to D692 and D695), by neither Verus role and
+      by an agent that has not read `replied`'s specification functions
+      (D77). What it covers is in verification.md,
       *Property tests in the shell*, "The message a reply answers". Done
       when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
       and passes on the proved bodies, and the shell's part stands
@@ -3041,15 +3041,16 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Mutate the spec of the message a reply answers, component 139
       ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
-      RP-1 to RP-12). It was audited
+      RP-1 to RP-14). It was audited
       ([D89](docs/architecture.md#decision-records)) and proved on
-      2026-12-23, ledger entry "The message a reply answers, verified";
-      the entry before it, "not verified", holds the plan of mutants.
-      What remains is the independent mutation pass (D84), and the
-      property test, the item above. Done when the pass has run with
-      each survivor fixed or explained, and the owner has read the
-      component's top-level statements, since it is on the high-stakes
-      list of [the companion](docs/implementation/verus.md).
+      2026-12-23, RP-13 and RP-14 on 2026-12-26, ledger entry "The
+      message a reply answers, verified"; the entry before it, "not
+      verified", holds the plan of mutants. What remains is the
+      independent mutation pass (D84), and the property test, the item
+      above. Done when the pass has run with each survivor fixed or
+      explained, and the owner has read the component's top-level
+      statements, since it is on the high-stakes list of
+      [the companion](docs/implementation/verus.md).
 
 - [ ] What the account's page leaves out
       ([D540](docs/architecture.md#decision-records),

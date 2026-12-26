@@ -759,6 +759,10 @@ pub enum PanelModel {
         selection_shown: bool,
         /// `msg:<k>`: the row the next message replies to.
         reply_to: Option<String>,
+        /// What the bell on the reply says, while one is shown: `notifies`
+        /// or `silent` (protocol 79).
+        #[serde(default)]
+        reply_bell: Option<String>,
         /// `msg:<k>`: the row the composer edits (protocol 48).
         #[serde(default)]
         editing: Option<String>,

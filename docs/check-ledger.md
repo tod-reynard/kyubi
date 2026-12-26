@@ -6602,6 +6602,21 @@ Backfilled on 2026-12-19 (issue 2).
   this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the bell on a reply in the palette's and keymap's tests, bug
+
+- **Check**: all tests of `kyubi-ui`, in a cloud container.
+- **Change under test**: the bell and the cross on a reply (D695).
+- **What failed**: `every_entry_does_something_from_the_composer`,
+  `every_workspace_chord_of_the_kyubi_preset_holds_in_the_composer` and
+  the pinned snapshot of a timeline panel.
+- **Cause**: the palette offered both actions while no message was
+  answered; the bell's first key, `alt-b`, already showed the bottom
+  dock; and the snapshot has a new field.
+- **Bug**: none that landed; the tests found both first.
+- **Follow-up**: the palette asks for a reply, the key is `alt-p`, and
+  the snapshot is written again, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-25, a sum halved by hand in the quote's curve, lint
 
 - **Check**: `cargo clippy --workspace --all-targets`, in a cloud

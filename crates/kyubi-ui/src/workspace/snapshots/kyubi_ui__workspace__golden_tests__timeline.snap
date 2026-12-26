@@ -79,6 +79,7 @@ PanelSnap {
             selected: None,
             selection_shown: true,
             reply_to: None,
+            reply_bell: None,
             editing: None,
             deletion: None,
             unsent: None,

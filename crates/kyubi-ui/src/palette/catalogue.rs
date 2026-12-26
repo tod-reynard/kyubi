@@ -528,6 +528,20 @@ pub(crate) const ROWS: &[Row] = &[
         "Insert an emoji",
         "smiley symbol",
     ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::ToggleReplyBell",
+        "Notify the person you reply to, or not",
+        "bell mention ping mute silent reply",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::CancelReply",
+        "Cancel the reply",
+        "stop answering clear",
+    ),
     // The contexts its keys are bound in, one after the other.
     each(
         ROOM,

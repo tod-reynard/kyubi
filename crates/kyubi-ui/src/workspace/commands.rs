@@ -13,6 +13,7 @@ use kyubi_core::appearance::{ZoomStep, zoom_after};
 use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
 };
+use kyubi_core::replied::ReplyBell;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::RowThread;
 use kyubi_settings::edit::EditOp;
@@ -557,6 +558,15 @@ impl Workspace {
         needs(
             region == Region::Bottom || self.split_above(region, Axis::Vertical),
             &["tab_group::Taller", "tab_group::Shorter"],
+        );
+        let at = self.messages_at(panel);
+        needs(
+            at.is_some_and(|at| self.replies_at(at) && !self.reply_is_out(at)),
+            &["composer::CancelReply"],
+        );
+        needs(
+            at.is_some_and(|at| self.bell_at(at) != ReplyBell::Hidden && !self.reply_is_out(at)),
+            &["composer::ToggleReplyBell"],
         );
         idle
     }

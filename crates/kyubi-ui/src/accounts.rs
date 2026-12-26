@@ -333,6 +333,11 @@ pub mod composer {
             /// opens one, from which a second `tab` takes the selected
             /// entry (`composer::Accept`).
             Complete,
+            /// Have the reply that is being written notify the person it
+            /// answers, or not: the bell on the reply (D695).
+            ToggleReplyBell,
+            /// Answer no message any more, and keep what was written.
+            CancelReply,
             /// Pick an emoji for the composer from the emoji picker.
             PickEmoji,
             /// Pick a sticker to send from the stickers of the room's image

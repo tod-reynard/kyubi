@@ -196,8 +196,13 @@ async fn send(account: &mut Account, body: DraftText) -> Result<(), SendError> {
     account.answer(sent).await
 }
 
-/// Sends `body` as a reply to Carol's message.
+/// Sends `body` as a reply to Carol's message, which notifies her.
 async fn reply(account: &mut Account, body: DraftText) -> Result<(), SendError> {
+    reply_as(account, body, true).await
+}
+
+/// The same, as the bell says: `notify`.
+async fn reply_as(account: &mut Account, body: DraftText, notify: bool) -> Result<(), SendError> {
     let (done, sent) = oneshot::channel();
     let (acct, room) = (account.handle.acct(), account.room);
     account.command(Command::SendReply {
@@ -206,6 +211,7 @@ async fn reply(account: &mut Account, body: DraftText) -> Result<(), SendError> 
         room,
         row: row(account, "hers"),
         body,
+        notify,
         confirmed: false,
         done,
     });
@@ -537,6 +543,7 @@ async fn a_file_outlives_a_caption_that_is_too_long() {
                 keep_name: false,
                 confirmed: confirmed.clone(),
             },
+            notify: true,
             confirmed: false,
             done,
         });
@@ -607,6 +614,26 @@ async fn a_file_is_named_and_described_as_the_user_says() {
             row("message.txt", "fn main() {}", "text/plain"),
         ]
     );
+    account.stop().await;
+}
+
+/// A long reply that goes as a file mentions whom it answers exactly when its
+/// bell is on, as a short one does (D695).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_reply_mentions_whom_its_bell_says() {
+    let mut account = start("long-bell", mode("automatic")).await;
+    let text = many_lines();
+    for (n, notify, mentions) in [
+        (0, true, json!({ "user_ids": ["@carol:hs.test"] })),
+        (1, false, json!({})),
+    ] {
+        let queued = reply_as(&mut account, text.as_str().into(), notify).await;
+        queued.expect("queued");
+        let sent = &sent(&account, n + 1).await[n];
+        assert_eq!(sent["msgtype"], "m.file");
+        assert!(sent["m.relates_to"]["m.in_reply_to"].is_object());
+        assert_eq!(sent["m.mentions"], mentions);
+    }
     account.stop().await;
 }
 

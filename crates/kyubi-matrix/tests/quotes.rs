@@ -15,11 +15,15 @@ use std::time::{Duration, Instant};
 use kyubi_core::layout::AcctRef;
 use kyubi_core::replied::Stage;
 use kyubi_core::send::{FocusFacts, PanelContext, ReceiptKind, receipt_permit};
-use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendError, send_reply};
+use kyubi_matrix::account::actor::{
+    AccountHandle as _, Command, Options, SendError, StickerSend, send_reply,
+};
 use kyubi_matrix::account::drafts::{
     Answers, Draft, DraftCommand, DraftPlace, FoundReply, StoredReply,
 };
 use kyubi_matrix::account::filter::TimelineClaims;
+use kyubi_matrix::account::image_packs::{PackImage, Stated};
+use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::quotes::{DraftQuote, QuoteAnswer, QuoteCommand};
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
@@ -39,6 +43,7 @@ use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::actor_timelines::{Account, ROOM, STEP, client_and_writer, create};
 use crate::file_replies;
+use crate::message_edits::requests;
 
 const ME: &str = "@alice:hs.test";
 const CAROL: &str = "@carol:hs.test";
@@ -769,8 +774,13 @@ async fn find(run: &mut Run, reply: StoredReply) -> Option<FoundReply> {
     run.account.answer(answer).await
 }
 
-/// Sends "answer" as a reply to `row`.
+/// Sends "answer" as a reply to `row`, which notifies its sender.
 async fn answer(run: &mut Run, row: RowKey) -> Result<(), SendError> {
+    answer_as(run, row, true).await
+}
+
+/// The same, as the bell says: `notify`.
+async fn answer_as(run: &mut Run, row: RowKey, notify: bool) -> Result<(), SendError> {
     let (done, answer) = send_reply();
     let acct = run.account.handle.acct();
     let room = run.account.room;
@@ -783,6 +793,7 @@ async fn answer(run: &mut Run, row: RowKey) -> Result<(), SendError> {
         row,
         target: Target { acct, room },
         body: "answer".into(),
+        notify,
         confirmed: false,
         done,
     });
@@ -834,6 +845,7 @@ async fn a_draft_answers_a_message_that_is_not_loaded() {
     let draft = Some(Draft {
         text: "half a tho".into(),
         answers: Some(Answers::Row(row)),
+        ..Draft::default()
     });
     let (done, written) = oneshot::channel();
     run.account
@@ -883,6 +895,7 @@ async fn a_reply_to_a_fetched_message_asks_for_it_no_more() {
         panic!("the timeline has not loaded the message");
     };
     shows(&quote.preview, QuoteShown::Own, Some("said"));
+    assert_eq!(quote.own, Some(false));
     answer(&mut run, quote.row)
         .await
         .expect("the reply is queued");
@@ -893,6 +906,85 @@ async fn a_reply_to_a_fetched_message_asks_for_it_no_more() {
     assert_eq!(relation["event_id"], "$root:hs.test");
     assert_eq!(sent["m.mentions"]["user_ids"], json!([CAROL]));
     assert_eq!(run.asked().await, 1);
+    run.stop().await;
+}
+
+/// The bell decides whom the answer to such a message notifies too, whether
+/// it is a text, a file or a sticker (D695).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_with_the_bell_off_mentions_nobody() {
+    let mut run = Run::start("quotes-silent", &[reply("$a:hs.test", OLD)]).await;
+    takes_messages(&run).await;
+    file_replies::takes_files(&run.account).await;
+    run.answers(200, &text(OLD, CAROL, "said"));
+    assert!(run.turn("$a:hs.test").await);
+    let stored = StoredReply::of(OLD).expect("an event ID");
+    let Some(FoundReply::Quote(quote)) = find(&mut run, stored).await else {
+        panic!("the timeline has not loaded the message");
+    };
+    let queued = answer_as(&mut run, quote.row, false).await;
+    queued.expect("the reply is queued");
+    let me = SendAs::new(run.account.handle.acct());
+    let file = file_replies::note(&mut run.account, None).await;
+    let row = Some(quote.row);
+    let queued = file_replies::send(&mut run.account, &file, None, row, me, false).await;
+    queued.expect("the file is queued");
+    for notify in [false, true] {
+        let queued = sticker(&mut run, quote.row, notify).await;
+        queued.expect("the sticker is queued");
+    }
+    let sent = requests(&run.account, "/send/", 4).await;
+    let hers = json!({ "user_ids": [CAROL] });
+    let nobody = json!({});
+    for ((_, sent), mentions) in sent.iter().zip([&nobody, &nobody, &nobody, &hers]) {
+        assert_eq!(sent["m.relates_to"]["m.in_reply_to"]["event_id"], OLD);
+        assert_eq!(&sent["m.mentions"], mentions);
+    }
+    run.stop().await;
+}
+
+/// Sends a sticker as the answer to `row`, with the bell as `notify` says.
+async fn sticker(run: &mut Run, row: RowKey, notify: bool) -> Result<(), SendError> {
+    let (done, answer) = oneshot::channel();
+    let (acct, room) = (run.account.handle.acct(), run.account.room);
+    run.account.command(Command::SendSticker(StickerSend {
+        send_as: SendAs::new(acct),
+        room,
+        target: Target { acct, room },
+        thread: None,
+        answers: Some(row),
+        image: Box::new(PackImage {
+            uri: "mxc://hs.test/wave".into(),
+            picture: PreviewKey(1),
+            shortcode: "wave".into(),
+            description: "wave".into(),
+            emoji: false,
+            sticker: true,
+            stated: Stated::default(),
+        }),
+        notify,
+        confirmed: false,
+        done,
+    }));
+    run.account.answer(answer).await
+}
+
+/// Such a message of the account's own is known to be, so that its answer has
+/// no bell, and the answer mentions nobody (D695).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_to_an_own_message_mentions_nobody() {
+    let mut run = Run::start("quotes-own-answer", &[reply("$a:hs.test", OLD)]).await;
+    takes_messages(&run).await;
+    run.answers(200, &text(OLD, ME, "mine"));
+    assert!(run.turn("$a:hs.test").await);
+    let stored = StoredReply::of(OLD).expect("an event ID");
+    let Some(FoundReply::Quote(quote)) = find(&mut run, stored).await else {
+        panic!("the timeline has not loaded the message");
+    };
+    assert_eq!(quote.own, Some(true));
+    let queued = answer_as(&mut run, quote.row, true).await;
+    queued.expect("the reply is queued");
+    assert_eq!(sent(&run).await["m.mentions"], json!({}));
     run.stop().await;
 }
 
@@ -912,7 +1004,7 @@ async fn a_file_answers_a_message_that_is_not_loaded() {
     let me = SendAs::new(run.account.handle.acct());
     let row = Some(quote.row);
     let file = file_replies::note(&mut run.account, None).await;
-    let queued = file_replies::send(&mut run.account, &file, None, row, me).await;
+    let queued = file_replies::send(&mut run.account, &file, None, row, me, true).await;
     queued.expect("the file is queued");
     let sent = sent(&run).await;
     assert_eq!(sent["msgtype"], "m.file");
@@ -922,7 +1014,7 @@ async fn a_file_answers_a_message_that_is_not_loaded() {
 
     run.sync(&[deletion("$d:hs.test", OLD)]).await;
     let file = file_replies::note(&mut run.account, None).await;
-    let refused = file_replies::send(&mut run.account, &file, None, row, me).await;
+    let refused = file_replies::send(&mut run.account, &file, None, row, me, true).await;
     assert!(refused.is_err());
     run.stop().await;
 }

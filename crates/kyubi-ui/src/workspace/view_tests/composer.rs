@@ -48,6 +48,7 @@ use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
+use super::super::drafts::ReplyTo;
 use super::{Bodies, Queuing, workspace};
 
 /// The actions the tests bind to keys of their own, each of which the
@@ -434,7 +435,6 @@ fn enter_and_secondary_enter_send_from_either_composer(cx: &mut TestAppContext) 
 /// was; the next leaves the composer for the panel.
 #[gpui::test]
 fn escape_clears_the_reply_target_first_and_then_leaves(cx: &mut TestAppContext) {
-    use kyubi_matrix::account::rows::RowKey;
     use kyubi_matrix::account::send_as::Target;
 
     let acct = AcctId::new_random();
@@ -451,9 +451,8 @@ fn escape_clears_the_reply_target_first_and_then_leaves(cx: &mut TestAppContext)
     cx.run_until_parked();
     let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
     workspace.update(cx, |ws, _| {
-        ws.timeline_ui.entry(panel).or_default().reply_to = Some((
-            RowKey(5),
-            false,
+        ws.timeline_ui.entry(panel).or_default().reply_to = Some(ReplyTo::of(
+            5,
             Target {
                 acct,
                 room: RoomKey(1),
@@ -467,7 +466,7 @@ fn escape_clears_the_reply_target_first_and_then_leaves(cx: &mut TestAppContext)
                 .timeline_ui
                 .get(&panel)
                 .and_then(|u| u.reply_to)
-                .map(|(row, ..)| row)
+                .map(|reply| reply.row)
         })
     };
     cx.simulate_input("draft");

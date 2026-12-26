@@ -980,6 +980,7 @@ async fn every_send_goes_out_as_markdown() {
         room,
         row,
         body: text(2).into(),
+        notify: true,
         confirmed: false,
         done,
     });

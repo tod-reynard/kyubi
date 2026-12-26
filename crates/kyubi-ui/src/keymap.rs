@@ -438,6 +438,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const LONG: &str = "(Timeline || ThreadPanel) && long_asking && !Input";
     const PASTE: &str = "(Timeline || ThreadPanel) && paste_asking && !Input";
     const SOURCE: &str = "EventSource && !Input";
+    // `alt` with a letter types a character on macOS.
+    let bell = if matches!(os, OperatingSystem::Mac) {
+        "ctrl-alt-p"
+    } else {
+        "alt-p"
+    };
     let mut rows = Vec::new();
     rows.extend([
         all("secondary-shift-p", actions::palette::Open, "Workspace"),
@@ -699,6 +705,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
+        all(bell, accounts::composer::ToggleReplyBell, "Composer"),
         // The composer's completion menu (D410).
         all("up", accounts::composer::PrevCompletion, COMPLETING),
         all("down", accounts::composer::NextCompletion, COMPLETING),
@@ -1579,6 +1586,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 all("alt-n", review::ToggleKeepName, at),
                 all("alt-q", review::ToggleOriginalQuality, at),
                 all("alt-c", review::ConfirmFindings, at),
+                all("alt-p", review::ToggleReplyBell, at),
                 all("tab", review::NextControl, at),
                 all("shift-tab", review::PrevControl, at),
             ]

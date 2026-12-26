@@ -39,6 +39,7 @@ use kyubi_matrix::account::rows::{
 use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
+use super::drafts::ReplyTo;
 use super::head_line::{self, HeadText};
 use super::header_fit::{self, Buttons, Rank};
 use super::id_draw;
@@ -1226,7 +1227,7 @@ impl Workspace {
             .timeline_ui
             .get(&p)
             .and_then(|u| u.reply_to)
-            .map(|(row, _, _)| {
+            .map(|ReplyTo { row, .. }| {
                 let replied = model
                     .timelines
                     .get(&room)
@@ -1270,6 +1271,9 @@ impl Workspace {
         let places: Vec<FocusHandle> = std::iter::once(state.read(cx).focus_handle(cx))
             .chain(self.focus_handles.get(&p).cloned())
             .collect();
+        let reply = reply
+            .zip(self.messages_in(p))
+            .map(|(line, at)| self.reply_bar(at, line, &places));
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
             let named = then.last().map(|action| action.boxed_clone());
             let tip = self.badge_tip_in(Words::say(label), places.clone(), move |_| {

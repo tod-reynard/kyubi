@@ -73,13 +73,15 @@ async fn prepared(
     }
 }
 
-/// Sends `file` as `send_as` and gives the answer.
+/// Sends `file` as `send_as` and gives the answer; `notify` is what the bell
+/// of an answer says.
 pub(crate) async fn send(
     account: &mut Account,
     file: &AttachmentSend,
     thread: Option<ThreadKey>,
     answers: Option<RowKey>,
     send_as: SendAs,
+    notify: bool,
 ) -> Result<(), SendError> {
     let (done, queued) = oneshot::channel();
     account.command(Command::SendAttachment {
@@ -92,6 +94,7 @@ pub(crate) async fn send(
         thread,
         answers,
         send: file.clone(),
+        notify,
         confirmed: false,
         done,
     });
@@ -112,7 +115,7 @@ async fn a_file_answers_a_message() {
     let me = SendAs::new(account.handle.acct());
     let answers = Some(row(&account, "another's"));
     let file = note(&mut account, None).await;
-    let queued = send(&mut account, &file, None, answers, me).await;
+    let queued = send(&mut account, &file, None, answers, me, true).await;
     queued.expect("it is queued");
     let sent = sent(&account).await;
     assert_eq!(sent["msgtype"], "m.file");
@@ -125,6 +128,24 @@ async fn a_file_answers_a_message() {
     account.stop().await;
 }
 
+/// With the bell turned off, the file answers the message and mentions nobody
+/// (D695).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_with_the_bell_off_mentions_nobody() {
+    let (mut account, _queue) = start("file-silent").await;
+    takes_files(&account).await;
+    let me = SendAs::new(account.handle.acct());
+    let answers = Some(row(&account, "another's"));
+    let file = note(&mut account, None).await;
+    let queued = send(&mut account, &file, None, answers, me, false).await;
+    queued.expect("it is queued");
+    let sent = sent(&account).await;
+    let relation = &sent["m.relates_to"];
+    assert_eq!(relation["m.in_reply_to"]["event_id"], "$other:hs.test");
+    assert_eq!(sent["m.mentions"], json!({}));
+    account.stop().await;
+}
+
 /// A file attached in a thread goes to that thread.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_goes_to_a_thread() {
@@ -133,7 +154,7 @@ async fn a_file_goes_to_a_thread() {
     let me = SendAs::new(account.handle.acct());
     let (_root, thread) = open_thread(&mut account).await;
     let file = note(&mut account, Some(thread)).await;
-    let queued = send(&mut account, &file, Some(thread), None, me).await;
+    let queued = send(&mut account, &file, Some(thread), None, me, true).await;
     queued.expect("it is queued");
     let sent = sent(&account).await;
     assert_eq!(sent["msgtype"], "m.file");
@@ -154,17 +175,17 @@ async fn a_refused_file_can_be_sent_again() {
     let file = note(&mut account, None).await;
     let answers = Some(row(&account, "another's"));
     let stranger = SendAs::new(kyubi_matrix::storage::AcctId::new_random());
-    let refused = send(&mut account, &file, None, answers, stranger).await;
+    let refused = send(&mut account, &file, None, answers, stranger, true).await;
     assert!(matches!(refused, Err(SendError::Refused(_))), "{refused:?}");
     account.settle().await;
     assert_eq!(seen(&account, "/media/").await.len(), 0);
 
     let me = SendAs::new(account.handle.acct());
-    let queued = send(&mut account, &file, None, answers, me).await;
+    let queued = send(&mut account, &file, None, answers, me, true).await;
     queued.expect("it is queued");
     let relation = &sent(&account).await["m.relates_to"];
     assert_eq!(relation["m.in_reply_to"]["event_id"], "$other:hs.test");
-    let again = send(&mut account, &file, None, None, me).await;
+    let again = send(&mut account, &file, None, None, me, true).await;
     assert!(again.is_err(), "one file goes out once");
     account.stop().await;
 }
@@ -185,11 +206,11 @@ async fn a_file_goes_once_what_was_found_is_confirmed() {
         confirmed: Vec::new(),
         ..file.clone()
     };
-    let refused = send(&mut account, &unconfirmed, None, answers, me).await;
+    let refused = send(&mut account, &unconfirmed, None, answers, me, true).await;
     assert!(refused.is_err());
     account.settle().await;
     assert_eq!(seen(&account, "/media/").await.len(), 0);
-    let queued = send(&mut account, &file, None, answers, me).await;
+    let queued = send(&mut account, &file, None, answers, me, true).await;
     queued.expect("it is queued");
     let relation = &sent(&account).await["m.relates_to"];
     assert_eq!(relation["m.in_reply_to"]["event_id"], "$other:hs.test");

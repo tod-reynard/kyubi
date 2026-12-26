@@ -1602,6 +1602,10 @@ several rooms does the same in each of them
 ID of somebody who is not in it, or the address of another room. The
 person who sends it put that mention in.
 
+A reply also mentions the person it answers, unless its bell is off; a
+sticker that is a reply does so since 2026-12-26
+([D695](architecture.md#decision-records)).
+
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.
 `privacy.receipts.public` (room scope, default `false`) opts in to

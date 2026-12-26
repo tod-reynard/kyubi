@@ -43,9 +43,31 @@ const REST: Duration = Duration::from_millis(500);
 /// How long after a write that failed the draft is written again.
 const RETRY: Duration = Duration::from_secs(5);
 
-/// The message a composer's draft answers: its row, whether the user
-/// confirmed acting on it, and the context it was selected in.
-pub(super) type ReplyTo = (RowKey, bool, Target);
+/// The message a composer's draft answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ReplyTo {
+    pub(super) row: RowKey,
+    /// Whether the user confirmed acting on it.
+    pub(super) confirmed: bool,
+    /// The context it was selected in.
+    pub(super) target: Target,
+    /// The bell's choice for this reply: whether it notifies the person it
+    /// answers (D695).
+    pub(super) notify: bool,
+}
+
+impl ReplyTo {
+    /// A reply to row `row`, as choosing *Reply* makes it.
+    #[cfg(test)]
+    pub(super) const fn of(row: u64, target: Target) -> Self {
+        Self {
+            row: RowKey(row),
+            confirmed: false,
+            target,
+            notify: true,
+        }
+    }
+}
 
 /// A room or a thread of an account's, by the account's index.
 type Place = (usize, DraftPlace);
@@ -61,15 +83,25 @@ enum Reply {
     #[default]
     None,
     Row(ReplyTo),
-    /// One that a stored draft answers and the timeline has not loaded.
-    Waits(StoredReply),
+    /// One that a stored draft answers and the timeline has not loaded, and
+    /// the bell's choice.
+    Waits(StoredReply, bool),
 }
 
 impl Reply {
     fn row(&self) -> Option<ReplyTo> {
         match self {
             Self::Row(reply) => Some(*reply),
-            Self::None | Self::Waits(_) => None,
+            Self::None | Self::Waits(..) => None,
+        }
+    }
+
+    /// Whether it notifies the person it answers, by the bell's choice.
+    const fn notify(&mut self) -> Option<&mut bool> {
+        match self {
+            Self::None => None,
+            Self::Row(reply) => Some(&mut reply.notify),
+            Self::Waits(_, notify) => Some(notify),
         }
     }
 }
@@ -158,7 +190,7 @@ impl DraftsUi {
     /// The draft of `place` is sent, as an answer to `reply`.
     pub(super) fn begin_send(&mut self, account: usize, place: DraftPlace, reply: Option<ReplyTo>) {
         self.sending
-            .insert((account, place), reply.map(|(row, ..)| row));
+            .insert((account, place), reply.map(|reply| reply.row));
     }
 
     /// The actor has answered for the draft of `place`: the row it was sent
@@ -183,8 +215,8 @@ impl DraftsUi {
                 Stored::Unknown => None,
             };
             for reply in [Some(&mut kept.draft.reply), stored].into_iter().flatten() {
-                if let Reply::Row((_, confirmed, _)) = reply {
-                    *confirmed = false;
+                if let Reply::Row(reply) = reply {
+                    reply.confirmed = false;
                 }
             }
         }
@@ -243,15 +275,15 @@ impl DraftsUi {
             .iter_mut()
             .filter(|((a, place), _)| (*a, place.room) == (account, room))
         {
-            if let Reply::Row((key, ..)) = &mut kept.draft.reply {
-                moved(key);
+            if let Reply::Row(reply) = &mut kept.draft.reply {
+                moved(&mut reply.row);
             }
             if let Stored::Is(Written {
-                reply: Reply::Row((key, ..)),
+                reply: Reply::Row(reply),
                 ..
             }) = &mut kept.stored
             {
-                moved(key);
+                moved(&mut reply.row);
             }
         }
         for ((a, place), sent) in &mut self.sending {
@@ -263,9 +295,9 @@ impl DraftsUi {
         }
         for seen in self.seen.values_mut() {
             if (seen.place.0, seen.place.1.room) == (account, room)
-                && let Some((key, ..)) = &mut seen.reply
+                && let Some(reply) = &mut seen.reply
             {
-                moved(key);
+                moved(&mut reply.row);
             }
         }
     }
@@ -275,14 +307,14 @@ impl DraftsUi {
     pub(super) fn reply_waits(&self, at: MessagesAt) -> bool {
         self.places
             .get(&place_of(at))
-            .is_some_and(|kept| matches!(kept.draft.reply, Reply::Waits(_)))
+            .is_some_and(|kept| matches!(kept.draft.reply, Reply::Waits(..)))
     }
 
     /// What was found of the message the draft of `at` answers, while its
     /// timeline has not loaded it.
     pub(super) fn waiting_quote(&self, at: MessagesAt) -> Option<&DraftQuote> {
         let kept = self.places.get(&place_of(at))?;
-        let waits = matches!(kept.draft.reply, Reply::Waits(_));
+        let waits = matches!(kept.draft.reply, Reply::Waits(..));
         kept.quote.as_ref().filter(|_| waits)
     }
 
@@ -293,7 +325,7 @@ impl DraftsUi {
         let Some(kept) = self.places.get_mut(&(account, place)) else {
             return false;
         };
-        let waits = matches!(kept.draft.reply, Reply::Waits(_));
+        let waits = matches!(kept.draft.reply, Reply::Waits(..));
         let same = waits && kept.quote.as_ref().is_some_and(|quote| quote.row == row);
         kept.confirmed |= same;
         same
@@ -377,8 +409,12 @@ impl Workspace {
                 kept.draft.text = text;
             }
             if let Some(reply) = replies {
+                // Turning the bell leaves the message it answers.
+                let same = kept.draft.reply.row().map(|to| to.row) == reply.map(|to| to.row);
                 kept.draft.reply = reply.map_or(Reply::None, Reply::Row);
-                kept.answers_anew();
+                if !same {
+                    kept.answers_anew();
+                }
             }
             kept.typed = true;
             changed.push(place);
@@ -490,7 +526,7 @@ impl Workspace {
             self.drafts.reading.insert(account, Reading::Read);
             held.extend(found.into_iter().map(|(place, draft)| {
                 let reply = match draft.answers {
-                    Some(Answers::Stored(reply)) => Reply::Waits(reply),
+                    Some(Answers::Stored(reply)) => Reply::Waits(reply, draft.notify),
                     Some(Answers::Row(_)) | None => Reply::None,
                 };
                 let text = draft.text;
@@ -586,8 +622,12 @@ impl Workspace {
                 text: kept.draft.text.clone(),
                 answers: match &kept.draft.reply {
                     Reply::None => None,
-                    Reply::Row((row, ..)) => Some(Answers::Row(*row)),
-                    Reply::Waits(reply) => Some(Answers::Stored(reply.clone())),
+                    Reply::Row(reply) => Some(Answers::Row(reply.row)),
+                    Reply::Waits(reply, _) => Some(Answers::Stored(reply.clone())),
+                },
+                notify: match &kept.draft.reply {
+                    Reply::None => true,
+                    Reply::Row(ReplyTo { notify, .. }) | Reply::Waits(_, notify) => *notify,
                 },
             }),
         };
@@ -651,7 +691,7 @@ impl Workspace {
         // The message has a row of its own once its timeline loads it, which
         // may be after the send.
         let quote = kept.quote.as_ref().map(|quote| quote.row);
-        let row = kept.draft.reply.row().map(|(row, ..)| row);
+        let row = kept.draft.reply.row().map(|reply| reply.row);
         let answered =
             reply.is_some() && kept.draft.reply != Reply::None && (row == reply || quote == reply);
         let whole = sent.is_some_and(|sent| super::slash::sent_from(&kept.draft.text, sent));
@@ -667,6 +707,50 @@ impl Workspace {
         }
         kept.typed = true;
         self.store_draft(place, false, cx);
+        cx.notify();
+    }
+
+    /// The bell's choice for the message the draft of `at` answers, while its
+    /// timeline has not loaded it.
+    pub(super) fn waiting_notify(&self, at: MessagesAt) -> Option<bool> {
+        match self.drafts.places.get(&place_of(at))?.draft.reply {
+            Reply::Waits(_, notify) => Some(notify),
+            Reply::None | Reply::Row(_) => None,
+        }
+    }
+
+    /// Turns the bell of the reply the draft of `at` is, in every panel that
+    /// shows it (D695).
+    pub(super) fn turn_bell(&mut self, at: MessagesAt, cx: &mut Context<'_, Self>) {
+        self.absorb_drafts(cx);
+        let place = place_of(at);
+        let shown = self.timeline_ui.get_mut(&at.panel.raw());
+        let shown = shown.and_then(|ui| ui.reply_to.as_mut());
+        let kept = self.drafts.kept(place);
+        // A panel whose composer holds a composition may answer another
+        // message than the draft it has not taken yet: the bell is its own.
+        if let Some(shown) = shown
+            && kept.draft.reply.row().map(|reply| reply.row) != Some(shown.row)
+        {
+            shown.notify = !shown.notify;
+            self.data_revision += 1;
+            return cx.notify();
+        }
+        let Some(notify) = kept.draft.reply.notify() else {
+            return;
+        };
+        *notify = !*notify;
+        kept.typed = true;
+        // At once here, so that a send in the same frame has it; in the other
+        // panels with the next frame.
+        let reply = kept.draft.reply.row();
+        if let Some(ui) = self.timeline_ui.get_mut(&at.panel.raw())
+            && ui.reply_to.is_some()
+        {
+            ui.reply_to = reply;
+        }
+        self.store_draft(place, false, cx);
+        self.data_revision += 1;
         cx.notify();
     }
 
@@ -703,8 +787,12 @@ impl Workspace {
             return Ok(ui.and_then(|ui| ui.reply_to));
         }
         let kept = self.drafts.places.get(&place_of(at));
-        let found = kept.and_then(|kept| Some((kept.quote.as_ref()?, kept.confirmed)));
-        let Some(((quote, confirmed), model)) = found.zip(self.accounts.get(at.account)) else {
+        let found = kept.and_then(|kept| match &kept.draft.reply {
+            Reply::Waits(_, notify) => Some((kept.quote.as_ref()?, kept.confirmed, *notify)),
+            Reply::None | Reply::Row(_) => None,
+        });
+        let Some(((quote, confirmed, notify), model)) = found.zip(self.accounts.get(at.account))
+        else {
             return Err(refusal(QuoteShown::Loading));
         };
         let shown = quote.preview.shown;
@@ -714,7 +802,12 @@ impl Workspace {
                     acct: model.acct,
                     room: at.room,
                 };
-                Ok(Some((quote.row, confirmed, target)))
+                Ok(Some(ReplyTo {
+                    row: quote.row,
+                    confirmed,
+                    target,
+                    notify,
+                }))
             }
             DraftStep::Wait | DraftStep::Refuse => Err(refusal(shown)),
         }
@@ -728,7 +821,7 @@ impl Workspace {
         let Some(Kept {
             draft:
                 Written {
-                    reply: Reply::Waits(reply),
+                    reply: Reply::Waits(reply, _),
                     ..
                 },
             looked,
@@ -767,12 +860,14 @@ impl Workspace {
                 return;
             };
             let _updated = this.update(cx, |this, cx| {
-                let waits = Reply::Waits(reply);
                 let kept = this.drafts.kept(place);
+                // Whichever way the bell was turned meanwhile.
+                let waits =
+                    |of: &Reply| matches!(of, Reply::Waits(waiting, _) if *waiting == reply);
                 let row = match found {
                     FoundReply::Row(row) => row,
                     FoundReply::Quote(quote) => {
-                        if kept.draft.reply == waits {
+                        if waits(&kept.draft.reply) {
                             kept.quote = Some(quote);
                             this.data_revision += 1;
                             cx.notify();
@@ -783,13 +878,21 @@ impl Workspace {
                 // The same message, so what is stored is still the draft.
                 // One that nobody has confirmed acting on asks when the
                 // reply is sent (KS-24, `send_as.rs`).
-                let found = Reply::Row((row, kept.confirmed, target));
+                let found = |reply: &Reply| match reply {
+                    Reply::Waits(_, notify) if waits(reply) => Some(Reply::Row(ReplyTo {
+                        row,
+                        confirmed: kept.confirmed,
+                        target,
+                        notify: *notify,
+                    })),
+                    _ => None,
+                };
                 if let Stored::Is(stored) = &mut kept.stored
-                    && stored.reply == waits
+                    && let Some(found) = found(&stored.reply)
                 {
-                    stored.reply = found.clone();
+                    stored.reply = found;
                 }
-                if kept.draft.reply == waits {
+                if let Some(found) = found(&kept.draft.reply) {
                     kept.draft.reply = found;
                     this.data_revision += 1;
                     cx.notify();

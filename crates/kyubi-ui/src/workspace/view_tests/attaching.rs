@@ -28,6 +28,7 @@ use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
 use super::super::attachment_review::{Control, ReviewSnap, actions as review};
+use super::super::drafts::ReplyTo;
 use super::super::layouts::Preset;
 use super::super::{OpenKind, Workspace};
 use super::rich::draw;
@@ -50,6 +51,8 @@ struct Asked {
     /// Where each prepare and each send went.
     prepared: Vec<Option<ThreadKey>>,
     to: Vec<To>,
+    /// Whether each send notifies the person it answers (D695).
+    notify: Vec<bool>,
     /// Whether the test answers the sends too, and those that wait.
     holds_sends: bool,
     sending: Vec<oneshot::Sender<SendOutcome>>,
@@ -90,11 +93,13 @@ impl AccountHandle for Keeping {
                 send,
                 thread,
                 answers,
+                notify,
                 confirmed,
                 done,
                 ..
             } => {
                 asked.to.push((thread, answers, confirmed));
+                asked.notify.push(notify);
                 asked.sent.push(send);
                 if asked.holds_sends {
                     asked.sending.push(done);
@@ -626,7 +631,7 @@ fn reply_to(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, row: u64)
             acct: ws.accounts.first().expect("the account").acct,
             room: RoomKey(1),
         };
-        ws.timeline_ui.entry(panel).or_default().reply_to = Some((RowKey(row), false, target));
+        ws.timeline_ui.entry(panel).or_default().reply_to = Some(ReplyTo::of(row, target));
         cx.notify();
     });
     settle(cx);
@@ -644,7 +649,7 @@ fn draft(
         let reply = ws.timeline_ui.get(&panel).and_then(|ui| ui.reply_to);
         (
             composer.map(|c| c.read(cx).value().to_string()),
-            reply.map(|(row, ..)| row),
+            reply.map(|reply| reply.row),
         )
     })
 }
@@ -692,6 +697,50 @@ fn a_file_answers_what_the_draft_answers(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(held(&asked).to.last(), Some(&(None, None, false)));
     assert_eq!(draft(&workspace, cx).1, Some(RowKey(5)), "it still waits");
+}
+
+/// The dialog of a file that answers a message has the reply's bell as a box
+/// to tick, by click and by key, and the file goes as it says (D695). A file
+/// that answers nothing has none.
+#[gpui::test]
+fn the_dialog_has_the_bell_of_the_reply(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    let row = message_row(5, false);
+    feed(&workspace, cx, vec![VectorDiff::PushBack { value: row }]);
+    let box_drawn = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let drawn = Pressables::drawn(window, cx);
+            drawn.iter().any(|d| d.id.ends_with("attachment.bell"))
+        })
+    };
+    let notifies = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ui = workspace.read(cx).timeline_ui.get(&panel);
+            ui.and_then(|ui| ui.reply_to).map(|reply| reply.notify)
+        })
+    };
+    attach(&workspace, cx, panel, "fox.jpg");
+    answer(&asked, cx, picture(1, "fox.jpg", false));
+    assert!(!box_drawn(cx));
+    cx.simulate_keystrokes("alt-p");
+    settle(cx);
+
+    reply_to(&workspace, cx, 5);
+    assert!(box_drawn(cx));
+    assert_eq!(notifies(cx), Some(true));
+    super::click(cx, "attachment.bell");
+    assert_eq!(notifies(cx), Some(false));
+    cx.simulate_keystrokes("alt-p");
+    settle(cx);
+    assert_eq!(notifies(cx), Some(true));
+    cx.simulate_keystrokes("alt-p");
+    settle(cx);
+    cx.dispatch_action(review::Send);
+    settle(cx);
+    assert_eq!(held(&asked).to, [(None, Some(RowKey(5)), false)]);
+    assert_eq!(held(&asked).notify, [false]);
 }
 
 /// A file that did not go leaves the reply and its dialog as they were; so

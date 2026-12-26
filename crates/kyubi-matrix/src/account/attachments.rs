@@ -659,15 +659,38 @@ impl FileRelation {
     /// [`ReplyError::Deserialization`] when it gives an answer to another
     /// message.
     pub(super) async fn to(room: &Room, reply: Reply) -> Result<Self, ReplyError> {
-        let asked = reply.event_id.clone();
         let empty = RoomMessageEventContentWithoutRelation::text_plain("");
-        let made = Box::pin(room.make_reply_event(empty, reply)).await?;
-        Self::of(&made)
-            .filter(|answer| {
-                let to = answer.relation.pointer("/m.in_reply_to/event_id");
-                to.and_then(serde_json::Value::as_str) == Some(asked.as_str())
-            })
-            .ok_or(ReplyError::Deserialization)
+        Self::of(&make_reply(room, empty, reply).await?).ok_or(ReplyError::Deserialization)
+    }
+}
+
+/// `content` as the answer `reply` says.
+///
+/// The SDK reads the message answered, from the event cache or else from the
+/// homeserver, and doesn't check which one it was given. Another one would
+/// name another person as mentioned.
+///
+/// # Errors
+///
+/// What `Room::make_reply_event` fails with, and
+/// [`ReplyError::Deserialization`] when it gives an answer to another
+/// message.
+pub(super) async fn make_reply(
+    room: &Room,
+    content: RoomMessageEventContentWithoutRelation,
+    reply: Reply,
+) -> Result<RoomMessageEventContent, ReplyError> {
+    let asked = reply.event_id.clone();
+    let made = Box::pin(room.make_reply_event(content, reply)).await?;
+    let to = FileRelation::of(&made);
+    let to = to.as_ref().and_then(|answer| {
+        let to = answer.relation.pointer("/m.in_reply_to/event_id");
+        to.and_then(serde_json::Value::as_str)
+    });
+    if to == Some(asked.as_str()) {
+        Ok(made)
+    } else {
+        Err(ReplyError::Deserialization)
     }
 }
 
