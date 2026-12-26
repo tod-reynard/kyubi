@@ -125,8 +125,7 @@ fn another_list_leads_to_the_same_place(cx: &mut TestAppContext) {
     only_when_asked(cx);
     let (workspace, cx) = rooms(cx);
     click_room(cx, 0);
-    workspace.update_in(cx, |ws, window, cx| ws.open_search(false, window, cx));
-    cx.run_until_parked();
+    run(cx, super::search::actions::InRoom);
     for (place, go) in [(2, true), (3, false)] {
         workspace.update_in(cx, |ws, window, cx| {
             let panels = ws.layout.panels();
