@@ -61,9 +61,9 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 175: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B394, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B780, B801, B820, B920, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1116 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 181: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B394, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B780, B801, B820, B920, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1060, B1061, B1062, B1063, B1064, B1065, B1116 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 52: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 20: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 21: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B1066, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 7: B1, B91, B251, B457, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 20: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612, B901, B903, B1023 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 14: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012, B1080 | no |
@@ -10556,6 +10556,129 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit. Tried against tuwunel with two
   people reading, reacting, editing, deleting and replying at random, 69
   steps, a restart among them.
+
+### B1060. 2026-12-25, a file attached while a reply is chosen goes out as no reply
+
+- **Found by**: the owner, using the app.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs` and
+  `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: the composer says "Replying to …" while a file is
+  attached, by the button, a paste or a drop, and the file then goes out
+  as a message of its own. The reply stays on the composer.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with one more rule: whatever a
+  panel sends carries the reply and the thread its composer shows. The
+  walk attaches no file yet.
+- **Regression test**: `view_tests::attaching` in `kyubi-ui`
+  (`a_file_answers_what_the_draft_answers`) and
+  `a_file_answers_a_message` in `kyubi-matrix`'s
+  `tests/file_replies.rs`.
+- **Fixed by**: this entry's commit (D694).
+
+### B1061. 2026-12-25, a file attached in a thread does nothing
+
+- **Found by**: an agent reading code, for B1060.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs` and
+  `workspace/pasted.rs`, unverified shell.
+- **What goes wrong**: the action to attach a file, a pasted picture and
+  a file dropped on a thread are ignored without a word.
+- **Since**: threads have a panel of their own.
+- **Would have caught it first**: the walk's rule that an action asks an
+  account, changes the snapshot or says something
+  ([W](#checks-the-entries-call-for)), over pastes and drops too.
+- **Regression test**: `a_file_goes_to_the_thread_it_was_attached_in`
+  and `a_file_dropped_on_a_thread_is_for_the_thread` in
+  `view_tests::attaching`; `a_file_goes_to_a_thread` in
+  `tests/file_replies.rs`.
+- **Fixed by**: this entry's commit (D694).
+
+### B1062. 2026-12-25, a file's *Send* looks as if it had the keys, and no key reaches it
+
+- **Found by**: the owner, using the app.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs`, unverified
+  shell.
+- **What goes wrong**: the button has an outline in the accent colour,
+  as a field that has the keys does, while the caption has them. `enter`
+  makes a new line there, and `tab` stays in the caption, so that
+  `enter` after it does not send either.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07); the outline
+  since its rebuilding of 2026-12-22.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)) with two more rules: at most one
+  outline in the accent colour is drawn, on what has the keys, and in a
+  dialog `tab` reaches every button.
+- **Regression test**: `the_dialog_works_by_keys` in
+  `view_tests::attaching`.
+- **Fixed by**: this entry's commit (D694).
+
+### B1063. 2026-12-25, a file that was refused cannot be sent again
+
+- **Found by**: an agent reading code, for B1060.
+- **Where**: `kyubi-matrix`'s `account/attachments.rs`, unverified
+  shell.
+- **What goes wrong**: the account forgets a prepared file when it is
+  told to send it, and only then does what can fail. The dialog that
+  comes back offers *Send*, which then says that the file is gone.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: the walk with a send failing at any
+  call ([W](#checks-the-entries-call-for)), and the send tried again.
+- **Regression test**: `a_refused_file_can_be_sent_again` in
+  `tests/file_replies.rs` and `a_file_that_did_not_go_still_answers` in
+  `view_tests::attaching`.
+- **Fixed by**: this entry's commit (D694).
+
+### B1064. 2026-12-26, a question can be asked about a file that is gone
+
+- **Found by**: the review of B1060's fix, by an agent reading code.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs` and
+  `workspace/layouts.rs`, unverified shell.
+- **What goes wrong**: "Send as …?" is asked for a file whose dialog was
+  closed before the account answered, or stays with a workspace that was
+  left while it was open. Yes sends nothing and says that the file is
+  gone; until it is answered, no other send in that panel can ask.
+- **Since**: the first review dialog (M6 R5-A, 2026-12-07).
+- **Would have caught it first**: the walk's rule that state tied to
+  something refers to what is there ([W](#checks-the-entries-call-for)),
+  with a file under review, a slow account and a change of layout.
+- **Regression test**: `the_dialog_names_the_message_the_file_answers`
+  in `view_tests::attaching`.
+- **Fixed by**: this entry's commit.
+
+### B1065. 2026-12-26, the dialog names another message than its file answers
+
+- **Found by**: the review of B1060's fix, before it landed.
+- **Where**: `kyubi-ui`'s `workspace/attachment_review.rs`, unverified
+  shell.
+- **What goes wrong**: while a file is on its way, or waits for "Send as
+  …?", the user picks Reply on another message. The dialog then names
+  that one, though the file goes out as the answer to the first.
+- **Since**: the first version of B1060's fix. No commit on master has
+  it.
+- **Would have caught it first**: the walk's rule that what the
+  interface claims is what is running
+  ([W](#checks-the-entries-call-for)).
+- **Regression test**: `the_dialog_names_the_message_the_file_answers`
+  in `view_tests::attaching`.
+- **Fixed by**: this entry's commit (D694).
+
+### B1066. 2026-12-26, a file that answers an old message can hold its account up
+
+- **Found by**: the review of B1060's fix, before it landed.
+- **Where**: `kyubi-matrix`'s `account/actor/quoted.rs` and
+  `account/attachments.rs`, unverified shell, with matrix-sdk 0.20.1.
+- **What goes wrong**: for a message the timeline has not loaded, the
+  SDK asked the homeserver once more while the file was sent, and again
+  for up to 15 minutes while that failed. The account did nothing else
+  meanwhile, a file dropped from its dialog could still go out later,
+  and the file's bytes stayed in the SDK's store after a failure.
+- **Since**: the first version of B1060's fix. No commit on master has
+  it.
+- **Would have caught it first**: a run of each command of the actor
+  with a homeserver that fails ([N](#checks-the-entries-call-for)).
+- **Regression test**: `a_file_answers_a_message_that_is_not_loaded` in
+  `kyubi-matrix`'s `tests/quotes.rs`, which counts the requests.
+- **Fixed by**: this entry's commit (D694).
 
 ### B1010. 2026-12-25, the profile switcher's question hears no key
 

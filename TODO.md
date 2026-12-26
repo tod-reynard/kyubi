@@ -2284,7 +2284,10 @@ What M6 built is under Done. What is left of the rules in
     blurhash or thumbnail is sent;
   - whether the platform's file dialog records the file in the OS's
     recent files (egress row 46, item 15), and a GUI-tier test of the
-    dialog.
+    dialog;
+  - no test sends anything through a running account as the answer to a
+    message, or in a thread whose root, another local account's keys
+    decrypted, and sees it held back (KS-24): a text, a sticker, a file.
 
 - [ ] Callers for the components verified without one. All but one have
       theirs. Left: the voice-message and location texts of

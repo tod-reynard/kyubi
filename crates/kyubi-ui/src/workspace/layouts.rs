@@ -244,6 +244,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> (Layout, TimelineState) {
         self.absorb_drafts(cx);
+        // Each with the question about its file, which else would stay with
+        // the workspace that is left.
+        self.keep_review_dialogs(&[]);
         let old = self.layout.focused_panel();
         let read = self.layout.facts(old).filter(|_| {
             let kind = self.panel_kind(old);

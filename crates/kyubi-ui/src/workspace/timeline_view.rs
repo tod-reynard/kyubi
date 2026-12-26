@@ -485,14 +485,27 @@ impl Workspace {
                     self.render_composer(at, p, account, room, state, cx)
                 })
             });
-        let dropped = SharedString::from(format!("drop-files-{p}"));
         div()
             .flex()
             .flex_col()
             .size_full()
-            // A file let go anywhere on the timeline is attached, as
-            // `composer::Attach` does it (`pasted.rs`).
-            .relative()
+            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.beside(p, cx).draw(messages, below, sidebar)),
+            )
+            .map(|d| self.takes_files(d, panel, cx))
+            .into_any_element()
+    }
+
+    /// `body`, all of panel `panel`, with a file let go anywhere on it
+    /// attached, as `composer::Attach` does it (`pasted.rs`).
+    pub(super) fn takes_files(&self, body: Div, panel: PanelId, cx: &Context<'_, Self>) -> Div {
+        let p = panel.raw();
+        let dropped = SharedString::from(format!("drop-files-{p}"));
+        body.relative()
             .group(dropped.clone())
             .on_drop(cx.listener(move |this, files: &ExternalPaths, window, cx| {
                 this.activate_panel(p, window, cx);
@@ -501,15 +514,7 @@ impl Workspace {
                 }
                 this.attach_paths(panel, files.paths(), window, cx);
             }))
-            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.beside(p, cx).draw(messages, below, sidebar)),
-            )
             .child(self.render_drop_hint(dropped))
-            .into_any_element()
     }
 
     /// What stands in timeline panel `p` while it holds no row yet: a room
@@ -553,7 +558,7 @@ impl Workspace {
         Some(come_late(format!("awaited-{p}-comes"), shown))
     }
 
-    /// What lies over a timeline while a file is dragged across it.
+    /// What lies over a panel while a file is dragged across it.
     fn render_drop_hint(&self, group: SharedString) -> Div {
         let t = &self.tokens;
         div()
@@ -1349,14 +1354,12 @@ impl Workspace {
                                         "Insert an emoji",
                                         vec![Box::new(composer::PickEmoji)],
                                     ))
-                                    .when(place == ComposerPlace::Timeline, |d| {
-                                        d.child(button(
-                                            "attach",
-                                            Icon::Attach,
-                                            "Attach a file",
-                                            vec![Box::new(composer::Attach::default())],
-                                        ))
-                                    })
+                                    .child(button(
+                                        "attach",
+                                        Icon::Attach,
+                                        "Attach a file",
+                                        vec![Box::new(composer::Attach::default())],
+                                    ))
                                     .child(button(
                                         "send",
                                         Icon::Send,

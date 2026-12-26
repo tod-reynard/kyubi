@@ -38,6 +38,7 @@ use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::actor_timelines::{Account, ROOM, STEP, client_and_writer, create};
+use crate::file_replies;
 
 const ME: &str = "@alice:hs.test";
 const CAROL: &str = "@carol:hs.test";
@@ -849,6 +850,37 @@ async fn a_reply_to_a_fetched_message_asks_for_it_no_more() {
     assert_eq!(relation["event_id"], "$root:hs.test");
     assert_eq!(sent["m.mentions"]["user_ids"], json!([CAROL]));
     assert_eq!(run.asked().await, 1);
+    run.stop().await;
+}
+
+/// A file answers such a message as a text does, with no second request for
+/// it, and one that was deleted not at all (B1060).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_answers_a_message_that_is_not_loaded() {
+    let mut run = Run::start("quotes-file", &[reply("$a:hs.test", OLD)]).await;
+    takes_messages(&run).await;
+    file_replies::takes_files(&run.account).await;
+    run.answers(200, &text(OLD, CAROL, "said"));
+    assert!(run.turn("$a:hs.test").await);
+    let stored = StoredReply::of(OLD).expect("an event ID");
+    let Some(FoundReply::Quote(quote)) = find(&mut run, stored).await else {
+        panic!("the timeline has not loaded the message");
+    };
+    let me = SendAs::new(run.account.handle.acct());
+    let row = Some(quote.row);
+    let file = file_replies::note(&mut run.account, None).await;
+    let queued = file_replies::send(&mut run.account, &file, None, row, me).await;
+    queued.expect("the file is queued");
+    let sent = sent(&run).await;
+    assert_eq!(sent["msgtype"], "m.file");
+    assert_eq!(sent["m.relates_to"]["m.in_reply_to"]["event_id"], OLD);
+    assert_eq!(sent["m.mentions"]["user_ids"], json!([CAROL]));
+    assert_eq!(run.asked().await, 1);
+
+    run.sync(&[deletion("$d:hs.test", OLD)]).await;
+    let file = file_replies::note(&mut run.account, None).await;
+    let refused = file_replies::send(&mut run.account, &file, None, row, me).await;
+    assert!(refused.is_err());
     run.stop().await;
 }
 

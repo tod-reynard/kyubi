@@ -39,6 +39,7 @@ use tokio::sync::oneshot;
 use super::Workspace;
 use super::id_draw;
 use super::identity::Element;
+use super::messages_at::MessagesAt;
 use super::navigator_view::id_tip;
 use super::row_actions::badge_text;
 use super::timeline_list::Ask;
@@ -205,6 +206,31 @@ fn to_try_again(reply: &ReplyPreview) -> Result<u64, &'static str> {
     }
 }
 
+/// Whose a message is: by their display name, or by their user ID where they
+/// have none, or not known.
+#[derive(Clone, Default)]
+pub(super) struct Whose {
+    name: Option<String>,
+    id: Option<String>,
+}
+
+impl Whose {
+    /// The user ID the text for the eye names, if it names one.
+    pub(super) fn id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    /// The person. Only the drawn text names a user ID (D92).
+    pub(super) fn text(&self, reader: Reader) -> &str {
+        match (&self.name, &self.id, reader) {
+            (Some(name), ..) => name,
+            (None, Some(id), Reader::Eye) => id,
+            (None, Some(_), Reader::Tree) => UNNAMED_SENDER,
+            (None, None, _) => "a message",
+        }
+    }
+}
+
 impl Workspace {
     /// The message a row replies to, on one line, over row `row` of panel
     /// `p`, which shows a room of `account`.
@@ -326,6 +352,29 @@ impl Workspace {
             .pressable(id, click_all(p, vec![Box::new(again)]))
             .child("Try again")
             .into_any_element()
+    }
+
+    /// Whose message the draft of `at` answers, as far as it is known, if it
+    /// answers one of its room's messages.
+    pub(super) fn answered_said(&self, at: MessagesAt) -> Option<Whose> {
+        if at.thread.is_some() {
+            return None;
+        }
+        let known = |name: &str, by_id: bool| Whose {
+            name: Some(name.to_owned()).filter(|name| !name.is_empty() && !by_id),
+            id: Some(name.to_owned()).filter(|name| !name.is_empty() && by_id),
+        };
+        if self.drafts.reply_waits(at) {
+            let quote = self.drafts.waiting_quote(at).map(|quote| &quote.preview);
+            return Some(
+                quote.map_or_else(Whose::default, |of| known(&of.sender_name, of.named_by_id)),
+            );
+        }
+        let (row, ..) = self.timeline_ui.get(&at.panel.raw())?.reply_to?;
+        let row = self.row_of(at, row);
+        Some(row.map_or_else(Whose::default, |row| {
+            known(&row.sender_name, row.named_by_id())
+        }))
     }
 
     /// What the composer of panel `p` says while its draft answers a message

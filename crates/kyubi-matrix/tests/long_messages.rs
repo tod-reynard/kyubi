@@ -510,6 +510,7 @@ async fn a_file_outlives_a_caption_that_is_too_long() {
     let (done, review) = oneshot::channel();
     account.command(Command::PrepareAttachment {
         room,
+        thread: None,
         attachment: Attachment {
             bytes: b"a note".to_vec(),
             name: "note.txt".to_owned(),
@@ -524,12 +525,19 @@ async fn a_file_outlives_a_caption_that_is_too_long() {
         account.command(Command::SendAttachment {
             send_as: SendAs::new(account.handle.acct()),
             room,
+            target: Target {
+                acct: account.handle.acct(),
+                room,
+            },
+            thread: None,
+            answers: None,
             send: AttachmentSend {
                 item: review.item,
                 caption: Some(caption),
                 keep_name: false,
                 confirmed: confirmed.clone(),
             },
+            confirmed: false,
             done,
         });
         let told = account.answer(queued).await;

@@ -13379,6 +13379,45 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
+### D694. A file is sent as a text is, and only what has the keys looks so (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The owner reported that a file could not be sent as a reply,
+that `enter` in its caption made a new line, that `tab` and then `enter`
+did nothing, and that the button *Send* looked as if it had the keys
+while the caption had them.
+
+- **A file goes where the composer's text would go**: as the answer to
+  the message the composer answers, with its sender mentioned, and to
+  the thread whose composer it was attached in. The review dialog names
+  the message's sender. What a text asks before it is sent (D46, D56), a
+  file asks too. A sent file takes the reply off the composer and leaves
+  its text; a dropped one leaves both (**proposed**).
+- **Kyubi makes the relation itself**, from what is held of the message,
+  as D692 has it for a text. matrix-sdk (0.20.1) would make it from the
+  message's ID after it has stored the file, and ask the homeserver for
+  a message that its event cache lacks, for up to 15 minutes while that
+  fails.
+- **The dialog names the message the file answers.** Once the file is on
+  its way that is the one it was sent as an answer to, whatever the
+  composer answers by then. In the list of several rooms, where it is no
+  reply, the user is told so, as with a text (D230).
+- **`enter` in the caption sends and `shift-enter` makes a new line**,
+  as in the composer.
+- **`tab` reaches every button and box of the dialog**, *Send* first
+  (**proposed**), and `enter` presses the one that has the keys. `space`
+  does too, but not while a sequence of Vim's keys or of a feature
+  module begins with it, as everywhere.
+- **An outline in the accent colour means the keys, and nothing else.**
+  The button that does what a dialog is for was drawn with such an
+  outline. It is filled with the accent colour instead, in every dialog
+  (**proposed**), as the mockup has it.
+- **A prepared file is kept until it is queued.** One that was refused,
+  or whose question was answered with no, can be sent again from the
+  same dialog.
+
+Reason: a file is a message, and the dialog stands between the composer
+and the room only to show what the file gives away.
+
 ### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that TLS prefer post-quantum key exchange
