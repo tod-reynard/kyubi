@@ -2990,6 +2990,17 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "Reactions of one meaning". Done
       when it stands in `kyubi-matrix` and passes on the proved bodies.
 
+- [ ] The property test of quick reactions
+      ([verification.md](docs/verification.md#165-quick-reactions)), by
+      neither Verus role and by an agent that has not read
+      `quick_reactions`' specification functions (D77). `offered`,
+      `listed`, `well_kept`, `counted`, `counting`, `menu_start` and
+      `menu_step` are specified and have no check that does not come
+      from the specification. What it covers is in verification.md,
+      *Property tests in the shell*, "Quick reactions". Done when it
+      stands in `kyubi-ui` and `kyubi-matrix` and passes on the proved
+      bodies.
+
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read
