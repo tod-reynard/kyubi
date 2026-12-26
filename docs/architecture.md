@@ -14459,26 +14459,25 @@ send. This is how.
   without parameters, holds a *drawing*. Nothing else is taken for one
   before its bytes are there. An SVG sent as a file keeps its file card,
   whose text can be read ([D570](#decision-records)).
-- **The drawing itself is fetched** (**proposed**). Homeservers make no
-  thumbnail of an SVG, so an unencrypted drawing is fetched whole, where
-  any other unencrypted picture's preview is the homeserver's thumbnail.
-  An encrypted drawing's preview is its sender's encrypted thumbnail
-  where there is one that loads without a click, like any other
-  picture's: the sender's program drew it with the fonts it has.
-  Otherwise the drawing is fetched. The media settings decide as they do
-  for every picture whether anything loads without a click.
+- **The drawing itself is fetched** (**proposed**), encrypted or not and
+  whatever thumbnail there is. Most homeservers make none of an SVG, and
+  a sender's is a small picture that can't be drawn anew at another
+  size. So there is one rule for every drawing. The media settings
+  decide as they do for every picture whether anything loads without a
+  click.
 - **1 MiB holds before and after the fetch.** A drawing that is declared
   larger is not fetched, and a click changes nothing. One whose body is
   larger is refused before anything reads it. The viewer is the
   exception: it fetches what the user opens by the rule for every image,
   so that it can be saved, and then does not draw it.
-- **The bytes choose the decoder.** Where a message's picture turns out
-  to be text (UTF-8 without control characters, as kyubi tells text by
-  its bytes) that begins with `<`, after a byte order mark and XML's
-  white space if there are any, it is drawn; everything else goes the
-  way of pictures. Kyubi's own process looks no further into it than
-  that. What a homeserver sends as its thumbnail is never drawn, so no
-  avatar, custom emoji or pack's picture is either.
+- **The first bytes choose the decoder.** A message's picture is drawn
+  where its first byte is `<`, after a UTF-8 byte order mark and XML's
+  white space (space, tab, line feed, carriage return) if there are any.
+  No picture format begins so. Everything else goes the way of pictures.
+  Kyubi's own process looks no further into it than that. What a
+  homeserver sends as its thumbnail is never drawn, so no avatar, custom
+  emoji or pack's picture is either. The core decides this, and which
+  declared type is a drawing's.
 - **A request of its own.** The core makes the request for a drawing, a
   value apart from the one for a picture. It allows two seconds, and
   nothing takes it to make a second one.
@@ -14487,13 +14486,17 @@ send. This is how.
   as 0.51 did, and the hostile ones end the same way.
 - **The longer side is what was asked for**, 640 pixels in a message and
   2,560 in the viewer (**proposed**), also for a drawing that calls
-  itself smaller. A message still shows it no larger than its event
-  says. No file took longer than 0.2 s at 2,560 pixels.
+  itself smaller, and an answer of another size is not believed. A
+  message still shows it no larger than its event says. No file took
+  longer than 0.2 s at 2,560 pixels.
 - **Text is in Source Sans 3 and Source Code Pro** (**proposed**), which
   the decoding program holds. A character they lack is left out.
 
-Reason: the declared type is all that is known before the fetch, and
-only the drawing itself can be shown for most of them. Asking the core
+The new question raises the version of the messages between the two
+programs ([D850](#decision-records)).
+
+Reason: the declared type is all that is known before the fetch, and the
+drawing itself is the one file every such message has. Asking the core
 for a drawing apart from a picture keeps the rules of
 [D850](#decision-records) as they were proved, and makes a second try
 something the shell has no value to ask with.
