@@ -350,10 +350,12 @@ pub async fn remove_name(client: &Client, acct: AcctId, keys: &Keys, command: Re
         (Some(device), Some(permit)) => carry_out(client, &device, permit).await,
         _ => RemovalOutcome::NotSent,
     };
-    tracing::info!(
-        name: log_events::ACCOUNT_DEVICE_NAME_REMOVAL,
-        outcome = removal_name(outcome),
-    );
+    let name = removal_name(outcome);
+    if outcome.name_gone() {
+        tracing::info!(name: log_events::ACCOUNT_DEVICE_NAME_REMOVED, outcome = name);
+    } else {
+        tracing::warn!(name: log_events::ACCOUNT_DEVICE_NAME_NOT_REMOVED, error = name);
+    }
     let _answered = done.send(outcome);
 }
 

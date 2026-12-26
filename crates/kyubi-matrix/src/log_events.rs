@@ -245,10 +245,13 @@ pub const ACCOUNT_REPORT_FAILED: &str = "account.report_failed";
 /// whether it was one the check flagged and the user sent anyway. The
 /// name is never logged.
 pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
-/// The user asked to take a device's name away; `outcome` says what became
-/// of it (D545): `no_name`, `blank`, `had_no_name`, `was_blank`,
-/// `still_named`, `not_sent` or `unknown`.
-pub const ACCOUNT_DEVICE_NAME_REMOVAL: &str = "account.device_name_removal";
+/// A device's name is gone, as the user asked (D545); `outcome` says what
+/// is left: `no_name` or `blank`, or `had_no_name` or `was_blank` where
+/// nothing was sent.
+pub const ACCOUNT_DEVICE_NAME_REMOVED: &str = "account.device_name_removed";
+/// A device's name was to be taken away, and is not known to be gone;
+/// `error` says why: `still_named`, `not_sent` or `unknown`.
+pub const ACCOUNT_DEVICE_NAME_NOT_REMOVED: &str = "account.device_name_not_removed";
 /// A rename was refused or failed; `error` says why (`flagged` for a name
 /// the check flagged that the user has not confirmed).
 pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
@@ -958,9 +961,14 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("confirmed", "boolean")],
     },
     EventDecl {
-        name: ACCOUNT_DEVICE_NAME_REMOVAL,
+        name: ACCOUNT_DEVICE_NAME_REMOVED,
         level: "info",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICE_NAME_NOT_REMOVED,
+        level: "warn",
+        fields: &[("error", "string")],
     },
     EventDecl {
         name: ACCOUNT_DEVICE_RENAME_FAILED,
