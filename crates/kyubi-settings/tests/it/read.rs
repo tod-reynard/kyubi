@@ -53,9 +53,9 @@ fn codes(read: &kyubi_settings::read::ReadFile) -> Vec<&'static str> {
 #[test]
 fn flat_nested_and_mixed_keys_read_the_same() {
     for text in [
-        r#"{ "privacy.receipts.public": true }"#,
-        r#"{ "privacy": { "receipts": { "public": true } } }"#,
-        r#"{ "privacy": { "receipts.public": true } }"#,
+        r#"{ "privacy.typing.send": true }"#,
+        r#"{ "privacy": { "typing": { "send": true } } }"#,
+        r#"{ "privacy": { "typing.send": true } }"#,
     ] {
         let read = read_jsonc(text, FileKind::Application);
         assert!(
@@ -64,7 +64,7 @@ fn flat_nested_and_mixed_keys_read_the_same() {
             read.diagnostics
         );
         assert_eq!(
-            read.top().and_then(|t| t.get("privacy.receipts.public")),
+            read.top().and_then(|t| t.get("privacy.typing.send")),
             Some(&json!(true))
         );
     }
@@ -222,6 +222,29 @@ fn a_removed_marker_colour_is_an_unknown_key() {
         read.top().and_then(|top| top.get("accounts.marker_tag")),
         Some(&json!("W"))
     );
+}
+
+/// A file from before D583 that still sets
+/// `privacy.attachments.keep_filenames` loads, whichever way it is written:
+/// the key draws a warning, everything beside it is read, and files go under
+/// neutral names.
+#[test]
+fn a_removed_choice_to_keep_file_names_is_an_unknown_key() {
+    for text in [
+        r#"{ "privacy.attachments.keep_filenames": true, "privacy.attachments.strip": false }"#,
+        r#"{ "privacy": { "attachments": { "keep_filenames": true, "strip": false } } }"#,
+    ] {
+        let read = read_jsonc(text, FileKind::Account);
+        let found: Vec<(&str, Severity)> = read
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.severity))
+            .collect();
+        assert_eq!(found, [("unknown-key", Severity::Warning)], "{text}");
+        let top = read.top().expect("the file is read");
+        assert_eq!(top.get("privacy.attachments.strip"), Some(&json!(false)));
+        assert_eq!(top.get("privacy.attachments.filename_mode"), None);
+    }
 }
 
 #[test]

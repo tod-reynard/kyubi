@@ -30,7 +30,7 @@ use crate::palette::Listing;
 use crate::views::ViewKind;
 
 /// The navigator's room at row `nth`, from 0, as the last frame drew it.
-fn room(cx: &mut VisualTestContext, nth: usize) -> Pressed {
+pub(super) fn room(cx: &mut VisualTestContext, nth: usize) -> Pressed {
     cx.update(|window, cx| {
         let drawn = Pressables::drawn(window, cx);
         let mut rooms = drawn.into_iter().filter(|d| d.id.contains(".entry."));

@@ -57,7 +57,8 @@
 //! ([`vim`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
 //! mutual, whether a device reads what the account sends, where a long text is
-//! cut, and which rooms and names it takes from the profile's other accounts
+//! cut, which rooms and names it takes from the profile's other accounts, and
+//! which device can be blocked, by which accounts and in which steps
 //! ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
@@ -84,9 +85,9 @@
 //! rendered and highlighted ([`text_file`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
-//! which order they are sent ([`broadcast`]); and whether a room's send queue
-//! takes such a message, and what one that failed there comes to
-//! ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! which order they are sent, also after a pause ([`broadcast`]); and whether a
+//! room's send queue takes such a message, and what one that failed there comes
+//! to ([`broadcast_queue`]). For a room an account is invited to, has joined or
 //! has asked to join: what it may do about it, which way it is left, and what
 //! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
@@ -134,7 +135,8 @@
 //! what a dismissal covers ([`privacy_audit`]). For the sidebar of a timeline
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
-//! ([`room_sidebar`]). For image packs: which are listed and in which order,
+//! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
+//! ([`tab_keys`]). For image packs: which are listed and in which order,
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
@@ -145,8 +147,13 @@
 //! ([`knocking`]). For what lies on the disk: what locks kyubi, and how long
 //! until a time without input does ([`lock`]); and what a log file is by its
 //! first bytes, which of its frames is read next, and what a run does with its
-//! own ([`log_file`]). For the reactions to a message: which keys are shown as
-//! one, who is counted for it, and what a press on one does ([`reactions`]).
+//! own ([`log_file`]). For the background tasks view: how far a task is, what
+//! may be done to it, when its next request may begin, what of it is left, and
+//! which tasks are listed and for how long ([`tasks`]). For the reactions to a
+//! message: which keys are shown as one, who is counted for it, and what a
+//! press on one does ([`reactions`]). For the quick reactions: which are
+//! offered and which one a key sends, how the most used are counted, and the
+//! moves in a menu with a row of them ([`quick_reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -158,6 +165,9 @@
 //!
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
+//!
+//! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
+//! the inch, and where the amount of a conversion ends ([`sums`]).
 //!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
@@ -273,6 +283,8 @@ pub mod inbox;
 
 pub mod invite;
 
+pub mod kept_read;
+
 pub mod key_pool;
 
 pub mod key_verification;
@@ -335,6 +347,8 @@ pub mod privacy_audit;
 
 pub mod profiles;
 
+pub mod quick_reactions;
+
 pub mod quiet;
 
 pub mod reactions;
@@ -383,13 +397,19 @@ pub mod status_bar;
 
 pub mod storage;
 
+pub mod sums;
+
 pub mod switch;
 
 pub mod switcher;
 
 pub mod sync_restart;
 
+pub mod tasks;
+
 pub mod text_file;
+
+pub mod tab_keys;
 
 pub mod taskbar;
 

@@ -34,6 +34,7 @@ use super::Workspace;
 use super::command_table::{self, Does, OwnCommand};
 use super::long_message;
 use super::status::StatusLine;
+use super::sums::{self, SumCommand};
 use crate::features::ModulesGlobal;
 
 /// What became of a draft.
@@ -60,6 +61,8 @@ pub(super) struct Typed<'a> {
 pub(super) enum Known {
     /// One of the composer's own.
     Own(&'static OwnCommand),
+    /// One that puts an answer in the composer.
+    Sum(&'static SumCommand),
     /// A module's, and whether the module is active for the panel's
     /// (account, room).
     Module(SlashCommand, bool),
@@ -70,6 +73,7 @@ impl Known {
     pub(super) fn spec(&self) -> &CommandSpec {
         match self {
             Self::Own(command) => &command.spec,
+            Self::Sum(command) => &command.spec,
             Self::Module(command, _) => &command.spec,
         }
     }
@@ -145,6 +149,7 @@ impl Workspace {
         command_table::COMMANDS
             .iter()
             .map(Known::Own)
+            .chain(sums::COMMANDS.iter().map(Known::Sum))
             .chain(modules)
             .collect()
     }
@@ -279,6 +284,10 @@ impl Workspace {
                     Composed::Command(false)
                 }
             },
+            // An answer takes the draft's place once there is one.
+            Known::Sum(command) => {
+                self.run_sum(command.kind, name, given.rest.text, body, window, cx)
+            }
             Known::Module(command, _) => match (command.parse)(&given) {
                 Ok(action) => {
                     self.status = None;
@@ -484,8 +493,11 @@ mod tests {
     /// commands share a name.
     #[test]
     fn every_table_is_well_formed() {
-        for command in &command_table::COMMANDS {
-            let spec = &command.spec;
+        let own = command_table::COMMANDS.iter().map(|command| &command.spec);
+        let sums = crate::workspace::sums::COMMANDS
+            .iter()
+            .map(|command| &command.spec);
+        for spec in own.chain(sums) {
             assert!(
                 kyubi_feature_api::command_line::well_formed(spec),
                 "{}",

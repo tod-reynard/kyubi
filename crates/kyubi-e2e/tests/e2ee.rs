@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use eyeball_im::Vector;
+use kyubi_core::device_name::NameDialog;
 use kyubi_core::egress::Stage;
 use kyubi_core::identity_reset::ResetStep;
 use kyubi_core::key_pool::EnabledRead;
@@ -319,6 +320,7 @@ impl Account {
             | AccountEvent::FileFacts { .. }
             | AccountEvent::OlderPhotos(_)
             | AccountEvent::ImagePacks { .. }
+            | AccountEvent::ReactionUses(_)
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Quotes { .. }
@@ -2627,18 +2629,21 @@ async fn other_device_name(peer: &Peer) -> Option<Option<String>> {
 }
 
 /// Renames kyubi's device through its actor, as the account manager's
-/// dialog does, and returns the answer.
+/// dialog `dialog` does, and returns the answer.
 async fn rename_device(
     kyubi: &mut Account,
+    dialog: &mut NameDialog,
     name: &str,
-    confirmed: bool,
+    anyway: bool,
 ) -> kyubi_matrix::account::device::RenameOutcome {
+    let ask = dialog
+        .ask(name.to_owned(), anyway)
+        .expect("the dialog is at its field");
     kyubi
         .ask(|done| {
             Command::RenameDevice(kyubi_matrix::account::device::RenameCommand {
                 device: None,
-                name: name.to_owned(),
-                confirmed,
+                ask,
                 done,
             })
         })
@@ -2648,16 +2653,19 @@ async fn rename_device(
 /// The E2EE scenario's device-name steps for a password login
 /// ([D23](../../../docs/architecture.md#decision-records)): after the
 /// login, `GET /devices` lists kyubi's device with no display name. A
-/// rename the actor refuses (an empty name; a name holding the account's
-/// localpart that the user has not confirmed) reaches the server not at
-/// all, and one it lets go is what `GET /devices` then shows, byte for
-/// byte. A name the user confirmed goes as typed. The warning the dialog
+/// rename the actor refuses (a name of spaces alone; a name holding the
+/// account's localpart that the user has not confirmed) reaches the server
+/// not at all, and one it lets go is what `GET /devices` then shows, byte
+/// for byte. A name the user confirmed goes as typed. A name the user takes
+/// away leaves none or a blank one, and what kyubi says of it is what the
+/// server then has (D545). The warning the dialog
 /// shows first is the view tests'; the OAuth steps wait on an OAuth login
 /// (Q12).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
-    use kyubi_matrix::account::device::{Avoided, RenameError};
+    use kyubi_core::device_name::RemovalOutcome;
+    use kyubi_matrix::account::device::{Avoided, RemoveNameCommand, RenameError, name_dialog};
 
     let fixture = fixture();
     let user = new_user(&fixture, "rename").await;
@@ -2672,17 +2680,25 @@ async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
         "after the password login the server lists kyubi's device with no display name"
     );
 
-    let empty = rename_device(&mut kyubi, "", false).await;
+    let dialog = |kyubi: &Account| {
+        let mut dialog = name_dialog(kyubi.acct);
+        assert!(dialog.go_on(), "past the warning");
+        dialog
+    };
+    let mut first = dialog(&kyubi);
+    let blank = rename_device(&mut kyubi, &mut first, "  ", false).await;
     assert!(
-        matches!(empty, Err(RenameError::Empty)),
-        "an empty name is refused"
+        matches!(blank, Err(RenameError::Blank)),
+        "a name of spaces alone is refused"
     );
     let holds = format!("desk of {}", user.localpart);
-    let flagged = rename_device(&mut kyubi, &holds, false).await;
-    assert!(
-        matches!(flagged, Err(RenameError::Flagged(Avoided::Localpart))),
-        "a name holding the localpart is refused until the user confirms it"
-    );
+    let mut flagging = dialog(&kyubi);
+    let flagged = rename_device(&mut kyubi, &mut flagging, &holds, false).await;
+    let Err(RenameError::Flagged(flag)) = flagged else {
+        panic!("a name holding the localpart is refused until the user confirms it");
+    };
+    assert_eq!(Avoided::of(&flag), Avoided::Localpart);
+    assert!(flagging.flagged(flag), "the dialog shows the flag");
     assert_eq!(
         other_device_name(&reader).await,
         Some(None),
@@ -2690,7 +2706,8 @@ async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
     );
 
     let typed = format!("lantern {}", random_tag());
-    rename_device(&mut kyubi, &typed, false)
+    let mut naming = dialog(&kyubi);
+    rename_device(&mut kyubi, &mut naming, &typed, false)
         .await
         .expect("a name that holds nothing it is checked against is sent");
     assert_eq!(
@@ -2698,13 +2715,36 @@ async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
         Some(Some(typed)),
         "the server shows the name as typed"
     );
-    rename_device(&mut kyubi, &holds, true)
+    rename_device(&mut kyubi, &mut flagging, &holds, true)
         .await
         .expect("a flagged name the user confirmed is sent");
     assert_eq!(
         other_device_name(&reader).await,
         Some(Some(holds)),
         "the confirmed name is sent as typed"
+    );
+
+    let mut removing = dialog(&kyubi);
+    assert!(removing.propose_removal(), "the question is open");
+    let ask = removing.confirm_removal().expect("the user says yes");
+    let outcome = kyubi
+        .ask(|done| {
+            Command::RemoveDeviceName(RemoveNameCommand {
+                device: None,
+                ask,
+                done,
+            })
+        })
+        .await;
+    let left = match outcome {
+        RemovalOutcome::NoName { already: false } => None,
+        RemovalOutcome::EmptyName { already: false } => Some(String::new()),
+        other => panic!("the name was not taken away: {other:?}"),
+    };
+    assert_eq!(
+        other_device_name(&reader).await,
+        Some(left),
+        "the server has what kyubi says it has"
     );
     reader.logout().await.expect("the reading device logs out");
 }

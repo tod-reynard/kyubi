@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests of `kyubi_core::attachment` (component 17 of verification.md, AT-1
-//! to AT-8), kept here because the verified core holds no tests
+//! to AT-8 and AT-42 to AT-46), kept here because the verified core holds no tests
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)).
 //! They check that the specification says what was meant: every sniffed
 //! type gives a name of the reviewed set, an original name seeded with a
@@ -12,8 +12,9 @@
 //! section asks for, through the real parsers, is `corpus.rs`.
 
 use kyubi_core::attachment::{
-    Finding, FindingKind, Inventory, MimeKey, NotClean, Sniffed, Stem, Unstrippable, Upload,
-    UploadDest, attachment_permit, body_and_filename, neutral_name, outbound_name,
+    Finding, FindingKind, Inventory, MimeKey, NameMode, NameSources, Naming, NotClean, Sniffed,
+    Stem, Unstrippable, Upload, UploadDest, attachment_permit, body_and_filename, naming,
+    neutral_name, outbound_name,
 };
 use kyubi_core::key_pool::AcctId;
 
@@ -62,7 +63,7 @@ fn finding(id: u64, kind: FindingKind) -> Finding {
     Finding { id, kind }
 }
 
-fn upload<'a>(caption: Option<&'a str>, keep_name: bool, original: &'a str) -> Upload<'a> {
+fn upload<'a>(caption: Option<&'a str>, naming: Naming<'a>) -> Upload<'a> {
     Upload {
         acct: AcctId::new(7),
         dest: UploadDest::Room(3),
@@ -72,8 +73,7 @@ fn upload<'a>(caption: Option<&'a str>, keep_name: bool, original: &'a str) -> U
             mime: Some(MimeKey::Jpeg),
         },
         caption,
-        keep_name,
-        original,
+        naming,
     }
 }
 
@@ -117,8 +117,18 @@ fn every_sniffed_type_gives_a_name_of_the_set() {
     }
 }
 
-/// AT-2: unless the name is kept, no original name changes the outbound
-/// name, `body` or `filename`, with or without a caption.
+/// The bytes a file is named by in these tests, and the digits they are
+/// written in.
+const DRAWN: [u8; 8] = [0x00, 0x0f, 0x10, 0x9a, 0xbc, 0xde, 0xf7, 0xff];
+const DRAWN_DIGITS: &str = "000f109abcdef7ff";
+
+/// A hash whose first eight bytes are 1 to 8.
+fn hash() -> [u8; 32] {
+    std::array::from_fn(|i| u8::try_from(i + 1).expect("short"))
+}
+
+/// AT-2, AT-45: unless the name is kept, no original name changes the
+/// outbound name, `body` or `filename`, with or without a caption.
 #[test]
 fn an_original_name_never_leaks_unless_kept() {
     let sniffed = Sniffed {
@@ -126,16 +136,62 @@ fn an_original_name_never_leaks_unless_kept() {
         mime: Some(MimeKey::Jpeg),
     };
     for original in ORIGINALS {
-        assert_eq!(outbound_name(false, sniffed, original), "image.jpg");
-        assert_eq!(
-            body_and_filename(None, false, sniffed, original),
-            ("image.jpg".to_owned(), None)
-        );
-        assert_eq!(
-            body_and_filename(Some("Look"), false, sniffed, original),
-            ("Look".to_owned(), Some("image.jpg".to_owned()))
-        );
+        let sources = NameSources {
+            drawn: Some(DRAWN),
+            hash: Some(hash()),
+            original,
+        };
+        for (mode, name) in [
+            (NameMode::Neutral, "image.jpg".to_owned()),
+            (NameMode::Random, format!("{DRAWN_DIGITS}.jpg")),
+            (NameMode::Hash, "0102030405060708.jpg".to_owned()),
+        ] {
+            let way = naming(mode, sources).expect("the bytes are there");
+            assert_eq!(outbound_name(way, sniffed), name);
+            assert_eq!(body_and_filename(None, way, sniffed), (name.clone(), None));
+            assert_eq!(
+                body_and_filename(Some("Look"), way, sniffed),
+                ("Look".to_owned(), Some(name))
+            );
+        }
     }
+}
+
+/// AT-45, AT-46: a way of naming whose bytes are missing gives no name, and
+/// no other way stands in for it. The other ways do not need them.
+#[test]
+fn a_name_without_its_bytes_is_none() {
+    let sources = NameSources {
+        drawn: None,
+        hash: None,
+        original: "lake.jpg",
+    };
+    assert!(naming(NameMode::Random, sources).is_none());
+    assert!(naming(NameMode::Hash, sources).is_none());
+    let sniffed = Sniffed {
+        stem: Stem::File,
+        mime: None,
+    };
+    let named = |mode, sources| naming(mode, sources).map(|way| outbound_name(way, sniffed));
+    assert_eq!(
+        named(NameMode::Neutral, sources).as_deref(),
+        Some("file.bin")
+    );
+    assert_eq!(
+        named(NameMode::Original, sources).as_deref(),
+        Some("lake.jpg")
+    );
+    // Neither stands in for the other, and a type that is not on the
+    // allow-list is `bin` here too.
+    let hash_alone = NameSources {
+        hash: Some(hash()),
+        ..sources
+    };
+    assert!(naming(NameMode::Random, hash_alone).is_none());
+    assert_eq!(
+        named(NameMode::Hash, hash_alone).as_deref(),
+        Some("0102030405060708.bin")
+    );
 }
 
 /// AT-4: with a caption `body` is the caption and `filename` the name;
@@ -148,24 +204,28 @@ fn body_and_filename_follow_the_caption_and_the_kept_name() {
         mime: Some(MimeKey::Pdf),
     };
     assert_eq!(
-        body_and_filename(Some("The minutes"), true, sniffed, "minutes.pdf"),
+        body_and_filename(
+            Some("The minutes"),
+            Naming::Original("minutes.pdf"),
+            sniffed
+        ),
         ("The minutes".to_owned(), Some("minutes.pdf".to_owned()))
     );
     assert_eq!(
-        body_and_filename(None, true, sniffed, "minutes.pdf"),
+        body_and_filename(None, Naming::Original("minutes.pdf"), sniffed),
         ("minutes.pdf".to_owned(), None)
     );
     assert_eq!(
-        body_and_filename(Some(""), true, sniffed, "minutes.pdf"),
+        body_and_filename(Some(""), Naming::Original("minutes.pdf"), sniffed),
         ("minutes.pdf".to_owned(), None)
     );
     assert_eq!(
-        body_and_filename(Some(""), false, sniffed, "minutes.pdf"),
+        body_and_filename(Some(""), Naming::Neutral, sniffed),
         ("file.pdf".to_owned(), None)
     );
     // An empty name cannot be kept: `body` is never empty.
     assert_eq!(
-        body_and_filename(None, true, sniffed, ""),
+        body_and_filename(None, Naming::Original(""), sniffed),
         ("file.pdf".to_owned(), None)
     );
 }
@@ -186,7 +246,7 @@ fn clean_items_pass_and_unparsed_ones_never_do() {
         findings: vec![finding(1, FindingKind::Location)],
         parse_ok: false,
     };
-    let request = upload(None, false, "IMG_20261128_143012.jpg");
+    let request = upload(None, Naming::Neutral);
     for policy in [Unstrippable::Ask, Unstrippable::Refuse] {
         let permit = attachment_permit(&request, &clean, &[], policy)
             .expect("a clean item is permitted under either policy");
@@ -215,7 +275,7 @@ fn findings_need_every_confirmation() {
         ],
         parse_ok: true,
     };
-    let request = upload(None, false, "DSC_0412.JPG");
+    let request = upload(None, Naming::Neutral);
     for confirmed in [&[][..], &[4], &[4, 9], &[4, 9, 2], &[2, 9, 4, 7]] {
         assert_eq!(
             attachment_permit(&request, &found, confirmed, Unstrippable::Refuse).err(),
@@ -242,7 +302,7 @@ fn a_permit_names_what_the_rules_gave() {
         findings: Vec::new(),
         parse_ok: true,
     };
-    let request = upload(Some("At the lake"), false, "IMG_20261128_143012.jpg");
+    let request = upload(Some("At the lake"), Naming::Neutral);
     let permit = attachment_permit(&request, &clean, &[], Unstrippable::Refuse)
         .expect("a clean item is permitted");
     assert_eq!(permit.acct(), AcctId::new(7));
@@ -252,7 +312,7 @@ fn a_permit_names_what_the_rules_gave() {
     assert_eq!(permit.body(), "At the lake");
     assert_eq!(permit.filename(), Some("image.jpg"));
 
-    let kept = upload(None, true, "lake.jpg");
+    let kept = upload(None, Naming::Original("lake.jpg"));
     let permit = attachment_permit(&kept, &clean, &[], Unstrippable::Ask)
         .expect("a clean item is permitted");
     assert_eq!(permit.name(), "lake.jpg");

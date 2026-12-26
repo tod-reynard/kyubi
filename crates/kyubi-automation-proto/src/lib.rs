@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 79;
+pub const PROTOCOL_VERSION: u32 = 83;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -526,7 +526,7 @@ pub struct ViewerSnapshot {
     pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
     /// `failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`
-    /// in place of `shown` (protocol 79).
+    /// in place of `shown` (protocol 83).
     pub image: String,
     /// What a text file is shown as (D570, protocol 61): `text`, or for a
     /// Markdown file `document` or `source`
@@ -538,16 +538,16 @@ pub struct ViewerSnapshot {
     /// while a document is shown.
     #[serde(default)]
     pub line: Option<u32>,
-    /// Where a video is, in milliseconds (protocol 79).
+    /// Where a video is, in milliseconds (protocol 83).
     #[serde(default)]
     pub position_ms: Option<u64>,
-    /// How long it is, as far as it says so (protocol 79).
+    /// How long it is, as far as it says so (protocol 83).
     #[serde(default)]
     pub length_ms: Option<u64>,
-    /// How loud videos play, in hundredths (protocol 79).
+    /// How loud videos play, in hundredths (protocol 83).
     #[serde(default)]
     pub volume: Option<u8>,
-    /// Whether they are muted (protocol 79).
+    /// Whether they are muted (protocol 83).
     #[serde(default)]
     pub muted: Option<bool>,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -1215,6 +1215,10 @@ pub enum PanelModel {
         rooms_note: Option<String>,
         /// `shared:<k>`: the selected one of them.
         selected: Option<String>,
+        /// `device:<k>`: the selected device (protocol 65).
+        device: Option<String>,
+        /// The question about a device, while it waits (protocol 65).
+        block: Option<BlockAskSnapshot>,
         /// The question before a new direct chat, while it waits.
         chat: Option<ChatAskSnapshot>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
@@ -1385,6 +1389,19 @@ pub enum PanelModel {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         leaving: Option<Box<LeavingSnapshot>>,
     },
+    /// The background tasks (D680): nobody and no room by name
+    /// (protocol 74).
+    Tasks {
+        /// The tasks that are listed, in order.
+        tasks: Vec<TaskSnapshot>,
+        /// The selected row's position among the tasks and the steps that
+        /// are listed.
+        selected: Option<usize>,
+        /// How many tasks go on.
+        active: usize,
+        /// How many ended with a part not done and were not looked at since.
+        missed: usize,
+    },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
     Privacy {
@@ -1533,6 +1550,36 @@ pub struct NewTabEntrySnapshot {
     pub room: Option<String>,
     /// A room's name, or a length marker; a view's title.
     pub name: String,
+}
+
+/// One background task.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TaskSnapshot {
+    /// Its number: what `tasks::Select` and the other actions take.
+    pub task: u64,
+    /// `acct:<n>`; none for a message that goes out through several.
+    pub account: Option<String>,
+    /// `people`, `rooms`, `settings`, `broadcast`, `save` or `images`.
+    pub kind: String,
+    /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
+    /// `cancelled` or `cut_off`.
+    pub state: String,
+    /// Whether it waits because the homeserver asked for a pause.
+    pub put_off: bool,
+    /// How many steps it has.
+    pub steps: usize,
+    /// How many were done.
+    pub done: usize,
+    /// How many were refused or failed.
+    pub not_done: usize,
+    /// How many may be done, since no answer came.
+    pub unclear: usize,
+    /// How many were never sent.
+    pub not_sent: usize,
+    /// Whether its steps are listed.
+    pub open: bool,
+    /// What it offers now: `pause`, `go_on`, `cancel` and `try_again`.
+    pub offers: Vec<String>,
 }
 
 /// One account of the privacy dashboard's table.
@@ -1914,7 +1961,8 @@ pub struct RenameSnapshot {
     /// Whether it is another device than this one (protocol 63).
     #[serde(default)]
     pub other_device: bool,
-    /// `warning`, `naming`, `flagged` or `sending`.
+    /// `warning`, `naming`, `flagged`, `sending`, `question` (whether to take
+    /// the name away) or `removing` (the last two since protocol 82).
     pub stage: String,
     /// How many characters the name field holds.
     pub name_chars: usize,
@@ -2453,8 +2501,9 @@ pub struct AttachmentReviewSnapshot {
     pub parse_ok: bool,
     /// Whether the user confirmed every finding.
     pub confirmed: bool,
-    /// Whether the original name is kept.
-    pub keep_name: bool,
+    /// How the file is named: `neutral`, `random`, `hash` or `original`
+    /// (D583, protocol 65).
+    pub naming: String,
     /// Whether original quality is asked for.
     pub original_quality: bool,
     /// Whether a send waits for the actor's answer.
@@ -2662,6 +2711,9 @@ pub struct LongMessageSnapshot {
 /// A device in a person view (protocol 51).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PersonDeviceSnapshot {
+    /// `device:<k>`: `k` is what `person::BlockDevice` takes (protocol 65).
+    #[serde(rename = "ref")]
+    pub reference: String,
     /// The name its owner gave it, or a length marker.
     pub name: Option<String>,
     /// Whether it can read what the account sends: `reads`, `on_request`,
@@ -2671,6 +2723,43 @@ pub struct PersonDeviceSnapshot {
     pub reads: String,
     /// Whether it is the device kyubi runs as.
     pub this: bool,
+    /// What its button does, `block` or `unblock`; none for a device of the
+    /// user's own (protocol 65).
+    pub button: Option<String>,
+    /// `acct:<n>`: the accounts of the profile that block it (protocol 65).
+    pub blocked_by: Vec<String>,
+    /// Those that are blocking it or lifting its block (protocol 65).
+    pub blocking: Vec<String>,
+    /// Those that could not (protocol 65).
+    pub block_failed: Vec<BlockFailedSnapshot>,
+}
+
+/// An account that could not block a device, or not lift its block (protocol
+/// 65).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BlockFailedSnapshot {
+    /// `acct:<n>`.
+    pub account: String,
+    /// `offline`, `request_failed`, `not_listed`, `store`, `stopped` or
+    /// `no_turn`.
+    pub why: String,
+}
+
+/// A person view's question about a device (protocol 65).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BlockAskSnapshot {
+    /// `device:<k>`.
+    pub device: String,
+    /// `block` or `unblock`.
+    pub act: String,
+    /// `acct:<n>`: the accounts it could be done for, the view's own among
+    /// them; `person::BlockForAll` covers them where there are several.
+    pub all: Vec<String>,
+    /// The others for which the reverse could be done, which
+    /// `person::BlockForOthers` does.
+    pub others: Vec<String>,
+    /// The question's text, or a length marker.
+    pub text: String,
 }
 
 /// A room or a space in a person view, which the person and accounts of the

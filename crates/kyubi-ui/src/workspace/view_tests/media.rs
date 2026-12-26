@@ -939,7 +939,7 @@ fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
         shown.keys(keys);
         assert_eq!(shown.reacted(), sent(7, reaction), "{keys}");
     }
-    shown.click("media-viewer-heart");
+    shown.click("media-viewer-quick.2");
     assert_eq!(shown.reacted(), sent(7, "\u{2764}\u{fe0f}"));
 
     // Somebody's heart takes the quick one's place. The account gives every
@@ -953,8 +953,8 @@ fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
             others: Vec::new(),
         }];
     });
-    assert!(shown.cx.debug_bounds("media-viewer-heart").is_none());
-    assert!(shown.cx.debug_bounds("media-viewer-thumbs_up").is_some());
+    assert!(shown.cx.debug_bounds("media-viewer-quick.2").is_none());
+    assert!(shown.cx.debug_bounds("media-viewer-quick.1").is_some());
     shown.click("media-viewer-reaction-1");
     assert_eq!(shown.reacted(), sent(7, "\u{2764}\u{fe0f}"));
     assert_eq!(shown.viewer().and_then(|v| v.row), Some(7));

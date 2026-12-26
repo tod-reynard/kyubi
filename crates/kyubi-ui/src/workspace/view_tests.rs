@@ -30,7 +30,7 @@ use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, ActorGone, Command, SendError, Tab,
 };
 use kyubi_matrix::account::attachments::RoomAttachments;
-use kyubi_matrix::account::device::{Avoided, RenameCommand, RenameError};
+use kyubi_matrix::account::device::{RemoveNameCommand, RenameCommand, rename_step};
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::account::spaces::{
     JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
@@ -167,6 +167,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         space_children: Vec::new(),
         told: crate::accounts::Told::default(),
         own_profile: None,
+        most_used: Vec::new(),
         gone: Vec::new(),
         user_id: None,
     };
@@ -2052,6 +2053,7 @@ mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
+mod tasks;
 
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
@@ -2074,6 +2076,9 @@ pub(super) mod person;
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).
 mod shared_rooms;
+
+/// Blocking one device of a person.
+mod device_blocks;
 
 /// The search view and the room info view.
 mod search;
@@ -3283,13 +3288,10 @@ impl AccountHandle for Renaming {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         if let Command::RenameDevice(rename) = command {
             if let Ok(mut seen) = self.seen.lock() {
-                seen.push((rename.name.clone(), rename.confirmed));
+                seen.push((rename.ask.name().to_owned(), rename.ask.confirmed()));
             }
-            let answer = if !rename.confirmed && rename.name.contains("alice") {
-                Err(RenameError::Flagged(Avoided::Localpart))
-            } else {
-                Ok(())
-            };
+            let avoid = ["alice".to_owned()];
+            let answer = rename_step(rename.ask, self.acct, &avoid).map(|_| ());
             let _answered = rename.done.send(answer);
         }
         Ok(())
@@ -3516,8 +3518,10 @@ fn a_late_answer_leaves_a_later_rename_dialog_alone(cx: &mut TestAppContext) {
         acct: AcctId::new_random(),
         kept: Arc::default(),
     };
-    let answer = |cx: &mut VisualTestContext, answer: Result<(), RenameError>| {
+    // The actor's check flags a name that holds this.
+    let answer = |cx: &mut VisualTestContext, holds: &str| {
         let first = actor.kept.lock().expect("no test panics").remove(0);
+        let answer = rename_step(first.ask, actor.acct, &[holds.to_owned()]).map(|_| ());
         first.done.send(answer).expect("the window waits");
         cx.run_until_parked();
     };
@@ -3545,12 +3549,122 @@ fn a_late_answer_leaves_a_later_rename_dialog_alone(cx: &mut TestAppContext) {
             cx.run_until_parked();
         }
     }
-    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    answer(cx, "first");
     assert_eq!(stage(cx), Some("sending"), "the first was flagged");
-    answer(cx, Ok(()));
+    answer(cx, "");
     assert_eq!(stage(cx), Some("sending"), "the second was renamed");
-    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    answer(cx, "third");
     assert_eq!(stage(cx), Some("flagged"), "its own answer");
+}
+
+/// An actor that keeps what it is asked for of a device's name.
+#[derive(Clone)]
+struct Removing {
+    acct: AcctId,
+    removals: Arc<Mutex<Vec<RemoveNameCommand>>>,
+    renames: Arc<Mutex<Vec<RenameCommand>>>,
+}
+
+impl AccountHandle for Removing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match (command, self.removals.lock(), self.renames.lock()) {
+            (Command::RemoveDeviceName(c), Ok(mut removals), _) => removals.push(c),
+            (Command::RenameDevice(c), _, Ok(mut renames)) => renames.push(c),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A device's name is taken away by an empty field and `enter`, or by the
+/// button, and in both only after the question is answered (D545): neither
+/// `enter` again nor a held key answers it, and going back or a removal that
+/// came to nothing leaves the text typed before.
+#[gpui::test]
+fn a_devices_name_is_taken_away_after_a_question(cx: &mut TestAppContext) {
+    use kyubi_core::device_name::RemovalOutcome;
+
+    let actor = Removing {
+        acct: AcctId::new_random(),
+        removals: Arc::default(),
+        renames: Arc::default(),
+    };
+    let removals = || actor.removals.lock().expect("no panic").len();
+    let answer = |cx: &mut VisualTestContext, outcome: RemovalOutcome| {
+        let asked = actor.removals.lock().expect("no panic").remove(0);
+        assert_eq!(asked.device, None, "this device");
+        asked.done.send(outcome).expect("the window waits");
+        cx.run_until_parked();
+    };
+    let (workspace, cx) = workspace(cx, Arc::new(actor.clone()));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    let stage = |cx: &mut VisualTestContext| rename_snap(&workspace, cx).map(|s| s.stage);
+    let said = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let text = |line: &super::status::StatusLine| line.text().to_string();
+            (ws.notice.as_ref().map(text), ws.status.as_ref().map(text))
+        })
+    };
+
+    // By keys alone: an empty field and `enter`.
+    cx.simulate_keystrokes("r enter enter");
+    assert_eq!(stage(cx), Some("question"));
+    cx.simulate_keystrokes("enter enter");
+    assert_eq!((stage(cx), removals()), (Some("question"), 0));
+    cx.simulate_keystrokes("escape ctrl-enter ctrl-enter");
+    assert_eq!((stage(cx), removals()), (Some("question"), 0));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(stage(cx), Some("naming"), "back at the field");
+    // The field has the keys again.
+    cx.simulate_keystrokes("enter");
+    assert_eq!(stage(cx), Some("question"));
+    cx.simulate_keystrokes("alt-enter");
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    cx.simulate_keystrokes("alt-enter");
+    assert_eq!(removals(), 1, "asked once");
+    answer(cx, RemovalOutcome::EmptyName { already: false });
+    assert_eq!(stage(cx), None);
+    let (notice, _) = said(cx);
+    assert!(notice.is_some_and(|text| text.contains("blank")));
+
+    // By clicks alone, with a name in the field, which stays.
+    click(cx, ".account.rename");
+    click(cx, ".rename.continue");
+    type_name(&workspace, cx, "quiet-otter");
+    click(cx, ".rename.remove");
+    assert_eq!(stage(cx), Some("question"));
+    click(cx, ".rename.cancel");
+    assert_eq!(stage(cx), Some("naming"));
+    click(cx, ".rename.remove");
+    click(cx, ".rename.confirm");
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    answer(cx, RemovalOutcome::StillNamed);
+    let kept = rename_snap(&workspace, cx).expect("the dialog stays");
+    assert_eq!((kept.stage, kept.name_chars), ("naming", 11));
+    let (_, failed) = said(cx);
+    assert!(failed.is_some_and(|text| text.contains("Try again")));
+
+    // The answer of a dialog that was closed leaves a later one alone.
+    cx.simulate_keystrokes("alt-r alt-enter escape");
+    assert_eq!((stage(cx), removals()), (None, 1));
+    cx.simulate_keystrokes("r enter alt-r alt-enter");
+    answer(cx, RemovalOutcome::NoName { already: false });
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    answer(cx, RemovalOutcome::NoName { already: true });
+    assert_eq!(stage(cx), None);
+    assert!(actor.renames.lock().expect("no panic").is_empty());
 }
 
 /// `device_rename::Generate` offers a name from the verified generator,
@@ -3604,19 +3718,27 @@ fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppCont
     );
 }
 
-/// A small text file as the processing step leaves it, for a [`Review`]
-/// made by hand.
-///
-/// [`Review`]: kyubi_matrix::account::attachments::Review
-fn reviewed() -> kyubi_matrix::account::attachments::Reviewed {
-    use kyubi_matrix::account::attachments::{Reviewed, settings};
-    let step = settings(
+/// The SHA-256 of the small text file [`note`].
+const NOTE_HASH: [u8; 32] = [
+    212, 124, 216, 9, 181, 90, 203, 185, 31, 39, 246, 129, 128, 54, 125, 15, 223, 105, 151, 172,
+    176, 150, 146, 189, 35, 65, 252, 108, 68, 7, 218, 138,
+];
+
+/// A small text file as the processing step leaves it.
+fn note() -> kyubi_media::Prepared {
+    let step = kyubi_matrix::account::attachments::settings(
         RoomAttachments::DEFAULTS,
         None,
         kyubi_core::egress::NetworkPolicy::Direct,
     );
-    let item = kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
-    Reviewed::new("note.txt".to_owned(), item)
+    kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step")
+}
+
+/// [`note`] called `name`, for a [`Review`] made by hand.
+///
+/// [`Review`]: kyubi_matrix::account::attachments::Review
+fn reviewed(name: &str) -> kyubi_matrix::account::attachments::Reviewed {
+    kyubi_matrix::account::attachments::Reviewed::new(name, [0; 32], note())
 }
 
 /// What a fake actor saw of attachment commands: the original names and
@@ -3649,7 +3771,7 @@ impl AccountHandle for Reviewing {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         use kyubi_core::attachment::{Finding, FindingKind, MimeKey, Sniffed, Stem};
-        use kyubi_matrix::account::attachments::{Done, Review};
+        use kyubi_matrix::account::attachments::{Done, Drawn, Review};
         use kyubi_matrix::account::previews::PreviewPixels;
         let room = self.room;
         match command {
@@ -3688,7 +3810,6 @@ impl AccountHandle for Reviewing {
                         Vec::new()
                     },
                     parse_ok: self.parse_ok,
-                    name: attachment.name,
                     len: attachment.bytes.len(),
                     dimensions: self.parse_ok.then_some((1200, 800)),
                     animated: false,
@@ -3702,7 +3823,8 @@ impl AccountHandle for Reviewing {
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,
-                    reviewed: reviewed(),
+                    drawn: Drawn::draw(),
+                    reviewed: reviewed(&attachment.name),
                 };
                 let _answered = done.send(Ok(review));
             }
@@ -3737,14 +3859,14 @@ impl AccountHandle for Reviewing {
 }
 
 /// The review dialog shows the name the core's `outbound_name` gives for its
-/// inputs (AT-7), and sends what the user chose through its actions: the caption, the kept
-/// name and the confirmation of every finding. Asking for original quality
+/// inputs (AT-7), and sends what the user chose through its actions: the
+/// caption, the way the file is named and the confirmation of every finding. Asking for original quality
 /// runs the step again with the item discarded first. The snapshot gives
 /// the neutral name only, never the original one.
 #[gpui::test]
 fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestAppContext) {
     use super::attachment_review::actions as review;
-    use kyubi_core::attachment::{MimeKey, Sniffed, Stem, outbound_name};
+    use kyubi_core::attachment::{MimeKey, NameMode, Naming, Sniffed, Stem, outbound_name};
     let original = "IMG_20010203_040506.jpg";
     let sniffed = Sniffed {
         stem: Stem::Image,
@@ -3781,14 +3903,14 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
 
     assert_eq!(
         shown(cx),
-        Some(outbound_name(false, sniffed, original)),
+        Some(outbound_name(Naming::Neutral, sniffed)),
         "the core's name, before any choice"
     );
     let first = snap(cx).expect("the dialog is open");
     assert_eq!(first.stage, "ready");
     assert_eq!(first.findings, ["location", "device"]);
     assert_eq!(first.name.as_deref(), Some("image.jpg"));
-    assert!(!first.confirmed && !first.keep_name);
+    assert_eq!((first.confirmed, first.naming), (false, "neutral"));
 
     cx.dispatch_action(review::ToggleOriginalQuality);
     cx.run_until_parked();
@@ -3807,12 +3929,12 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         let caption = draft.caption.clone();
         caption.update(cx, |state, cx| state.set_value("Holiday", window, cx));
     });
-    cx.dispatch_action(review::ToggleKeepName);
+    cx.dispatch_action(review::NameOriginal);
     cx.dispatch_action(review::ConfirmFindings);
     cx.run_until_parked();
     assert_eq!(
         shown(cx),
-        Some(outbound_name(true, sniffed, original)),
+        Some(outbound_name(Naming::Original(original), sniffed)),
         "the core's name, with the name kept"
     );
     let chosen = snap(cx).expect("the dialog is open");
@@ -3820,7 +3942,8 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         chosen.name, None,
         "a kept original name is not in the snapshot"
     );
-    assert!(chosen.confirmed && chosen.keep_name && chosen.original_quality);
+    assert!(chosen.confirmed && chosen.original_quality);
+    assert_eq!(chosen.naming, "original");
     assert_eq!(chosen.caption_chars, 7);
 
     cx.dispatch_action(review::Send);
@@ -3831,7 +3954,7 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         assert_eq!(sent.len(), 1);
         assert_eq!(send.item, 77);
         assert_eq!(send.caption.as_deref(), Some("Holiday"));
-        assert!(send.keep_name);
+        assert_eq!(send.name, NameMode::Original);
         assert_eq!(send.confirmed, [0, 1]);
     }
     assert_eq!(snap(cx), None, "queued: the dialog closed");
@@ -3892,8 +4015,8 @@ fn the_question_before_an_attachment_is_answered_by_key(cx: &mut TestAppContext)
     );
 }
 
-/// The dialog's two toggles start from the room's
-/// `privacy.attachments.original_quality` and `.keep_filenames` as the
+/// The dialog's choices start from the room's
+/// `privacy.attachments.original_quality` and `.filename_mode` as the
 /// actor read them, and the user's choice, once made, is sent as such.
 #[gpui::test]
 fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppContext) {
@@ -3904,7 +4027,7 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
         parse_ok: true,
         room: RoomAttachments {
             original_quality: true,
-            keep_filenames: true,
+            filename_mode: kyubi_core::attachment::NameMode::Hash,
             ..RoomAttachments::DEFAULTS
         },
         asks: false,
@@ -3929,14 +4052,15 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
     let snap =
         |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx));
     let first = snap(cx).expect("the dialog is open");
-    assert!(
-        first.original_quality && first.keep_name,
-        "both toggles start as the room's settings say"
+    assert_eq!(
+        (first.original_quality, first.naming),
+        (true, "hash"),
+        "both start as the room's settings say"
     );
 
     cx.dispatch_action(review::ToggleOriginalQuality);
     cx.run_until_parked();
-    cx.dispatch_action(review::ToggleKeepName);
+    cx.dispatch_action(review::NameByType);
     cx.run_until_parked();
     assert_eq!(
         *seen.prepared.lock().expect("prepared"),
@@ -3947,7 +4071,7 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
         "the user's choice replaces the room's setting"
     );
     let chosen = snap(cx).expect("the dialog is open");
-    assert!(!chosen.original_quality && !chosen.keep_name);
+    assert_eq!((chosen.original_quality, chosen.naming), (false, "neutral"));
 }
 
 /// An item whose parse failed has nothing to confirm and is never sent:
