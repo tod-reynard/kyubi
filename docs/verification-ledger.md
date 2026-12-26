@@ -66485,10 +66485,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     errors). Two runs between them failed on a name used twice.
   - Clippy, once the proofs held (51960192761): two functions that take
     `&mut Vec` and need a slice or one element of it, a `proof` block at
-    the end of a unit function or branch three times, a ghost field
-    read by its underscored name, and a number made from a `bool` by an
-    `if`. With these changed, 51960488499 has 214 verified and 0 errors,
-    and clippy and rustdoc pass (51960498004).
+    the end of a unit function or branch three times, a ghost field read
+    by its underscored name, and a number made from a `bool` by an `if`.
+    With these changed, 51960488499 has 214 verified and 0 errors, and
+    clippy and rustdoc pass (51960498004).
 
   The module takes 33 million rlimit units in all, some 12 s of the
   solver on CI's runner. The most one function takes is 4.5 million of
