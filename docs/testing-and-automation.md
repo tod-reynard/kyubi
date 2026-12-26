@@ -3819,6 +3819,18 @@ as a false positive on 2026-12-07, and its instance (last seen on
 285 to 344. There the same rule opened alert 17, which the owner
 dismissed as a false positive too.
 
+*Built, 2026-12-26:* no test code is scanned any more. Of 20 open
+alerts, 14 were in tests: a failing `assert!` that prints a variable
+named `secret` or `account` counts as logging it, and `http://` test
+addresses count as real ones. The workflow turns `cfg(test)` off in the
+Rust extractor (`CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES`),
+which leaves out the test modules inside source files. The configuration
+also leaves out the directories of test modules
+(`crates/*/src/**/*_tests/**`) and the scripts' tests
+(`scripts/*-test.py`). So a new test file under `src/` has to be called
+`tests.rs` or `*_tests.rs`, or lie in a directory `*_tests/`; under any
+other name it is scanned. No rule was switched off.
+
 GitHub's Windows runners allow `auditpol` and firewall changes, and
 Filtering Platform event 5156 records loopback connections; a firewall
 rule does not filter loopback
