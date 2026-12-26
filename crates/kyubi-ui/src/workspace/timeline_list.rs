@@ -758,6 +758,7 @@ impl Workspace {
         asks.extend(self.focused_laid_out(cx));
         asks.extend(self.threads_laid_out(cx));
         asks.extend(self.quotes_laid_out());
+        self.links_laid_out(cx);
         self.ask_in_turn(asks, cx);
     }
 

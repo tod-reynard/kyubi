@@ -1116,6 +1116,19 @@ pub(super) async fn settings_of(
         })
 }
 
+/// What the client knows of `room`'s encryption, as it is: what an unknown
+/// state counts as is the core's answer (NT-11, EG-30).
+pub(super) fn encryption(room: &Room) -> RoomEncryption {
+    let state = room.encryption_state();
+    if state.is_unknown() {
+        RoomEncryption::Unknown
+    } else if state.is_encrypted() {
+        RoomEncryption::Encrypted
+    } else {
+        RoomEncryption::NotEncrypted
+    }
+}
+
 /// The facts of one notification, or why it is not reported: an event that
 /// the push rules or the room's level leave out (NL-3) or that does not
 /// parse, or settings the core gives none for. One that is still encrypted
@@ -1152,17 +1165,7 @@ pub(super) async fn facts(
         });
     }
     let read = read(event).ok_or(Told::Done)?;
-    // What the client knows of the room's encryption, as it is: what an
-    // unknown state counts as is the core's answer (NT-11).
-    let state = room.encryption_state();
-    let state = if state.is_unknown() {
-        RoomEncryption::Unknown
-    } else if state.is_encrypted() {
-        RoomEncryption::Encrypted
-    } else {
-        RoomEncryption::NotEncrypted
-    };
-    let encrypted = counts_as_encrypted(state, arrived.came_encrypted);
+    let encrypted = counts_as_encrypted(encryption(room), arrived.came_encrypted);
     let SettingsRead {
         as_read: AsRead {
             settings,

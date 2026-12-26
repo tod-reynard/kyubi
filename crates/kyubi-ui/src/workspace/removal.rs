@@ -596,6 +596,7 @@ impl Workspace {
         self.requests.forget_account(index);
         self.put_out.forget_account(index);
         self.avatars.forget_account(index);
+        self.link_tips.forget_account(index);
         self.previews.forget_account(index);
         self.texts.forget_account(index);
         self.file_facts.forget_account(index);

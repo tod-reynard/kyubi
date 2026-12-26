@@ -271,6 +271,15 @@ check = [
   { crate = "matrix-sdk", after = "0.20.1", file = "src/encryption/backups/mod.rs", lacks = "doesn't work for any sizeable account" },
 ]
 
+[sdk-backup-locks]
+for = "matrix-sdk-crypto taking the private identity and the store's cache in one order when it signs a key backup and when it collects what to send"
+holds_up = "making a backup beside a sync can wait forever (B729)"
+then = "bump matrix-sdk; the time limit around it can stay"
+report = "not sent"
+check = [
+  { crate = "matrix-sdk-crypto", after = "0.21.0", file = "src/backups/mod.rs", within = '(?s)pub async fn sign_backup.*?\n    \}', lacks = '(?s)private_identity\.lock\(\).*store\.cache\(\)' },
+]
+
 [sdk-custom-reactions]
 for = "the proposal for custom emoji as reactions (MSC4027), whose name the SDK's timeline does not give out"
 holds_up = "a reaction with a custom emoji has no name"

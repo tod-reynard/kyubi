@@ -1946,6 +1946,7 @@ pub async fn start_prepared(
         links,
         found,
     } = table;
+    links.look_up_with(acct, options.room_settings.clone());
     if let Some(own) = client.user_id() {
         keys.set_own(own);
     }

@@ -2291,6 +2291,42 @@ expression: s
         "safe": true
       }
     },
+    "privacy.tooltips.look_up": {
+      "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+      "type": "string",
+      "enum": [
+        "never",
+        "unencrypted",
+        "always"
+      ],
+      "enumDescriptions": [
+        "Never ask. A link shows what is on this computer.",
+        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+      ],
+      "markdownEnumDescriptions": [
+        "Never ask. A link shows what is on this computer.",
+        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+      ],
+      "title": "Load what a link names",
+      "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+      "default": "unencrypted",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "unencrypted",
+          "always"
+        ]
+      }
+    },
     "privacy.typing.send": {
       "type": "boolean",
       "title": "Send typing notices",
@@ -5390,6 +5426,42 @@ expression: s
             "safe": true
           }
         },
+        "tooltips.look_up": {
+          "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "type": "string",
+          "enum": [
+            "never",
+            "unencrypted",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "title": "Load what a link names",
+          "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "default": "unencrypted",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "unencrypted",
+              "always"
+            ]
+          }
+        },
         "typing.send": {
           "type": "boolean",
           "title": "Send typing notices",
@@ -5953,6 +6025,48 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": true
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "tooltips": {
+          "type": "object",
+          "properties": {
+            "look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             }
           },
@@ -6909,6 +7023,42 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": false
+          }
+        },
+        "privacy.tooltips.look_up": {
+          "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "type": "string",
+          "enum": [
+            "never",
+            "unencrypted",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "title": "Load what a link names",
+          "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "default": "unencrypted",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "unencrypted",
+              "always"
+            ]
           }
         },
         "privacy.typing.send": {
@@ -7936,6 +8086,42 @@ expression: s
                 "safe": false
               }
             },
+            "tooltips.look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
+              }
+            },
             "typing.send": {
               "type": "boolean",
               "title": "Send typing notices",
@@ -8248,6 +8434,48 @@ expression: s
                   ],
                   "x-kyubi-safe-order": {
                     "safe": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "tooltips": {
+              "type": "object",
+              "properties": {
+                "look_up": {
+                  "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "unencrypted",
+                    "always"
+                  ],
+                  "enumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "title": "Load what a link names",
+                  "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "default": "unencrypted",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "unencrypted",
+                      "always"
+                    ]
                   }
                 }
               },

@@ -68378,6 +68378,116 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_key_text` from any place) proves the rest. Read a taken
   character from marks made once (*Cost*).
 
+### 2026-12-23, App links, verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-1 to KL-8, in
+  `kyubi-core::app_link`, and the amendment of HS-2 and HS-3 of
+  [16. Rich-text sanitizer](verification.md#16-rich-text-sanitizer) for
+  `Kind::AppLink`, against the spec frozen in `430bf5ca` (the entry
+  above). Proved: the whole contracts of `parse`, `setting_link`,
+  `app_links` and `link_to`, the last clause of `sanitize`, the thirteen
+  lemmas of `app_link` that had no proof and the three of `rich_text`.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness), at a
+    reasoning-effort setting of 8; the agent definition names Opus 5.5
+    at `high`. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: `app_link.rs` grows from 925 to 3,465 lines, and from 632 to
+  3,060 without blank and comment lines. Of the 2,428 such lines added,
+  about 230 are exec (sixteen functions, counted by a script that leaves
+  out clauses and proof blocks), about 1,500 are the nine lemmas in
+  values that write their texts out as codes, and about 700 are the rest
+  of the proof. `rich_text.rs` grows by 171 such lines, about 7 of them
+  exec. Ratio of proof to exec about 10 to 1, and 4 to 1 without the
+  values.
+
+- **Effort**: one session of under an hour, in a cloud container, with
+  Verus run there. `app_link` was proved as a module of a crate root of
+  its own beside a copy of `Address`, 10 to 40 s a run:
+  1. a type error in one assertion;
+  2. 75 verified, 2 errors: a private lemma asked for `settings/` under
+     a trigger, `text[8 + k]`, that its two callers never name. It asks
+     for the equality of the part now;
+  3. 76 verified, 1 error: the same lemma, whose `/` at place 16 took a
+     term of the same form. One lemma in values took 23.7 million rlimit
+     units, too near the limit;
+  4. 80 verified, 0 errors, with the rule hidden in the lemmas in values
+     (*Notes*); the heaviest function took 4 million units.
+
+  `rich_text`, with `ids::uri`, was verified in the crate: 279 verified,
+  0 errors at the first run. Then each of 171 hints of `app_link` was
+  taken out alone, and the 53 that the module verified without were
+  tried together by halves: 52 went. Clippy, run midway, refused one
+  comparison (`manual_range_contains`), which became two.
+
+  The gate on the final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`:
+  8,158 verified, 0 errors, in 8 min 15 s with the dependencies. The
+  heaviest function of `app_link` takes 2.7 million rlimit units.
+  `scripts/verus-api-check.py`: 0 findings. `cargo fmt --all --check`,
+  clippy with warnings denied and `cargo test` of the core passed.
+
+- **Exec bugs a failed proof exposed**: none. The failed runs lacked
+  hints.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above: an open item of
+  `TODO.md`, for neither Verus role (D77).
+
+- **Human help**: none. The specifier's entry named the lemma for each
+  recursive function, the first byte and the marks made once, and its
+  scratch proofs of the lemmas in values were read; the texts of those
+  lemmas were written as codes by a script outside the tree.
+
+- **Unsupported features met**: none new. The container has no
+  `verusfmt`, and nothing is installed there, so the layout inside
+  `verus!` is by hand, after `message_text`'s, and has to pass
+  `just fmt` before it lands.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the session that builds the feature reports that the
+  verus-auditor (D89) found nothing wrong in the frozen spec. The prover
+  changed no specification function, `requires`, `ensures` or public
+  signature. No statement was found false or unprovable, and no slip or
+  misreading was noticed that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 141's *Not proved* says. No caller
+  of `setting_link` and `app_links` existed when this was written.
+
+- **Notes**: the plan of the proof. `parse` and `app_links` ask one
+  private function, `link_in`, whether a stretch is a link;
+  `lemma_reads` says that the rule and `spec_reads_as_link` are one for
+  any stretch. `lemma_typed` and `lemma_typed_is_found` say the same of
+  the rule at a place and `spec_reads_as_typed`, in both directions, and
+  the lemmas over the list follow `message_text`'s. `app_links` makes
+  one mark for each character, so its time grows with the text and the
+  sum of the stretches' lengths: 64 KiB of any repeated piece that was
+  tried took under 0.4 ms. In the lemmas in values each text is proved
+  by `compute_only` over its codes, the rule is hidden, and a private
+  lemma unfolds it once for one text (`lemma_no_link`, `lemma_unknown`,
+  `lemma_opens`): fourteen values went from 23.7 to 2.3 million units.
+  In `rich_text`, `lemma_how_other_targets_start` (a target that is kept
+  as another link starts with `h`, `f` or `m`) gives every clause of
+  HS-3 about app links.
+
 ### 2026-12-23, App links (the guard of an opened setting), not verified
 
 - **Component and properties**:
@@ -68477,3 +68587,195 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   back a guard that stands within the second has a time no earlier than
   the first. Each is one induction over `k`, by
   `inputs.take(k).drop_last() =~= inputs.take(k - 1)`.
+
+### 2026-12-23, App links (the guard of an opened setting), verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-9 to KL-12, in
+  `kyubi-core::app_link`, against the spec frozen in `6dea7e1b` (the
+  entry above). Proved: the whole contracts of `LinkGuard::opened` and
+  `guarded`, and the four lemmas of KL-11. The lemma in values had
+  verified with an empty body before. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness), at a
+    reasoning-effort setting of 8; the agent definition names Opus 5.5
+    at `high`. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: 92 lines added without blank and comment lines, counted from
+  the diff: 25 exec, in the two bodies, and 67 proof, which are four
+  private lemmas and the bodies of the four of KL-11. Ratio of proof to
+  exec 2.7 to 1.
+
+- **Effort**: one session of about half an hour, in a cloud container,
+  with Verus run there and not on CI, two minutes a run focused on the
+  module. The proof went through at the first run: 94 verified, 0
+  errors. Nine more runs took out hints alone and together; three of
+  them failed, each for the lack of the hint it tried: the unfolding of
+  `drop_last` in `lemma_guard_step`, and
+  `lemma_kl11_a_second_press_acts` with no hint, or with only a name for
+  the run. Of that lemma's three hints any one is enough, and the
+  extensional equality stayed.
+
+  The gate on the final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`:
+  8,173 verified, 0 errors, in 6 min 18 s. `scripts/verus-api-check.py`:
+  0 findings. `cargo fmt --all --check`, clippy with warnings denied and
+  `cargo test` of the core, which holds no tests, passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: `crates/kyubi-ui/tests/core/link_guard.rs`, built
+  the same day by the shell's implementer, neither Verus role (D77),
+  against a reference that keeps no guard. It passes on these bodies.
+
+- **Human help**: none. The induction is the one in the specifier's
+  notes.
+
+- **Unsupported features met**: none new. The container has no
+  `verusfmt`, so the layout inside `verus!` is by hand and has to pass
+  `just fmt` before it lands.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89) read the frozen spec while
+  this was proved and found no wrong rule. One weak one: a held key
+  whose repeats come a second or more apart acts, since the core cannot
+  tell it from a second press. The window tells it, and drops the
+  repeats until the key is released (`workspace/held_keys.rs`), and D710
+  says so. Three doubts were left as they are, since each only holds a
+  key back once more or lets one act that follows a choice: a click that
+  did nothing starts the second again; any key counts as the one pressed
+  again; and a choice made after the second lets the first key act. The
+  prover changed no specification function, `requires`, `ensures` or
+  public signature, found no statement false or unprovable, and noticed
+  no slip or misreading that the spec lets through. Not reviewed by a
+  person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 141's *Not proved* says.
+
+- **Notes**: `lemma_guard_step` says what one more input does to the
+  guard after a run. Three inductions over the run use it, one for each
+  of the first three lemmas of KL-11: after a held key the guard has the
+  last press's time and remembers a key; before the first key a guard
+  that stands remembers none; and within the second the guard stands,
+  with a time no earlier than it had. `guarded` asks whether the clock
+  has gone back before it subtracts, so nothing overflows.
+
+### 2026-12-25, Network decisions (what a link names), specified and verified
+
+- **Component and properties**: EG-30 of
+  [13. Network decisions](verification.md#13-network-decisions),
+  `link_looked_up` in `kyubi_core::egress::media`, for
+  [D713](architecture.md#decision-records).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, body and lemma by
+  `claude-opus-5-6` in the session that built the shell, at a
+  reasoning-effort setting of 8, without the verus-specifier or the
+  verus-prover: one function of three cases beside `preview_requested`,
+  of the same form.
+
+- **Size**: one function, one specification function, one lemma, one
+  enum. No proof line: every clause goes through by itself.
+
+- **Effort**: one session. The module went through at the first run, and
+  again after `came_encrypted` was added; no run failed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: two implications in the `ensures`, and
+  `lemma_eg30_where_a_link_is_looked_up`, which compares it with EG-23.
+
+- **Mutants**: none run; the `TODO.md` item on mutation passes holds for
+  it.
+
+- **Second check**: the verus-auditor (`claude-fable-5-2`) read the rule
+  against D713 the same day. It had one input missing: a message that
+  came encrypted in a room whose state says it is not encrypted, which
+  NT-11 already counts as encrypted for a notification. `came_encrypted`
+  was added for it. That the room is joined and that the link is not in
+  a hidden spoiler, which D713 also asks, stay with the shell, since
+  such a link is not looked up at all; the record says so now, and what
+  a picture's own server learns.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the owner has not read the clauses. The component is
+  on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes, listed in the section.
+
+### 2026-12-26, Network decisions and Person panel (following a link to a person), specified and verified
+
+- **Component and properties**: LA-12 of
+  [13. Network decisions](verification.md#13-network-decisions),
+  `link_shows` in `kyubi_core::egress::open`, and PV-39 of
+  [111. Person panel](verification.md#111-person-panel), `others_asked`
+  in `kyubi_core::person`, for [D714](architecture.md#decision-records).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification and body by `claude-opus-5-6` in
+  the session that built the shell, at a reasoning-effort setting of 8,
+  without the verus-specifier or the verus-prover: each is one `match`
+  with one clause.
+
+- **Size**: two functions, one enum. No proof line.
+
+- **Effort**: the module of the first by itself, then the whole core
+  with both; no run failed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: none; each clause is the whole rule.
+
+- **Mutants**: none run. The view test
+  `a_followed_link_to_a_person_shows_their_profile` fails for a wrong
+  answer on a link to a user, and
+  `a_matrix_link_to_an_unjoined_room_asks_then_joins` for one on a link
+  to a room; `nobody_else_asks_about_a_stranger` fails for a wrong
+  answer of `others_asked`.
+
+- **Second check**: none; the rules were not given to the verus-auditor.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell does with the answers, listed in
+  the sections.

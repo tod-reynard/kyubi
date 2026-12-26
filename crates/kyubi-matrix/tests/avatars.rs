@@ -136,6 +136,7 @@ async fn load(
     avatars.load(vec![AvatarWant {
         avatar,
         room: Some(keys.room(room)),
+        asks: true,
     }]);
     match tokio::time::timeout(A_WHILE, sent.recv()).await {
         Ok(Some(AccountEvent::Avatar { avatar: of, image })) => {
@@ -333,6 +334,7 @@ async fn no_request_goes_out_after_a_stop() {
     let wants = ["a", "b", "c", "d", "e", "f", "g", "h"].map(|id| AvatarWant {
         avatar: keys.avatar(&OwnedMxcUri::from(format!("mxc://example.org/{id}"))),
         room: Some(keys.room(room)),
+        asks: true,
     });
     avatars.load(wants.to_vec());
     avatars.stop().await;
@@ -408,7 +410,11 @@ async fn only_the_own_avatar_loads_without_a_room() {
         let other = keys.avatar(mxc_uri!("mxc://example.org/other"));
         avatars.load(
             [other, own]
-                .map(|avatar| AvatarWant { avatar, room: None })
+                .map(|avatar| AvatarWant {
+                    avatar,
+                    room: None,
+                    asks: true,
+                })
                 .to_vec(),
         );
         let mut shown = Vec::new();

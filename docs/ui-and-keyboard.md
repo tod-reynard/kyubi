@@ -2941,6 +2941,7 @@ for the account marks its settings "inactive here"
 | `]` / `right`, `[` / `left` | the next / previous scope tab (`settings_editor::NextTarget`, `PrevTarget`; the arrow keys since 2026-12-23, B661); `settings_editor::SetTarget {scope, account}` picks `application`, `profile`, or `account` with the account's place on the rail, which may be left out where there is only one | brackets only |
 | `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
+| `shift-y` / `secondary-c` | copy a link to the setting, `kyubi://settings/<key>`, which opens it for whoever clicks it in a message (`settings_editor::CopyLink`, [D710](architecture.md#decision-records)); the button beside each setting's title does the same | `shift-y` only |
 | `/` / `secondary-f` | search (`settings_editor::FocusSearch`) | `/` only |
 | `escape` | empty the search (`settings_editor::ClearSearch`) | |
 | `enter` / `escape` in a list of choices or the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
@@ -3219,6 +3220,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
 | `g +` | show who reacted to the event, or close that: a card with every reaction large, the people who sent it and its digit, which follows the selection; `pagedown` and `pageup` scroll it and `escape` closes it (`timeline::ShowReactions`, D267) | yes |
 | `g e` | show the emoji of the event large, each once with its name and short codes, or close that: a card like that of who reacted, in its place (`timeline::ShowEmoji`, D514) | yes |
+| `g k` | show what each link of the event names, or close that: a card like that of who reacted, in its place (`timeline::ShowLinks`, D713; [What a link names](#what-a-link-names)) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g l` | load the message the selected reply answers, after that failed (`timeline::LoadReplied`, D691; also *Try again* on the quote) | yes |
@@ -3279,8 +3281,15 @@ never shows the link. `link::OpenUri` (an argument, no binding;
 `kyubi-ctl do`) opens a `matrix:` URI given as text in the focused
 timeline's account, read with the core's `MatrixUri::parse` and sent as
 a link in a message is, never confirmed, so a join or a new chat asks
-first; the operating system's hand-over of a URI is not built
-([TODO.md](../TODO.md), Matrix links in the shell).
+first; it opens a `kyubi://settings/<key>` link from any panel (since
+2026-12-23, [D710](architecture.md#decision-records)), as a click on one
+in a message does, which shows the setting and changes nothing. A key or
+a click that was meant for something else does not change it either: the
+first key only says that a link opened the setting, and acts when it is
+pressed again a second later. The link does nothing while a question
+waits in the panel whose place the settings would take. The operating
+system's hand-over of a URI is not built ([TODO.md](../TODO.md), Matrix
+links in the shell).
 
 *Built (2026-12-22):* the paging keys and `g u`, on the readings that
 [Q272](open-questions.md#for-the-user) and
@@ -3918,11 +3927,12 @@ add, `workspace/shared_rooms.rs`; `kyubi-matrix`'s `account/person.rs`;
 what it asks, lists and says is decided by `kyubi-core::person`,
 [verification.md §111](verification.md#111-person-panel)). It opens for
 the sender of a message or for a member of a room, with a click on their
-avatar or name, *Show profile* in the menu, `u`, or the palette. It
-opens where any other view does, as a tab of the target group or to the
-right of a lone group; `shift-u` and *Show it to the right* always
-split. One person of one room has one view, which another opening
-focuses.
+avatar or name, for a person a link names, with a click on the mention
+or `o` ([D714](architecture.md#decision-records)), *Show profile* in the
+menu, `u`, or the palette. It opens where any other view does, as a tab
+of the target group or to the right of a lone group; `shift-u` and
+*Show it to the right* always split. One person of one room has one
+view, which another opening focuses.
 
 It shows, as the panel's account sees them: the banner; the picture and
 the name of their profile; the pronouns; the user ID, with a button that
@@ -3948,12 +3958,16 @@ offline.
 
 Opening it asks the homeserver for the profile and for the shared rooms,
 and so does *Refresh*. The other accounts ask their own homeservers in
-turns, seconds apart. A view that comes back with a saved window asks
-nothing, says so, and offers *Load the profile*. The devices are asked
-for only by *Ask for the devices*, which is there where the account does
-not keep their list up to date by itself (D441). Names of devices that
-the panel's account was not given come through an account of yours on
-the person's homeserver, if there is one, and the view says which.
+turns, seconds apart; for somebody the panel's account knew of no shared
+room with when the view opened, as a link may name them, only on
+*Refresh*, which the view says
+([D714](architecture.md#decision-records)). A view that comes back with
+a saved window asks nothing, says so, and offers *Load the profile*. The
+devices are asked for only by *Ask for the devices*, which is there
+where the account does not keep their list up to date by itself (D441).
+Names of devices that the panel's account was not given come through an
+account of yours on the person's homeserver, if there is one, and the
+view says which.
 
 | Keys | Action |
 |---|---|
@@ -4352,10 +4366,11 @@ selected one and `escape` closes it.
 
 A key held down repeats. That moves a selection on, and runs an action
 that sends, answers a question or starts a reply only once: its repeats
-do nothing until the key is released (built 2026-12-17). So holding `l`
-reacts once, and holding `enter` starts a reply, from a menu too,
-without sending the draft. Since 2026-12-22 (D370) a named key such as
-`enter` that ran such an action does nothing at all until it is
+do nothing until the key is released (built 2026-12-17; opening a link,
+and changing a setting in the editor, since 2026-12-23, D710). So
+holding `l` reacts once, and holding `enter` starts a reply, from a menu
+too, without sending the draft. Since 2026-12-22 (D370) a named key such
+as `enter` that ran such an action does nothing at all until it is
 released, though its modifiers are let go first: holding
 `secondary-enter` in the quick switcher does not send the draft of the
 room it goes to. Keystrokes from `kyubi-ctl` have no release and always
@@ -4672,6 +4687,7 @@ mouse must reach by itself, is in
 | Hover to see a timestamp or read receipts | Shown on the selected event: selection reveals everything hover reveals |
 | Hover an emoji in a message to see it large with its name and short codes | `g e` on the selected event, for all its emoji (D514) |
 | Hover a reaction to see it large and who sent it | `g +` on the selected event, for all its reactions (D267) |
+| Hover a link to a message or a person to see what it names | `g k` on the selected event, for all its links (D713) |
 | Click a link or a mention | `o` on the event, or hint mode (`secondary-j`) |
 | Click a sender's avatar, name or user ID, or a member's avatar, for their [profile](#profile) | `u` on the message or the member; `shift-u` for a split |
 | In a profile: click the picture, a room, or a button | `v`; `shift-j` and `shift-k`, then `enter`; the button's key, which its tooltip names |
@@ -5886,6 +5902,36 @@ selected message, each once, in a card like that of
 
 *Built (2026-12-23):* `workspace/emoji_large.rs`.
 
+### What a link names
+
+Pointing at a link to a person shows their picture, their name and their
+user ID; at a link to a message, who sent it, the room it is in and its
+text, up to eight lines ([D713](architecture.md#decision-records)).
+`g k` (`timeline::ShowLinks`, in the message's menu "Links in this
+message") shows the same of the links of the selected message, the first
+50 of them and how many more there are, in a card like that of
+[who reacted](#who-reacted), and the address of a link to anything else.
+One of the three cards is open at a time. An entry opens its link, as a
+click on it in the message does: a link to a person opens their profile
+([D714](architecture.md#decision-records)).
+
+- What the account holds is shown at once. A message that is not on this
+  computer is asked of the homeserver while the tooltip or the entry is
+  on screen, where `privacy.tooltips.look_up` allows it: by default for
+  a link in a message that is not encrypted. Elsewhere the words are
+  "This message is not on this computer. Open the link to load it."
+- A message that was deleted, that cannot be decrypted, or whose sender
+  the account ignores says so, in the words of a
+  [reply](#the-composer)'s quote.
+- A link in a spoiler that is still hidden has no tooltip and is not in
+  the card.
+- A tooltip may show a user ID. The card's labels do not: they name the
+  person, as "Link to a message from Mika: see you there".
+- A link to a room, and a link in the document viewer, keep the address
+  as the tooltip.
+- The card is `kyubi.panel.timeline.<p>.links`, in a thread panel
+  `kyubi.panel.thread.<p>.links`, a `Group`, with a `List`.
+
 ### Reactions of one meaning
 
 *Built (2026-12-23, [D513](architecture.md#decision-records)).* An
@@ -5942,10 +5988,12 @@ handling, and stable accessibility IDs.
   `summary`. Attributes are limited to the spec's list: `span` with
   `data-mx-bg-color`, `data-mx-color`, `data-mx-spoiler` and
   `data-mx-maths`; `a` with `href` only for the schemes `https`, `http`,
-  `ftp`, `mailto` and `magnet`; `img` with `src` only for `mxc://`; `ol`
-  with `start`; `code` with `language-*` classes; `div` with
-  `data-mx-maths`. `mx-reply` is stripped together with its content, as
-  are `script` and `style`. Any other tag is dropped and its text kept
+  `ftp`, `mailto` and `magnet`, and for a link to something in Kyubi
+  ([D710](architecture.md#decision-records)); `img` with `src` only for
+  `mxc://`; `ol` with `start`; `code` with `language-*` classes; `div`
+  with `data-mx-maths`. `mx-reply` is stripped together with its
+  content, as are `script` and `style`. Any other tag is dropped and its
+  text kept
   ([spec v1.19, m.room.message msgtypes](https://spec.matrix.org/v1.19/client-server-api/#mroommessage-msgtypes)).
 
 - **Model.** Blocks: paragraph, heading (1–6), quote, list (ordered with
@@ -6015,14 +6063,17 @@ handling, and stable accessibility IDs.
   Snapshots show the question as the timeline's `link` (`open` or
   `copy`, whether it warns of the proxy, and its text), never the link
   itself (automation protocol 18; on thread and event models since
-  protocol 41). A Matrix link to a room the account has not joined, or
-  to a user it has no direct room with, asks the same way (`join` or
-  `chat` in the snapshot, the core's `AskJoin` and `AskChat`):
-  `link::Confirm` joins over the link's routing servers or starts the
-  direct chat, and the room opens. A link to an event selects it where
-  the room's timeline has loaded it, and opens it in an event panel
-  beside the timeline where it has not (D68; the event panel's snapshot
-  says `opened_from: link`).
+  protocol 41). A Matrix link to a room the account has not joined asks
+  the same way (`join` in the snapshot, the core's `AskJoin`):
+  `link::Confirm` joins over the link's routing servers, and the room
+  opens. A link to a user, so every @ mention, opens their profile view
+  since 2026-12-26 ([D714](architecture.md#decision-records)), for the
+  panel's account and as `u` does for a sender; a direct chat is started
+  from there. `/msg` asks in the panel before it starts a chat (`chat`,
+  the core's `AskChat`), as a link to a user did before. A link to an
+  event selects it where the room's timeline has loaded it, and opens it
+  in an event panel beside the timeline where it has not (D68; the event
+  panel's snapshot says `opened_from: link`).
 
 - **Inline images** render only if the setting allows; otherwise their
   `alt` text shows. Any image fetch goes through the account actor.

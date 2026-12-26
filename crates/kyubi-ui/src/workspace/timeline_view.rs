@@ -471,6 +471,7 @@ impl Workspace {
                         .children(self.render_message_text(p))
                         .children(self.render_who_reacted(panel))
                         .children(self.render_emoji_card(panel))
+                        .children(self.render_links_card(panel, cx))
                         .children(self.render_review(p, model, cx))
                         .children(self.render_paste_ask("timeline", panel)),
                 ),

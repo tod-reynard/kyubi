@@ -1408,6 +1408,38 @@ impl Default for Media {
     }
 }
 
+/// Where your homeserver may be asked for what a link names. Variants are
+/// listed from the safest, the one that asks for nothing.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum LinkLookUp {
+    /// Never ask. A link shows what is on this computer.
+    Never,
+    /// Ask for links in messages that are not encrypted, which your
+    /// homeserver can read anyway.
+    #[default]
+    Unencrypted,
+    /// Ask for links in encrypted messages too. Your homeserver then learns
+    /// that one of them links to what is asked for.
+    Always,
+}
+
+/// # Tooltips of links
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.tooltips", order = 606)]
+pub struct Tooltips {
+    /// # Load what a link names
+    /// While the pointer rests on a link to a message, Kyubi shows the
+    /// message, and on a link to a person their name and picture. What is on
+    /// this computer is always shown. For what is not, Kyubi can ask your
+    /// homeserver, which then knows that you looked. Without that, a click
+    /// still opens the link.
+    #[setting(safe = "variants", sync = "default", tags = ["privacy", "network"], keywords = ["links", "tooltip", "hover", "preview", "permalink", "matrix.to"])]
+    pub look_up: LinkLookUp,
+}
+
 /// # Read receipts
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.receipts", order = 610)]

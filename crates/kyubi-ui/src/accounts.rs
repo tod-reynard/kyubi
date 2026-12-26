@@ -152,6 +152,10 @@ actions!(
         /// Show the emoji of the selected message large, each with its name
         /// and its short codes, or close that again.
         ShowEmoji,
+        /// Show what each link of the selected message names: a person with
+        /// their picture, a message with its sender and its room, or the
+        /// address; or close that again.
+        ShowLinks,
         /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]

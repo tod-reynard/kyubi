@@ -1689,6 +1689,44 @@ links.
 - For `tor` and `tor-external` accounts, kyubi never opens the browser.
   The confirmation offers "Copy link" only, as for the OAuth hop
   ([Login without leaving Tor](#login-without-leaving-tor)).
+- A link to something in Kyubi, `kyubi://settings/<key>`
+  ([D710](architecture.md#decision-records)), only shows the reader's
+  own setting. It holds no value, account, room or action, contacts
+  nothing and asks no account, so it needs no confirmation, and a click
+  on one tells nobody. One that this version does not know does nothing.
+  Its tooltip names the setting by its title in the reader's Kyubi and
+  not by the sender's words. A key pressed out of habit, or the second
+  click of a double click, does not change the setting it opened: the
+  first key only says that a link did, and acts when pressed again a
+  second later (component 141, KL-9 to KL-12). What is left is
+  persuasion: a message can lead somebody to a setting and ask them to
+  change it. Who posts such a link tells the room that they use Kyubi.
+- While the pointer rests on a link to a message or a person, or the
+  card of a message's links is open, Kyubi shows what the link names
+  ([D713](architecture.md#decision-records)). What the account holds is
+  read without a request. For the rest the account's homeserver is asked
+  only where `privacy.tooltips.look_up` allows it: by default for a link
+  in a message that is not encrypted, whose text the homeserver has. For
+  one in an encrypted message the request would tell it what it links
+  to. A link in a text that only another account could decrypt asks
+  nothing. No other host is asked; a picture from another server is
+  fetched by the homeserver, under the settings for media of the room it
+  is known from. The name shown is the one the account's rooms know, and
+  never the words of the link. A link to a person shows their user ID
+  too; the sender of a linked message has a name alone, as over a reply.
+  Where the homeserver may not be asked, no key is asked of the backup
+  either for a message that only a link names.
+- A click on a link to a person, a mention among them, opens their
+  profile view ([D714](architecture.md#decision-records)), which asks
+  the account's homeserver for their profile (row 53) and never starts a
+  chat. When the person's server is another, it learns that somebody of
+  the asking server looked, and when. Who sends a link to a user of a
+  server they run can so learn that it was followed, though not by whom,
+  except that a homeserver of one person gives that person away. The
+  profile's other accounts ask nothing about somebody the panel's
+  account knew of no shared room with when the view opened, so that such
+  a click does not show that server which of its own users the reader
+  is. The tooltip has the user ID before the click.
 - `magnet:` links, which the spec allows in `a href`, are copied, never
   opened, because a torrent client's DHT exposes the address (inferred).
 - `file:` URLs and UNC paths (`\\host\share`) are never linkified. On
@@ -2218,7 +2256,7 @@ it.
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item; called by the actor for one room, and since 2026-12-23 through `kyubi_matrix::account::broadcast::queue_file` and for a thread through `kyubi_matrix::account::threads::queue_reply`; a long text goes the same way as a file made in memory, `kyubi_matrix::account::long_messages::text_file`, D670), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link, the navigator's dialog or `/msg` and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question or the dialog's button |
 | 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
-| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690) |
+| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690; since 2026-12-25 also the message that a link names while its tooltip or its entry in the card of links is on screen, where EG-30 allows it, D713) |
 | 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
 | 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |
@@ -4322,6 +4360,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.media.autoload_other_servers` | `true` | room | replace\* | D78 |
 | `privacy.receipts.public` | `false` (private receipts) | room | replace\* | P |
 | `privacy.typing.send` | `false` | room | replace\* | P |
+| `privacy.tooltips.look_up` | `unencrypted`: what a link names is asked of the homeserver only for a link in a message that is not encrypted ([D713](architecture.md#decision-records)) | room | replace | P |
 | `privacy.presence.publish` | `false` (offline before first sync) | account | replace\* | P |
 | `privacy.profile.publish_timezone` | `false`; an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user)) | account | replace\* | P |
 | `privacy.identity_server.url` | none; `.well-known` advertisement ignored | account | replace | P |

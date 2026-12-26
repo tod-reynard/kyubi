@@ -262,7 +262,7 @@ fn one_account_has_no_badges(cx: &mut TestAppContext) {
 #[gpui::test(iterations = 5)]
 fn every_other_account_asks_at_its_own_turn(cx: &mut TestAppContext) {
     let (workspace, heard, cx) = viewed(cx, 3);
-    tell(&workspace, cx, in_rooms(Vec::new()));
+    tell(&workspace, cx, in_rooms(vec![seen("tea", 1, "Tea")]));
     assert_eq!(said(&heard[0]), ["open 5 opened"]);
     for other in &heard[1..] {
         assert_eq!(said(other), ["look"], "nothing is asked yet");
@@ -445,7 +445,7 @@ fn an_account_that_comes_back_is_looked_through_at_once(cx: &mut TestAppContext)
 #[gpui::test]
 fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) {
     let (workspace, heard, cx) = viewed(cx, 3);
-    let mut read = nameless(Vec::new());
+    let mut read = nameless(vec![seen("tea", 1, "Tea")]);
     read.devices.push(DeviceOf {
         name: Some(text("Own name")),
         id: "THIRD".to_owned(),
@@ -486,7 +486,7 @@ fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) 
     });
     settle(cx);
     tell(&workspace, cx, {
-        let mut read = nameless(Vec::new());
+        let mut read = nameless(vec![seen("tea", 1, "Tea")]);
         read.devices.push(DeviceOf {
             name: Some(text("Own name")),
             id: "THIRD".to_owned(),
@@ -508,7 +508,7 @@ fn names_are_asked_for_when_the_devices_have_come(cx: &mut TestAppContext) {
         devices_followed: false,
         devices_askable: true,
         devices_asked: asked,
-        ..nameless(Vec::new())
+        ..nameless(vec![seen("tea", 1, "Tea")])
     };
     let empty = PersonDetails {
         devices: Vec::new(),
@@ -556,6 +556,40 @@ fn names_are_asked_for_when_the_devices_have_come(cx: &mut TestAppContext) {
     tell(&workspace, cx, read(Asked::Answered));
     wait(cx, LONG);
     assert_eq!(said(&heard[1]), ["turn keys online rooms names"]);
+}
+
+/// Somebody the view's account has not met, as a link may name them: the
+/// others ask nothing until the user asks again (PV-39, D714). That the
+/// account learns of a room it shares with them changes nothing: whoever wrote
+/// the link can bring them into one after the click (B724).
+#[gpui::test]
+fn nobody_else_asks_about_a_stranger(cx: &mut TestAppContext) {
+    for learns in [true, false] {
+        let mut cx = cx.clone();
+        let (workspace, heard, cx) = viewed(&mut cx, 2);
+        let stranger = || nameless(vec![without(seen("tea", 1, "Tea"))]);
+        tell(&workspace, cx, stranger());
+        // What another account knows of them changes nothing.
+        looked(&workspace, cx, 1, knows(vec![seen("yarn", 42, "Yarn")]));
+        wait(cx, LONG);
+        assert_eq!(said(&heard[1]), ["look"]);
+        let (_, _, note) = lists(&workspace, cx);
+        assert!(note.is_some_and(|note| note.contains("were not asked")));
+        if learns {
+            tell(&workspace, cx, nameless(vec![seen("tea", 1, "Tea")]));
+            settle(cx);
+            wait(cx, LONG);
+            assert_eq!(said(&heard[1]), Vec::<String>::new(), "met too late");
+        }
+        cx.simulate_keystrokes("r");
+        let turn = "turn refreshed online rooms names";
+        settle(cx);
+        wait(cx, LONG);
+        assert_eq!(said(&heard[1]), [turn]);
+        tell(&workspace, cx, stranger());
+        wait(cx, LONG);
+        assert_eq!(said(&heard[1]), Vec::<String>::new(), "once");
+    }
 }
 
 /// The picture of a room is asked for through the view's own account alone,

@@ -223,7 +223,11 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("message_text::Close", &[]),
     (
         "reactions::Close",
-        &["timeline::ShowReactions", "timeline::ShowEmoji"],
+        &[
+            "timeline::ShowReactions",
+            "timeline::ShowEmoji",
+            "timeline::ShowLinks",
+        ],
     ),
     ("reactions::ScrollDown", &[]),
     ("reactions::ScrollUp", &[]),

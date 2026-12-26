@@ -754,3 +754,24 @@ async fn a_look_that_ended_asks_and_says_nothing() {
     assert!(!asked.iter().any(|path| path.contains("mutual_rooms")));
     let _nothing = rig.received.try_recv().unwrap_err();
 }
+
+/// Somebody the account shares no room with, as a link may name them (D714):
+/// the view has their user ID at once and their profile once the homeserver
+/// answers, and lists every room as one they are not in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_in_no_room_of_the_account_is_read() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    joined(&server, &client).await;
+    let answer = ResponseTemplate::new(200).set_body_json(json!({ "displayname": "Mika" }));
+    mock_profile(&server, answer, 1).await;
+    let mut rig = Rig::new(&client, &Keys::default(), user_id!("@mika:other.test"));
+    rig.open(Cause::Opened);
+    let read = rig.next(|read| read.profile_asked == Asked::Answered).await;
+    assert_eq!(read.user_id, "@mika:other.test");
+    assert_eq!(read.name.as_deref(), Some("Mika"));
+    assert_eq!(read.membership, None);
+    assert!(!read.own);
+    assert_eq!(read.rooms.len(), 3);
+    assert_eq!(shared(&read.rooms).len(), 0);
+}

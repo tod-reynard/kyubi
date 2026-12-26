@@ -55,10 +55,11 @@ use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, FontStyle, FontWeight, HighlightStyle, Hsla,
     InteractiveText, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels,
     Rems, Rgba, Role, SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle,
-    Window, canvas, div, fill, point, prelude::*, px,
+    WeakEntity, Window, canvas, div, fill, point, prelude::*, px,
 };
+use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::copied::copied_pieces;
-use kyubi_core::egress::{LinkAction, link_action_for};
+use kyubi_core::egress::{LinkAction, LinkShows, link_action_for, link_shows};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::OpenKind;
 use kyubi_core::message_text::{looked_through, only_emoji};
@@ -68,13 +69,16 @@ use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::knocking::Place;
-use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::links::{
+    LinkCame, LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply,
+};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
 };
 use kyubi_matrix::markdown::emoji_text;
 use kyubi_matrix::typed_links::typed_links;
+use tokio::sync::oneshot;
 
 use super::custom_emoji::{ReactionKey, over_text};
 use super::emoji_large::{self, Large};
@@ -88,11 +92,13 @@ use super::page_turns::AskedBy;
 use super::previews::Shown;
 use super::staged::InPlace as _;
 use super::text_select::{self, Picked, Said, Selectable};
-use super::{PanelKind, Workspace};
+use super::{PanelKind, Workspace, link_tips};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::emoji::PLACE;
 use crate::picture::Picture;
+use crate::settings::SettingsGlobal;
+use crate::settings_editor;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
 use crate::theme::{TEXT, Tokens, scaled};
@@ -1304,7 +1310,7 @@ fn prepare_tokens(
                         }
                     }
                     Kind::Superscript | Kind::Subscript => inline.small = true,
-                    Kind::Link { .. } => inline.link = true,
+                    Kind::Link { .. } | Kind::AppLink { .. } => inline.link = true,
                     Kind::Colour { colour } => inline.colour = Some(*colour),
                     Kind::Spoiler { .. } => inline.spoiler = true,
                     _ => {}
@@ -1316,7 +1322,7 @@ fn prepare_tokens(
                         names_user = user_of(href).is_some().then_some(href.as_str());
                         Some(href)
                     }
-                    Kind::Link { href } => Some(href),
+                    Kind::Link { href } | Kind::AppLink { href } => Some(href),
                     _ => None,
                 };
                 if let Some(href) = href {
@@ -1562,6 +1568,10 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
+/// The link or emoji whose name the pointer shows: the block of text it is
+/// in, by its panel, row and place, and where in the text it starts.
+pub(super) type NamedUnder = ((u64, RowKey, usize), usize);
+
 /// The user ID a Matrix link names, if it names a user.
 fn user_of(href: &str) -> Option<String> {
     let uri = MatrixUri::parse_link(href)?;
@@ -1569,6 +1579,29 @@ fn user_of(href: &str) -> Option<String> {
         UriKind::User => std::str::from_utf8(uri.id()).ok().map(ToOwned::to_owned),
         UriKind::RoomAlias | UriKind::RoomId => None,
     }
+}
+
+/// What a link to something in Kyubi opens, as its tooltip says it (D710):
+/// the setting by its section and title here, never by the sender's words.
+pub(super) fn in_kyubi(href: &str, cx: &App) -> Option<String> {
+    let named = match app_link::parse(href)? {
+        AppLink::Setting { key } => cx
+            .try_global::<SettingsGlobal>()
+            .and_then(|settings| settings_editor::called(&settings.0, key.as_str())),
+        AppLink::Unknown => None,
+    };
+    Some(named.map_or_else(
+        || "This version of Kyubi does not know what this link opens".to_owned(),
+        |(section, title)| format!("Open the setting \u{201c}{title}\u{201d} ({section})"),
+    ))
+}
+
+/// What the tooltip of a link to `href` says without asking its account:
+/// whom or what it names, or its address.
+pub(super) fn said_of(href: &str, cx: &App) -> String {
+    user_of(href)
+        .or_else(|| in_kyubi(href, cx))
+        .unwrap_or_else(|| href.to_owned())
 }
 
 /// Where the pill of the stretch `range` of `text` is drawn, once its
@@ -1643,6 +1676,11 @@ struct Spot<'a> {
     actor: HighlightStyle,
     /// What is shown for the custom emoji of an address (D510).
     emoji: &'a dyn Fn(&str) -> Option<Shown>,
+    /// What keeps which link the pointer is over (B722).
+    workspace: &'a WeakEntity<Workspace>,
+    /// The account, the room its links stand in, and how the message came
+    /// (D713).
+    links_in: Option<(usize, RoomKey, LinkCame)>,
 }
 
 /// The parts of `block` at `spot` that a click acts on, in the order its
@@ -2261,6 +2299,7 @@ impl Workspace {
         };
         // A `details` is closed until the panel opens it (D139).
         let open = |d: usize| self.details_open(p, key, d);
+        let workspace = cx.weak_entity();
         let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
         // The cells of the table being drawn, which goes into the column once
         // a block outside it follows.
@@ -2296,8 +2335,10 @@ impl Workspace {
                 presses: &presses,
                 actor,
                 emoji: &emoji,
+                workspace: &workspace,
+                links_in: Some((account, room, link_tips::came(row))),
             };
-            let line = self.draw_block(&rich, block, &spot).ml(left);
+            let line = self.draw_block(&rich, block, &spot, cx).ml(left);
             let line = match block.fold.summary {
                 Some(d) => self.summary_line(line, view, (p, key, d), open(d)),
                 None => line.into_any_element(),
@@ -2357,7 +2398,13 @@ impl Workspace {
 
     /// A block of `rich` that is no rule, drawn at `spot`, with its links and
     /// spoilers as `spot` says and its text selectable (D207).
-    fn draw_block(&self, rich: &Arc<Prepared>, block: &Block, spot: &Spot<'_>) -> gpui::Div {
+    fn draw_block(
+        &self,
+        rich: &Arc<Prepared>,
+        block: &Block,
+        spot: &Spot<'_>,
+        cx: &App,
+    ) -> gpui::Div {
         let t = &self.tokens;
         let (at, name) = (spot.place.2, spot.name);
         let (revealed, actor) = (spot.revealed, spot.actor);
@@ -2455,18 +2502,27 @@ impl Workspace {
             .inset_0()
         });
         // What each link names, but for those a spoiler still hides.
-        let named: Vec<(Range<usize>, SharedString)> = block
+        let look_at = |href: &str| {
+            let (account, room, came) = spot.links_in?;
+            link_tips::has_look(href).then(|| link_tips::LinkAt {
+                account,
+                room,
+                came,
+                href: href.to_owned().into(),
+            })
+        };
+        let named: Vec<(Range<usize>, SharedString, Option<link_tips::LinkAt>)> = block
             .links
             .iter()
             .filter(|(r, _)| !masked(r))
             .filter_map(|(r, place)| {
                 let href = rich.links.get(*place)?;
-                let said = user_of(href).unwrap_or_else(|| href.clone());
-                Some((r.clone(), said.into()))
+                let said = said_of(href, cx);
+                Some((r.clone(), said.into(), look_at(href)))
             })
             .collect();
         // The emoji outside those, which show themselves large (D514).
-        let linked = |r: &Range<usize>| named.iter().any(|(l, _)| l.contains(&r.start));
+        let linked = |r: &Range<usize>| named.iter().any(|(l, ..)| l.contains(&r.start));
         let emoji = block.emoji(&masked, |picture| {
             let pixels = loaded.get(&picture.uri).cloned();
             pixels.map_or(Shown::Loading, Shown::Picture)
@@ -2506,10 +2562,40 @@ impl Workspace {
             spot.picked,
         );
         let layout_of_clicks = styled.layout().clone();
-        let drawn = InteractiveText::new(SharedString::from(format!("rich-{name}-{at}")), styled)
+        // GPUI keeps a tooltip while the pointer stays on one text, so the
+        // text is another element for each link under the pointer: the
+        // address of one link is never shown over the next (B722).
+        let block_at = spot.place;
+        let under_now = self.named_under.filter(|(of, _)| *of == block_at);
+        let part = under_now.map_or_else(String::new, |(_, start)| format!("-{start}"));
+        let places = named.iter().map(|(r, _, link)| (r.clone(), link.clone()));
+        let places: Vec<(Range<usize>, Option<link_tips::LinkAt>)> = places.collect();
+        let (hovers, workspace) = (spot.workspace.clone(), spot.workspace.clone());
+        let element = SharedString::from(format!("rich-{name}-{at}{part}"));
+        let drawn = InteractiveText::new(element, styled)
+            .on_hover(move |ix, _, _, cx| {
+                let under = ix.and_then(|ix| places.iter().find(|(r, _)| r.contains(&ix)));
+                let over = under.map(|(r, _)| (block_at, r.start));
+                let _gone = hovers.update(cx, |ws, cx| {
+                    if ws.named_under != over {
+                        ws.named_under = over;
+                        // What it names is read before the tooltip comes.
+                        if let Some((_, Some(link))) = under {
+                            ws.look_at_link(link.clone(), cx);
+                        }
+                        cx.notify();
+                    }
+                });
+            })
             .tooltip(move |ix, window, cx| {
-                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
-                Some(tip(said.clone())(window, cx))
+                let (_, said, link) = named.iter().find(|(r, ..)| r.contains(&ix))?;
+                Some(match link {
+                    Some(link) => {
+                        let (workspace, link) = (workspace.clone(), link.clone());
+                        link_tips::link_tip(workspace, link, said.clone(), window, cx)
+                    }
+                    None => tip(said.clone())(window, cx),
+                })
             })
             .into_any_element();
         let id = SharedString::from(format!("press-{name}-{at}"));
@@ -2632,6 +2718,45 @@ impl Workspace {
         }
         all.retain(|(_, which, _)| seen.insert(Arc::clone(which)));
         all.into_iter().map(|(.., large)| large).collect()
+    }
+
+    /// The links that `row` shows in panel `p`, each address once, with its
+    /// place for [`actions::OpenLink`]: none of a masked spoiler or a closed
+    /// `details`.
+    pub(super) fn links_of(&self, p: u64, row: &TimelineRow) -> Vec<(usize, String)> {
+        let parsed = RichSource::of(row)
+            .and_then(|source| cached(&source.text, reading(&self.tokens)))
+            .and_then(|slot| match slot {
+                Slot::Done(rich) => rich,
+                Slot::Pending => None,
+            });
+        let Some(rich) = parsed else {
+            return Vec::new();
+        };
+        let revealed = self.spoilers_revealed(p, row.key);
+        let mut seen = HashSet::new();
+        let mut all = Vec::new();
+        for block in rich.drawn(revealed) {
+            if !block
+                .fold
+                .inside
+                .iter()
+                .all(|d| self.details_open(p, row.key, *d))
+            {
+                continue;
+            }
+            for (range, place) in &block.links {
+                if !revealed && block.meets_spoiler(range) {
+                    continue;
+                }
+                if let Some(href) = rich.links.get(*place)
+                    && seen.insert(href.as_str())
+                {
+                    all.push((*place, href.clone()));
+                }
+            }
+        }
+        all
     }
 
     /// A `details`' summary line, `(p, key, d)` naming the panel, the row
@@ -2932,7 +3057,8 @@ impl Workspace {
         RichSource::of(self.row_at(found)?)
     }
 
-    /// `timeline::OpenLink`: does with a link of a message, in the panel
+    /// `timeline::OpenLink`: shows what a link to something in Kyubi names
+    /// (D710), and does with any other link of a message, in the panel
     /// that shows it, what the core's `link_action_for` answers for the panel's
     /// network policy (LA-1 to LA-11): a Matrix link opens in the app
     /// through the panel's account; a link to confirm or to copy waits
@@ -2951,8 +3077,15 @@ impl Workspace {
                 return;
             }
         };
+        if let Some(link) = app_link::parse(&href) {
+            self.open_app_link(&link, window, cx);
+            return;
+        }
         let policy = self.panel_policy(account, cx);
         match link_action_for(&facts(&href), policy) {
+            LinkAction::OpenInApp if names_a_person(&href) => {
+                self.show_linked_person(panel, account, href, window, cx);
+            }
             LinkAction::OpenInApp => {
                 let row = self.message_row(action.panel, action.row).ok();
                 let from = (panel, row.map(|found| found.row));
@@ -3121,6 +3254,43 @@ impl Workspace {
         .detach();
     }
 
+    /// Shows the person `href` names, which panel `panel` holds a link to, in
+    /// the view `person::Open` shows a sender in (D714).
+    pub(super) fn show_linked_person(
+        &mut self,
+        panel: u64,
+        account: usize,
+        href: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let (done, answer) = oneshot::channel();
+        let command = Command::Links(LinkCommand::Person { href, done });
+        if model.handle.command(command).is_err() {
+            self.say("Refused: the account is not connected", cx);
+            return;
+        }
+        let asked = self.panel_numbered(panel).map(|p| self.asked_at(p));
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.in_place(cx, |this, window, cx| match outcome {
+                // The user went elsewhere while the answer was under way.
+                Ok(Ok(_)) if !asked.is_some_and(|asked| this.still_asking(asked)) => {}
+                Ok(Ok(user)) => {
+                    this.status = None;
+                    this.open_person((Some(panel), Some(user.0)), false, window, cx);
+                    cx.notify();
+                }
+                Ok(Err(e)) => this.say(format!("Refused: {e}"), cx),
+                Err(_gone) => this.say("Refused: the account is not connected", cx),
+            });
+        })
+        .detach();
+    }
+
     /// After the answer that a link, a search result or the unread place led
     /// to (`account`, `room`), open in the focused panel: selects
     /// the event it names where the room's timeline has loaded it, and
@@ -3149,6 +3319,11 @@ impl Workspace {
             }
         }
     }
+}
+
+/// Whether following `href` shows a person (LA-12).
+pub(super) fn names_a_person(href: &str) -> bool {
+    MatrixUri::parse_link(href).is_some_and(|uri| link_shows(&uri) == LinkShows::Person)
 }
 
 #[cfg(test)]
