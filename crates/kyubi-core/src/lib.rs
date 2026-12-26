@@ -194,6 +194,8 @@
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
 //!
+//! For a room's topic: which of the forms its event holds is shown ([`topic`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -439,6 +441,8 @@ pub mod timeline;
 pub mod timeline_list;
 
 pub mod timing;
+
+pub mod topic;
 
 pub mod vim;
 

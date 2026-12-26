@@ -158,6 +158,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [154. Key badges](#154-key-badges)
   - [156. Theme lookup](#156-theme-lookup)
   - [157. The message index](#157-the-message-index)
+  - [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown)
   - [164. How a sum is spelled](#164-how-a-sum-is-spelled)
   - [167. What an address says](#167-what-an-address-says)
   - [172. Strengthened colour schemes](#172-strengthened-colour-schemes)
@@ -300,6 +301,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 156 | Theme lookup | `kyubi-core::theme_lookup` | TV-1 to TV-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
+| 163 | Which form of a room's topic is shown | `kyubi-core::topic` | TP-1 to TP-4 | A room whose `topic` is blank has no topic, whatever `m.topic` holds, and no other room has none; otherwise the first form of the list that is plain text or HTML with text in it is shown, and `topic` where there is no such form ([D950](architecture.md#decision-records)); specified 2026-12-25 |
 | 164 | How a sum is spelled | `kyubi-core::sums` | SU-1 to SU-7 | Before the calculator reads a sum, a comma between two digits separates thousands in strict groups of three or refuses the text; the edits written into it are exactly the `in` that are the inch and the `fl oz`, in order, and nothing else changes; the last separator with something before it splits an amount from its target; and no offset cuts a character ([D464, D465](architecture.md#decision-records)); specified and proved 2026-12-25 |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
@@ -632,6 +634,7 @@ existing one:
 | Which themes give a part of the interface its values and in which order, why a theme's chain stopped early, which layer's value wins, the nearest colour that has a contrast on given backgrounds, and the colour a security mark is drawn in | [156. Theme lookup](#156-theme-lookup) | [D881, D883, D885](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#which-value-wins) |
 | What colours a high-contrast scheme has that is made from an ordinary one | [172. Strengthened colour schemes](#172-strengthened-colour-schemes) | [D1003](architecture.md#decision-records) |
 | Whether the files a theme brings may be one font, what is done about it before and after the user was asked, and whether a font's name means a theme's folder, Kyubi's own font or the system's | [173. Fonts a theme brings](#173-fonts-a-theme-brings) | [D1006, D1005, D888](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#fonts-from-a-theme) |
+| Whether a room has a topic, and which of the forms its event holds is shown | [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown) | [D950](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
@@ -43257,6 +43260,82 @@ version adds without a default does not compile until it is looked at.
 What a kyubi from before the index stores, when it runs on the data of a
 later one, the index does not learn.
 
+### 163. Which form of a room's topic is shown
+
+**Purpose.** An `m.room.topic` event has the plain `topic` and, since
+Matrix 1.15, `m.topic`, whose `m.text` lists the same text in several
+forms ([Matrix 1.20][spec-topic], read 2026-12-25). Which of them kyubi
+shows, or that the room has no topic, is a choice over plain data
+([D950](architecture.md#decision-records), D15): `kyubi-core::topic`.
+
+**Status.** Specified with a stub body on 2026-12-25 (ledger entry
+"Which form of a room's topic is shown, not verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub enum TopicForm { Plain, Html, Other }
+pub struct TopicText { pub form: TopicForm, pub blank: bool }
+pub enum TopicShown { Unset, Topic, Form(usize) }
+
+pub fn topic_shown(topic_blank: bool, forms: &[TopicText]) -> TopicShown;
+```
+
+**The caller** is `kyubi-matrix`'s `account/topic.rs`, planned for the
+same change. It reads the event's content as JSON, since ruma's type
+refuses an event whose `topic` is missing or null, and is to:
+
+- give `topic_blank` as true when `topic` is missing, null, not a
+  string, or has nothing but white space;
+- give one `TopicText` for each entry of `m.text`, in the event's order.
+  An entry it cannot read is given as `Other` or blank and not left out,
+  so that `Form(i)` is entry `i` of the event. Without a readable
+  `m.topic` it gives none;
+- take a missing `mimetype` as plain text, as the specification does;
+- call HTML blank by what is left of it to draw, not by its source:
+  `<p></p>` has no text in it.
+
+**Properties.**
+
+- TP-1. No topic. The room has no topic exactly when `topic` is blank,
+  whatever the forms hold. Second statement: the literal clause on
+  `Unset`.
+- TP-2. The first form that is understood. With a `topic` that is not
+  blank, the first form is shown that is plain text or HTML and is not
+  blank. The sender's order decides: HTML is not preferred to plain text
+  before it. Second statements: the literal clause on `Form`, which says
+  what the form is and what every form before it is; and
+  `lemma_tp2_topics_by_example`, which has the specification's example.
+- TP-3. Otherwise `topic`. It is shown exactly when it is not blank and
+  every form is of another kind or blank, as when there are none. Second
+  statements: the literal clause on `Topic`, and the same lemma.
+- TP-4. Totality. `topic_shown` has no precondition, does not panic and
+  sets no limit on the number of forms. The signature carries it.
+
+**Readings chosen**, where the specification or D950 leaves room:
+
+1. *White space alone is no text.* The specification calls a topic unset
+   when `topic` is "absent, null, or empty". A `topic` of spaces counts
+   as empty too, as the room info and the navigator have it.
+2. *A form without text is passed over*, by D950. The specification's
+   "first representation in the array that they understand" could also
+   mean that an empty first form is shown as nothing.
+3. *The forms are never read without a `topic`.* An event with only
+   `m.topic` leaves the room without a topic, as the specification says.
+
+**Not proved.**
+
+- That the shell reads the event as said above, and shows the text of
+  the entry that was answered.
+- That the forms say the same as `topic`. The specification asks it of
+  the sender only as a SHOULD, so a place that draws the answer and one
+  that has `topic` alone, such as a room's row in a list, may show two
+  different texts of one event.
+- That the text shown is safe to draw: the sanitizer's part
+  ([component 16](#16-rich-text-sanitizer)).
+
+**Effort.** Small; the ledger entry gives what was measured.
+
 ### 164. How a sum is spelled
 
 **Purpose.** The composer's `/calculate` and `/convert`
@@ -45144,6 +45223,7 @@ island lands.
 | Deleting many messages | `kyubi-matrix` | Built 2026-12-26 (`tests/sweep_properties.rs`), by the session that built `/delete`, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 27 wrong bodies of `sweep`, at least two for each of its functions, each failed a test. It checks, from D467, D468 and the prose of section 176. `span_ms` over every text of up to five characters out of the five units, a few digits, a space, a sign and a capital, and over random longer ones, against a reader written with `char::to_digit` and a table of units; `range` over every combination of the three flags with good and bad values; random rooms of messages, edits, reactions and settings by several people, with times around the span, some dated back, read with a random `--last` and without, against a plain filter over the list that takes the first ones; a run of 199, 200 and 201 old events, broken by one in the span; an edit dated before the span, of a message in it and of one that is not; `listed` over random finds, with edits before and behind their messages, of nothing, of each other and of what was left, against a filter and a stable sort; and `delete_step` over all 32 combinations of its flags, each without an agreement and with one to lists of one place less, as many and one more, against a table |
 | The account's own name and picture in one room | `kyubi-matrix` | Built 2026-12-26 (`tests/own_member_properties.rs`, and `tests/own_member.rs` for what is sent), by the session that built the two commands, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 10 wrong bodies of `own_member` each failed a test. It checks, from D469 and the prose of section 182. `step` over every membership and none, built through a `match` with no wildcard, times the field missing, empty, equal and other, times a text that is empty, blank, equal, other and equal but for case or a space at the end, and the account's own value missing, empty, blank, equal and other; `carries` over the fields that the Matrix specification has for `m.room.member` and some that it does not have; and against the mock homeserver the content that is sent: of an event with every field, for either command, and nothing sent for an account that is invited, left or banned |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
+| Which form of a room's topic is shown | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's topic"), by neither Verus role ([D77](architecture.md#decision-records)), from D950 and Matrix 1.20's `m.room.topic` and not from the specification functions: every list of up to four forms, each of every kind, built through a `match` with no wildcard, with text and without, under a `topic` that is blank and one that is not, against a walk with the standard library's iterators; and in the shell, through the function that reads the event: the specification's example, `topic` missing, null, empty and white space, `m.topic` missing and malformed, an entry that is malformed before one that is not, a `mimetype` that is missing, and HTML that draws nothing |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | App links | `kyubi-matrix`, and `kyubi-ui` for the keys | Built 2026-12-23 by the shell's implementer, neither Verus role ([D77](architecture.md#decision-records)), from D710 and the readings of section 141, without reading the specification functions. `tests/app_links.rs`: random texts put together from schemes in mixed case and in lookalike letters, kinds, keys, the characters D710 lists, others of ASCII, Japanese text, `U+202E`, web addresses and `matrix:` URIs, against a reference written with the standard library's text functions, for what a text opens and for where the links stand between the addresses that `addresses` finds, 4,000 cases each; the shell's list of typed links, which holds each and no two that overlap; `a` elements with such targets through the real parser, where a target is an `AppLink` exactly when the reference accepts it and no other link's is one; the link of a key; and the three lengths at their ends. All six fail on the frozen spec's stubs and pass on the proved bodies. `a_link_to_each_setting_can_be_copied` in `kyubi-ui` writes and reads back the link of every setting in the registry. KL-9 to KL-12, built the same day in the same way: `kyubi-ui`'s `tests/core/link_guard.rs`, runs of up to twelve choices, clicks and keys with gaps about the second, against a reference that keeps no guard and looks back over the whole run since the opening, 4,000 cases; and an editor that no link opened, and times at both ends, in values. The view tests of `view_tests/setting_links.rs` press the keys and the control in the drawn editor on a virtual clock and read the settings files |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
@@ -45463,6 +45543,7 @@ merge kind, with policy files holding plain values only (SR-2, SR-4).
 [spec-event-ids]: https://spec.matrix.org/v1.19/appendices/#event-ids
 [spec-matrix-uri]: https://spec.matrix.org/v1.19/appendices/#matrix-uri-scheme
 [spec-mxc]: https://spec.matrix.org/v1.19/client-server-api/#matrix-content-mxc-uris
+[spec-topic]: https://spec.matrix.org/v1.20/client-server-api/#mroomtopic
 [spec-devices]: https://spec.matrix.org/v1.19/client-server-api/#device-management
 [rfc1928]: https://www.rfc-editor.org/rfc/rfc1928
 [rfc1929]: https://www.rfc-editor.org/rfc/rfc1929
