@@ -292,7 +292,9 @@ pub(super) open spec fn spec_shows(
             start: value.start,
         })))
     &&& reading.rest matches Some(rest) ==> (rest < caret ==> place == (Place::Rest { start: rest })
-        || place == (Place::Flag { start: rest }) && caret == rest + 1 && text[rest as int] == b'-')
+        || place == (Place::Flag { start: rest }) && caret == rest + 1 && text[rest as int] == b'-'
+        || place == (Place::Argument { start: rest }) && caret == rest + 1 && text[rest as int]
+        == b'*' && reading.args.len() == 0)
 }
 
 /// What is read from a word on starts there or behind it.
