@@ -13454,6 +13454,62 @@ while the caption had them.
 Reason: a file is a message, and the dialog stands between the composer
 and the room only to show what the file gives away.
 
+### D695. A bell on a reply says whether it notifies the person it answers (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The owner asked for the bell that Sable has on its reply
+bar, which decides whether a reply mentions the person it answers. Read
+in Sable's source that day (AGPL-3.0, none of its code is used): the
+bell belongs to one reply, starts as a setting says, and only leaves the
+person answered out of `m.mentions`. Until then every reply in Kyubi
+mentioned them.
+
+- **The bell stands at the right end of the reply line** over the
+  composer, and in the review dialog of a file that is sent as the
+  answer ([D694](#decision-records)). A bell means that the person is
+  notified, a bell struck through and drawn fainter that they are not.
+  Its tooltip says so in words, with their name and the key. `alt-b`
+  turns it, as do the palette, the composer's menu and `kyubi-ctl do`
+  (`composer::ToggleReplyBell`).
+- **It is the reply's, and starts as `composer.notify_on_reply` says**:
+  on, as before, and settable down to one room. The choice is kept with
+  the draft ([D412](#decision-records)), in every panel that shows it
+  and across restarts, and holds for text, a file and a sticker alike. A
+  new reply starts from the setting again.
+- **It is only about the mention that the reply adds.** Somebody named
+  in the text is mentioned all the same, the person answered included.
+  And who is notified of every message of the room is notified of this
+  one, which the tooltip says too: a mention adds to that and nothing
+  takes it away.
+- **Nothing else calls them.** The specification switches the old rules
+  that look for a name in the text off for an event that has an
+  `m.mentions`
+  ([v1.19, User and room mentions](https://spec.matrix.org/v1.19/client-server-api/#user-and-room-mentions),
+  read 2026-12-26), and Kyubi writes one on every message, an empty one
+  too ([D410](#decision-records)). The text holds no copy of the message
+  answered.
+- **An edit does not bring the mention back.** An edit keeps the
+  mentions its message was sent with (D410), and a silent reply has
+  none.
+- **No bell where it would mean nothing**: on an answer to one's own
+  message, which never mentions oneself, as the specification asks, and
+  while whose message it is isn't known yet. In a thread's composer
+  there is none either: what is written there answers the thread, and
+  the message it names for clients without threads is not mentioned.
+- **A sticker carries the mention too** (**proposed**). Stickers named
+  nobody until now, since ruma's type (`ruma-events` 0.36.0) has no
+  field for it. The push rule asks for the field in any event, and a
+  bell that promised what is not sent would be worse than none.
+- **The reply line has a cross that ends the reply** (**proposed**;
+  `composer::CancelReply`). Until then only `escape` did, which nobody
+  who uses the mouse alone could find (D200).
+
+The rule for when a bell is shown and when the person is mentioned is
+one function of the core (component 139, RP-13 and RP-14), asked by the
+interface and by the account alike.
+
+Reason: an answer that needs nobody's attention should not take it, and
+only its author knows which one that is.
+
 ### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that TLS prefer post-quantum key exchange
