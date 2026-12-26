@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 80,
+  "protocol_version": 83,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2812,6 +2812,66 @@ expression: schema
             ]
           },
           {
+            "description": "The theme editor (D889).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "theme_editor"
+              },
+              "theme": {
+                "description": "The id of the theme that the tab's part comes from.",
+                "type": "string"
+              },
+              "own": {
+                "description": "Whether that is the user's own.",
+                "type": "boolean"
+              },
+              "tab": {
+                "description": "`colours`, `shape`, `text` or `icons`.",
+                "type": "string"
+              },
+              "slider": {
+                "description": "The slider the keys move: `lightness`, `colourfulness` or `hue`.",
+                "type": "string"
+              },
+              "open": {
+                "description": "`field`, `choices` or `name`, while one is open.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pointing": {
+                "description": "Whether a click in the window selects the colour drawn there.",
+                "type": "boolean"
+              },
+              "unsaved": {
+                "description": "How many changes are not saved.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "rows": {
+                "description": "The values of the tab, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ThemeRowSnapshot"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "theme",
+              "own",
+              "tab",
+              "slider",
+              "pointing",
+              "unsaved",
+              "rows"
+            ]
+          },
+          {
             "description": "The privacy dashboard (D590): what it counts and offers. No name,\naddress or identifier is in it.",
             "type": "object",
             "properties": {
@@ -5187,7 +5247,7 @@ expression: schema
             "default": false
           },
           "stage": {
-            "description": "`warning`, `naming`, `flagged` or `sending`.",
+            "description": "`warning`, `naming`, `flagged`, `sending`, `question` (whether to take\nthe name away) or `removing` (the last two since protocol 82).",
             "type": "string"
           },
           "name_chars": {
@@ -5871,6 +5931,44 @@ expression: schema
           "offers"
         ]
       },
+      "ThemeRowSnapshot": {
+        "description": "One value of the theme editor.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "What `theme_editor::Select` takes.",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is called.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value as text.",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Whether it is changed and not saved.",
+            "type": "boolean"
+          },
+          "hard_to_read": {
+            "description": "Whether it is a colour that is hard to read.",
+            "type": "boolean"
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "value",
+          "changed",
+          "hard_to_read",
+          "selected"
+        ]
+      },
       "PrivacyAccountSnapshot": {
         "description": "One account of the privacy dashboard's table.",
         "type": "object",
@@ -6434,6 +6532,127 @@ expression: schema
           "user"
         ]
       },
+      "DeletingSnapshot": {
+        "description": "The question before several messages are deleted (D467): nobody by name,\nand no message.",
+        "type": "object",
+        "properties": {
+          "panel": {
+            "description": "The panel it stands in.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "stage": {
+            "description": "`reading`, `asked`, `acting` or `finished`.",
+            "type": "string"
+          },
+          "read": {
+            "description": "How many events were read to find them.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "messages": {
+            "description": "How many messages were found so far, or are on the list.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "edits": {
+            "description": "How many edits go with them.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "going": {
+            "description": "How many of all these agreeing would delete.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "people": {
+            "description": "Of each person in each room.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DeletedSnapshot"
+            }
+          },
+          "missed_rooms": {
+            "description": "How many rooms could not be read to their end.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "dry_run": {
+            "description": "Whether it only shows what would happen, as `--dry-run` asks for.",
+            "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "The reason's length.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "panel",
+          "stage",
+          "read",
+          "messages",
+          "edits",
+          "going",
+          "people",
+          "missed_rooms",
+          "dry_run",
+          "reason_chars"
+        ]
+      },
+      "DeletedSnapshot": {
+        "description": "What the question before messages are deleted says of one person in one\nroom.",
+        "type": "object",
+        "properties": {
+          "room": {
+            "description": "The room, as `room:N`.",
+            "type": "string"
+          },
+          "user": {
+            "description": "The person, as `user:N`.",
+            "type": "string"
+          },
+          "listed": {
+            "description": "How many messages and edits of theirs are on the list.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "refused": {
+            "description": "How many of those the account may not delete.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "done": {
+            "description": "How many are deleted.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "failed": {
+            "description": "How many could not be.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "room",
+          "user",
+          "listed",
+          "refused",
+          "done",
+          "failed"
+        ]
+      },
       "KnockSnapshot": {
         "description": "The question before a request to join is sent (D740).",
         "type": "object",
@@ -6826,6 +7045,18 @@ expression: schema
             "anyOf": [
               {
                 "$ref": "#/$defs/ActingSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "deleting": {
+            "description": "The question before several messages are deleted, while it is open\n(D467, protocol 77).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DeletingSnapshot"
               },
               {
                 "type": "null"

@@ -73,6 +73,15 @@ check = [
   { crate = "tor-rtcompat", after = "0.49.0", file = "Cargo.toml", within = '(?s)\[dependencies\.rustls-dont-use\]\nversion = "[^"]*"', has = '"0\.23\.(4[89]|[5-9][0-9])|"0\.2[4-9]' },
 ]
 
+[ashpd-own-connection]
+for = "ashpd letting a program hand it the connection to the bus"
+holds_up = "kyubi patches in a copy of ashpd with a function for that (D990)"
+then = "see whether GPUI's ashpd has it, and drop crates/ashpd"
+report = "not sent"
+check = [
+  { crate = "ashpd", after = "0.14.3", file = "src/lib.rs", has = 'pub (?:async )?fn \w*connection\w*' },
+]
+
 [cargo-checksum-freshness]
 for = "cargo telling a changed file by its checksum, not its time"
 holds_up = "nothing here: a build may count a file as unchanged, and CI builds afresh"
@@ -271,6 +280,15 @@ check = [
   { crate = "matrix-sdk", after = "0.20.1", file = "src/encryption/backups/mod.rs", lacks = "doesn't work for any sizeable account" },
 ]
 
+[sdk-backup-locks]
+for = "matrix-sdk-crypto taking the private identity and the store's cache in one order when it signs a key backup and when it collects what to send"
+holds_up = "making a backup beside a sync can wait forever (B729)"
+then = "bump matrix-sdk; the time limit around it can stay"
+report = "not sent"
+check = [
+  { crate = "matrix-sdk-crypto", after = "0.21.0", file = "src/backups/mod.rs", within = '(?s)pub async fn sign_backup.*?\n    \}', lacks = '(?s)private_identity\.lock\(\).*store\.cache\(\)' },
+]
+
 [sdk-custom-reactions]
 for = "the proposal for custom emoji as reactions (MSC4027), whose name the SDK's timeline does not give out"
 holds_up = "a reaction with a custom emoji has no name"
@@ -445,3 +463,12 @@ for = "a yaml-edit that keeps the indentation of what it changes"
 holds_up = "settings files in YAML cannot be edited in the app (Q8, D40)"
 then = "run the round-trip test with the release; if it still fails, set `after` to it"
 check = [{ crate = "yaml-edit", after = "0.3.6" }]
+
+[zbus-keyring-own-connection]
+for = "zbus-secret-service-keyring-store letting a program hand it the connection to the bus"
+holds_up = "kyubi patches in a copy of it with a function for that (D990)"
+then = "use the release, and drop crates/zbus-secret-service-keyring-store"
+report = "not sent"
+check = [
+  { crate = "zbus-secret-service-keyring-store", after = "1.0.1", file = "src/store.rs", has = '(?i)connection: ' },
+]

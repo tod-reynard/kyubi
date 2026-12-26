@@ -38,7 +38,7 @@ use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
 use crate::settings_editor::{self, EditorState, Message, RoomWrite, STILL_SAVING, Subject};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The actions on one room's or space's own settings (D25).
@@ -422,9 +422,9 @@ impl Workspace {
                 .accessibility_id(id.clone())
                 .m(scaled(11.))
                 .px(scaled(11.))
-                .py(scaled(8.))
+                .py(spaced(8.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()
@@ -676,7 +676,7 @@ mod tests {
         cx.dispatch_action(DiscardUnreadRoomSettings);
         assert!(said(&ws, cx).1.starts_with("Refused"));
 
-        let part = r#"{ "rooms": { "!r:example.org": { "privacy.receipts.public": 3 } } }"#;
+        let part = r#"{ "rooms": { "!r:example.org": { "privacy.typing.send": 3 } } }"#;
         give(cx, &acct, RoomsText::Text(part.to_owned()));
         let once = said(&ws, cx).0;
         assert!(once.starts_with(LOST));

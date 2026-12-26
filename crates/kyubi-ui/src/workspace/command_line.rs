@@ -26,7 +26,7 @@ use super::send_as::PendingSend;
 use super::slash::{self, Composed, Known, Typed};
 use super::{PanelKind, Workspace};
 use crate::assets::MONO;
-use crate::theme::scaled;
+use crate::theme::{scaled, spaced};
 
 /// What the menu completes in a command, besides what it does in any
 /// message.
@@ -204,6 +204,10 @@ impl Workspace {
                 // A word that is still being typed is not wrong yet.
                 .filter(|problem| !problem.unfinished && problem.at.end != caret)
                 .map(|problem| problem.text)
+                .or_else(|| {
+                    self.sum_problem(known, draft.text.get(rest..)?)
+                        .map(str::to_owned)
+                })
         };
         Some(Hint {
             pieces: command_line::usage(spec)
@@ -246,7 +250,7 @@ impl Workspace {
             .flex_col()
             .gap(scaled(2.))
             .px(scaled(8.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .text_size(scaled(12.))
             .children((!usage.is_empty()).then(|| {
                 div()

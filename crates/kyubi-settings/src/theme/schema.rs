@@ -1,0 +1,159 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The JSON Schema of a theme file, `<config>/schemas/theme.schema.json`,
+//! which gives an editor completion and marks mistakes (D880).
+
+use std::borrow::Cow;
+
+use schemars::generate::SchemaSettings;
+use schemars::{JsonSchema, Schema, SchemaGenerator};
+use serde_json::{Map, Value, json};
+
+use super::{
+    Given, IDENTITY, MAX_DESCRIPTION, MAX_IDENTITY, MAX_NAME, Part, Scheme, SchemeKind, Token,
+};
+use crate::schema::{enum_descriptions, plain_text};
+
+/// What is a colour by itself.
+const COLOUR: &str = r"^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\([^()]*\))$";
+/// What names a theme's directory.
+pub(crate) const THEME_ID: &str = "^[a-z0-9][a-z0-9_-]{0,31}$";
+
+/// A scheme's properties, with `colour` as the schema of one colour.
+fn scheme(colour: &Value, markdown: bool) -> Value {
+    let mut properties: Map<String, Value> = Token::ALL
+        .iter()
+        .map(|token| {
+            let mut schema = colour.clone();
+            if let Some(schema) = schema.as_object_mut() {
+                schema.insert("description".to_owned(), json!(plain_text(token.about())));
+                if markdown {
+                    schema.insert("markdownDescription".to_owned(), json!(token.about()));
+                }
+            }
+            (token.name().to_owned(), schema)
+        })
+        .collect();
+    properties.insert(
+        IDENTITY.to_owned(),
+        json!({
+            "type": "array",
+            "items": colour,
+            "minItems": 1,
+            "maxItems": MAX_IDENTITY,
+            "description": "The colours of people, rooms and spaces, spread over the hues. \
+                Each needs 4.5:1 against every surface.",
+        }),
+    );
+    json!({ "type": "object", "properties": properties, "additionalProperties": false })
+}
+
+/// The table of a theme file that gives a part's settings, each with the
+/// schema of the setting it is.
+fn part(part: Part) -> Value {
+    let mut generator = SchemaSettings::draft2020_12()
+        .with(|s| s.inline_subschemas = true)
+        .into_generator();
+    let settings: Map<String, Value> = Given::of(part)
+        .filter_map(|given| {
+            let meta = given.setting()?;
+            let mut schema = (meta.schema)(&mut generator).to_value();
+            enum_descriptions(&mut schema);
+            if let Some(schema) = schema.as_object_mut() {
+                schema.insert("title".to_owned(), json!(meta.title));
+                let about = plain_text(meta.description);
+                schema.insert("description".to_owned(), json!(about));
+                schema.insert("markdownDescription".to_owned(), json!(meta.description));
+            }
+            Some((given.name.to_owned(), schema))
+        })
+        .collect();
+    json!({
+        "type": "object",
+        "description": part.about(),
+        "properties": settings,
+        "additionalProperties": false,
+    })
+}
+
+/// The schema of a theme file.
+#[must_use]
+pub fn theme_schema() -> Value {
+    // A name of the palette is any other text, so the pattern only offers
+    // the forms and does not refuse.
+    let colour = json!({
+        "anyOf": [
+            { "type": "string", "pattern": COLOUR },
+            { "type": "string", "pattern": "^[^#(]+$", "description": "A colour of the palette." },
+        ],
+    });
+    let share = |description: &str| json!({ "type": "number", "minimum": 0, "maximum": 1, "description": description });
+    let line = |most: usize, description: &str| json!({ "type": "string", "maxLength": most, "description": description });
+    let mut properties = json!({
+        "$schema": { "type": "string" },
+        "name": line(MAX_NAME, "What the theme is called."),
+        "description": line(MAX_DESCRIPTION, "One sentence about it."),
+        "author": line(MAX_NAME, "Who made it."),
+        "licence": line(MAX_NAME, "Its licence, such as MIT."),
+        "extends": {
+            "type": "string",
+            "pattern": THEME_ID,
+            "description": "The folder of the theme that gives what this one leaves out. \
+                What neither has comes from the chosen theme and then from Kyubi's own.",
+        },
+        "palette": {
+            "type": "object",
+            "additionalProperties": { "type": "string", "pattern": COLOUR },
+            "description": "Colours by a name of your own, for use in the schemes below.",
+        },
+        "identity": {
+            "type": "object",
+            "description": "How the colours of people, rooms and spaces grow into more.",
+            "properties": {
+                "grow": { "type": "boolean", "description": "Whether Kyubi may add colours." },
+                "lightness_band": share("The most an added colour's Oklab lightness differs."),
+                "chroma_band": share("The most its Oklab chroma differs."),
+                "gap": share("The least Oklab distance between two colours."),
+            },
+            "additionalProperties": false,
+        },
+    });
+    if let Some(properties) = properties.as_object_mut() {
+        for (kind, about) in SchemeKind::ALL.into_iter().zip([
+            "The light colours.",
+            "The dark colours.",
+            "The light colours in high contrast, where text needs 7:1.",
+            "The dark colours in high contrast, where text needs 7:1.",
+        ]) {
+            let mut schema = scheme(&colour, true);
+            if let Some(schema) = schema.as_object_mut() {
+                schema.insert("description".to_owned(), json!(about));
+            }
+            properties.insert(kind.name().to_owned(), schema);
+        }
+        for each in Part::ALL {
+            properties.insert(each.name().to_owned(), part(each));
+        }
+    }
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Kyubi theme",
+        "type": "object",
+        "properties": properties,
+        "required": ["name"],
+        "additionalProperties": false,
+    })
+}
+
+impl JsonSchema for Scheme {
+    fn schema_name() -> Cow<'static, str> {
+        "Scheme".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        let schema = scheme(&json!({ "type": "string", "pattern": COLOUR }), false);
+        // `scheme` makes an object, so the conversion holds.
+        Schema::try_from(schema).unwrap_or_default()
+    }
+}

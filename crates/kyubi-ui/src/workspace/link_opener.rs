@@ -13,10 +13,12 @@
 //! policy is not known, and the core answers as for the strictest one
 //! (LA-11). The answer is carried out as it stands:
 //!
-//! - `OpenInApp`: the panel's account finds what the Matrix link names
-//!   (`rich_rows.rs`), and the core's `link_opens` says what opens: a
-//!   joined room, or a question before a join or a new chat, which the
-//!   panel asks here; `link::Confirm` sends the link again, confirmed;
+//! - `OpenInApp`: a link to a user opens their profile view (the core's
+//!   `link_shows`, LA-12, D714). For any other the panel's account finds
+//!   what the Matrix link names (`rich_rows.rs`), and the core's
+//!   `link_opens` says what opens: a joined room, or a question before a
+//!   join, which the panel asks here; `link::Confirm` sends the link
+//!   again, confirmed;
 //! - `Confirm`: the panel asks first, showing the full link and, for a
 //!   `proxy` account, that the browser does not use the proxy;
 //!   `link::Confirm` (`enter`) opens it in the browser and `link::Copy`
@@ -39,12 +41,17 @@
 //! which may hold a Matrix identifier: the link itself is drawn as text
 //! with no role or label, as the source panel's JSON is.
 //!
+//! A link to something in Kyubi (`kyubi://settings/<key>`, D710) never
+//! reaches `link_action_for`, which would refuse it: the core's
+//! `app_link::parse` reads it, and [`Workspace::open_app_link`] shows what it
+//! names. That changes nothing, asks no account and sends nothing.
+//!
 //! `link::OpenUri` takes a `matrix:` URI as its argument, as the operating
 //! system would hand one over (TODO.md, "Matrix links in the shell": the
 //! hand-over itself waits for the single-instance lock). The text is read
 //! with the core's `MatrixUri::parse` (ID-9) and goes to the focused
 //! timeline's account as a link in a message would, never confirmed: its
-//! `action` changes nothing (LA-10), so a join or a new chat asks first.
+//! `action` changes nothing (LA-10), so a join asks first.
 //!
 //! The way back: `timeline::CopyPermalink` (`shift-y`) copies the selected
 //! row's `matrix.to` permalink, which the panel's account writes through
@@ -55,6 +62,7 @@
 use gpui::{
     AnyElement, App, Context, IntoElement as _, ParentElement as _, Role, Styled as _, Window, div,
 };
+use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
 use kyubi_core::ids::MatrixUri;
 use kyubi_matrix::account::actor::Command;
@@ -100,19 +108,24 @@ pub mod actions {
         ]
     );
 
-    /// Open a `matrix:` URI given as text in the focused timeline's account,
-    /// as a link in a message opens: a joined room opens, and a join or a
-    /// new chat asks first, whatever the URI's `action` says. What the
-    /// operating system's hand-over of a URI is to dispatch.
+    /// Open a link given as text as one in a message opens. A `kyubi:` link
+    /// shows what it names, such as a setting. A `matrix:` URI goes to the
+    /// focused timeline's account: a joined room opens, and a join or a new
+    /// chat asks first, whatever the URI's `action` says.
     #[derive(
         Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
     )]
     #[action(namespace = link)]
     pub struct OpenUri {
-        /// The URI, such as `matrix:roomid/room:example.org`.
+        /// The link, such as `matrix:roomid/room:example.org` or
+        /// `kyubi://settings/appearance.theme`.
         pub uri: String,
     }
 }
+
+/// What pressing an app link says that this version cannot read (D710).
+pub(super) const UNKNOWN_LINK: &str =
+    "Refused: this version of Kyubi does not know what this link opens";
 
 /// What the status line says of a link refused because a question waits
 /// in its panel.
@@ -382,10 +395,30 @@ impl Workspace {
         }
     }
 
-    /// `link::OpenUri`: reads `uri` with the core's parser and sends it to
-    /// the focused timeline's account, unconfirmed, as a link in a message
-    /// is sent.
+    /// Opens what an app link names (D710): a setting is shown, and a link
+    /// this version does not know does nothing.
+    pub(super) fn open_app_link(
+        &mut self,
+        link: &AppLink,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match link {
+            AppLink::Setting { key } => self.show_setting(key.as_str(), window, cx),
+            AppLink::Unknown => {
+                self.refuse(UNKNOWN_LINK, cx);
+            }
+        }
+    }
+
+    /// `link::OpenUri`: reads `uri` with the core's parsers. An app link
+    /// opens as one in a message does. A `matrix:` URI goes to the focused
+    /// timeline's account, unconfirmed, as a link in a message is sent.
     pub(super) fn open_uri(&mut self, uri: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(link) = app_link::parse(uri) {
+            self.open_app_link(&link, window, cx);
+            return;
+        }
         let focused = self.layout.focused_panel();
         let PanelKind::Timeline(account, _) = self.panel_kind(focused) else {
             self.status = Some("Refused: open a matrix: URI from a room's timeline".into());
@@ -393,8 +426,12 @@ impl Workspace {
             return;
         };
         if MatrixUri::parse(uri).is_err() {
-            self.status = Some("Refused: not a matrix: URI".into());
+            self.status = Some("Refused: not a matrix: or kyubi: link".into());
             cx.notify();
+            return;
+        }
+        if super::rich_rows::names_a_person(uri) && !self.link_asking(focused.raw()) {
+            self.show_linked_person(focused.raw(), account, uri.to_owned(), window, cx);
             return;
         }
         if self.link_asking(focused.raw()) {

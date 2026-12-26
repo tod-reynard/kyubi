@@ -1704,6 +1704,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` (built 2026-12-22) | yes; opens the room at the event |
 | Privacy dashboard, titled "Privacy" | `PrivacyDashboard` | none; the accounts of the window's profile | the settings store, the account registry, the room lists, each account's own store of devices, and what its homeserver answered when the user asked ([The privacy dashboard](#the-privacy-dashboard), D590) | `kyubi-ui` (built 2026-12-23) | |
+| Theme editor, titled "Theme" | `ThemeEditor` | none | the themes that were read, the settings store and the draft ([The theme editor](#the-theme-editor), D889) | `kyubi-ui` (built 2026-12-26) | |
 | Tasks, titled "Background tasks" | `BackgroundTasks` | none; the accounts of the window's profile | the commands, broadcasts, saves and images that go on in the window ([Background tasks](#background-tasks), D680) | `kyubi-ui` (built 2026-12-23) | yes; opens the room a row is about |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 | New tab (the new-tab panel) | `NewTab`, its filter under `Palette mode=new_tab` | none | every account's room list in the window's profile, and the views that open in a tab; what is chosen opens in its place (`open_in_place`, [D112](architecture.md#decision-records)) | `kyubi-ui` | no: it opens nothing elsewhere |
@@ -1768,8 +1769,17 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   (`device_rename::Cancel`). In the field, `alt-g` offers a generated
   name (`Generate`), `enter` renames (`Submit`), `ctrl-enter` sends a
   flagged name as it is (`SendAnyway`), and `escape` cancels. A flagged
-  name shows an `Alert` (`.rename.flagged`) that says what it holds. The
-  account's own actor checks the name; the chosen name is not kept as
+  name shows an `Alert` (`.rename.flagged`) that says what it holds.
+  *Since 2026-12-26* the name can be taken away
+  ([D545](architecture.md#decision-records)): `alt-r` or the button
+  "Remove the name" (`RemoveName`), or `enter` in the empty field, opens
+  a question (`.rename.question`) that says what will be left.
+  `alt-enter` takes the name away (`ConfirmRemoval`); `enter` and
+  `ctrl-enter` do nothing there, so that pressing either twice in an
+  empty field sends nothing; `escape` goes back to the field with what
+  was typed. The status bar says whether the device now has no name or a
+  blank one, or what to do if it has the old one still. The account's
+  own actor checks the name; the chosen name is not kept as
   `privacy.device_name` yet ([TODO.md](../TODO.md)).
 
 - **Adding an account** happens in the account manager
@@ -1953,6 +1963,11 @@ is no workspace yet, so it is no panel and has no palette. Its forms:
 - **Kyubi cannot open your accounts**, where the accounts are sealed
   under a keyring that did not open: no field, and that nothing was
   changed. Kyubi ends with a failure's exit code once it is closed.
+  While the key file from before a move to the keyring is kept, "Use my
+  earlier passphrase…" goes on to a form that asks for that passphrase
+  (*built 2026-12-25*). It says that an account that was added after the
+  move stays locked, and nothing changes before the passphrase has
+  opened the file.
 
 Each form that takes a passphrase lists the key files joined to it, by
 their number, with a button to add some and one to forget them. The
@@ -2151,6 +2166,39 @@ comes from `kyubi-matrix`'s `account/exposure.rs` and
 `networks.rs`. Addresses, names of devices and bound addresses are drawn
 and in no label or snapshot. The findings themselves are the core's
 ([verification.md §126](verification.md#126-the-privacy-audit)).
+
+### The theme editor
+
+The view `ThemeEditor`, titled "Theme"
+([D889](architecture.md#decision-records)). It changes the colours, the
+shape, the fonts and the icons of the theme in use, and stands in the
+right dock beside what it changes. "Edit the theme" in the palette and
+beside the theme in the settings, the new-tab panel and, with Vim keys,
+`space o shift-t` open it.
+
+- **The head** has every theme with four of its colours, "Light", "Dark"
+  and "High contrast", and "Point at a colour". Choosing there is saved
+  at once.
+- **Four tabs** hold the values: Colours, Shape, Text and Icons. The
+  first line of each says which theme the part comes from.
+- **A colour** opens into three sliders, for lightness, colourfulness
+  and hue, and a field for its text. Below stands its lowest contrast
+  and the one it needs. "Fix it" makes it readable with the least change
+  (D883).
+- **Every change is drawn at once** and is in no file. The foot counts
+  the changes and says where saving puts them: in a copy of the user's
+  own for a theme that comes with Kyubi. "Undo all" drops them.
+- **Point at a colour** frames what the pointer is on and names its
+  colour. A click selects that colour and does nothing else. `escape` or
+  the button ends it.
+- **"Put your copy aside"** goes back to the theme that comes with Kyubi
+  and keeps the files in `themes/.aside`.
+
+*Built (2026-12-26)* in `workspace/theme_editor.rs`,
+`theme_editor_view.rs` and `pointing.rs`; what is written is
+`kyubi_settings::theme::save_theme`'s. An element says which colour it
+is drawn in with `.shows(Token::…)` (`pointing.rs`); the large surfaces,
+the rows, marks and badges do, and the rest is found in the list.
 
 ### Background tasks
 
@@ -2465,6 +2513,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-,` | `workspace::OpenSettings`, the window's settings ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `secondary-shift-y`, with Vim keys `space o y` too | open the privacy dashboard, or focus it where it is (`privacy::OpenDashboard`, D590, D598); the chord works in text too | yes |
+| `space o shift-t`, with Vim keys; the palette | open the theme editor in the right dock, or focus it where it is (`theme_editor::Open`, D889) | yes |
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
@@ -3023,6 +3072,7 @@ for the account marks its settings "inactive here"
 | `]` / `right`, `[` / `left` | the next / previous scope tab (`settings_editor::NextTarget`, `PrevTarget`; the arrow keys since 2026-12-23, B661); `settings_editor::SetTarget {scope, account}` picks `application`, `profile`, or `account` with the account's place on the rail, which may be left out where there is only one | brackets only |
 | `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
+| `shift-y` / `secondary-c` | copy a link to the setting, `kyubi://settings/<key>`, which opens it for whoever clicks it in a message (`settings_editor::CopyLink`, [D710](architecture.md#decision-records)); the button beside each setting's title does the same | `shift-y` only |
 | `/` / `secondary-f` | search (`settings_editor::FocusSearch`) | `/` only |
 | `escape` | empty the search (`settings_editor::ClearSearch`) | |
 | `enter` / `escape` in a list of choices or the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
@@ -3081,8 +3131,9 @@ the account's page, 2026-12-23.
 | `enter` / `escape` with the login page | hand kyubi the address the browser ended at (`add_account::Answer`) / stop the login (`add_account::Cancel`) | |
 | `r` | rename the selected account's device (`account_manager::RenameDevice`): the dialog shows the public-name warning first | yes |
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
-| `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
-| `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
+| `alt-g` / `alt-r` in the name field | offer a generated name (`device_rename::Generate`) / ask whether to take the name away (`device_rename::RemoveName`) | |
+| `alt-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
+| `enter` / `ctrl-enter` / `escape` in the name field | rename, or with an empty field ask whether to take the name away (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
 | `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
@@ -3223,6 +3274,26 @@ account as an argument too, for the palette and `kyubi-ctl`.
 | `d` | show or hide the dismissed findings (`privacy::ToggleDismissed`) |
 | `]` / `[` | the next or previous severity (`privacy::NextFilter`, `PrevFilter`; `privacy::SetFilter {severity}`, `privacy::ShowAccount {account}`) |
 
+#### ThemeEditor
+
+The theme editor ([The theme editor](#the-theme-editor), D889).
+
+| Keys | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | select the next or previous value (`theme_editor::SelectNext`, `SelectPrev`; `theme_editor::Select {row}`) |
+| `g g` / `shift-g`, `home` / `end` | select the first or last value (`theme_editor::SelectFirst`, `SelectLast`) |
+| `h` / `l`, `left` / `right` | one step down or up: the slider, a number, a switch, or the choice before or after (`theme_editor::Adjust {by}`; `theme_editor::Slide {to, slider}`) |
+| `shift-h` / `shift-l`, `shift-left` / `shift-right` | ten steps |
+| `s` / `shift-s`, `shift-down` / `shift-up` | the next or previous slider of the colour (`theme_editor::NextSlider`, `PrevSlider`) |
+| `]` / `[`, `pagedown` / `pageup` | the next or previous tab (`theme_editor::NextTab`, `PrevTab`; `theme_editor::ShowTab {tab}`) |
+| `enter`, `e` | type the value, or choose it from its list; in the field or list, `enter` takes it and `escape` doesn't (`theme_editor::Edit`, `Apply`, `Cancel`; `theme_editor::Set {row, value}`) |
+| `f` | make the colour readable (`theme_editor::Fix`) |
+| `x`, `delete` | take back the change of the value (`theme_editor::Reset`) |
+| `u` | take back every change that is not saved (`theme_editor::UndoAll`) |
+| `p` | point at a colour in the window; `escape` ends it (`theme_editor::PointAt`) |
+| `secondary-s` | save (`theme_editor::Save`) |
+| none; the palette | save as a new theme, or put the user's own copy aside (`theme_editor::SaveAsNew`, `PutAside`) |
+
 #### RoomList
 
 Context `RoomList`, inside `Navigation`, so the open keys above apply.
@@ -3262,6 +3333,7 @@ selection on the newest row stays there as messages arrive
 | `g @`, `alt-a` (`ctrl-alt-a` on macOS) | go to the next mention that has not been on screen (`timeline::GoToNextMention`, D521) | yes for `g @` |
 | `alt-left`; `cmd-[` on macOS; `ctrl-o` in the `vim-like` preset | go back to the message a jump was made from, and with none to the panel before (`workspace::JumpBack`, D521, D205) | yes |
 | `g g`, `home` | select the oldest loaded event and paginate backwards | yes |
+| `g shift-u` | mark the room read, its threads too, without leaving the place it shows (`timeline::MarkRead`, D431, D521) | yes |
 | `g u` | jump to the first unread message (`timeline::GoToUnread`) | yes |
 | `g b` | go back to the event selected before `escape` in the composer, `ctrl-up` there, `g g` or `shift-g` chose another; again, and the two change places (`timeline::ReturnToRow`, [D863](architecture.md#decision-records)); in a thread too | yes |
 | `i`, `a` | focus the composer | yes |
@@ -3301,6 +3373,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
 | `g +` | show who reacted to the event, or close that: a card with every reaction large, the people who sent it and its digit, which follows the selection; `pagedown` and `pageup` scroll it and `escape` closes it (`timeline::ShowReactions`, D267) | yes |
 | `g e` | show the emoji of the event large, each once with its name and short codes, or close that: a card like that of who reacted, in its place (`timeline::ShowEmoji`, D514) | yes |
+| `g k` | show what each link of the event names, or close that: a card like that of who reacted, in its place (`timeline::ShowLinks`, D713; [What a link names](#what-a-link-names)) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g l` | load the message the selected reply answers, after that failed (`timeline::LoadReplied`, D691; also *Try again* on the quote) | yes |
@@ -3361,8 +3434,15 @@ never shows the link. `link::OpenUri` (an argument, no binding;
 `kyubi-ctl do`) opens a `matrix:` URI given as text in the focused
 timeline's account, read with the core's `MatrixUri::parse` and sent as
 a link in a message is, never confirmed, so a join or a new chat asks
-first; the operating system's hand-over of a URI is not built
-([TODO.md](../TODO.md), Matrix links in the shell).
+first; it opens a `kyubi://settings/<key>` link from any panel (since
+2026-12-23, [D710](architecture.md#decision-records)), as a click on one
+in a message does, which shows the setting and changes nothing. A key or
+a click that was meant for something else does not change it either: the
+first key only says that a link opened the setting, and acts when it is
+pressed again a second later. The link does nothing while a question
+waits in the panel whose place the settings would take. The operating
+system's hand-over of a URI is not built ([TODO.md](../TODO.md), Matrix
+links in the shell).
 
 *Built (2026-12-22):* the paging keys and `g u`, on the readings that
 [Q272](open-questions.md#for-the-user) and
@@ -4007,11 +4087,12 @@ and copied, and are in no label, accessibility ID or snapshot (D92).
 `kyubi-core::person`,
 [verification.md §111](verification.md#111-person-panel)). It opens for
 the sender of a message or for a member of a room, with a click on their
-avatar or name, *Show profile* in the menu, `u`, or the palette. It
-opens where any other view does, as a tab of the target group or to the
-right of a lone group; `shift-u` and *Show it to the right* always
-split. One person of one room has one view, which another opening
-focuses.
+avatar or name, for a person a link names, with a click on the mention
+or `o` ([D714](architecture.md#decision-records)), *Show profile* in the
+menu, `u`, or the palette. It opens where any other view does, as a tab
+of the target group or to the right of a lone group; `shift-u` and
+*Show it to the right* always split. One person of one room has one
+view, which another opening focuses.
 
 It shows, as the panel's account sees them: the banner; the picture and
 the name of their profile; the pronouns; the user ID, with a button that
@@ -4037,12 +4118,16 @@ offline.
 
 Opening it asks the homeserver for the profile and for the shared rooms,
 and so does *Refresh*. The other accounts ask their own homeservers in
-turns, seconds apart. A view that comes back with a saved window asks
-nothing, says so, and offers *Load the profile*. The devices are asked
-for only by *Ask for the devices*, which is there where the account does
-not keep their list up to date by itself (D441). Names of devices that
-the panel's account was not given come through an account of yours on
-the person's homeserver, if there is one, and the view says which.
+turns, seconds apart; for somebody the panel's account knew of no shared
+room with when the view opened, as a link may name them, only on
+*Refresh*, which the view says
+([D714](architecture.md#decision-records)). A view that comes back with
+a saved window asks nothing, says so, and offers *Load the profile*. The
+devices are asked for only by *Ask for the devices*, which is there
+where the account does not keep their list up to date by itself (D441).
+Names of devices that the panel's account was not given come through an
+account of yours on the person's homeserver, if there is one, and the
+view says which.
 
 Since 2026-12-23 each device of another person has a **Block** button
 (D444). It asks first, under the device, and says what a block does and
@@ -4463,10 +4548,11 @@ selected one and `escape` closes it.
 
 A key held down repeats. That moves a selection on, and runs an action
 that sends, answers a question or starts a reply only once: its repeats
-do nothing until the key is released (built 2026-12-17). So holding `l`
-reacts once, and holding `enter` starts a reply, from a menu too,
-without sending the draft. Since 2026-12-22 (D370) a named key such as
-`enter` that ran such an action does nothing at all until it is
+do nothing until the key is released (built 2026-12-17; opening a link,
+and changing a setting in the editor, since 2026-12-23, D710). So
+holding `l` reacts once, and holding `enter` starts a reply, from a menu
+too, without sending the draft. Since 2026-12-22 (D370) a named key such
+as `enter` that ran such an action does nothing at all until it is
 released, though its modifiers are let go first: holding
 `secondary-enter` in the quick switcher does not send the draft of the
 room it goes to. Keystrokes from `kyubi-ctl` have no release and always
@@ -4783,6 +4869,7 @@ mouse must reach by itself, is in
 | Hover to see a timestamp or read receipts | Shown on the selected event: selection reveals everything hover reveals |
 | Hover an emoji in a message to see it large with its name and short codes | `g e` on the selected event, for all its emoji (D514) |
 | Hover a reaction to see it large and who sent it | `g +` on the selected event, for all its reactions (D267) |
+| Hover a link to a message or a person to see what it names | `g k` on the selected event, for all its links (D713) |
 | Click a link or a mention | `o` on the event, or hint mode (`secondary-j`) |
 | Click a sender's avatar, name or user ID, or a member's avatar, for their [profile](#profile) | `u` on the message or the member; `shift-u` for a split |
 | In a profile: click the picture, a room, or a button | `v`; `shift-j` and `shift-k`, then `enter`; the button's key, which its tooltip names |
@@ -5860,7 +5947,9 @@ over the lower edge of the messages, in the middle:
 
 - **IDs.** `kyubi.panel.timeline.<p>.go_back`, `.next_mention` and
   `.newest`; the button at the top that leads to a first new message the
-  room did not open at is `.first_unread` (`timeline::GoToUnread`). Each
+  room did not open at is `.first_unread` (`timeline::GoToUnread`), and
+  beside it is `.mark_read` (`timeline::MarkRead`) while the newest
+  message is below the view. These two show their label in words. Each
   says its number in its label ("Newest message, 5 new"), and its
   tooltip names its key. The line is a `Status` labelled "New messages".
   The quote over a reply is a `Link` labelled "Go to the message this
@@ -5934,7 +6023,8 @@ who have read up to a message stand at its right edge, under its time
   moves changes no row's height.
 - Each person stands once, at the last drawn message they have read. The
   account itself is never among them, nor a message's sender at that
-  message.
+  message. Whoever read a reaction, an edit, a deletion or a vote stands
+  at the last message before it, and so does who reacted (B1000).
 - The newest receipt is at the right edge. Three readers are three
   overlapping avatars; of more than three, two are avatars and the rest
   a count.
@@ -6001,6 +6091,36 @@ selected message, each once, in a card like that of
   whose items are labelled as "party popper, :tada:".
 
 *Built (2026-12-23):* `workspace/emoji_large.rs`.
+
+### What a link names
+
+Pointing at a link to a person shows their picture, their name and their
+user ID; at a link to a message, who sent it, the room it is in and its
+text, up to eight lines ([D713](architecture.md#decision-records)).
+`g k` (`timeline::ShowLinks`, in the message's menu "Links in this
+message") shows the same of the links of the selected message, the first
+50 of them and how many more there are, in a card like that of
+[who reacted](#who-reacted), and the address of a link to anything else.
+One of the three cards is open at a time. An entry opens its link, as a
+click on it in the message does: a link to a person opens their profile
+([D714](architecture.md#decision-records)).
+
+- What the account holds is shown at once. A message that is not on this
+  computer is asked of the homeserver while the tooltip or the entry is
+  on screen, where `privacy.tooltips.look_up` allows it: by default for
+  a link in a message that is not encrypted. Elsewhere the words are
+  "This message is not on this computer. Open the link to load it."
+- A message that was deleted, that cannot be decrypted, or whose sender
+  the account ignores says so, in the words of a
+  [reply](#the-composer)'s quote.
+- A link in a spoiler that is still hidden has no tooltip and is not in
+  the card.
+- A tooltip may show a user ID. The card's labels do not: they name the
+  person, as "Link to a message from Mika: see you there".
+- A link to a room, and a link in the document viewer, keep the address
+  as the tooltip.
+- The card is `kyubi.panel.timeline.<p>.links`, in a thread panel
+  `kyubi.panel.thread.<p>.links`, a `Group`, with a `List`.
 
 ### Reactions of one meaning
 
@@ -6095,10 +6215,12 @@ handling, and stable accessibility IDs.
   `summary`. Attributes are limited to the spec's list: `span` with
   `data-mx-bg-color`, `data-mx-color`, `data-mx-spoiler` and
   `data-mx-maths`; `a` with `href` only for the schemes `https`, `http`,
-  `ftp`, `mailto` and `magnet`; `img` with `src` only for `mxc://`; `ol`
-  with `start`; `code` with `language-*` classes; `div` with
-  `data-mx-maths`. `mx-reply` is stripped together with its content, as
-  are `script` and `style`. Any other tag is dropped and its text kept
+  `ftp`, `mailto` and `magnet`, and for a link to something in Kyubi
+  ([D710](architecture.md#decision-records)); `img` with `src` only for
+  `mxc://`; `ol` with `start`; `code` with `language-*` classes; `div`
+  with `data-mx-maths`. `mx-reply` is stripped together with its
+  content, as are `script` and `style`. Any other tag is dropped and its
+  text kept
   ([spec v1.19, m.room.message msgtypes](https://spec.matrix.org/v1.19/client-server-api/#mroommessage-msgtypes)).
 
 - **Model.** Blocks: paragraph, heading (1–6), quote, list (ordered with
@@ -6168,14 +6290,17 @@ handling, and stable accessibility IDs.
   Snapshots show the question as the timeline's `link` (`open` or
   `copy`, whether it warns of the proxy, and its text), never the link
   itself (automation protocol 18; on thread and event models since
-  protocol 41). A Matrix link to a room the account has not joined, or
-  to a user it has no direct room with, asks the same way (`join` or
-  `chat` in the snapshot, the core's `AskJoin` and `AskChat`):
-  `link::Confirm` joins over the link's routing servers or starts the
-  direct chat, and the room opens. A link to an event selects it where
-  the room's timeline has loaded it, and opens it in an event panel
-  beside the timeline where it has not (D68; the event panel's snapshot
-  says `opened_from: link`).
+  protocol 41). A Matrix link to a room the account has not joined asks
+  the same way (`join` in the snapshot, the core's `AskJoin`):
+  `link::Confirm` joins over the link's routing servers, and the room
+  opens. A link to a user, so every @ mention, opens their profile view
+  since 2026-12-26 ([D714](architecture.md#decision-records)), for the
+  panel's account and as `u` does for a sender; a direct chat is started
+  from there. `/msg` asks in the panel before it starts a chat (`chat`,
+  the core's `AskChat`), as a link to a user did before. A link to an
+  event selects it where the room's timeline has loaded it, and opens it
+  in an event panel beside the timeline where it has not (D68; the event
+  panel's snapshot says `opened_from: link`).
 
 - **Inline images** render only if the setting allows; otherwise their
   `alt` text shows. Any image fetch goes through the account actor.
@@ -7042,16 +7167,14 @@ R3: light and dark themes, following the system by default.
 
 ### Appearance setting
 
-`mode` is read since 2026-12-16, when a window opens and after every
-settings write; `light_theme` and `dark_theme` are **proposed** with the
-theme files (the settings' definitions belong to
-[configuration.md](configuration.md)):
+`mode` is read when a window opens and after every settings write. It
+says which of the theme's schemes is drawn; `theme` says which theme
+([configuration.md](configuration.md)):
 
 ```toml
 [appearance]
 mode = "system"          # "system" | "light" | "dark"; default "system"
-light_theme = "kyubi-light"
-dark_theme = "kyubi-dark"
+theme = "kyubi"          # a bundled theme or a folder of <config>/themes
 ```
 
 The default is `system`, so R3 holds with no configuration.
@@ -7154,48 +7277,180 @@ pixel. The display's own scale factor applies on top.
 
 ### Theme files and tokens
 
-**Proposed.** A kyubi theme is a set of semantic tokens for one mode.
-Files live in `<config>/themes/<name>.{jsonc|yaml|toml}`, are validated
-against a generated `<config>/schemas/theme.schema.json`, and are
-hot-reloaded through `kyubi-settings`' watcher. At load, kyubi maps its
-tokens onto gpui-component's `Theme` colours, so gpui-component widgets
-and kyubi's own elements share one palette. gpui-component's JSON
-`ThemeRegistry` is not exposed to users; it accepts only JSON, and
-kyubi's themes follow R7's three formats.
+*Built 2026-12-25 for colours, and 2026-12-26 for shape, icons, fonts
+and the window*
+([D880 to D888, D1000 to D1006](architecture.md#decision-records)), as
+planned in [plans/runtime-theming.md](plans/runtime-theming.md).
+
+A theme is a folder with a `theme.toml`, `theme.jsonc` or `theme.yaml`:
+Kyubi's own are in `crates/kyubi-ui/assets/themes/`, the user's in
+`<config>/themes/<id>/`. The folder's name is the theme's ID, up to 32
+lowercase letters, digits, `-` and `_`. A user's folder with the ID of a
+bundled theme is used in its place. The file has:
+
+| Part | What it holds |
+|---|---|
+| `name`, `description`, `author`, `licence` | What the pickers show |
+| `extends` | The theme that gives every value this one leaves out; Kyubi's own where it names none |
+| `[palette]` | Colours by name, which the schemes may use |
+| `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
+| `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
+| `[shape]` | `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised`, `focus_border`, as the settings `appearance.shape.*` and `appearance.focus_border` have them |
+| `[fonts]` | `interface` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system |
+| `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
+| `[window]` | `effect`, `opacity`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
+| `fonts/<name>/`, beside the file | One font: a file for each weight and slant, each `.ttf`, `.otf`, `.woff` or `.woff2` |
+| `images/`, beside the file | The picture that `window.picture` names: PNG, JPEG, WebP or GIF, up to 32 MiB |
+
+A colour is `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from the
+palette. An OKLCH colour a screen cannot show loses chroma until it can.
 
 | Token group | Tokens |
 |---|---|
 | Surfaces | `background`, `surface`, `surface_raised`, `overlay`, `border`, `divider` |
 | Text | `text`, `text_muted`, `text_disabled`, `link`, `code_background` |
 | State | `accent`, `on_accent` (text on `accent` and `highlight_badge`; D91), `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
-| Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
-| Hashed | `anchors`: the identity palette's few anchors, which `[hashed.expansion]` (`allowed`, `lightness_band`, `chroma_band`, `gap`, in OKLab) lets the core grow from; a seed picks one of the palette's colours for everything that names a person, room or space ([Hashed colours](#hashed-colours); D116, D117, D120; a list of 24 `hashed_colors` until 2026-12-20, `user_colors` until 2026-12-18, D106) |
+| Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler` |
 | Hints | `hint_label_background`, `hint_label_text` |
 
-Built-in themes: `kyubi-light`, `kyubi-dark`,
-`kyubi-high-contrast-light` and `kyubi-high-contrast-dark` (canonical
-TOMLs in [design/themes/](design/themes/)). The first two are built
-(2026-12-16), in `crates/kyubi-ui/src/theme.rs`, with the values of
-[Suzuri](design-language.md#colour-and-type) (D91, D98), and the
-high-contrast two since 2026-12-22 (D400); theme files are not. A theme
-validator, run on load and in CI for the built-ins, checks text tokens
-against their surfaces for 4.5:1 contrast and `focus_ring`, `border` and
-`accent` for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). There are no account
-colours to check: an account is in its identity colour or neutral
-(D140), and the built-in themes' identity colours are checked by a test
-(Hashed colours, below). Failures are diagnostics; the theme still
-loads. The contrast check is a `kyubi-core` function over 8-bit colour
-channels (D15). It uses an integer table for sRGB linearization, so it
-needs no floating point. It is specified since 2026-12-07 as component
-37 of [verification.md](verification.md#37-theme-contrast), and a test
-runs it over the built-in themes since 2026-12-16 (all four since
-2026-12-22): the only pairs it finds are those of `text_disabled`, which
-WCAG asks nothing of and the design keeps faint. The same test file
-holds every identity colour, grown or not, to 4.5:1 on each background a
-message can have, and to 7:1 in the high-contrast themes, whose text
-tokens it holds to 7:1 too. Which pairs of tokens it holds to which
-ratio, where the sentence above leaves that open, is
-[Q177](open-questions.md#for-the-user).
+**Which value wins.** For each token: the user's own colour
+(`appearance.custom.<scheme>.<token>`), then the theme the part is taken
+from (`appearance.from.light_colours` or `.dark_colours`, where set)
+with what that extends, then the chosen theme (`appearance.theme`) with
+what that extends, then Kyubi's own. So the light colours of one theme
+go with the dark ones of another. What a theme gives of shape, fonts and
+icons takes the place of a setting's default, so the user's own setting
+wins over it, and `appearance.from.shape`, `.fonts`, `.icons` and
+`.window` take each from another theme (D886).
+
+**A see-through window.** `effect` is `solid`, `wallpaper` (Mica on
+Windows 11), `blur` or `glass` (a blur until Kyubi draws Liquid Glass).
+It shows through the window bar, the navigator and the status bar, and
+never through messages. Kyubi covers as much of it as text needs to be
+read over any colour, however low the `opacity`, until the user turns
+`appearance.window.keep_readable` off. The window is solid in high
+contrast, where the system's own transparency is off, and where the
+system can't blur: on X11, and on a Wayland compositor without
+`ext-background-effect-v1` or KDE's older protocol. With gaps between
+panels the navigator is solid too (D884, D1000). Text is drawn without
+subpixel smoothing in such a window, which `gpui` 0.3.0 decides.
+
+**A picture behind the window (D1004).** `picture` lies behind
+everything, the messages too, and the window is solid with it. Kyubi
+covers it by the `opacity`, and by more where text or a name would not
+be read on the darkest or the lightest shade the picture has: a faint
+pattern near the theme's own surface stays as it was made, and a photo
+is toned down. Fields, cards, code, marked rows, the selected tab and
+all that opens over the window stay solid. There is no picture in high
+contrast. Panels with gaps between them get square corners over one.
+Only the locked-down process looks into the file (D850), and the status
+bar says why one can't be shown. The theme editor chooses the picture in
+the system's dialog, and saving copies it into the theme as
+`images/background`, uncleaned, which the editor says.
+
+**Fonts that a theme brings (D1006).** `interface = "house"` is the
+folder `fonts/house/` of the theme the fonts are taken from, and only
+then a font of that name on the system. It holds up to 16 files and 64
+MiB, one file for each weight and slant; a licence beside them is passed
+over, and a collection (`.ttc`) isn't taken. Kyubi asks before it uses
+them, in a strip above the status bar that takes the keys from nobody
+and is gone once it is answered: "Use the theme's"
+(`appearance::UseThemeFonts`) or "Keep Kyubi's own"
+(`appearance::KeepOwnFonts`), with the mouse, by a hint or in the
+palette. Until then, and after a no, Kyubi's own fonts are drawn. The
+answer is for those very files: others in the same folder are asked
+about again. Both actions also work later and take the other answer
+back. After a yes the locked-down process cleans each file (D1005), and
+one that can't be cleaned leaves the whole font out, which the status
+bar says. The window that asks for the passphrase is drawn in Kyubi's
+own fonts.
+
+**A mistake costs one value.** A colour that cannot be read, a token
+that does not exist or a cycle of `extends` is told in the status bar
+when the theme is chosen or read again, the first one with its line and
+the number of the others, and the next value in the line above is used.
+A file that cannot be parsed after an edit leaves its last good version
+in use until Kyubi closes. A saved file is read at once, a picture, an
+icon and a font of the theme as well as its `theme.toml`
+([Watching files](configuration.md#watching-files)). The picture before
+stays until the new one is decoded, and also if that is none. A font
+whose files changed is asked about again. A picture that the user chose
+from elsewhere is not watched; "Read your themes again"
+(`appearance::ReloadThemes`) reads that one too. A file has at most 256
+KiB, and at most 256 of the user's themes are read.
+
+**No theme can hide a warning (D885).** The marks for encryption and
+verification are in Kyubi's own colours whatever the theme. The core
+(`kyubi_core::theme_lookup`, component 156 of
+[verification.md](verification.md))
+moves each lighter or darker until it has 4.5:1 on what it is drawn on,
+7:1 in high contrast. Where a mark is drawn on several surfaces and no
+colour serves all of them, it gets a small ground of its own. The lock,
+the shield and the key are Kyubi's own drawings too, and Matrix IDs keep
+Kyubi's code face, whatever font is chosen (D887, D888).
+
+**Shape for new views.** Take corners from `RADIUS_CONTROL`,
+`RADIUS_OVERLAY`, `RADIUS_SMALL`, `PILL` or `Corner::Small(n)`, outlines
+from `OUTLINE`, the padding above and below a row's text from
+`spaced(n)`, the shadow of what lies over the window from `.floats()`,
+and a button's raised edge from `.stands_out(false)`, all in
+`kyubi_ui::theme`. A number of pixels in a view stays as it is in every
+theme.
+
+**Contrast.** The bundled themes are held to it by tests: text has 4.5:1
+on every surface it is drawn on, `accent`, `focus_ring` and `border` 3:1
+(WCAG 2.2 SC 1.4.3 and 1.4.11), and every identity colour, grown or not,
+4.5:1 on each background a message can have. In high contrast text and
+identity colours have 7:1. `text_disabled` is exempt, as in WCAG. A
+user's theme loads whatever its contrast, and the status bar names the
+first pair that has too little and how many more there are. The check
+([verification.md, component 37](verification.md#37-theme-contrast))
+uses an integer table and no floating point. Whether it holds a user's
+theme to the right pairs of tokens is
+[Q177](open-questions.md#for-the-user). The theme editor shows each
+finding beside its colour.
+
+**A high-contrast scheme that a theme leaves out** is made from its
+ordinary one of the same brightness
+([D1003](architecture.md#decision-records)), with 7:1 for everything
+that is read, `text_disabled` at 4.5:1 and the theme's hues. So a theme
+needs no more than `[light]` and `[dark]`.
+
+**Bundled:**
+
+| Theme | What it is |
+|---|---|
+| Kyubi | The default |
+| Catppuccin (Latte and Mocha), Dracula (with Alucard), Gruvbox, Nord, Rosé Pine (with Dawn), Solarized, Tokyo Night | Ports of editor themes |
+| Iron 98 | Grey, square and with raised edges, as desktops were in 1998 |
+| Terminal | Green phosphor, square, dense, in one width of letters |
+| System | The system's accent colour, and the wallpaper behind the navigator |
+| Washi | Warm paper with its grain |
+| Clear Sight | 7:1 in the ordinary schemes too, thick lines, more room, and blue for what went well with orange-red for what failed |
+| Dusk | Low glare, without white or black |
+| Aizome | Indigo and persimmon, opposite hues |
+| Tideline | Neighbouring hues, from moss to deep water |
+| Trine | Three hues a third of the circle apart, on grey |
+| Sumi | Greys |
+
+A port uses its original's colours where they have the contrast above,
+and otherwise the same hue, lighter or darker: Nord and Solarized set
+most of their text below 4.5:1.
+
+| Do this | With |
+|---|---|
+| Choose a theme | "Theme: …" in the palette, or `appearance.theme` in the settings, which lists every theme found |
+| Go back to Kyubi's | "Use Kyubi's own theme"; own colours stay |
+| Drop own colours | "Remove your own colours" |
+| Change one and see it at once | "Edit the theme" ([The theme editor](#the-theme-editor)) |
+| Make or change one by hand | "Open the folder of your themes", which also writes `schemas/theme.schema.json` for completion in an editor |
+| See an edit | Save the file; "Read your themes again" where the system cannot tell of saved files |
+
+At load the tokens are mapped onto gpui-component's `Theme`, so its
+widgets and Kyubi's own elements share one palette. gpui-component's
+JSON `ThemeRegistry` is not exposed: it accepts only JSON, and a theme
+may be in any of R7's three formats.
 
 ### High contrast
 
@@ -7418,14 +7673,13 @@ OKLab); `kyubi_core::palette::expand_palette` grows it once per theme
 and switch, to 76 colours in `kyubi-light`, 80 in `kyubi-dark` and 57
 and 64 in the high-contrast light and dark themes, where
 `appearance.expand_palette` is on (the default); off, the anchors are
-the palette. `kyubi_core::identity::identity_colour` picks a seed's
+the palette. A theme file gives the anchors as `identity` and the bounds
+as `[identity]`. `kyubi_core::identity::identity_colour` picks a seed's
 colour: the nearest point, hue counting most, in a grown palette, and
 the nearest hue in the anchors alone. The core also decides whether an
 element takes its colour (`element_paint`) and the focused group's frame
 (`focus_frame`), which the shell draws. Own accounts keep their identity
-colour in the account rail; no account is assigned one (D120). The theme
-files in [design/themes](design/themes/) carry the anchors and a
-`[hashed.expansion]` table; nothing reads them yet.
+colour in the account rail; no account is assigned one (D120).
 
 Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
 `hashed_colors`, named for what it is, where it was `user_colors`, and
@@ -7433,10 +7687,7 @@ the same choice colours the fallback avatars of rooms and spaces, by a
 seed made the same way from the room ID, in the navigator, the space
 rail and a room's panel. The profile switcher takes its colour from it
 too, by a seed made from the profile's name
-([Profiles in the window](#profiles-in-the-window)). Nothing reads theme
-files yet; the loader, when it comes, reads a file that still says
-`[users].user_colors` with a diagnostic naming the new key (open in
-`TODO.md`, Design language).
+([Profiles in the window](#profiles-in-the-window)).
 
 - **Stable input without leaking MXIDs to views.** Hash the sender's
   MXID (`@localpart:server`), not their mutable display name, so a
@@ -7465,11 +7716,11 @@ files yet; the loader, when it comes, reads a file that still says
   checked by a test, with the core's `meets` (BC-1), for 4.5:1 text
   contrast against each background a message can have (WCAG 2.2 SC
   1.4.3). Fallback avatar initials are drawn in `background`. Under
-  high-contrast themes, sender names fall back to `text` unless every
-  entry meets 7:1, which every entry of the built-in two does, grown or
-  not (tested, 2026-12-22); the fallback comes with theme files. Colour
-  is never the only identity cue (WCAG 2.2 SC 1.4.1). (The advice to
-  keep `hashed_colors` apart from `account_1` … `account_8` went with
+  high-contrast themes every entry of the bundled ones meets 7:1, grown
+  or not (tested, 2026-12-22, for all bundled themes since 2026-12-25).
+  Names in a user's theme do not fall back to `text` yet (`TODO.md`).
+  Colour is never the only identity cue (WCAG 2.2 SC 1.4.1). (The advice
+  to keep `hashed_colors` apart from `account_1` … `account_8` went with
   those tokens, D140.)
 
 ## Accessibility

@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: 2018-present Enkia
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: MIT AND GPL-3.0-or-later
+
+# Tokyo Night by Enkia, https://github.com/enkia/tokyo-night-vscode-theme, MIT
+# (LICENSES/MIT.txt).
+# Every colour is the original's where that has the contrast Kyubi asks for,
+# and otherwise the same hue, lighter or darker.
+# Its high-contrast schemes are made by Kyubi from these two.
+
+name = "Tokyo Night"
+description = "The lights of a city at night, and its streets by day."
+author = "Enkia, for Kyubi by its contributors"
+licence = "MIT AND GPL-3.0-or-later"
+
+[light]
+background = "#d6d8df"
+surface = "#e6e7ed"
+surface_raised = "#eeeff4"
+overlay = "#eeeff4"
+border = "#737786"
+divider = "#cfd0d9"
+text = "#323956"
+text_muted = "#4d526c"
+text_disabled = "#8a8ea0"
+link = "#2150a1"
+code_background = "#dbdce3"
+accent = "#2959aa"
+on_accent = "#ffffff"
+focus_ring = "#2959aa"
+selection = "#c4cde1"
+hover = "#dbdde4"
+danger = "#843c4a"
+warning = "#754a00"
+success = "#365d0a"
+mention_highlight = "#d9cfcd"
+unread_badge = "#d4d6de"
+highlight_badge = "#2959aa"
+own_message = "#e0e1e8"
+spoiler = "#c2c5cf"
+hint_label_background = "#323956"
+hint_label_text = "#e6e7ed"
+identity = [
+  "#803847",
+  "#803c10",
+  "#704602",
+  "#335903",
+  "#275751",
+  "#03566b",
+  "#1d4c9c",
+  "#5a3e8e",
+]
+
+[dark]
+background = "#16161e"
+surface = "#1a1b26"
+surface_raised = "#24283b"
+overlay = "#24283b"
+border = "#6f738c"
+divider = "#303241"
+text = "#c0caf5"
+text_muted = "#9ca7d0"
+text_disabled = "#686f8c"
+link = "#7dcfff"
+code_background = "#171820"
+accent = "#7aa2f7"
+on_accent = "#0c1019"
+focus_ring = "#7aa2f7"
+selection = "#2c3b4d"
+hover = "#242632"
+danger = "#ff8298"
+warning = "#e0af68"
+success = "#9ece6a"
+mention_highlight = "#3f3030"
+unread_badge = "#2b2c3b"
+highlight_badge = "#7aa2f7"
+own_message = "#20212d"
+spoiler = "#3b3e4f"
+hint_label_background = "#c0caf5"
+hint_label_text = "#1a1b26"
+identity = [
+  "#fe8b9e",
+  "#ff9e64",
+  "#e0af68",
+  "#9ece6a",
+  "#73daca",
+  "#2ac3de",
+  "#86adff",
+  "#be9dfa",
+]

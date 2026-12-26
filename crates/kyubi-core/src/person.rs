@@ -1958,6 +1958,27 @@ pub fn look_asks(cause: Cause, facts: LookFacts) -> (ask: LookAsk)
     }
 }
 
+/// Decides whether the profile's other accounts take their turns for what the
+/// user did in a person's view.
+///
+/// - PV-39: not for a view that came back; always when the user asks again;
+///   and when they open the view or ask for the devices only where the
+///   panel's own account has `met` the person: they share a room, or are the
+///   same. A link can name anybody, and who sends one may run the server of
+///   the person it names. Were every account to ask about them at one click,
+///   that server would learn which of its users belongs to the reader (D714).
+/// - PV-27: the function has no precondition and never panics.
+pub fn others_asked(cause: Cause, met: bool) -> (asked: bool)
+    ensures
+        asked <==> cause == Cause::Refreshed || met && cause != Cause::Restored,
+{
+    match cause {
+        Cause::Opened | Cause::KeysAsked => met,
+        Cause::Refreshed => true,
+        Cause::Restored => false,
+    }
+}
+
 /// PV-28. Whether an entry counts: the panel looks through others at all, and
 /// the entry is of its own account or of one whose shared rooms are listed.
 pub closed spec fn spec_counts(view: int, accounts: Seq<Local>, entry: In) -> bool {

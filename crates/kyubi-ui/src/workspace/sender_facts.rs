@@ -32,7 +32,7 @@ use super::people::label_of;
 use super::shared_rooms::{BADGES, Shared};
 use crate::accounts::{Reader, Text};
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced};
 
 /// What is said where they know of nothing in common.
 const NONE_KNOWN: &str = "This device knows of no room or space you share with them";
@@ -261,12 +261,12 @@ impl Workspace {
             .debug_selector(|| format!("invitation-{p}-facts"))
             .w_full()
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .flex()
             .flex_col()
             .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(12.5))
             .children(facts(read, none).into_iter().map(|fact| self.fact(p, fact)))
@@ -291,10 +291,12 @@ impl Workspace {
     fn fact(&self, p: u64, fact: Fact) -> AnyElement {
         let t = &self.tokens;
         let id = format!("kyubi.panel.timeline.{p}.invitation.{}", fact.name);
-        let colour = match fact.tone {
-            Tone::Good => t.success,
-            Tone::Warning => t.warning,
-            Tone::Plain => t.text_muted,
+        let fact_icon = match fact.tone {
+            Tone::Good => mark_icon(t, fact.icon, 14., Mark::Safe, &t.grounds()),
+            Tone::Warning => mark_icon(t, fact.icon, 14., Mark::Careful, &t.grounds()),
+            Tone::Plain => icon(fact.icon, 14.)
+                .text_color(t.text_muted)
+                .into_any_element(),
         };
         div()
             .id(SharedString::from(id.clone()))
@@ -305,7 +307,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .child(icon(fact.icon, 14.).flex_none().text_color(colour))
+            .child(fact_icon)
             .child(
                 div()
                     .flex_1()

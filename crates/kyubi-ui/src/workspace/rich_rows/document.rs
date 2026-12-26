@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, FontWeight, HighlightStyle, IntoElement as _, ParentElement as _, Styled as _, div,
-    px,
+    AnyElement, App, FontWeight, HighlightStyle, IntoElement as _, ParentElement as _, Styled as _,
+    WeakEntity, div, px,
 };
 use kyubi_core::rich_text::{HtmlToken, Limits, Theme};
 use kyubi_core::text_file::{CharShown, MarkdownView, char_name, char_shown};
@@ -27,7 +27,7 @@ use super::super::Workspace;
 use super::super::text_select::{self, Picked};
 use super::{Block, BlockKind, Prepared, Presses, Spot, draw_table, prepare_within, steps};
 use crate::syntax::FILE_TIME;
-use crate::theme::{Tokens, scaled};
+use crate::theme::{Tokens, scaled, spaced};
 
 /// The widest a line of it is drawn: longer ones are hard to read.
 const COLUMN: f32 = 760.;
@@ -216,11 +216,12 @@ impl Workspace {
     /// the link's place.
     pub(in crate::workspace) fn render_document_item(
         &self,
-        document: &Document,
-        ix: usize,
+        (document, ix): (&Document, usize),
         (p, key): (u64, RowKey),
         picked: &Picked,
         link: Rc<dyn Fn(usize) -> Box<dyn gpui::Action>>,
+        workspace: &WeakEntity<Self>,
+        cx: &App,
     ) -> AnyElement {
         let t = &self.tokens;
         let (blocks, above) = document
@@ -256,7 +257,11 @@ impl Workspace {
                         actor: HighlightStyle::default(),
                         // Its images are their descriptions.
                         emoji: &|_| None,
+                        workspace,
+                        // It stands in no room.
+                        links_in: None,
                     },
+                    cx,
                 )
             };
             let drawn = match block.kind {
@@ -286,8 +291,8 @@ impl Workspace {
             .flex_row()
             .justify_center()
             .px(scaled(16.))
-            .pt(scaled(above))
-            .pb(scaled(if ix + 1 == document.len() { 24. } else { 0. }))
+            .pt(spaced(above))
+            .pb(spaced(if ix + 1 == document.len() { 24. } else { 0. }))
             .child(
                 div()
                     .w_full()

@@ -88,6 +88,7 @@ use super::late_keys::{LateKeys, id_of, in_clear, is_encrypted};
 use super::levels::{self, Levels};
 use super::look::{LookAsk, Looks, is_read, read_by_sending};
 use super::missed::{self, Flagged, Found, Gaps, Known, Part};
+use super::own_reads::KeptReceipt;
 use super::own_users::ProfileUsers;
 use super::quiet::{self, Quiet};
 use super::room_settings::{self, RoomSettingsLookups};
@@ -416,6 +417,9 @@ pub struct Watch {
     pub further: mpsc::UnboundedReceiver<RoomKey>,
     /// Where the facts go.
     pub events: mpsc::UnboundedSender<AccountEvent>,
+    /// The receipts that are kept on this computer, which no sync brings
+    /// (D522).
+    pub kept: mpsc::UnboundedReceiver<KeptReceipt>,
 }
 
 /// What reaches the notification task, in the order it arrived.
@@ -424,7 +428,8 @@ enum Heard {
     Event(Flagged),
     /// The account's room list reported a state.
     State(ListState),
-    /// The account's own receipts in a room, each by the event it names.
+    /// The account's own receipts in a room, from a sync or kept here, each
+    /// by the event it names.
     Receipts(Room, Vec<(OwnedEventId, ReceiptThread)>),
     /// An event of a room was deleted.
     Deleted(OwnedRoomId, OwnedEventId),
@@ -473,7 +478,8 @@ fn hear_reading(client: &Client, tx: &mpsc::UnboundedSender<Heard>) {
 /// for a thread kind kyubi does not know: nothing then says how far the
 /// user has read.
 async fn read_up_to(
-    watch: &Watch,
+    keys: &Keys,
+    ids: &ProfileIds,
     room: &Room,
     event: &EventId,
     thread: &ReceiptThread,
@@ -481,19 +487,15 @@ async fn read_up_to(
     let part = match thread {
         ReceiptThread::Unthreaded => ReadPart::Whole,
         ReceiptThread::Main => ReadPart::Main,
-        ReceiptThread::Thread(root) => ReadPart::Thread(watch.ids.event(room.room_id(), root)),
+        ReceiptThread::Thread(root) => ReadPart::Thread(ids.event(room.room_id(), root)),
         _ => return None,
     };
-    let (cache, _keep) = watch
-        .client
-        .event_cache()?
-        .room(room.room_id())
-        .await
-        .ok()?;
+    let client = room.client();
+    let (cache, _keep) = client.event_cache()?.room(room.room_id()).await.ok()?;
     let held = cache.find_event(event).await.ok().flatten()?;
     let at = event_time(held.raw())?;
     Some(AccountEvent::ReadUpTo {
-        room: watch.keys.room(room.room_id()),
+        room: keys.room(room.room_id()),
         part,
         at,
     })
@@ -596,6 +598,17 @@ pub fn watch_from(
         },
     );
     hear_reading(&watch.client, &tx);
+    let (_, none) = mpsc::unbounded_channel();
+    let mut kept = std::mem::replace(&mut watch.kept, none);
+    let read_here = tx.clone();
+    let here = async move {
+        while let Some((room, event, thread)) = kept.recv().await {
+            let read = Heard::Receipts(room, vec![(event, thread)]);
+            if read_here.send(read).is_err() {
+                break;
+            }
+        }
+    };
     let forward = async move {
         let mut states = std::pin::pin!(states);
         while let Some(state) = states.next().await {
@@ -694,7 +707,8 @@ pub fn watch_from(
                         hearing
                             .late
                             .read(id, thread, |late| gaps.is_since(id, event, late));
-                        if let Some(read) = read_up_to(&watch, &room, event, thread).await {
+                        let read = read_up_to(&watch.keys, &watch.ids, &room, event, thread).await;
+                        if let Some(read) = read {
                             let _sent = watch.events.send(read);
                         }
                     }
@@ -729,7 +743,7 @@ pub fn watch_from(
     };
     let order = in_order(own, updates, heard, ordered);
     async move {
-        futures_util::future::join4(forward, order, ask, report).await;
+        futures_util::future::join5(forward, here, order, ask, report).await;
     }
 }
 
@@ -1116,6 +1130,19 @@ pub(super) async fn settings_of(
         })
 }
 
+/// What the client knows of `room`'s encryption, as it is: what an unknown
+/// state counts as is the core's answer (NT-11, EG-30).
+pub(super) fn encryption(room: &Room) -> RoomEncryption {
+    let state = room.encryption_state();
+    if state.is_unknown() {
+        RoomEncryption::Unknown
+    } else if state.is_encrypted() {
+        RoomEncryption::Encrypted
+    } else {
+        RoomEncryption::NotEncrypted
+    }
+}
+
 /// The facts of one notification, or why it is not reported: an event that
 /// the push rules or the room's level leave out (NL-3) or that does not
 /// parse, or settings the core gives none for. One that is still encrypted
@@ -1152,17 +1179,7 @@ pub(super) async fn facts(
         });
     }
     let read = read(event).ok_or(Told::Done)?;
-    // What the client knows of the room's encryption, as it is: what an
-    // unknown state counts as is the core's answer (NT-11).
-    let state = room.encryption_state();
-    let state = if state.is_unknown() {
-        RoomEncryption::Unknown
-    } else if state.is_encrypted() {
-        RoomEncryption::Encrypted
-    } else {
-        RoomEncryption::NotEncrypted
-    };
-    let encrypted = counts_as_encrypted(state, arrived.came_encrypted);
+    let encrypted = counts_as_encrypted(encryption(room), arrived.came_encrypted);
     let SettingsRead {
         as_read: AsRead {
             settings,

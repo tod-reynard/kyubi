@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 80;
+pub const PROTOCOL_VERSION: u32 = 83;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -313,6 +313,10 @@ pub struct Snapshot {
     /// while it is open (D470, protocol 46).
     #[serde(default)]
     pub acting: Option<ActingSnapshot>,
+    /// The question before several messages are deleted, while it is open
+    /// (D467, protocol 77).
+    #[serde(default)]
+    pub deleting: Option<DeletingSnapshot>,
     /// The question before a request to join is sent, while it is open
     /// (D740, protocol 71).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -325,6 +329,50 @@ pub struct Snapshot {
     /// and how many rooms the last one did not reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broadcast: Option<BroadcastSnapshot>,
+}
+
+/// The question before several messages are deleted (D467): nobody by name,
+/// and no message.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DeletingSnapshot {
+    /// The panel it stands in.
+    pub panel: u64,
+    /// `reading`, `asked`, `acting` or `finished`.
+    pub stage: String,
+    /// How many events were read to find them.
+    pub read: usize,
+    /// How many messages were found so far, or are on the list.
+    pub messages: usize,
+    /// How many edits go with them.
+    pub edits: usize,
+    /// How many of all these agreeing would delete.
+    pub going: usize,
+    /// Of each person in each room.
+    pub people: Vec<DeletedSnapshot>,
+    /// How many rooms could not be read to their end.
+    pub missed_rooms: usize,
+    /// Whether it only shows what would happen, as `--dry-run` asks for.
+    pub dry_run: bool,
+    /// The reason's length.
+    pub reason_chars: usize,
+}
+
+/// What the question before messages are deleted says of one person in one
+/// room.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DeletedSnapshot {
+    /// The room, as `room:N`.
+    pub room: String,
+    /// The person, as `user:N`.
+    pub user: String,
+    /// How many messages and edits of theirs are on the list.
+    pub listed: usize,
+    /// How many of those the account may not delete.
+    pub refused: usize,
+    /// How many are deleted.
+    pub done: usize,
+    /// How many could not be.
+    pub failed: usize,
 }
 
 /// The question before a request to join is sent (D740).
@@ -1393,6 +1441,25 @@ pub enum PanelModel {
         /// How many ended with a part not done and were not looked at since.
         missed: usize,
     },
+    /// The theme editor (D889).
+    ThemeEditor {
+        /// The id of the theme that the tab's part comes from.
+        theme: String,
+        /// Whether that is the user's own.
+        own: bool,
+        /// `colours`, `shape`, `text` or `icons`.
+        tab: String,
+        /// The slider the keys move: `lightness`, `colourfulness` or `hue`.
+        slider: String,
+        /// `field`, `choices` or `name`, while one is open.
+        open: Option<String>,
+        /// Whether a click in the window selects the colour drawn there.
+        pointing: bool,
+        /// How many changes are not saved.
+        unsaved: usize,
+        /// The values of the tab, in order.
+        rows: Vec<ThemeRowSnapshot>,
+    },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
     Privacy {
@@ -1571,6 +1638,23 @@ pub struct TaskSnapshot {
     pub open: bool,
     /// What it offers now: `pause`, `go_on`, `cancel` and `try_again`.
     pub offers: Vec<String>,
+}
+
+/// One value of the theme editor.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ThemeRowSnapshot {
+    /// What `theme_editor::Select` takes.
+    pub name: String,
+    /// What it is called.
+    pub title: String,
+    /// Its value as text.
+    pub value: String,
+    /// Whether it is changed and not saved.
+    pub changed: bool,
+    /// Whether it is a colour that is hard to read.
+    pub hard_to_read: bool,
+    /// Whether it is selected.
+    pub selected: bool,
 }
 
 /// One account of the privacy dashboard's table.
@@ -1952,7 +2036,8 @@ pub struct RenameSnapshot {
     /// Whether it is another device than this one (protocol 63).
     #[serde(default)]
     pub other_device: bool,
-    /// `warning`, `naming`, `flagged` or `sending`.
+    /// `warning`, `naming`, `flagged`, `sending`, `question` (whether to take
+    /// the name away) or `removing` (the last two since protocol 82).
     pub stage: String,
     /// How many characters the name field holds.
     pub name_chars: usize,

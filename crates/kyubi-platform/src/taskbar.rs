@@ -21,8 +21,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIcon, DestroyIcon, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO,
-    FLASHWINFO_FLAGS, FlashWindowEx, GetForegroundWindow, HICON, RegisterWindowMessageW,
-    WM_NCDESTROY,
+    FLASHWINFO_FLAGS, FlashWindowEx, HICON, RegisterWindowMessageW, WM_NCDESTROY,
 };
 use windows::core::{HSTRING, w};
 
@@ -85,29 +84,12 @@ pub fn flash(window: isize, until_opened: bool) {
     }
 }
 
-/// Ends the flashing of `window`'s taskbar button and takes its highlight
-/// away.
+/// Ends the flashing of `window`'s taskbar button. The button may stay lit
+/// until the window is opened: the one way known to take the light off, to
+/// tell the taskbar which button is the active one, changes what a click on
+/// other programs' buttons does (B843).
 pub fn stop_flash(window: isize) {
     flash_window(window, FLASHW_STOP, 0);
-    // That call leaves the button as lit as it is at the moment. The
-    // taskbar takes the light off a button it shows as the active one.
-    // Without a taskbar there is no light.
-    let _unlit = unlight(window);
-}
-
-/// Has the taskbar show `window`'s button as the active one, and then that
-/// of the window that is in front. Neither window is activated.
-#[expect(unsafe_code, reason = "Win32 taskbar button (D35, D832)")]
-fn unlight(window: isize) -> io::Result<()> {
-    let taskbar = taskbar()?;
-    // SAFETY: `taskbar` is a live interface that `HrInit` was called on, and
-    // it checks the window.
-    unsafe { taskbar.ActivateTab(hwnd(window)) }?;
-    // SAFETY: a plain read.
-    let in_front = unsafe { GetForegroundWindow() };
-    // SAFETY: as above; the handle is null when no window is in front.
-    unsafe { taskbar.ActivateTab(in_front) }?;
-    Ok(())
 }
 
 const fn hwnd(window: isize) -> HWND {

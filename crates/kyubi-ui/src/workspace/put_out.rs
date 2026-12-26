@@ -37,7 +37,7 @@ use super::people::{self, Naming};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, id_draw, labels};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// A room as one account sees it.
 type Place = (usize, RoomKey);
@@ -451,13 +451,13 @@ impl Workspace {
             .debug_selector(|| format!("put-out-{p}"))
             .min_h(scaled(40.))
             .px(scaled(13.))
-            .py(scaled(8.))
+            .py(spaced(8.))
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(12.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.surface_raised)
             .child(
@@ -484,8 +484,8 @@ impl Workspace {
             div()
                 .flex_none()
                 .px(scaled(14.))
-                .pt(scaled(6.))
-                .pb(scaled(10.))
+                .pt(spaced(6.))
+                .pb(spaced(10.))
                 .child(bar)
                 .into_any_element(),
         )

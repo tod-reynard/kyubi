@@ -44,6 +44,7 @@ use matrix_sdk::room::reply::{EnforceThread, Reply, ReplyError};
 use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
+use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, MessageType, OriginalSyncRoomMessageEvent, Relation,
     RoomMessageEventContentWithoutRelation,
@@ -78,7 +79,7 @@ use super::crypto::{
     RecoveryStatus, VerificationStep,
 };
 use super::deed::{self, DeedCommand};
-use super::device::{self, RenameCommand};
+use super::device::{self, RemoveNameCommand, RenameCommand};
 use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
@@ -106,6 +107,7 @@ use super::message_index::MessageIndex;
 use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
+use super::own_reads::KeptNews;
 use super::own_users::ProfileUsers;
 use super::person::{People, PersonCommand, PersonEvent};
 use super::pictures::Pictures;
@@ -119,7 +121,7 @@ use super::reaction_uses::{self, ReactionUses};
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
-use super::receipts::{ReceiptCommand, Receipts};
+use super::receipts::{ReceiptCommand, Receipts, Receiving};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::requests::{self, Answered, Requests, RoomRequests};
@@ -840,8 +842,11 @@ pub enum Command {
     Report(ReportCommand),
     /// Rename this account's device on its homeserver (`super::device`):
     /// to a name the user generated or typed after the warning that device
-    /// names are public, checked with the core's `check_typed` first.
+    /// names are public, checked with the core's `typed_permit` first.
     RenameDevice(RenameCommand),
+    /// Take a device's name away, as the user answered the question about
+    /// it (`super::device`, D545).
+    RemoveDeviceName(RemoveNameCommand),
     /// Read or ask what the account gives away, for the privacy dashboard
     /// (`super::exposure`, D590, D591).
     Exposure(ExposureCommand),
@@ -1968,6 +1973,7 @@ pub async fn start_prepared(
         links,
         found,
     } = table;
+    links.look_up_with(acct, options.room_settings.clone());
     if let Some(own) = client.user_id() {
         keys.set_own(own);
     }
@@ -2265,6 +2271,7 @@ pub async fn start_prepared(
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
+    let (kept, kept_receipts) = KeptNews::new();
     let (look_further, further) = mpsc::unbounded_channel();
     if let Some(ids) = options.notify.clone() {
         // The room list's states tell the core's session when a sync of
@@ -2287,6 +2294,7 @@ pub async fn start_prepared(
                 quiet: Some(quiet.clone()),
                 further,
                 events: events.clone(),
+                kept: kept_receipts,
             },
             list_states,
         );
@@ -2396,6 +2404,7 @@ pub async fn start_prepared(
     .with_polls(polls.watch())
     .with_seat(seat.clone())
     .with_numbers(options.notify.clone())
+    .with_kept(Some(kept.clone()))
     .with_settings(acct, options.room_settings.clone());
     let drafts = DraftStore::new(
         client.clone(),
@@ -2426,7 +2435,9 @@ pub async fn start_prepared(
     .with_numbers(found);
     let focused =
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
-    let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
+    let threaded = !matches!(options.threading, Threading::Off);
+    let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone())
+        .with_kept(threaded, Some(kept.clone()));
     let marks = MarkReader {
         client: client.clone(),
         keys: keys.clone(),
@@ -2435,12 +2446,15 @@ pub async fn start_prepared(
             .room_settings
             .clone()
             .map(|lookups| (acct.to_string(), lookups)),
-        threaded: !matches!(options.threading, Threading::Off),
+        threaded,
+        news: Some(kept),
+        sent: receipts.sent(),
     };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
     let turns = Turns::default();
     let moderation = Moderation::new(
         client.clone(),
+        acct,
         keys.clone(),
         read_only.clone(),
         events.clone(),
@@ -2515,6 +2529,8 @@ pub async fn start_prepared(
             sync_rests: None,
             settled,
             keys,
+            acct,
+            naming: device::Turns::default(),
             busy,
             events,
             timelines: HashMap::new(),
@@ -2644,6 +2660,10 @@ struct Actor {
     /// The end of what the SDK does for the account's encryption at a start.
     settled: crypto::Settled,
     keys: Keys,
+    /// The account, for the core's permits on a device's name.
+    acct: AcctId,
+    /// Whose turn it is to change a device's name or take it away.
+    naming: device::Turns,
     busy: Busy,
     events: mpsc::UnboundedSender<AccountEvent>,
     timelines: HashMap<RoomKey, OpenTimeline>,
@@ -3687,8 +3707,20 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::Exposure(command) => actor.exposure(command),
             Command::RenameDevice(command) => {
-                let _busy = actor.busy.raise();
-                device::rename(&actor.client, &actor.keys, command, device::local_names()).await;
+                let (client, keys) = (actor.client.clone(), actor.keys.clone());
+                let (acct, turn) = (actor.acct, actor.naming.give());
+                actor.start(async move {
+                    let _over = turn.come().await;
+                    device::rename(&client, acct, &keys, command, device::local_names()).await;
+                });
+            }
+            Command::RemoveDeviceName(command) => {
+                let (client, keys) = (actor.client.clone(), actor.keys.clone());
+                let (acct, turn) = (actor.acct, actor.naming.give());
+                actor.start(async move {
+                    let _over = turn.come().await;
+                    device::remove_name(&client, acct, &keys, command).await;
+                });
             }
             Command::Devices(command) => {
                 let resetting = actor.reset.under_way();
@@ -3747,8 +3779,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     .receipts
                     .command(
                         command,
-                        |room| timelines.get(&room).map(|open| Arc::clone(&open.timeline)),
-                        |room, thread| threads.open_timeline(room, thread).map(|(open, _)| open),
+                        |room| {
+                            timelines.get(&room).map(|open| Receiving {
+                                timeline: Arc::clone(&open.timeline),
+                                thread: if open.hides {
+                                    ReceiptThread::Main
+                                } else {
+                                    ReceiptThread::Unthreaded
+                                },
+                            })
+                        },
+                        |room, thread| threads.receiving(room, thread),
                     )
                     .await;
             }
@@ -5190,7 +5231,7 @@ impl Actor {
                     .get(&room)
                     .map(|open| (Arc::clone(&open.timeline), open.generation))
             },
-            |room| receipts.sent(room),
+            |room| receipts.sent().of(room),
             command,
         )
         .await;

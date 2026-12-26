@@ -10,8 +10,9 @@
 //! (`timeline::ShowReactions`): every reaction at once, with the digit that
 //! adds or takes back each of the first nine. The card takes no keys from
 //! the rows, so it follows the selection, and `escape` closes it. The card
-//! of the message's emoji (`emoji_large.rs`, D514) is one of the same kind,
-//! and only one of them is open in a panel.
+//! of the message's emoji (`emoji_large.rs`, D514) and that of its links
+//! (`link_tips.rs`, D713) are of the same kind, and only one of them is open
+//! in a panel.
 //!
 //! A person is drawn by their display name and their user ID (D123); a
 //! label holds display names alone (D92).
@@ -39,14 +40,15 @@ use crate::a11y::shortcut;
 use crate::accounts;
 use crate::assets::{Icon, MONO};
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
 
 /// The card's own actions, bound while it is open.
 pub mod actions {
     gpui::actions!(
         reactions,
         [
-            /// Close the card of who reacted, or of the message's emoji.
+            /// Close the card of who reacted, or of the message's emoji or
+            /// links.
             Close,
             /// Scroll that card down.
             ScrollDown,
@@ -85,6 +87,8 @@ pub(super) enum CardOf {
     Reactions,
     /// Its emoji, large (D514).
     Emoji,
+    /// What its links name (D713).
+    Links,
 }
 
 /// The open card of a panel, and how far it is scrolled.
@@ -464,7 +468,7 @@ impl Workspace {
             .flex_col()
             .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.surface_raised)
             .child(

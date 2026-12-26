@@ -291,7 +291,11 @@ impl Workspace {
                 };
                 (act, reason, false, false)
             }
-            What::Settings(_) | What::Broadcast { .. } | What::Save { .. } | What::Images(_) => {
+            What::Messages { .. }
+            | What::Settings(_)
+            | What::Broadcast { .. }
+            | What::Save { .. }
+            | What::Images(_) => {
                 return None;
             }
         };
@@ -331,7 +335,9 @@ impl Workspace {
                 kept.user.as_ref().map(id),
                 kept.name.clone(),
             ),
-            About::Setting(..) | About::Sent { .. } | About::Unnamed => return None,
+            About::Message(_) | About::Setting(..) | About::Sent { .. } | About::Unnamed => {
+                return None;
+            }
         };
         Some(StepFile {
             item,

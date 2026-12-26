@@ -7093,6 +7093,20 @@ Backfilled on 2026-12-19 (issue 2).
   `no_keys_mean_two_things_on_a_message` compares what holds there.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, clippy on `receipt_goes`, caught a mistake before landing
+
+- **Check**: `cargo clippy -p kyubi-core`, `match_same_arms`.
+- **Change under test**: where a read receipt goes (D522, SA-9).
+- **What failed**: two warnings, for two pairs of arms with one answer
+  each.
+- **Cause**: the proved body gave each case an arm of its own. The gate
+  that proved it does not run clippy, and its entry in the verification
+  ledger says that clippy was not run.
+- **Bug**: none, the answers were right.
+- **Follow-up**: the arms are merged, in this entry's commit, and the
+  module verifies as before.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
 
 - **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared
@@ -7171,6 +7185,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none, nothing had landed.
 - **Follow-up**: `home` names only the views that belong in a dock, so
   features that add a view land in any order.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, tests of reads without a receipt hang now and then, wrong check
+
+- **Check**: `kyubi-matrix`'s tests, `account::own_reads::tests` and
+  `receipts::without_receipts_nothing_is_sent_and_the_room_is_read`, on
+  a busy container.
+- **Change under test**: a read that is not told (D522).
+- **What failed**: one in about three runs of all of them never ended.
+- **Cause**: wiremock waits for its own locks without tokio when a
+  server or a scoped mock is dropped (`wiremock-drop` in
+  `docs/upstream.toml`), which never ends in a poll that has used up
+  tokio's budget. Keeping a receipt and counting again is work without a
+  wait, so these polls do.
+- **Bug**: none.
+- **Follow-up**: the syncs of the one run without a budget, and the
+  other uses `mock_server::Server`; twelve runs of the first, four at a
+  time, ended.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, a proof of text files fails beside the inbox's, fragile proof
@@ -7588,6 +7620,20 @@ Backfilled on 2026-12-19 (issue 2).
   snapshot.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-25, clippy: a view calls a function only tests have, wrong code
+
+- **Check**: `cargo clippy --workspace --all-targets`, after all view
+  tests had passed.
+- **Change under test**: the arrow that points to the first unread
+  message (D521).
+- **What failed**: `TimelineLists::screen_of` exists under `cfg(test)`
+  alone, so the crate built for its tests and not for the application.
+- **Cause**: `cargo test --lib` was taken for proof that it compiles.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: none; clippy over all targets is what finds it, and
+  runs before each landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the plain build of `kyubi-core`, slip
 
 - **Check**: `cargo build`, Clippy and `cargo doc` of `kyubi-core`, in a
@@ -7681,6 +7727,92 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a name without a link, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the list of build scripts with the font cleaner, slip
+
+- **Check**: `cargo-deny check`, run in a cloud container before
+  landing.
+- **Change under test**: the cleaner of a theme's font files (D1005).
+- **What failed**: `fontsan` 0.8.0 and `wuff-capi` 0.2.0 have a build
+  script, and `deny.toml` did not allow them.
+- **Cause**: a dependency was added without running the program, which a
+  cloud container does not have by itself.
+- **Bug**: none.
+- **Follow-up**: both scripts were read and allowed. The first compiles
+  the C++ sources it ships, the second names the directory of its
+  headers.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the path of a theme's picture on Windows, slip
+
+- **Check**: `theme_picture::a_theme_names_only_its_own_pictures`, on
+  Windows through on-ci.yml before the landing.
+- **Change under test**: the pictures that a theme brings (D1004).
+- **What failed**: the test compared paths as text, and its own had `/`
+  where the program's had `\`.
+- **Cause**: the test joined several parts of a path as one string.
+- **Bug**: none in the program.
+- **Follow-up**: the test takes its paths apart and joins them again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a fuzz target behind the decoding process's font answer, slip
+
+- **Check**: `cargo check --bins` in `fuzz/`, as `check.yml` runs it
+  when a file that a target includes changed.
+- **Change under test**: the answer with a cleaned font (D1005).
+- **What failed**: `decoder_answer` read the answer's head as a struct,
+  which the change made an enum. Its seed `report` still held version 1
+  of the messages, so it no longer reached the permit.
+- **Cause**: `fuzz/` is a workspace of its own, which no check of the
+  root workspace builds.
+- **Bug**: none.
+- **Follow-up**: the target reads both answers and holds that neither
+  stands in for the other, with a seed for a font.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the sanctioned sites with the font cleaner, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, in
+  `check.yml` on the pushed branch.
+- **Change under test**: the cleaner of a theme's font files (D1005).
+- **What failed**: `kyubi_decoder::clean_font` and the tests of
+  `kyubi-fonts` call a refused function and were not on the list.
+- **Cause**: the sites were added without the list, and the tests run
+  before the push did not hold the inventory.
+- **Bug**: none.
+- **Follow-up**: both are listed, and docs/implementation/rust.md names
+  the cleaner. The test now runs beside the small checks.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the list of permitted system calls with the themes' folder, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, run
+  in a cloud container before landing.
+- **Change under test**: the first step of themes (D880 to D885).
+- **What failed**: the command that shows the folder of the user's
+  themes calls `App::open_with_system` under an `#[expect]`, which was
+  in `rust.md` and not in the test's list.
+- **Cause**: the list was not known to the author. The call opens a
+  local folder that Kyubi made and no address, so it cannot leave Tor.
+- **Bug**: none.
+- **Follow-up**: the site is listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the accessibility contract and the list of actions with the theme editor, slip
+
+- **Check**: the accessibility contract in the editor's view tests, and
+  `every_kyubi_action_is_documented_buildable_and_reachable`.
+- **Change under test**: the theme editor (D889).
+- **What failed**: while its field had the keys, nothing said which
+  value is being typed. The second slider of a colour could not be
+  reached by key with the `standard` preset, which takes no bare
+  letters, and two actions of the mouse named no keys that do the same.
+- **Cause**: slips. The view is new and had not landed.
+- **Bug**: none.
+- **Follow-up**: the field names its value and a live region says it,
+  `shift-down` and `shift-up` go through the sliders, and the two
+  actions are listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, all tests beside each other in a small container, environment
 
 - **Check**: the tests of `kyubi-matrix` and `kyubi-ui`, both at once,
@@ -7763,6 +7895,27 @@ Backfilled on 2026-12-19 (issue 2).
   so it asks nothing of a room that waits.
 - **Follow-up**: the room of the last run has its encryption known, as
   one that came through the room list has.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a planted text never shown on Windows, cause unknown
+
+- **Check**: `kyubi-automation`'s
+  `planted_tests::no_reply_carries_planted_text_without_its_permit`, in
+  the job `test (windows-2025)` of a landing that held six features.
+- **Change under test**: rooms that open at the first unread message
+  (D520), long messages as files (D670), and four others.
+- **What failed**: "DRAFT was never seen in clear" and "MODULE was never
+  seen in clear", after 75 s where the test takes 17 to 37 s there. The
+  module's action and the composer never answered in the room; the texts
+  of its messages were seen.
+- **Cause**: not found. The next landing held D520 without D670, and the
+  test passed on Windows, as it had with D520 the day before. In a Linux
+  container it passed 32 of 32 times with both, also with 22 runs at
+  once, which took 180 s each: a slow machine alone does not explain it.
+- **Bug**: none known.
+- **Follow-up**: if it fails again, have the test say what
+  `planted_tests::Tell` was answered with, and whether the room had its
+  settings.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, `mark_read::the_setting_makes_the_receipts_public`, flake
@@ -7862,6 +8015,68 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, the second lockfile in a landing, slip
+
+- **Check**: `clippy (ubuntu-26.04)` of a landing run.
+- **Change under test**: the system's accent colour (D1001).
+- **What failed**: "cannot update the lock file tor/Cargo.lock because
+  --locked was passed".
+- **Cause**: `kyubi-platform` took a feature of `objc2-app-kit` for
+  macOS, which adds a crate to that one's dependencies. The `tor/`
+  workspace uses `kyubi-platform` too and has a lockfile of its own. So
+  has `fuzz/`, which lacked the `roxmltree` of `kyubi-settings`; another
+  session saw that before a run did.
+- **Bug**: none.
+- **Follow-up**: fixed in this entry's commit. `cargo metadata --locked`
+  beside every `Cargo.lock` takes seconds and shows it before a landing.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the random walk on the theme editor's frame, slip
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` in a
+  cloud container, on the branch merged with master.
+- **Change under test**: the theme editor (D889).
+- **What failed**: "border(s) painted over a fill that overhangs their
+  element", after a move of the pointer and `theme_editor::PointAt`.
+- **Cause**: the check takes a border around a thing for that thing's
+  own, which GPUI paints after what the thing holds. The frame lies over
+  a thing of the same bounds, also over the whole window, where
+  `paint::overlay_mark` does not help. The name on the frame can be
+  wider than it, and at the window's right edge it was cut off.
+- **Bug**: the name that is cut off, in this entry's own change before
+  it landed.
+- **Follow-up**: the frame is four bars, the name carries the mark and
+  stands in the corner nearer the middle of the window, and the
+  pointing's own test asks for the paint order.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the tests of the list of devices, stale test
+
+- **Check**: the tests of `kyubi-matrix`, in a cloud container.
+- **Change under test**: a device's blank name is told from none in the
+  list (D545), before landing.
+- **What failed**: 1 of 759 beside the one that needs IPv6:
+  `a_changed_connection_takes_the_place_of_the_old_one` expects a name
+  of one space to be listed as none.
+- **Cause**: the test held the old rule. The change ran only the tests
+  of the window at first.
+- **Bug**: none.
+- **Follow-up**: the test expects the new rule, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on the proof of a device name's removal, lint
+
+- **Check**: `cargo clippy -p kyubi-core`, in a cloud container.
+- **Change under test**: the bodies and proofs of DN-18 to DN-21.
+- **What failed**: five warnings: three on the first bodies, and two
+  arguments taken by value that are not used up.
+- **Cause**: Verus accepts what clippy does not. The arguments are taken
+  by value on purpose, so that no answer is given twice.
+- **Bug**: none.
+- **Follow-up**: three mended, two expected with the reason, before the
+  proof was committed (the verification ledger has them too).
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
 ### 2026-12-26, `an_unused_account_pauses_by_itself` missed the last second, wrong check
 
 - **Check**: `kyubi-ui`'s unit tests with 50 rounds each, in the landing
@@ -7878,6 +8093,35 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test looks after the last second too. 1,200 rounds
   pass, where three tries before had failed within 200.
+
+### 2026-12-26, the keys of the links' card are taken on master, slip
+
+- **Check**: `kyubi-ui`'s
+  `keymap::tests::each_presets_defaults_pass_the_startup_check` and
+  `no_keys_mean_two_things_on_a_message`, in the cloud container, before
+  the landing.
+- **Change under test**: the tooltips of links (D713), moved onto a
+  `master` with D521.
+- **What failed**: `g o` was bound to `timeline::ShowLinks` and to
+  `timeline::GoToReplied`.
+- **Cause**: both were chosen at the same time, in two branches. The
+  texts did not conflict.
+- **Bug**: none.
+- **Follow-up**: `timeline::ShowLinks` has `g k`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, an icon of a link's tooltip has no colour, bug
+
+- **Check**: `kyubi-ui`'s `a11y::tests::every_icon_has_a_colour`, which
+  another waiting feature adds, in the cloud container, on both
+  together.
+- **Change under test**: the tooltips of links (D713).
+- **What failed**: the icon beside the account whose keys decrypted a
+  linked message.
+- **Cause**: the colour was set on what holds the icon, which GPUI does
+  not pass on.
+- **Bug**: B1136.
+- **Follow-up**: the icon has its colour.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, `an_answer_the_sync_does_not_tell_is_asked_for` ran out of time, bug in the change
@@ -7947,6 +8191,46 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: `#[verifier::spinoff_prover]` on both. The limit and
   every contract stay as they were.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `names_and_fields_have_the_required_form` found a type that is none
+
+- **Check**: `kyubi-matrix`'s tests of its declared log events, in a
+  cloud container.
+- **Change under test**: `/myroomnick` and `/myroomavatar` (D469), which
+  log `account.own_member_changed`.
+- **What failed**: "accounts has a JSON type": the field was declared as
+  `bool`.
+- **Cause**: the declaration names JSON types, where it is `boolean`.
+- **Bug**: none that landed.
+- **Follow-up**: declared as `boolean`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, rustdoc of `upload_own`, slip
+
+- **Check**: `cargo doc` with warnings denied, in a cloud container.
+- **Change under test**: `/myroomavatar` (D469).
+- **What failed**: the public text of `attachments` linked a function
+  that only the crate sees.
+- **Cause**: a link where a name was enough.
+- **Bug**: none.
+- **Follow-up**: it is named without a link.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, view tests of the older commands after D466, wrong checks
+
+- **Check**: `kyubi-ui`'s view tests of the slash commands.
+- **Change under test**: `--yes` answers for patterns and spaces too,
+  and `/lenny` and its like are off by default.
+- **What failed**: nothing by surprise in the program: the tests' fake
+  account still asked for a pattern in spite of `--yes`, `/ta` matched
+  the new `/myroomavatar`, and `/pr` matched an alias `/profile` that
+  `/whois` had for an hour.
+- **Cause**: the tests held the rule from before, and prefixes that were
+  unique by chance.
+- **Bug**: none. The alias went, since a profile is a set of accounts in
+  Kyubi.
+- **Follow-up**: the tests follow the rule and type longer prefixes.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, `outage::a_recovered_account_starts_its_delays_over` on Linux, wrong check
@@ -8307,6 +8591,39 @@ Backfilled on 2026-12-19 (issue 2).
   `tests/mock_server.rs`, and the one guard at the start of a new poll.
   The other files stay with `TODO.md`, "Mock servers dropped in a fresh
   poll".
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, two tests of moderation after `--yes` answers for patterns, conflict of two features
+
+- **Check**: `moderation_props::only_what_the_design_names_asks_first`
+  and
+  `moderation_props::an_agreement_covers_what_was_shown_and_nothing_more`,
+  in the cloud container, on this change laid on the features before it.
+- **Change under test**: `/delete`, and `--yes` for patterns (D466).
+- **What failed**: both expected a question for a pattern in spite of
+  `--yes`, which D470 had asked for until D466.
+- **Cause**: the tests were written from D470 while D466 was not on
+  `master` yet, and git saw no conflict.
+- **Bug**: none.
+- **Follow-up**: `waits` in the tests says D466's rule; all 42 tests of
+  moderation pass.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, two `inventory` tests on `/delete` and an own picture, slip
+
+- **Check**: `inventory::inventory_rows_name_code_that_exists` and
+  `inventory::every_lint_exception_is_a_sanctioned_site` of `kyubi-e2e`,
+  in the `check` run of the branch.
+- **Change under test**: `/delete` and `/myroomavatar` (D467, D469).
+- **What failed**: row 70 of the egress inventory named a function of
+  the core without its crate, and the list of sanctioned sites lacked
+  `read_type` and `upload_own`.
+- **Cause**: the tests of `kyubi-e2e` were not run beside those of the
+  changed crates, although the change added two lint exceptions.
+- **Bug**: none in kyubi.
+- **Follow-up**: both sites are on the list, and
+  `no_upload_path_lacks_the_attachment_permit` also holds `upload_own`
+  to asking for its permit before it uploads.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, `person::a_known_device_is_blocked_at_once`, wrong test

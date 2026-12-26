@@ -180,12 +180,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc7bb162ec39d46ab1ca8c77bf72e890535becd1751bb45f64c597edb4c8c6b3"
 
 [[package]]
+name = "alloc-no-stdlib"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a"
+
+[[package]]
 name = "alloc-stdlib"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e76a019e91224d279006ff972f1e984179a6e9feb050adba6ce8274aef23195"
 dependencies = [
- "alloc-no-stdlib",
+ "alloc-no-stdlib 2.0.4",
 ]
 
 [[package]]
@@ -410,8 +416,6 @@ dependencies = [
 [[package]]
 name = "ashpd"
 version = "0.13.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb8421aaa9644a5faf26735f258b669b15f063313ef8f8e2bdb28912a1a6f111"
 dependencies = [
  "enumflags2",
  "futures-channel",
@@ -1103,8 +1107,17 @@ version = "5.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a32acac15fe1967bc3986b2a6347dffc965602354ea6f450ad07e8bfd253583"
 dependencies = [
- "alloc-no-stdlib",
+ "alloc-no-stdlib 2.0.4",
  "alloc-stdlib",
+]
+
+[[package]]
+name = "brotli-decompressor"
+version = "6.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
+dependencies = [
+ "alloc-no-stdlib 3.0.0",
 ]
 
 [[package]]
@@ -2551,6 +2564,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fend-core"
+version = "1.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bf10938a7681e32b5b7d82ada720a04837f120e671c1e653309053e92c9e1e2"
+
+[[package]]
 name = "fiat-crypto"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2602,7 +2621,7 @@ checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.9.1",
- "zlib-rs",
+ "zlib-rs 0.6.8",
 ]
 
 [[package]]
@@ -2712,6 +2731,19 @@ dependencies = [
  "memmap2",
  "slotmap",
  "tinyvec",
+]
+
+[[package]]
+name = "fontsan"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4dda152d4c1a045a719c6f6947c5624458f494a63b1d27596fd52e657d9567b5"
+dependencies = [
+ "cc",
+ "glob",
+ "libc",
+ "libz-rs-sys",
+ "wuff-capi",
 ]
 
 [[package]]
@@ -4872,6 +4904,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "ashpd 0.13.13",
+ "async-io",
  "blake3",
  "directories",
  "embed-resource",
@@ -4900,11 +4933,13 @@ dependencies = [
  "kyubi-ui",
  "miette",
  "rpassword",
+ "rustix",
  "serde_json",
  "skrifa 0.44.0",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
  "zbus 5.19.0",
  "zeroize",
 ]
@@ -4970,6 +5005,7 @@ version = "0.0.0"
 dependencies = [
  "image",
  "kyubi-core",
+ "kyubi-fonts",
  "kyubi-media",
  "kyubi-platform",
  "moxcms",
@@ -5112,6 +5148,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyubi-fonts"
+version = "0.0.0"
+dependencies = [
+ "fontsan",
+ "proptest",
+ "write-fonts",
+]
+
+[[package]]
 name = "kyubi-matrix"
 version = "0.0.0"
 dependencies = [
@@ -5119,7 +5164,7 @@ dependencies = [
  "argon2",
  "async-trait",
  "blake3",
- "brotli-decompressor",
+ "brotli-decompressor 5.0.3",
  "chacha20poly1305",
  "comrak",
  "emojis",
@@ -5153,6 +5198,7 @@ dependencies = [
  "uuid",
  "vstd",
  "windows-native-keyring-store",
+ "zbus 5.19.0",
  "zbus-secret-service-keyring-store",
  "zeroize",
 ]
@@ -5226,11 +5272,13 @@ dependencies = [
  "notify",
  "notify-debouncer-full",
  "proptest",
+ "roxmltree 0.21.2",
  "schemars",
  "serde",
  "serde-saphyr 2.2.0",
  "serde_json",
  "serde_path_to_error",
+ "sha2 0.11.1",
  "thiserror 2.0.21",
  "toml_edit 0.25.22+spec-1.1.0",
  "tracing",
@@ -5269,6 +5317,7 @@ dependencies = [
  "anyhow",
  "emojis",
  "eyeball-im",
+ "fend-core",
  "futures-channel",
  "gpui",
  "gpui-base",
@@ -5280,6 +5329,7 @@ dependencies = [
  "kyubi-core",
  "kyubi-decoder",
  "kyubi-feature-api",
+ "kyubi-fonts",
  "kyubi-matrix",
  "kyubi-media",
  "kyubi-platform",
@@ -5379,6 +5429,15 @@ version = "0.39.1"
 dependencies = [
  "cc",
  "sqlite3mc-src",
+]
+
+[[package]]
+name = "libz-rs-sys"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c10501e7805cee23da17c7790e59df2870c0d4043ec6d03f67d31e2b53e77415"
+dependencies = [
+ "zlib-rs 0.5.5",
 ]
 
 [[package]]
@@ -5491,7 +5550,7 @@ checksum = "c6ad532ff9262dd4bfd6e085400cbb39959d48cb8d08518b01b68f77bdf6feca"
 dependencies = [
  "aes",
  "bitflags 2.13.2",
- "brotli-decompressor",
+ "brotli-decompressor 5.0.3",
  "cbc",
  "ecb",
  "encoding_rs",
@@ -8088,6 +8147,20 @@ dependencies = [
  "bytemuck",
  "font-types 0.12.7",
  "once_cell",
+]
+
+[[package]]
+name = "read-fonts"
+version = "0.47.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
+dependencies = [
+ "bytemuck",
+ "foldhash",
+ "font-types 0.12.7",
+ "once_cell",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -11728,10 +11801,42 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
+name = "write-fonts"
+version = "0.56.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "944049531d52f9002812ea9de23ec8aa4e9577a7bee6869a1d0f297c679817ea"
+dependencies = [
+ "font-types 0.12.7",
+ "indexmap",
+ "kurbo",
+ "log",
+ "read-fonts 0.47.0",
+]
+
+[[package]]
 name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "wuff"
+version = "0.2.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6a992b57b3d1ee972b2e3fd9225e44793104d49818836dd812d5459187712dd"
+dependencies = [
+ "brotli-decompressor 6.4.2",
+ "bytes",
+]
+
+[[package]]
+name = "wuff-capi"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4dbb1eebaa6782421e6aeac4ab5f9f3b9c665eb2f8650073f5235408b3898e2"
+dependencies = [
+ "wuff",
+]
 
 [[package]]
 name = "wyz"
@@ -12103,8 +12208,6 @@ dependencies = [
 [[package]]
 name = "zbus-secret-service-keyring-store"
 version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74801d001b9e7729adb4f1825b67b398185fed424749aa3d8bacf70417137d9a"
 dependencies = [
  "keyring-core",
  "secret-service",
@@ -12402,6 +12505,12 @@ dependencies = [
  "windows-sys 0.61.2",
  "zeroize",
 ]
+
+[[package]]
+name = "zlib-rs"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40990edd51aae2c2b6907af74ffb635029d5788228222c4bb811e9351c0caad3"
 
 [[package]]
 name = "zlib-rs"

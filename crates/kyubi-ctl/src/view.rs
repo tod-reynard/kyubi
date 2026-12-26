@@ -167,6 +167,26 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
         }
         window = window.child(node);
     }
+    if let Some(question) = &snapshot.deleting {
+        let mut node = Node::new("alertdialog", "delete messages")
+            .attr("panel", question.panel.to_string())
+            .attr("state", question.stage.clone())
+            .attr("messages", question.messages.to_string())
+            .attr("edits", question.edits.to_string())
+            .attr("going", question.going.to_string())
+            .attr("reason", format!("{} chars", question.reason_chars));
+        for person in &question.people {
+            node = node.child(
+                Node::new("listitem", person.user.clone())
+                    .attr("room", person.room.clone())
+                    .attr("messages", person.listed.to_string())
+                    .attr("refused", person.refused.to_string())
+                    .attr("done", person.done.to_string())
+                    .attr("failed", person.failed.to_string()),
+            );
+        }
+        window = window.child(node);
+    }
     window.child(accounts)
 }
 
@@ -1366,6 +1386,37 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("active", active.to_string())
                 .attr("missed", missed.to_string())
                 .attr_opt("selected", selected.map(|row| row.to_string()))
+                .child(list)
+        }
+        PanelModel::ThemeEditor {
+            theme,
+            own,
+            tab,
+            slider,
+            open,
+            pointing,
+            unsaved,
+            rows,
+        } => {
+            let mut list = Node::new("listbox", "the theme's values");
+            for row in rows {
+                list = list.child(
+                    Node::new("option", row.title.clone())
+                        .flag("selected", row.selected)
+                        .attr("value", row.name.clone())
+                        .attr("is", row.value.clone())
+                        .flag("changed", row.changed)
+                        .flag("hard_to_read", row.hard_to_read),
+                );
+            }
+            panel
+                .attr("theme", theme.clone())
+                .flag("own", *own)
+                .attr("tab", tab.clone())
+                .attr("slider", slider.clone())
+                .attr_opt("open", open.clone())
+                .flag("pointing", *pointing)
+                .attr("unsaved", unsaved.to_string())
                 .child(list)
         }
         PanelModel::Privacy {

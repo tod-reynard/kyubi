@@ -35,7 +35,7 @@ use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
@@ -121,7 +121,7 @@ impl Workspace {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .py(scaled(3.))
+                    .py(spaced(3.))
                     .map(|d| {
                         if count == 0 {
                             d.child(empty)
@@ -178,7 +178,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
                 div()
@@ -250,7 +250,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {
@@ -370,9 +370,9 @@ impl Workspace {
             .flex_none()
             .w(scaled(BAR))
             .h(scaled(4.))
-            .rounded(scaled(2.))
+            .rounded(PILL)
             .bg(t.surface_raised)
-            .child(div().h_full().w(relative(share)).rounded(scaled(2.)).bg(
+            .child(div().h_full().w(relative(share)).rounded(PILL).bg(
                 if task.phase() == Phase::Running {
                     t.accent
                 } else {

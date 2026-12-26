@@ -283,6 +283,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "composer.silly_commands": {
+      "type": "boolean",
+      "title": "Silly commands",
+      "description": "Offer /shrug, /tableflip, /unflip and /lenny, which put a\nface made of characters behind your message.",
+      "markdownDescription": "Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a\nface made of characters behind your message.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.spellcheck.languages": {
       "type": "array",
       "uniqueItems": true,
@@ -1149,12 +1159,27 @@ expression: s
         "safe": false
       }
     },
-    "privacy.receipts.public": {
-      "type": "boolean",
-      "title": "Send public read receipts",
-      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-      "default": false,
+    "privacy.receipts.send": {
+      "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+      "type": "string",
+      "enum": [
+        "none",
+        "private",
+        "public"
+      ],
+      "enumDescriptions": [
+        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+        "Your homeserver, which tells the other apps of your account.",
+        "Everyone in the room, and your homeserver."
+      ],
+      "markdownEnumDescriptions": [
+        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+        "Your homeserver, which tells the other apps of your account.",
+        "Everyone in the room, and your homeserver."
+      ],
+      "title": "Send read receipts",
+      "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+      "default": "private",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "default",
@@ -1162,7 +1187,11 @@ expression: s
         "privacy"
       ],
       "x-kyubi-safe-order": {
-        "safe": false
+        "safest-first": [
+          "none",
+          "private",
+          "public"
+        ]
       }
     },
     "privacy.timing.within_profile": {
@@ -1179,6 +1208,42 @@ expression: s
       ],
       "x-kyubi-safe-order": {
         "safe": true
+      }
+    },
+    "privacy.tooltips.look_up": {
+      "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+      "type": "string",
+      "enum": [
+        "never",
+        "unencrypted",
+        "always"
+      ],
+      "enumDescriptions": [
+        "Never ask. A link shows what is on this computer.",
+        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+      ],
+      "markdownEnumDescriptions": [
+        "Never ask. A link shows what is on this computer.",
+        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+      ],
+      "title": "Load what a link names",
+      "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+      "default": "unencrypted",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "unencrypted",
+          "always"
+        ]
       }
     },
     "privacy.typing.send": {
@@ -1607,6 +1672,16 @@ expression: s
           "markdownDescription": "The key that sends the message you are writing.",
           "default": "enter",
           "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "silly_commands": {
+          "type": "boolean",
+          "title": "Silly commands",
+          "description": "Offer /shrug, /tableflip, /unflip and /lenny, which put a\nface made of characters behind your message.",
+          "markdownDescription": "Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a\nface made of characters behind your message.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -2663,12 +2738,27 @@ expression: s
             "safe": false
           }
         },
-        "receipts.public": {
-          "type": "boolean",
-          "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "default": false,
+        "receipts.send": {
+          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+          "type": "string",
+          "enum": [
+            "none",
+            "private",
+            "public"
+          ],
+          "enumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "markdownEnumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "title": "Send read receipts",
+          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+          "default": "private",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -2676,7 +2766,11 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safe": false
+            "safest-first": [
+              "none",
+              "private",
+              "public"
+            ]
           }
         },
         "timing.within_profile": {
@@ -2693,6 +2787,42 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": true
+          }
+        },
+        "tooltips.look_up": {
+          "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "type": "string",
+          "enum": [
+            "never",
+            "unencrypted",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "title": "Load what a link names",
+          "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "default": "unencrypted",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "unencrypted",
+              "always"
+            ]
           }
         },
         "typing.send": {
@@ -3012,12 +3142,27 @@ expression: s
         "receipts": {
           "type": "object",
           "properties": {
-            "public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -3025,7 +3170,11 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
               }
             }
           },
@@ -3048,6 +3197,48 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": true
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "tooltips": {
+          "type": "object",
+          "properties": {
+            "look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             }
           },
@@ -4041,12 +4232,27 @@ expression: s
             "safe": false
           }
         },
-        "privacy.receipts.public": {
-          "type": "boolean",
-          "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "default": false,
+        "privacy.receipts.send": {
+          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+          "type": "string",
+          "enum": [
+            "none",
+            "private",
+            "public"
+          ],
+          "enumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "markdownEnumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "title": "Send read receipts",
+          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+          "default": "private",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -4054,7 +4260,47 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safe": false
+            "safest-first": [
+              "none",
+              "private",
+              "public"
+            ]
+          }
+        },
+        "privacy.tooltips.look_up": {
+          "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "type": "string",
+          "enum": [
+            "never",
+            "unencrypted",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "title": "Load what a link names",
+          "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "default": "unencrypted",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "unencrypted",
+              "always"
+            ]
           }
         },
         "privacy.typing.send": {
@@ -5120,12 +5366,27 @@ expression: s
                 "safe": false
               }
             },
-            "receipts.public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "receipts.send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -5133,7 +5394,47 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
+              }
+            },
+            "tooltips.look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             },
             "typing.send": {
@@ -5434,12 +5735,27 @@ expression: s
             "receipts": {
               "type": "object",
               "properties": {
-                "public": {
-                  "type": "boolean",
-                  "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "default": false,
+                "send": {
+                  "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "private",
+                    "public"
+                  ],
+                  "enumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "title": "Send read receipts",
+                  "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                  "default": "private",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "default",
@@ -5447,7 +5763,53 @@ expression: s
                     "privacy"
                   ],
                   "x-kyubi-safe-order": {
-                    "safe": false
+                    "safest-first": [
+                      "none",
+                      "private",
+                      "public"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "tooltips": {
+              "type": "object",
+              "properties": {
+                "look_up": {
+                  "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "unencrypted",
+                    "always"
+                  ],
+                  "enumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "title": "Load what a link names",
+                  "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "default": "unencrypted",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "unencrypted",
+                      "always"
+                    ]
                   }
                 }
               },
@@ -6384,12 +6746,27 @@ expression: s
             "safe": false
           }
         },
-        "privacy.receipts.public": {
-          "type": "boolean",
-          "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "default": false,
+        "privacy.receipts.send": {
+          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+          "type": "string",
+          "enum": [
+            "none",
+            "private",
+            "public"
+          ],
+          "enumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "markdownEnumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "title": "Send read receipts",
+          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+          "default": "private",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -6397,7 +6774,47 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safe": false
+            "safest-first": [
+              "none",
+              "private",
+              "public"
+            ]
+          }
+        },
+        "privacy.tooltips.look_up": {
+          "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "type": "string",
+          "enum": [
+            "never",
+            "unencrypted",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "title": "Load what a link names",
+          "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "default": "unencrypted",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "unencrypted",
+              "always"
+            ]
           }
         },
         "privacy.typing.send": {
@@ -7462,12 +7879,27 @@ expression: s
                 "safe": false
               }
             },
-            "receipts.public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "receipts.send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -7475,7 +7907,47 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
+              }
+            },
+            "tooltips.look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             },
             "typing.send": {
@@ -7776,12 +8248,27 @@ expression: s
             "receipts": {
               "type": "object",
               "properties": {
-                "public": {
-                  "type": "boolean",
-                  "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "default": false,
+                "send": {
+                  "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "private",
+                    "public"
+                  ],
+                  "enumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "title": "Send read receipts",
+                  "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                  "default": "private",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "default",
@@ -7789,7 +8276,53 @@ expression: s
                     "privacy"
                   ],
                   "x-kyubi-safe-order": {
-                    "safe": false
+                    "safest-first": [
+                      "none",
+                      "private",
+                      "public"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "tooltips": {
+              "type": "object",
+              "properties": {
+                "look_up": {
+                  "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "unencrypted",
+                    "always"
+                  ],
+                  "enumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "title": "Load what a link names",
+                  "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "default": "unencrypted",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "unencrypted",
+                      "always"
+                    ]
                   }
                 }
               },
@@ -8738,12 +9271,27 @@ expression: s
                 "safe": false
               }
             },
-            "privacy.receipts.public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "privacy.receipts.send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -8751,7 +9299,47 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
+              }
+            },
+            "privacy.tooltips.look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             },
             "privacy.typing.send": {
@@ -9816,12 +10404,27 @@ expression: s
                     "safe": false
                   }
                 },
-                "receipts.public": {
-                  "type": "boolean",
-                  "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "default": false,
+                "receipts.send": {
+                  "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "private",
+                    "public"
+                  ],
+                  "enumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "title": "Send read receipts",
+                  "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                  "default": "private",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "default",
@@ -9829,7 +10432,47 @@ expression: s
                     "privacy"
                   ],
                   "x-kyubi-safe-order": {
-                    "safe": false
+                    "safest-first": [
+                      "none",
+                      "private",
+                      "public"
+                    ]
+                  }
+                },
+                "tooltips.look_up": {
+                  "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "unencrypted",
+                    "always"
+                  ],
+                  "enumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "title": "Load what a link names",
+                  "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "default": "unencrypted",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "unencrypted",
+                      "always"
+                    ]
                   }
                 },
                 "typing.send": {
@@ -10130,12 +10773,27 @@ expression: s
                 "receipts": {
                   "type": "object",
                   "properties": {
-                    "public": {
-                      "type": "boolean",
-                      "title": "Send public read receipts",
-                      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                      "default": false,
+                    "send": {
+                      "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "private",
+                        "public"
+                      ],
+                      "enumDescriptions": [
+                        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                        "Your homeserver, which tells the other apps of your account.",
+                        "Everyone in the room, and your homeserver."
+                      ],
+                      "markdownEnumDescriptions": [
+                        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                        "Your homeserver, which tells the other apps of your account.",
+                        "Everyone in the room, and your homeserver."
+                      ],
+                      "title": "Send read receipts",
+                      "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                      "default": "private",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
                       "x-kyubi-sync": "default",
@@ -10143,7 +10801,53 @@ expression: s
                         "privacy"
                       ],
                       "x-kyubi-safe-order": {
-                        "safe": false
+                        "safest-first": [
+                          "none",
+                          "private",
+                          "public"
+                        ]
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "tooltips": {
+                  "type": "object",
+                  "properties": {
+                    "look_up": {
+                      "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                      "type": "string",
+                      "enum": [
+                        "never",
+                        "unencrypted",
+                        "always"
+                      ],
+                      "enumDescriptions": [
+                        "Never ask. A link shows what is on this computer.",
+                        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                      ],
+                      "markdownEnumDescriptions": [
+                        "Never ask. A link shows what is on this computer.",
+                        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                      ],
+                      "title": "Load what a link names",
+                      "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                      "default": "unencrypted",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "default",
+                      "x-kyubi-tags": [
+                        "privacy",
+                        "network"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safest-first": [
+                          "never",
+                          "unencrypted",
+                          "always"
+                        ]
                       }
                     }
                   },
@@ -11105,12 +11809,27 @@ expression: s
             "safe": false
           }
         },
-        "privacy.receipts.public": {
-          "type": "boolean",
-          "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "default": false,
+        "privacy.receipts.send": {
+          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+          "type": "string",
+          "enum": [
+            "none",
+            "private",
+            "public"
+          ],
+          "enumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "markdownEnumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "title": "Send read receipts",
+          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+          "default": "private",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -11118,7 +11837,47 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safe": false
+            "safest-first": [
+              "none",
+              "private",
+              "public"
+            ]
+          }
+        },
+        "privacy.tooltips.look_up": {
+          "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "type": "string",
+          "enum": [
+            "never",
+            "unencrypted",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "title": "Load what a link names",
+          "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "default": "unencrypted",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "unencrypted",
+              "always"
+            ]
           }
         },
         "privacy.typing.send": {
@@ -12214,12 +12973,27 @@ expression: s
                 "safe": false
               }
             },
-            "receipts.public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "receipts.send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -12227,7 +13001,47 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
+              }
+            },
+            "tooltips.look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             },
             "typing.send": {
@@ -12528,12 +13342,27 @@ expression: s
             "receipts": {
               "type": "object",
               "properties": {
-                "public": {
-                  "type": "boolean",
-                  "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "default": false,
+                "send": {
+                  "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "private",
+                    "public"
+                  ],
+                  "enumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "title": "Send read receipts",
+                  "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                  "default": "private",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "default",
@@ -12541,7 +13370,53 @@ expression: s
                     "privacy"
                   ],
                   "x-kyubi-safe-order": {
-                    "safe": false
+                    "safest-first": [
+                      "none",
+                      "private",
+                      "public"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "tooltips": {
+              "type": "object",
+              "properties": {
+                "look_up": {
+                  "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "unencrypted",
+                    "always"
+                  ],
+                  "enumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "title": "Load what a link names",
+                  "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "default": "unencrypted",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "unencrypted",
+                      "always"
+                    ]
                   }
                 }
               },
@@ -13490,12 +14365,27 @@ expression: s
                 "safe": false
               }
             },
-            "privacy.receipts.public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "privacy.receipts.send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -13503,7 +14393,47 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
+              }
+            },
+            "privacy.tooltips.look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             },
             "privacy.typing.send": {
@@ -14568,12 +15498,27 @@ expression: s
                     "safe": false
                   }
                 },
-                "receipts.public": {
-                  "type": "boolean",
-                  "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "default": false,
+                "receipts.send": {
+                  "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "private",
+                    "public"
+                  ],
+                  "enumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "title": "Send read receipts",
+                  "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                  "default": "private",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "default",
@@ -14581,7 +15526,47 @@ expression: s
                     "privacy"
                   ],
                   "x-kyubi-safe-order": {
-                    "safe": false
+                    "safest-first": [
+                      "none",
+                      "private",
+                      "public"
+                    ]
+                  }
+                },
+                "tooltips.look_up": {
+                  "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "unencrypted",
+                    "always"
+                  ],
+                  "enumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "title": "Load what a link names",
+                  "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "default": "unencrypted",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "unencrypted",
+                      "always"
+                    ]
                   }
                 },
                 "typing.send": {
@@ -14882,12 +15867,27 @@ expression: s
                 "receipts": {
                   "type": "object",
                   "properties": {
-                    "public": {
-                      "type": "boolean",
-                      "title": "Send public read receipts",
-                      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                      "default": false,
+                    "send": {
+                      "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "private",
+                        "public"
+                      ],
+                      "enumDescriptions": [
+                        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                        "Your homeserver, which tells the other apps of your account.",
+                        "Everyone in the room, and your homeserver."
+                      ],
+                      "markdownEnumDescriptions": [
+                        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                        "Your homeserver, which tells the other apps of your account.",
+                        "Everyone in the room, and your homeserver."
+                      ],
+                      "title": "Send read receipts",
+                      "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                      "default": "private",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
                       "x-kyubi-sync": "default",
@@ -14895,7 +15895,53 @@ expression: s
                         "privacy"
                       ],
                       "x-kyubi-safe-order": {
-                        "safe": false
+                        "safest-first": [
+                          "none",
+                          "private",
+                          "public"
+                        ]
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "tooltips": {
+                  "type": "object",
+                  "properties": {
+                    "look_up": {
+                      "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                      "type": "string",
+                      "enum": [
+                        "never",
+                        "unencrypted",
+                        "always"
+                      ],
+                      "enumDescriptions": [
+                        "Never ask. A link shows what is on this computer.",
+                        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                      ],
+                      "markdownEnumDescriptions": [
+                        "Never ask. A link shows what is on this computer.",
+                        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                      ],
+                      "title": "Load what a link names",
+                      "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                      "default": "unencrypted",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "default",
+                      "x-kyubi-tags": [
+                        "privacy",
+                        "network"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safest-first": [
+                          "never",
+                          "unencrypted",
+                          "always"
+                        ]
                       }
                     }
                   },

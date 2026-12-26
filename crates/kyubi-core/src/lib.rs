@@ -119,7 +119,9 @@
 //! For the text of a message: where the web addresses in it stand, which text
 //! of a formatted body is looked through for them, and whether a text is only
 //! emoji ([`message_text`]); and where the Matrix links and names stand that
-//! somebody typed in it, and where each leads. For completing what is typed in
+//! somebody typed in it, and where each leads. For the links that open a place
+//! in Kyubi: what one names, how one is written, and where they stand in a text
+//! ([`app_link`]). For completing what is typed in
 //! the composer: what a menu offers and which bytes an entry replaces, the
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
@@ -166,6 +168,13 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
+//! the inch, and where the amount of a conversion ends ([`sums`]).
+//!
+//! For deleting many messages: how far back a room is read, which of its events
+//! are deleted, when enough was read, and whether one message is deleted, asked
+//! about or left ([`sweep`]).
+//!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
 //! kind and caption ([`long_message`]).
@@ -173,6 +182,10 @@
 //! For received pictures and video, which a confined process of its own
 //! decodes: when it may be given a file, which of its answers are believed,
 //! and when it is asked or started again ([`decoding`]).
+//!
+//! For the fonts a theme brings: which files may be one font, when the user is
+//! asked about it, when it is cleaned and drawn in, and which font a name means
+//! ([`theme_fonts`]).
 //!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
@@ -221,6 +234,8 @@ pub mod add_account;
 pub mod address_facts;
 
 pub mod announce;
+
+pub mod app_link;
 
 pub mod appearance;
 
@@ -280,6 +295,8 @@ pub mod inbox;
 
 pub mod invite;
 
+pub mod kept_read;
+
 pub mod key_pool;
 
 pub mod key_verification;
@@ -328,6 +345,8 @@ pub mod network;
 
 pub mod notify;
 
+pub mod own_member;
+
 pub mod palette;
 
 pub mod person;
@@ -374,6 +393,8 @@ pub mod saved_layouts;
 
 pub mod sealed_settings;
 
+pub mod see_through;
+
 pub mod send;
 
 pub mod send_queue;
@@ -390,7 +411,13 @@ pub mod status_bar;
 
 pub mod storage;
 
+pub mod strong_scheme;
+
+pub mod sums;
+
 pub mod switch;
+
+pub mod sweep;
 
 pub mod switcher;
 
@@ -403,6 +430,10 @@ pub mod text_file;
 pub mod taskbar;
 
 pub mod theme;
+
+pub mod theme_fonts;
+
+pub mod theme_lookup;
 
 pub mod thread_rules;
 

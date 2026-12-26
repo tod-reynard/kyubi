@@ -189,13 +189,15 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::CancelVerification { .. } => Asks::Account(Act::Verify),
         // `super::links` and `super::receipts` ask, the latter also for a
         // thread and for rooms that are marked read. Where a message is,
-        // is read from the account's own store.
+        // and what a link names, is read from the account's own store.
         Command::Links(
             LinkCommand::Open { .. }
             | LinkCommand::Join { .. }
             | LinkCommand::Permalink { .. }
             | LinkCommand::Locate { .. }
-            | LinkCommand::Replied { .. },
+            | LinkCommand::Replied { .. }
+            | LinkCommand::Look { .. }
+            | LinkCommand::Person { .. },
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
@@ -210,6 +212,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ResetIdentity { .. }
         | Command::Recover { .. }
         | Command::RenameDevice(_)
+        | Command::RemoveDeviceName(_)
         | Command::Exposure(_)
         | Command::Devices(_)
         | Command::Deed(_)
@@ -306,6 +309,9 @@ fn asks(command: &Command) -> Asks<'_> {
             ModerationCommand::Act { .. }
             | ModerationCommand::Plan { .. }
             | ModerationCommand::Edit { .. }
+            | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::DeleteMessages { .. }
+            | ModerationCommand::Own { .. }
             | ModerationCommand::Person { .. }
             | ModerationCommand::Rights { .. }
             | ModerationCommand::Follow { .. }

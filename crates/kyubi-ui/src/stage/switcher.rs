@@ -27,10 +27,14 @@ use crate::assets::{Icon, icon};
 use crate::emoji::faces::EmojiFaces as _;
 use crate::live_region;
 use crate::palette::fold;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    OUTLINE, PILL, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled, spaced,
+};
 
 /// The height of a row.
-const ROW_HEIGHT: f32 = 44.;
+fn entry_height() -> f32 {
+    row_height(44., 34.)
+}
 
 /// What the switcher is asking for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,7 +203,7 @@ pub(crate) fn tag(t: &Tokens, name: &str, title: &str) -> gpui::Div {
         .flex_row()
         .items_center()
         .rounded(RADIUS_CONTROL)
-        .border_1()
+        .border(OUTLINE)
         .border_color(t.faint(colour, 0.45))
         .bg(colour.opacity(0.1))
         .text_color(colour)
@@ -633,7 +637,7 @@ impl Switcher {
                 });
             })
             .w_full()
-            .h(scaled(ROW_HEIGHT))
+            .h(scaled(entry_height()))
             .flex_none()
             .flex()
             .flex_row()
@@ -671,7 +675,7 @@ impl Switcher {
                 div()
                     .flex_none()
                     .px(scaled(5.))
-                    .rounded_full()
+                    .rounded(PILL)
                     .bg(t.highlight_badge)
                     .text_color(t.on_accent)
                     .text_size(scaled(10.5))
@@ -798,7 +802,7 @@ impl Switcher {
                 .aria_label(text.clone())
                 .debug_selector(|| "switcher-note".to_owned())
                 .px(scaled(9.))
-                .py(scaled(3.))
+                .py(spaced(3.))
                 .text_size(scaled(12.))
                 .text_color(colour)
                 .child(text)
@@ -819,10 +823,10 @@ impl Switcher {
                 .aria_label(text.clone())
                 .debug_selector(|| id.to_owned())
                 .px(scaled(11.))
-                .py(scaled(5.))
+                .py(spaced(5.))
                 .rounded(RADIUS_CONTROL)
                 .cursor_pointer()
-                .border_1()
+                .border(OUTLINE)
                 .when(strong, |d| d.border_color(t.border).bg(t.selection))
                 .when(!strong, |d| d.border_color(t.divider))
                 .hover(|d| d.bg(t.hover))
@@ -841,7 +845,7 @@ impl Switcher {
                 .justify_end()
                 .gap(scaled(8.))
                 .px(scaled(9.))
-                .py(scaled(5.))
+                .py(spaced(5.))
                 .child(
                     answer(
                         "switcher-no",
@@ -936,10 +940,10 @@ impl Render for Switcher {
             .p(scaled(7.))
             .bg(t.overlay)
             .text_color(t.text)
-            .font_family(crate::assets::SANS)
+            .font_family(crate::theme::fonts::interface())
             .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
-            .border_1()
+            .border(OUTLINE)
             .border_color(if resting { t.divider } else { t.border })
             .rounded(RADIUS_OVERLAY)
             .when(!resting, Styled::shadow_lg)
@@ -974,7 +978,7 @@ impl Render for Switcher {
             .children((self.asking != Asking::Which).then(|| {
                 div()
                     .px(scaled(9.))
-                    .pt(scaled(4.))
+                    .pt(spaced(4.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .truncate()
                     .child(crate::emoji::text(title))
@@ -988,7 +992,7 @@ impl Render for Switcher {
                     .flex_row()
                     .items_center()
                     .gap(scaled(9.))
-                    .border_b_1()
+                    .border_b(OUTLINE)
                     .border_color(t.divider)
                     .children(
                         list.is_some()

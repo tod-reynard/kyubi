@@ -66,19 +66,31 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 zeroize.workspace = true
 
-# The settings portal, for the desktop's contrast setting (D401).
+# The settings portal, for the desktop's contrast setting (D401) and its
+# accent colour (D1001).
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 ashpd.workspace = true
 futures-util.workspace = true
+# Whether the Wayland compositor blurs (D1001).
+wayland-client.workspace = true
 # logind, for the screen's lock and sleep (D636), and the signal that gives
 # the taskbar's icon its badge (D832).
 zbus.workspace = true
+
+# The connection to the bus that another process opens (D990).
+[target.'cfg(target_os = "linux")'.dependencies]
+async-io.workspace = true
+rustix = { workspace = true, features = ["process"] }
 
 [build-dependencies]
 # Embeds resources/kyubi.ico in the Windows executable (build.rs).
 embed-resource.workspace = true
 
 # The bundled emoji faces as DirectWrite draws them (`tests/faces.rs`).
+# A message bus of the tests' own (D990).
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
+
 [target.'cfg(windows)'.dev-dependencies]
 image.workspace = true
 skrifa.workspace = true

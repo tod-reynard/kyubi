@@ -17,6 +17,8 @@ mod account_state;
 mod actor_timelines;
 #[path = "../adding.rs"]
 mod adding;
+#[path = "../app_links.rs"]
+mod app_links;
 #[path = "../attachments.rs"]
 mod attachments;
 #[path = "../avatars.rs"]
@@ -33,6 +35,8 @@ mod cross_verify;
 mod custom_reactions;
 #[path = "../databases.rs"]
 mod databases;
+#[path = "../deleting.rs"]
+mod deleting;
 #[path = "../device_block.rs"]
 mod device_block;
 #[path = "../device_name.rs"]
@@ -63,6 +67,8 @@ mod held_by;
 mod identity_reset_props;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../kept_read_rules.rs"]
+mod kept_read_rules;
 #[path = "../latest_names.rs"]
 mod latest_names;
 #[path = "../links.rs"]
@@ -107,6 +113,10 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../own_member.rs"]
+mod own_member;
+#[path = "../own_member_properties.rs"]
+mod own_member_properties;
 #[path = "../passphrase_props.rs"]
 mod passphrase_props;
 #[path = "../pausing.rs"]
@@ -143,6 +153,8 @@ mod quotes;
 mod read_only;
 #[path = "../readers.rs"]
 mod readers;
+#[path = "../receipt_goes_rules.rs"]
+mod receipt_goes_rules;
 #[path = "../receipts.rs"]
 mod receipts;
 #[path = "../removal.rs"]
@@ -181,6 +193,8 @@ mod space_parent;
 mod spaces;
 #[path = "../storage.rs"]
 mod storage;
+#[path = "../sweep_properties.rs"]
+mod sweep_properties;
 #[path = "../sync_restart.rs"]
 mod sync_restart;
 #[path = "../texts.rs"]

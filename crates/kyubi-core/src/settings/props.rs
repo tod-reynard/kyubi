@@ -1432,7 +1432,7 @@ pub open spec fn example_room(key: Seq<char>) -> Placed {
 
 /// SR-8, in values: configuration.md's worked example 2, and the
 /// re-audit of the amended spec (2026-12-19, finding 1): a layer that sets
-/// the value clears the record. `privacy.receipts.public` is `replace`,
+/// the value clears the record. `privacy.typing.send` is `replace`,
 /// ordered `false` ⊑ `true`, default `false`. Space S says `true`. Unpinned
 /// for room X, S is untrusted: meet gives `false`, so no layer is the
 /// winner and S is met and clamped. Pinned for room Y, S is trusted and
