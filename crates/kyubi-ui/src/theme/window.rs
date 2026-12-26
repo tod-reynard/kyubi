@@ -53,12 +53,12 @@ impl Made {
     };
 
     /// Whether anything shows through the window.
-    pub(crate) fn is_through(&self) -> bool {
+    pub(crate) fn is_through(self) -> bool {
         self.effect != Drawn::Solid
     }
 
     /// The window GPUI is asked for.
-    pub(crate) const fn window(&self) -> WindowBackgroundAppearance {
+    pub(crate) const fn window(self) -> WindowBackgroundAppearance {
         match self.effect {
             Drawn::Solid => WindowBackgroundAppearance::Opaque,
             Drawn::Wallpaper => WindowBackgroundAppearance::MicaBackdrop,

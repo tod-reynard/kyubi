@@ -134,7 +134,7 @@ fn the_user_can_have_less_than_is_readable(cx: &mut TestAppContext) {
     let t = tokens(&ws, cx);
     assert!((t.through(t.background).a - 0.3).abs() < 0.001);
     let (_, ground) = t.mark_over(Mark::Careful, &[t.background]);
-    assert!(ground == Some(t.background));
+    assert_eq!(ground, Some(t.background));
 }
 
 /// The accent colour of the system is made readable; a colour of the user's
