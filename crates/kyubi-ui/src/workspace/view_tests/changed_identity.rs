@@ -202,7 +202,7 @@ fn a_changed_identity_is_verified_or_taken_note_of(cx: &mut TestAppContext) {
         let at = drawn(cx, "kyubi.panel.timeline.", ".identity.accept");
         click(cx, at);
         assert_eq!(log(&asked), std::slice::from_ref(&settled));
-        cx.simulate_keystrokes("g o");
+        cx.simulate_keystrokes("g y");
         cx.run_until_parked();
         assert_eq!(log(&asked), [settled]);
         assert_eq!(snap(&workspace, cx, panel), Some(told));
@@ -220,7 +220,7 @@ fn a_changed_identity_is_verified_or_taken_note_of(cx: &mut TestAppContext) {
 
     say(&workspace, cx, None);
     assert_eq!(snap(&workspace, cx, panel), None);
-    cx.simulate_keystrokes("g o");
+    cx.simulate_keystrokes("g y");
     cx.simulate_keystrokes("g v");
     cx.run_until_parked();
     assert_eq!(log(&asked), []);
@@ -263,7 +263,7 @@ fn several_changed_identities_are_said_together(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("g v");
     cx.run_until_parked();
     assert_eq!(log(&asked), []);
-    cx.simulate_keystrokes("g o");
+    cx.simulate_keystrokes("g y");
     cx.run_until_parked();
     let people = [1, 2, 3].map(|key| (UserKey(key), seen(key * 10, Standing::Reset)));
     assert_eq!(

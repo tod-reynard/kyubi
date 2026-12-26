@@ -7033,3 +7033,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `no_keys_mean_two_things_on_a_message` after a merge, slip
+
+- **Check**: all tests on the merge of the notice about changed
+  identities (D870) with the jumps over the messages (D521), before a
+  landing.
+- **Change under test**: the merge, whose text had no conflict there.
+- **What failed**: `g o` took note of a changed identity and went to the
+  message that a reply answers. Two tests of the notice failed with it.
+- **Cause**: two features took the same free key on their own branches.
+- **Bug**: none on master; the check is there for this.
+- **Follow-up**: taking note is `g y` now.
+- **Model**: Claude Opus 5.6 in Claude Code.

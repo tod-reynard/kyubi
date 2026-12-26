@@ -719,7 +719,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g a", unsent::SendAgain, row),
             bare("g x", unsent::GiveUp, row),
             bare("g v", identity::VerifyIdentity, row),
-            bare("g o", identity::AcceptIdentity, row),
+            bare("g y", identity::AcceptIdentity, row),
         ]);
     }
     for asking in [
