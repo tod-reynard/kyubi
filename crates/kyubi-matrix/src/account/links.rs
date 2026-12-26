@@ -385,16 +385,6 @@ pub(super) async fn command(
             reason,
             done,
         } => (href, confirmed, reason, done),
-        LinkCommand::Join {
-            href,
-            reason,
-            stop,
-            done,
-        } => {
-            let joined = join_listed(client, keys, read_only, &href, reason.as_ref(), &stop);
-            let _gone = done.send(joined.await);
-            return;
-        }
         LinkCommand::Locate { room, event, done } => {
             let named = ids
                 .and_then(|ids| ids.event_id(event))
@@ -404,6 +394,16 @@ pub(super) async fn command(
                 None => None,
             };
             let _gone = done.send(answer);
+            return;
+        }
+        LinkCommand::Join {
+            href,
+            reason,
+            stop,
+            done,
+        } => {
+            let joined = join_listed(client, keys, read_only, &href, reason.as_ref(), &stop);
+            let _gone = done.send(joined.await);
             return;
         }
         LinkCommand::Replied { room, row, done } => {
