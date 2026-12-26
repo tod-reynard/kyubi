@@ -192,7 +192,7 @@ impl MembershipError {
         }
     }
 
-    fn of(error: &matrix_sdk::Error) -> Self {
+    pub(super) fn of(error: &matrix_sdk::Error) -> Self {
         Self::from_code(
             error.client_api_error_kind(),
             error
@@ -469,29 +469,63 @@ async fn leave(
     let sdk_room =
         room_of(client, keys, RoomKey(permit.room())).ok_or(MembershipError::UnknownRoom)?;
     let invited = sdk_room.state() == RoomState::Invited;
-    match permit.way() {
-        // Not for an invitation: what matrix-sdk 0.20.1 does after declining
-        // one breaks the account's sync when the room is heard of again
-        // (B753). Its own requests are sent here instead.
-        LeaveWay::WithTheSdk if reason.is_none() && !invited => {
-            sdk_room.leave().await.map_err(|e| MembershipError::of(&e))
-        }
-        LeaveWay::WithTheSdk if reason.is_none() => {
-            send_leave(client, &sdk_room, None).await?;
-            // The invitation is declined by now, whatever fails below. The
-            // next sync takes the room off the list where the store did not.
-            let _unsaved = note_left(&sdk_room).await;
+    let way = permit.way();
+    let as_the_sdk = matches!(way, LeaveWay::WithTheSdk) && reason.is_none();
+    // Not for an invitation: what matrix-sdk 0.20.1 does after declining one
+    // breaks the account's sync when the room is heard of again (B753). Its
+    // own requests are sent below instead.
+    if as_the_sdk && !invited {
+        return sdk_room.leave().await.map_err(|e| MembershipError::of(&e));
+    }
+    send_leave(client, &sdk_room, reason).await?;
+    // The account is out of the room by now, whatever fails below. The next
+    // sync takes the room off the list where the store did not, if the
+    // homeserver tells of it (B752).
+    let out = |state| matches!(state, RoomState::Left | RoomState::Banned);
+    let noted = note_state(&sdk_room, |now| !out(now), RoomState::Left).await;
+    if as_the_sdk {
+        // Only a room the store has as left: B753 is what follows when the
+        // homeserver forgets one that it does not.
+        if noted.is_ok() && out(sdk_room.state()) {
             let request = forget_room::v3::Request::new(sdk_room.room_id().to_owned());
-            let _kept = client.send(request).await;
-            if sdk_room.direct_targets_length() != 0 {
-                let _marked = sdk_room.set_is_direct(false).await;
-            }
-            Ok(())
+            let config = RequestConfig::new().disable_retry().timeout(FORGET_WAITS);
+            let _kept = client.send(request).with_request_config(config).await;
         }
-        LeaveWay::WithTheSdk | LeaveWay::ThisRoomOnly => {
-            send_leave(client, &sdk_room, reason).await
+        if sdk_room.direct_targets_length() != 0 {
+            let _marked = sdk_room.set_is_direct(false).await;
         }
     }
+    Ok(())
+}
+
+/// How long the homeserver has to forget a room. Nothing depends on it.
+const FORGET_WAITS: Duration = Duration::from_secs(10);
+
+/// Notes in the client's store that `state` is what the account is in
+/// `room`, as the SDK does after a leave of its own, unless the store has
+/// something by then that `from` does not hold for. Whether it noted it. A
+/// sync does not always bring it: a homeserver tells a connection of the end
+/// of an invitation or a request only where it had told that connection of
+/// the room (B752).
+pub(super) async fn note_state(
+    room: &Room,
+    from: impl Fn(RoomState) -> bool,
+    state: RoomState,
+) -> Result<bool, StoreError> {
+    let mut noted = false;
+    // The state is read under the store's lock, which a sync takes too.
+    room.update_and_save_room_info(|mut info| {
+        if !from(info.state()) || info.state() == state {
+            return (info, RoomInfoNotableUpdateReasons::empty());
+        }
+        noted = true;
+        info.set_state(state);
+        info.mark_state_partially_synced();
+        info.mark_members_missing();
+        (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
+    })
+    .await?;
+    Ok(noted)
 }
 
 /// Sends the one request that leaves `room`.
@@ -515,18 +549,6 @@ async fn send_leave(
     }
 }
 
-/// Notes in the client's store that the account left `room`, as the SDK does
-/// after a leave of its own.
-async fn note_left(room: &Room) -> Result<(), StoreError> {
-    room.update_and_save_room_info(|mut info| {
-        info.set_state(RoomState::Left);
-        info.mark_state_partially_synced();
-        info.mark_members_missing();
-        (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
-    })
-    .await
-}
-
 /// Leaves `room` after the user agreed to a question that listed it, as one
 /// of a space's rooms or the space itself. A room the account is no longer
 /// in needs no leaving.
@@ -546,7 +568,7 @@ pub(super) async fn leave_listed(
 }
 
 /// The core's name for a room's join rule.
-const fn rule(rule: Option<&JoinRule>) -> Rule {
+pub(super) const fn rule(rule: Option<&JoinRule>) -> Rule {
     match rule {
         Some(JoinRule::Public) => Rule::Public,
         Some(JoinRule::Knock) => Rule::Knock,
@@ -621,14 +643,14 @@ async fn others(room: &Room) -> Option<Others> {
 /// 15 minutes while the homeserver answers with a fault of its own
 /// (matrix-sdk 0.20.1, `http_client/native.rs`), so without a bound a server
 /// that recovers would act on an ask the user has long given up.
-const ASK_WAITS: Duration = Duration::from_secs(120);
+pub(super) const ASK_WAITS: Duration = Duration::from_secs(120);
 
 /// How long the leave question waits for the room's members.
 const MEMBERS_WAIT: Duration = Duration::from_secs(20);
 
 /// What `ask` answers within `limit`. After that nothing more is sent, and
 /// whether the homeserver did it is not known.
-async fn within<T>(
+pub(super) async fn within<T>(
     limit: Duration,
     ask: impl Future<Output = Result<T, MembershipError>>,
 ) -> Result<T, MembershipError> {
@@ -729,8 +751,14 @@ async fn change(
     }
 }
 
-/// Carries out `command` and answers it, for the account's actor.
-pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
+/// Carries out `command` and answers it, for the account's actor. `withdrew`
+/// is told of a request to join that was taken back.
+pub async fn run(
+    client: &Client,
+    keys: &Keys,
+    command: ChangeMembership,
+    withdrew: impl FnOnce(RoomKey),
+) {
     let ChangeMembership {
         room,
         ask,
@@ -748,6 +776,9 @@ pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
             Err(error) => error.name(),
         }
     );
+    if ask == MembershipAsk::Withdraw && outcome.is_ok() {
+        withdrew(room);
+    }
     let _gone = done.send(outcome);
 }
 

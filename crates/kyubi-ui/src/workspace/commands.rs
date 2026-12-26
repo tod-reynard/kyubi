@@ -317,6 +317,16 @@ impl Workspace {
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
         needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.has_address(index)),
+            &["privacy::ToggleAddress"],
+        );
+        needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.network(index).is_some()),
+            &["privacy::MarkHomeNetwork"],
+        );
+        needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
                 "account_manager::RenameDevice",
@@ -374,7 +384,11 @@ impl Workspace {
         );
         needs(
             self.room_acted_on().is_some(),
-            &["timeline::OpenMembers", "manage::Open"],
+            &[
+                "timeline::OpenMembers",
+                "timeline::OpenRequests",
+                "manage::Open",
+            ],
         );
         needs(
             matches!(self.nav.tab, Tab::Space(_)),
@@ -390,7 +404,12 @@ impl Workspace {
         );
         needs(!self.accounts.is_empty(), &["search::InAccount"]);
         needs(self.search_selected(panel.raw()), &["search::Open"]);
-        needs(self.search_has_room(panel), &["search::ToggleScope"]);
+        needs(self.search_has_scopes(panel), &["search::ToggleScope"]);
+        needs(
+            self.search_has_others(panel.raw()),
+            &["search::NextAccount"],
+        );
+        needs(self.several_accounts(), &["search::InAllAccounts"]);
         needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
         needs(
@@ -418,6 +437,7 @@ impl Workspace {
             &["room::DeclineInvitation", "room::DeclineWithReason"],
         );
         needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(self.may_ask_again(), &["room::AskToJoin"]);
         needs(self.can_rejoin(), &["room::JoinAgain"]);
         needs(offered.leave, &["room::Leave"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
@@ -478,6 +498,11 @@ impl Workspace {
         needs(warned, &["media::HideWarning"]);
         needs(tells, &["media::TellSender"]);
         needs(self.has_exposed(), &["media::ShowExposed"]);
+        needs(
+            self.photos_account().is_some(),
+            &["media::CheckOlderPhotos"],
+        );
+        needs(self.checks_photos(), &["media::StopCheckingPhotos"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

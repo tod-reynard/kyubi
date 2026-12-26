@@ -113,6 +113,7 @@ impl Workspace {
         let name = shown_name(&model.room_name(room))
             .unwrap_or_else(|| "A room without a name".to_owned());
         let heading = match (offered.accept, read.is_some_and(|i| i.space)) {
+            (true, false) if self.was_let_in(account, room) => "You asked to join, and were let in",
             (true, false) => "Invitation to a room",
             (true, true) => "Invitation to a space",
             (false, _) => "You asked to join this room",
@@ -181,7 +182,7 @@ impl Workspace {
             .children(topic)
             .children(members)
             .children(read.map(|read| self.render_inviter(p, account, room, read)))
-            .children(read.map(|read| self.sender_facts(p, account, read)))
+            .children(read.map(|read| self.sender_facts(p, (account, room), read)))
             .child(
                 div()
                     .flex()
@@ -228,7 +229,7 @@ impl Workspace {
     }
 
     /// The page once the invitation was taken back, or answered from
-    /// another device. The room's name went with it.
+    /// another device. The panel's tab and header still name the room.
     fn render_invitation_gone(
         &self,
         p: u64,

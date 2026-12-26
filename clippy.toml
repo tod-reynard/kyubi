@@ -61,6 +61,7 @@ disallowed-methods = [
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own file export of one account (D46)" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own file import into one account (D46)" },
   # A room is left only under the core's LeavePermit (D281, B220).
+  { path = "matrix_sdk::Client::knock", reason = "only kyubi_matrix::account::knocking, under a KnockPermit (D740)" },
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   { path = "matrix_sdk_ui::spaces::leave::LeaveSpaceHandle::leave", reason = "calls Room::leave on each room; use kyubi_matrix::account::membership::leave_listed (D281)" },
   # Pooled decryption only under the core's KeyPoolPermit (D46).

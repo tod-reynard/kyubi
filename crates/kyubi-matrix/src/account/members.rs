@@ -30,6 +30,7 @@
 //! core's `member_order` (verification.md §38).
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use kyubi_core::egress::LinkOpens;
 use kyubi_core::ids::{MatrixUri, UserId};
@@ -363,6 +364,12 @@ pub enum MembersEvent {
 /// for it, held until the list is sent so the idle signal waits for it.
 type Wanted = (Read, Option<BusyGuard>);
 
+/// How long a followed list waits after a change for more of them, before
+/// it is read again. Four times as long as the last read took comes on top,
+/// so that a very large room where people come and go all the time costs a
+/// fifth of one processor at most.
+const SETTLE: Duration = Duration::from_millis(500);
+
 /// What makes a followed list be read again.
 #[derive(Clone, Copy, Debug)]
 enum Read {
@@ -562,20 +569,37 @@ impl Members {
         let busy = self.busy.clone();
         let task = tokio::spawn(
             async move {
+                let mut took = Duration::ZERO;
                 while let Some((first, guard)) = wanted.recv().await {
                     // A burst of changes is read once; a full read wanted
-                    // anywhere in it makes the read full. The commands'
-                    // busy counts are held until the list is sent.
+                    // anywhere in it makes the read full, and at once. The
+                    // commands' busy counts are held until the list is sent.
+                    let _busy = busy.raise();
                     let mut how = first;
                     let mut held = vec![guard];
+                    let settled = tokio::time::sleep(SETTLE.saturating_add(took * 4));
+                    tokio::pin!(settled);
+                    while matches!(how, Read::Store) {
+                        tokio::select! {
+                            () = &mut settled => break,
+                            next = wanted.recv() => match next {
+                                Some((next, guard)) => {
+                                    how = next;
+                                    held.push(guard);
+                                }
+                                None => break,
+                            },
+                        }
+                    }
                     while let Ok((next, guard)) = wanted.try_recv() {
                         if matches!(next, Read::Full) {
                             how = Read::Full;
                         }
                         held.push(guard);
                     }
-                    let _busy = busy.raise();
+                    let begun = Instant::now();
                     let outcome = read_members(&client, &keys, &sdk_room, how).await;
+                    took = begun.elapsed();
                     log_read(&outcome);
                     let rights = moderation::rights(&sdk_room).await;
                     if events

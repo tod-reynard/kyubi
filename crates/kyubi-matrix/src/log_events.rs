@@ -287,6 +287,14 @@ pub const ACCOUNT_SEARCH_OLDER: &str = "account.search_older";
 /// A search could not go on; `stage` is `room` (the account knows no such
 /// room), `read` (the event cache's store) or `older`.
 pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
+/// The message index was opened (D890); `outcome` is `kept`, `new` for the
+/// account's first, or `anew` where the one kept was of another version or
+/// could not be read and gave way to an empty one.
+pub const MESSAGE_INDEX_OPENED: &str = "message_index.opened";
+/// The message index could not be used; `stage` is `open`, `rooms` (which
+/// rooms it holds), `mark`, `unmark` or `miss` (noting that a room is written
+/// to), `write`, `stored` (the event cache's store) or `read`.
+pub const MESSAGE_INDEX_FAILED: &str = "message_index.failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -441,6 +449,9 @@ pub const ACCOUNT_FILE_LOOKED_AT: &str = "account.file_looked_at";
 /// An own picture was downloaded to be looked at; `outcome` is `fetched`,
 /// `too_large` or `failed`.
 pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
+/// A check of the account's older pictures that the user started has ended
+/// (D584): how many it had left, and whether the user stopped it.
+pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -471,6 +482,19 @@ pub const ACCOUNT_ROOM_CREATED: &str = "account.room_created";
 /// request to join (D280); `ask` says which, `outcome` is `joined`, `left`,
 /// `asks` (the leave question) or why nothing changed.
 pub const ACCOUNT_MEMBERSHIP_CHANGED: &str = "account.membership_changed";
+/// The account's homeserver was asked about a room the account may ask to
+/// join (D740); `outcome` is how the account gets in (`ask`, `join`, `open`,
+/// `invitation`, `waiting`, `barred`, `closed`) or why that is not known.
+pub const ACCOUNT_WAY_IN_READ: &str = "account.way_in_read";
+/// The account asked to join a room (D740); `outcome` is `asked`, or why
+/// nothing was asked.
+pub const ACCOUNT_KNOCKED: &str = "account.knocked";
+/// The people who ask to join a room were read (D742); `total` counts those
+/// the account may answer and `listed` those the window gets.
+pub const ACCOUNT_REQUESTS_READ: &str = "account.requests_read";
+/// The account's own request to join a room came to an end (D741);
+/// `outcome` says how.
+pub const ACCOUNT_REQUEST_ANSWERED: &str = "account.request_answered";
 /// The user acted on a person in a room (D470); `act` says how, `outcome`
 /// is `done` or why nothing was done.
 pub const ACCOUNT_PERSON_MODERATED: &str = "account.person_moderated";
@@ -1002,6 +1026,16 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("stage", "string")],
     },
     EventDecl {
+        name: MESSAGE_INDEX_OPENED,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: MESSAGE_INDEX_FAILED,
+        level: "warn",
+        fields: &[("stage", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_REPORT_SENT,
         level: "info",
         fields: &[("subject", "string")],
@@ -1193,6 +1227,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("outcome", "string")],
     },
     EventDecl {
+        name: ACCOUNT_OLDER_PICTURES_CHECKED,
+        level: "info",
+        fields: &[("left", "number"), ("stopped", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_TEXT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
@@ -1291,6 +1330,26 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MEMBERSHIP_CHANGED,
         level: "info|warn",
         fields: &[("ask", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_WAY_IN_READ,
+        level: "debug|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_KNOCKED,
+        level: "info|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_REQUESTS_READ,
+        level: "debug|warn",
+        fields: &[("ok", "boolean"), ("total", "number"), ("listed", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_REQUEST_ANSWERED,
+        level: "info",
+        fields: &[("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_PERSON_MODERATED,

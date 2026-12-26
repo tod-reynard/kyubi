@@ -1760,6 +1760,20 @@ expression: s
         "privacy"
       ]
     },
+    "privacy.expect_vpn": {
+      "type": "boolean",
+      "title": "Expect a VPN",
+      "description": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+      "markdownDescription": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
     "privacy.media.autoload": {
       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "type": "string",
@@ -4457,6 +4471,20 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-tags": [
             "privacy"
+          ]
+        },
+        "expect_vpn": {
+          "type": "boolean",
+          "title": "Expect a VPN",
+          "description": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+          "markdownDescription": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
           ]
         },
         "media.autoload": {

@@ -70,6 +70,23 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2013-2026 Google Inc. and the Noto Emoji contributors", "2025-2026 David Berdik and the Blobmoji2 contributors"]
 SPDX-License-Identifier = "OFL-1.1"
 
+# Which country and network an address belongs to, packed by
+# scripts/build-network-tables.py from the databases of sapics/ip-location-db
+# (D980; docs/dependencies.md, Bundled tables).
+[[annotations]]
+path = "crates/kyubi-matrix/assets/networks/*.br"
+precedence = "override"
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "PDDL-1.0"
+
+# The networks that sell a VPN or hosting: the numbers of X4BNet/lists_vpn's
+# hand-kept lists, without their comments.
+[[annotations]]
+path = ["crates/kyubi-matrix/assets/networks/vpn.txt", "crates/kyubi-matrix/assets/networks/hosting.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 X4B (Mathew Heard)"
+SPDX-License-Identifier = "MIT"
+
 # The interface's icons, unmodified from lucide-static 1.92.0 (D210;
 # docs/dependencies.md, Bundled icons).
 [[annotations]]
@@ -104,3 +121,10 @@ path = [
 precedence = "override"
 SPDX-FileCopyrightText = ["2026 Lucide Icons and Contributors", "2013-present Cole Bemis"]
 SPDX-License-Identifier = "ISC AND MIT"
+
+# The vendored wiremock keeps its own (D337, crates/wiremock/README.md).
+[[annotations]]
+path = "crates/wiremock/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["The wiremock contributors", "2026 The Kyubi contributors"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"

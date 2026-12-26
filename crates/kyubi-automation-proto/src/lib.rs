@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 75;
+pub const PROTOCOL_VERSION: u32 = 78;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -313,10 +313,44 @@ pub struct Snapshot {
     /// while it is open (D470, protocol 46).
     #[serde(default)]
     pub acting: Option<ActingSnapshot>,
+    /// The question before a request to join is sent, while it is open
+    /// (D740, protocol 71).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knock: Option<KnockSnapshot>,
+    /// The rooms somebody asks to join whom an account may answer (D742,
+    /// protocol 71).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<RequestsSnapshot>,
     /// The message being sent to several rooms (D132) or being prepared,
     /// and how many rooms the last one did not reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broadcast: Option<BroadcastSnapshot>,
+}
+
+/// The question before a request to join is sent (D740).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct KnockSnapshot {
+    /// The panel it stands in.
+    pub panel: u64,
+    /// Whether it names the room.
+    pub named: bool,
+    /// Whether the request is out.
+    pub sending: bool,
+    /// The reason's length.
+    pub reason_chars: usize,
+}
+
+/// Who asks to join one room (D742): nobody by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RequestsSnapshot {
+    /// `acct:<n>`: the account that may answer.
+    pub account: String,
+    /// `room:<k>`.
+    pub room: String,
+    /// `user:<k>` of each who is listed, the newest first.
+    pub people: Vec<String>,
+    /// How many ask, those who are not listed included.
+    pub total: usize,
 }
 
 /// The question before people are acted on (D470): nobody by name.
@@ -1029,13 +1063,18 @@ pub enum PanelModel {
         /// How many reasons are shown why something was not saved.
         problems: usize,
     },
-    /// A search view (D360, protocol 43): the messages of one room, or of
-    /// every room of the account, that hold what is typed, newest first.
+    /// A search view (D360, protocol 43): the messages of one room, of
+    /// every room of the account or of every account (protocol 74) that hold
+    /// what is typed, newest first.
     Search {
         /// `acct:<n>`: the account the panel is bound to.
         account: String,
         /// That account's label, or a length marker.
         account_label: String,
+        /// How far it looks: `room`, `account` or `all`.
+        scope: String,
+        /// How many accounts are not searched, as they are paused or stopped.
+        left_out: usize,
         /// `room:<k>`: the room searched; none for every room.
         room: Option<String>,
         /// That room's name, or a length marker.
@@ -1046,7 +1085,10 @@ pub enum PanelModel {
         state: String,
         /// How many messages were found, shown or not.
         found: usize,
-        /// How many messages were looked through.
+        /// Whether there are exactly as many, or at most.
+        exact: bool,
+        /// How many messages were looked through; one that several accounts
+        /// have counts for each.
         looked: usize,
         /// How many could not be decrypted.
         unreadable: usize,
@@ -1667,14 +1709,24 @@ pub struct AddAccountSnapshot {
     pub left: Option<String>,
 }
 
-/// The rooms, or the spaces, the account shares with the sender of an
-/// invitation, as far as the device knows.
+/// The rooms, or the spaces, the profile's accounts share with the sender of
+/// an invitation, as far as the device knows.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InCommonSnapshot {
     /// How many there are.
     pub all: usize,
-    /// `room:<k>`: those the page lists, in its order.
-    pub listed: Vec<String>,
+    /// Those the page lists, in its order.
+    pub listed: Vec<CommonRoomSnapshot>,
+}
+
+/// One of them, by its number in the window.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CommonRoomSnapshot {
+    /// `shared:<k>`, as a person view gives it.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `acct:<n>`: the accounts in it.
+    pub accounts: Vec<String>,
 }
 
 /// What a panel says of a room the account was removed from or banned from,
@@ -1709,14 +1761,18 @@ pub struct InvitationSnapshot {
     pub inviter: bool,
     /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// What became of the account's own request to join: `let_in`, `joined`,
+    /// `turned_down`, `banned`, `withdrawn` or `ended` (D741, protocol 71).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<String>,
     /// Whether the account has verified them: `yes`, `no`, `changed` or
     /// `unknown`; none until the invitation was read.
     pub verified: Option<String>,
     /// Whether the invitation says that the room is encrypted.
     pub encrypted: bool,
-    /// The rooms the account shares with them.
+    /// The rooms the profile's accounts share with them.
     pub rooms: InCommonSnapshot,
-    /// The spaces the account shares with them.
+    /// The spaces the profile's accounts share with them.
     pub spaces: InCommonSnapshot,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,
@@ -2426,6 +2482,10 @@ pub struct FoundSnapshot {
     /// `found:<n>`.
     #[serde(rename = "ref")]
     pub reference: String,
+    /// `acct:<n>` of each account that found it.
+    pub accounts: Vec<String>,
+    /// `acct:<n>`: the one it opens as.
+    pub opens_as: String,
     /// `room:<k>`.
     pub room: String,
     /// The sender's display name, or a length marker; none when they set
