@@ -9932,6 +9932,7 @@ debug_variants!(crate::tasks::Kind {
     People,
     Rooms,
     Settings,
+    Messages,
     Broadcast,
     Save,
     Images
@@ -10624,6 +10625,112 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
         f.debug_struct("HomeNetworks")
             .field("count", &self.numbers().len())
             .finish()
+    }
+}
+
+// Deleting many messages (DL-1 to DL-10): numbers, times and flags. Whose the
+// messages are and which never comes into the core.
+debug_variants!(crate::own_member::Which { Name, Picture });
+debug_variants!(crate::own_member::Refusal { NotJoined, Blank });
+
+/// How long the texts are and never what they say: they name a person.
+impl fmt::Debug for crate::own_member::Wanted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::This(text) => f.debug_tuple("This").field(&text.len()).finish(),
+            Self::AccountOwn(own) => f
+                .debug_tuple("AccountOwn")
+                .field(&own.map(str::len))
+                .finish(),
+        }
+    }
+}
+
+/// As [`Wanted`](crate::own_member::Wanted): no text.
+impl fmt::Debug for crate::own_member::Step<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Write(value) => f.debug_tuple("Write").field(&value.map(str::len)).finish(),
+            Self::Same => f.write_str("Same"),
+            Self::Refused(refusal) => f.debug_tuple("Refused").field(refusal).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::sweep::RangeProblem {
+    Missing,
+    Both,
+    BadPast,
+    BadLast
+});
+debug_variants!(crate::sweep::Sort {
+    Message,
+    Edit,
+    Other
+});
+debug_variants!(crate::sweep::Look {
+    Take,
+    Alone,
+    WithItsMessage,
+    Skip
+});
+debug_variants!(crate::sweep::DeleteRefusal { Gone, NotAllowed });
+
+impl fmt::Debug for crate::sweep::Range {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Range")
+            .field("since", &self.since())
+            .field("last", &self.last())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::sweep::Fact {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Fact")
+            .field("named", &self.named)
+            .field("state", &self.state)
+            .field("deleted", &self.deleted)
+            .field("sort", &self.sort)
+            .field("typed", &self.typed)
+            .field("at_ms", &self.at_ms)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::sweep::Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Found")
+            .field("key", &self.key)
+            .field("of", &self.of)
+            .field("look", &self.look)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::sweep::Sweep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sweep")
+            .field("over", &self.over())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::sweep::DeletePermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeletePermit")
+            .field("at", &self.at())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::sweep::DeleteStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Ask => f.write_str("Ask"),
+            Self::Do(permit) => f.debug_tuple("Do").field(permit).finish(),
+        }
     }
 }
 

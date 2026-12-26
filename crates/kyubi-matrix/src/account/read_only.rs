@@ -301,6 +301,9 @@ fn asks(command: &Command) -> Asks<'_> {
             ModerationCommand::Act { .. }
             | ModerationCommand::Plan { .. }
             | ModerationCommand::Edit { .. }
+            | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::DeleteMessages { .. }
+            | ModerationCommand::Own { .. }
             | ModerationCommand::Person { .. }
             | ModerationCommand::Rights { .. }
             | ModerationCommand::Follow { .. }

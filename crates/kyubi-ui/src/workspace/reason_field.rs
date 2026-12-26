@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The optional field for a reason in the questions before a room is left,
-//! an invitation declined, rooms joined by a command, a space left, or an
-//! own message deleted
+//! an invitation declined, rooms joined by a command, a space left, or
+//! messages deleted
 //! ([D463](../../../../docs/architecture.md#decision-records)).
 //!
 //! A question opens with the keys on its answers. `r` or `tab`
@@ -120,6 +120,7 @@ impl Workspace {
             .question(panel.raw())
             .and_then(super::membership::Leaving::field)
             .or_else(|| self.room_commands.reason(panel.raw()))
+            .or_else(|| self.deleting.reason(panel.raw()))
             .or_else(|| self.leaving_space_reason(panel))
             .or_else(|| self.edits.reason_field(panel.raw()))
     }

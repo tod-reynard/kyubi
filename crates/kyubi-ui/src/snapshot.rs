@@ -44,6 +44,8 @@ pub struct WorkspaceSnap {
     pub viewer: Option<ViewerSnap>,
     /// The question before people are acted on, while it is open (D470).
     pub acting: Option<crate::workspace::ActingSnap>,
+    /// The question before several messages are deleted.
+    pub deleting: Option<crate::workspace::DeletingSnap>,
     /// The question before a request to join, while it is open (D740).
     pub knock: Option<crate::workspace::KnockSnap>,
     /// The requests to join that the accounts may answer (D742).

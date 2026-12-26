@@ -10621,6 +10621,90 @@ found is answered under I or V, which would have come before it.
   `lemma_su2_inches_by_example`, and `sums::tests::a_sum_is_worked_out`.
 - **Fixed by**: the amended spec, frozen and proved the same day.
 
+### B483. 2026-12-26, an old refusal stays beside the messages it was about
+
+- **Found by**: a view test of `/delete`, before it landed.
+- **Where**: `kyubi-ui`'s `workspace/deleting.rs`, unverified shell.
+- **What goes wrong**: a `y` pressed while the rooms are still read is
+  refused in the status bar. The refusal stayed there once the list had
+  come and the messages were deleted, in place of what was done.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: A walk over a question's stages, each
+  key at each stage: the status bar never holds a refusal the stage no
+  longer gives. ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**: `the_question_says_whose_messages_go`.
+- **Fixed by**: the commit of `/delete`: a new stage of the question
+  clears the status bar.
+
+### B484. 2026-12-26, a search that the user ends deletes what it found
+
+- **Found by**: the shell review of `/delete`, before it landed.
+- **Where**: `kyubi-ui`'s `workspace/deleting.rs`, unverified shell.
+- **What goes wrong**: `s`, "Ask about what was found", after a command
+  with `--yes` ended the search, and `--yes` then had the part found by
+  then deleted without a question.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: The same walk as for B483, with and
+  without `--yes`: a key whose text says "ask" leads to a question.
+  ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**: `an_ended_reading_asks_in_spite_of_yes`.
+- **Fixed by**: the commit after the review: ending the search takes
+  `--yes` back.
+
+### B485. 2026-12-26, somebody else's event goes with a deleted message
+
+- **Found by**: the shell review of `/delete`, before it landed; nothing
+  called it yet.
+- **Where**: `kyubi-matrix`'s `account::deleting`, unverified shell.
+- **What goes wrong**: the edits of a message chosen in a timeline were
+  deleted with it by their relation alone. Anybody can send an event
+  that says it edits a message, so a stranger's went too, unasked, or
+  its refusal kept the real edits behind it from being deleted. After a
+  pause an edit was sent for without a new look at the room.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: A property test of the deletion
+  against a homeserver whose events have random senders: every event
+  deleted was judged by the core, with its own sender.
+  ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**: `a_row_takes_its_edits_along`.
+- **Fixed by**: the commit after the review: an edit is of the message's
+  sender, and goes the same judged way as a message.
+
+### B486. 2026-12-26, a message with an odd relation is passed over by `/delete`
+
+- **Found by**: the shell review of `/delete`, before it landed.
+- **Where**: `kyubi-matrix`'s `account::deleting`, unverified shell.
+- **What goes wrong**: a message whose `m.relates_to` has a field of the
+  wrong type was not read, and an encrypted one that refers to another
+  event in the open was taken for a vote. Both stand in the timeline,
+  and neither was deleted or counted, so spam could be sent past the
+  command.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: A property test with random JSON in
+  `content`: whatever the timeline shows as a message, the search
+  counts. ([P](#checks-the-entries-call-for)); not built.
+- **Regression tests**: `an_odd_relation_hides_no_message`,
+  `an_event_is_sorted_by_its_type_and_relation`.
+- **Fixed by**: the commit after the review: a field of the wrong shape
+  counts as missing, and an encrypted event that refers to another is
+  decrypted to see what it is.
+
+### B487. 2026-12-26, nothing is said where the system has no file dialog
+
+- **Found by**: a look at `/myroomavatar` in the running app, on a Linux
+  system without a desktop portal.
+- **Where**: `kyubi-ui`'s `workspace/own_member.rs` and
+  `workspace/attachment_review.rs`, unverified shell.
+- **What goes wrong**: the command, and the button that attaches a file,
+  did nothing and said nothing when the dialog could not open.
+- **Since**: the button since 2026-12-22; the command never landed so.
+- **Would have caught it first**: A lint for `let Ok(Ok(..)) = .. else`
+  that drops an error of the system without a word.
+  ([L](#checks-the-entries-call-for)); not built.
+- **Regression test**: none: the test platform's dialog cannot fail.
+- **Fixed by**: the commit that adds this entry: both say so in the
+  status bar.
+
 ### B690. 2026-12-25, `/join` on several addresses leaves an invitation's history behind
 
 - **Found by**: an agent, merging the background tasks (D680) with

@@ -25,6 +25,7 @@ use kyubi_matrix::account::membership::{
 };
 use kyubi_matrix::account::mentions::{DraftText, MentionTo, SentAs};
 use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationCommand, Rights};
+use kyubi_matrix::account::own_member::{OwnChange, OwnChanged, OwnError};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomEdit};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
@@ -38,6 +39,11 @@ use crate::accounts::composer;
 use crate::snapshot::ModelSnap;
 use crate::workspace::ActingSnap;
 use crate::workspace::{room_commands_actions as rooms, tasks_actions};
+
+mod deleting;
+mod own_member;
+mod silly;
+mod whois;
 
 /// What the fake account was asked, and what it answers next.
 #[derive(Default)]
@@ -61,6 +67,13 @@ struct Asked {
     changed: Vec<(RoomKey, RoomEdit, bool)>,
     /// The reasons the links and the leaves came with.
     why: Vec<String>,
+    /// The searches for messages and the deletions, which a test answers.
+    searches: Vec<deleting::Searching>,
+    deletions: Vec<deleting::Deletion>,
+    /// The changes of the account's own name and picture, and what the next
+    /// is answered.
+    own: Vec<(RoomKey, OwnChange)>,
+    own_refused: bool,
     /// What waits for its answer; `None` where everything is answered at
     /// once.
     late: Option<Vec<Command>>,
@@ -130,7 +143,7 @@ fn judged(batch: &Batch, at: usize) -> Answer {
         membership: Some(Membership::Joined),
         lasting: None,
     };
-    if asks && (!batch.yes || batch.pattern) && pair.agreed != Some(question) {
+    if asks && !batch.yes && pair.agreed != Some(question) {
         Answer::Asks(question)
     } else {
         Answer::Ready
@@ -187,6 +200,33 @@ impl Asked {
                     let _answered = answers.send((at, answer));
                     self.changed.push((change.room, change.edit, !dry));
                 }
+            }
+            ModerationCommand::Own {
+                room, change, done, ..
+            } => {
+                self.own.push((room, change));
+                let came = if self.own_refused {
+                    Err(OwnError::NotJoined)
+                } else {
+                    Ok(OwnChanged::Done)
+                };
+                let _answered = done.send(came);
+            }
+            ModerationCommand::FindMessages { search, stop, told } => {
+                self.searches
+                    .push(deleting::Searching { search, stop, told });
+            }
+            ModerationCommand::DeleteMessages {
+                batch,
+                stop,
+                answers,
+            } => {
+                let deletion = deleting::Deletion {
+                    batch,
+                    stop,
+                    answers,
+                };
+                self.deletions.push(deletion);
             }
             _ => {}
         }
@@ -528,10 +568,6 @@ fn a_message_command_sends_its_message(cx: &mut TestAppContext) {
     };
     assert_eq!(w.asked().sent, [waves]);
     assert_eq!(w.text(), "");
-    w.typed("/shrug");
-    w.keys("enter");
-    assert_eq!(w.asked().sent[1].text, "¯\\_(ツ)_/¯");
-    assert_eq!(w.text(), "");
 }
 
 /// What is wrong is never sent: a name nobody has, a slash behind a space, a
@@ -541,8 +577,8 @@ fn a_mistake_sends_nothing_and_keeps_the_draft(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
     for (typed, said) in [
         (
-            "/shurg oh well",
-            "Refused: there is no command /shurg. Did you mean /shrug?",
+            "/bann oh well",
+            "Refused: there is no command /bann. Did you mean /ban?",
         ),
         (
             "/xyzzy oh well",
@@ -1024,12 +1060,11 @@ fn a_person_is_removed_after_the_question(cx: &mut TestAppContext) {
 }
 
 /// A pattern stands for the members it matches whom there is something to do
-/// to: not the account itself, nor whoever is banned already. `--yes` does
-/// not skip its question.
+/// to: not the account itself, nor whoever is banned already.
 #[gpui::test]
 fn a_pattern_lists_whom_it_matches(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
-    w.typed("/ban -y -r spam @*:spam.example");
+    w.typed("/ban -r spam @*:spam.example");
     w.keys("enter");
     let asked = w.acting().expect("a pattern always asks");
     let listed: Vec<u64> = asked.listed.iter().map(|(_, user, _)| *user).collect();
@@ -1062,8 +1097,44 @@ fn a_pattern_lists_whom_it_matches(cx: &mut TestAppContext) {
     assert!(w.acting().is_none());
 }
 
+/// `*` is everybody there is something to do to, and `--yes` answers for a
+/// pattern as well (D466). Roles take patterns too.
+#[gpui::test]
+fn everybody_is_acted_on_without_a_question(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed("/kick * -y raid");
+    w.keys("enter");
+    assert!(w.acting().is_none(), "--yes answered");
+    let batch = w.asked().acted.pop().expect("nobody was asked");
+    let people: Vec<u64> = pairs(&batch).iter().map(|(_, user)| *user).collect();
+    assert_eq!(people, [1, 5, 6], "not the account, nor who is gone");
+    assert_eq!(batch.reason.as_ref().map(Reason::text), Some("raid"));
+
+    w.write();
+    w.typed("/kick *");
+    w.keys("enter");
+    let asked = w.acting().expect("without it the user is asked");
+    assert_eq!((asked.stage, asked.going), ("asked", 3));
+    w.keys("n");
+
+    w.write();
+    w.typed("/op @*:spam.example --level 10 -y");
+    w.keys("enter");
+    let batch = w.asked().acted.pop().expect("a role by a pattern");
+    assert_eq!(batch.act, Act::SetLevel(10));
+
+    // Only a member can be matched, so an invitation takes no pattern.
+    w.write();
+    w.typed("/invite *");
+    w.keys("enter");
+    assert_eq!(
+        w.said().as_deref(),
+        Some("Refused: /invite: this command takes no pattern")
+    );
+}
+
 /// `--in` acts in the rooms it names and not here, and a space stands for
-/// itself and its rooms, which is always asked about.
+/// itself and its rooms.
 #[gpui::test]
 fn people_are_acted_on_in_several_rooms(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
@@ -1084,7 +1155,15 @@ fn people_are_acted_on_in_several_rooms(cx: &mut TestAppContext) {
     w.write();
     w.typed("/ban -y @carol:example.org --in #space:example.org");
     w.keys("enter");
-    let asked = w.acting().expect("a space always asks");
+    assert!(w.acting().is_none(), "--yes answers for a space too");
+    let batch = w.asked().acted.pop().expect("nobody was asked");
+    let rooms: Vec<u64> = batch.pairs.iter().map(|pair| pair.room.0).collect();
+    assert_eq!(rooms, [4, 2, 3]);
+
+    w.write();
+    w.typed("/ban @carol:example.org --in #space:example.org");
+    w.keys("enter");
+    let asked = w.acting().expect("a space asks");
     let rooms: Vec<u64> = asked.listed.iter().map(|(room, ..)| *room).collect();
     assert_eq!(rooms, [4, 2, 3]);
     assert_eq!(w.asked().acted.len(), 0);

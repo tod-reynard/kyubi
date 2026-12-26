@@ -1386,6 +1386,15 @@ What M6 built is under Done. What is left of the rules in
       0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
       where the client holds no create event.
 
+- [ ] A message that is deleted one at a time leaves the text of its
+      edits on the homeserver: each edit is an event of its own, and
+      only `/delete` takes them along
+      ([D467](docs/architecture.md#decision-records)). The menu's
+      "Delete" should go the same way (`workspace/deleting.rs`), with
+      the edits named in its question. Done when a deleted message that
+      was edited leaves no event with its text, tested against the mock
+      homeserver.
+
 - [ ] The tests of joining and leaving a room, and of an invitation to a
       space (JL-1 to JL-5, JL-7, RL-24;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -3533,25 +3542,6 @@ What M6 built is under Done. What is left of the rules in
       Verus role (D77), and the mutants the ledger entry "Where a closed
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
-
-- [ ] The property test of how a sum is spelled, component 164 (SU-1 to
-      SU-7;
-      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled),
-      [D464, D465](docs/architecture.md#decision-records)), by neither
-      Verus role and by an agent that has not read the specification
-      functions of `kyubi-core::sums` (D77). What it covers is in the
-      row "How a sum is spelled" of
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
-      Done when it stands in `kyubi-ui` and passes on the proved bodies.
-
-- [ ] Mutate the spec of how a sum is spelled, component 164 (SU-1 to
-      SU-7;
-      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled)).
-      It was audited ([D89](docs/architecture.md#decision-records)) and
-      proved on 2026-12-25, ledger entry "How a sum is spelled,
-      verified"; the entry before it, "not verified", holds the plan of
-      25 mutants. What remains is the independent mutation pass (D84).
-      Done when it has run with each survivor fixed or explained.
 
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
@@ -6438,6 +6428,35 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The independent mutation pass (D84) of deleting many messages
+      (component 176), of the account's own name and picture in one room
+      (182) and of how a sum is spelled (164), done 2026-12-26: 50
+      misreadings, all refused now. Ten of the sums had got through; the
+      lemma `lemma_su2_inches_by_every_sign` refuses them (ledger entry
+      "Misreadings of /delete, of the own member event and of the
+      sums").
+
+- [x] The property test of how a sum is spelled, component 164 (SU-1 to
+      SU-7), by neither Verus role (D77), done 2026-12-26:
+      `tests/core/sums.rs` in `kyubi-ui`, written from
+      [D464, D465](docs/architecture.md#decision-records) and the prose
+      of [§164](docs/verification.md#164-how-a-sum-is-spelled). Of 31
+      wrong bodies, one after another in a copy of `kyubi-core`, 30 each
+      failed a test, one of them only once the texts held a `_`; the
+      last, an `fl` and an `oz` with no space between, can't be told
+      apart, since `floz` is one word.
+
+- [x] The tests of deleting many messages (DL-1 to DL-10, component 176)
+      and of the account's own name and picture in one room (OM-1 to
+      OM-6, component 182), by neither Verus role (D77), done
+      2026-12-26: `tests/sweep_properties.rs` and
+      `tests/own_member_properties.rs` in `kyubi-matrix`, written from
+      [D466 to D469](docs/architecture.md#decision-records) and the
+      prose of the properties. 37 wrong bodies, one after another in a
+      copy of `kyubi-core`, each failed a test, a `step` that writes for
+      an invited account and a `carries` that carries
+      `join_authorised_via_users_server` among them.
 
 - [x] Prove background tasks and a broadcast that is held (2026-12-23,
       [verification.md §138](docs/verification.md#138-background-tasks),

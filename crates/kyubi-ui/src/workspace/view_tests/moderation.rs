@@ -143,7 +143,11 @@ impl AccountHandle for Moderating {
                     heard.edited.push(changes);
                 }
             }
-            ModerationCommand::Person { .. } | ModerationCommand::Rights { .. } => {}
+            ModerationCommand::Own { .. }
+            | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::DeleteMessages { .. }
+            | ModerationCommand::Person { .. }
+            | ModerationCommand::Rights { .. } => {}
         }
         Ok(())
     }

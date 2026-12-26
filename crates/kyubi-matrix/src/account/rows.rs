@@ -1417,6 +1417,15 @@ impl Keys {
         live.find(|((of, _), row)| *of == room && **row == key)
             .map(|((_, event), _)| event.clone())
     }
+
+    /// The event whose row in a thread's timeline of `room` `key` is.
+    pub(crate) fn threaded_event(&self, room: RoomKey, key: RowKey) -> Option<OwnedEventId> {
+        let inner = self.inner.lock().unwrap();
+        let mut threaded = inner.threaded.iter();
+        threaded
+            .find(|((of, _), row)| *of == room && **row == key)
+            .map(|((_, event), _)| event.clone())
+    }
 }
 
 /// The avatar of the one other person in a direct room, by how many people

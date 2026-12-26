@@ -50,6 +50,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::attachment_review::actions as review;
     use super::connection_form::actions as connection;
     use super::deed_dialog::actions as deed;
+    use super::deleting::actions as deleting;
     use super::devices_sheet::actions as devices;
     use super::invites::actions as invite;
     use super::knocking::actions::question as knock;
@@ -86,6 +87,9 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(leave::Cancel),
         Box::new(rooms::Confirm),
         Box::new(rooms::Cancel),
+        Box::new(deleting::Confirm),
+        Box::new(deleting::Cancel),
+        Box::new(deleting::StopReading),
         Box::new(super::tasks::actions::TogglePause::default()),
         Box::new(super::tasks::actions::ToBackground),
         Box::new(link::Confirm),

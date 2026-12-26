@@ -64,6 +64,19 @@ impl PeopleCommandsUi {
     pub(super) const fn pending(&self) -> usize {
         self.pending
     }
+
+    /// A command begins to read whom it names, and only the last one acts.
+    pub(super) const fn begin(&mut self) -> u64 {
+        self.last += 1;
+        self.pending += 1;
+        self.last
+    }
+
+    /// Command `turn` has read whom it names. Whether it still is the last.
+    pub(super) const fn end(&mut self, turn: u64) -> bool {
+        self.pending = self.pending.saturating_sub(1);
+        self.last == turn
+    }
 }
 
 /// Whom a word of the command names.
@@ -104,7 +117,7 @@ fn level(text: &str) -> Option<i64> {
 }
 
 /// Sends what `make` builds to the account and waits for the answer.
-async fn ask<T>(
+pub(super) async fn ask<T>(
     handle: &Arc<dyn AccountHandle>,
     make: impl FnOnce(oneshot::Sender<T>) -> Command,
 ) -> Option<T> {
@@ -409,9 +422,7 @@ impl Workspace {
             dry: given.has(DRY_RUN),
             typed: None,
         };
-        self.people_commands.last += 1;
-        self.people_commands.pending += 1;
-        let turn = self.people_commands.last;
+        let turn = self.people_commands.begin();
         self.status = Some("Reading who that is…".into());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -424,8 +435,7 @@ impl Workspace {
             }
             .await;
             let _updated = this.in_place(cx, |this, window, cx| {
-                this.people_commands.pending = this.people_commands.pending.saturating_sub(1);
-                if this.people_commands.last != turn {
+                if !this.people_commands.end(turn) {
                     return;
                 }
                 this.status = None;

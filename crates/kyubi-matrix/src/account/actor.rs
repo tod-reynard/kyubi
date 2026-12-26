@@ -2455,6 +2455,7 @@ pub async fn start_prepared(
     let turns = Turns::default();
     let moderation = Moderation::new(
         client.clone(),
+        acct,
         keys.clone(),
         read_only.clone(),
         events.clone(),

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 82,
+  "protocol_version": 83,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -6434,6 +6434,127 @@ expression: schema
           "user"
         ]
       },
+      "DeletingSnapshot": {
+        "description": "The question before several messages are deleted (D467): nobody by name,\nand no message.",
+        "type": "object",
+        "properties": {
+          "panel": {
+            "description": "The panel it stands in.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "stage": {
+            "description": "`reading`, `asked`, `acting` or `finished`.",
+            "type": "string"
+          },
+          "read": {
+            "description": "How many events were read to find them.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "messages": {
+            "description": "How many messages were found so far, or are on the list.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "edits": {
+            "description": "How many edits go with them.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "going": {
+            "description": "How many of all these agreeing would delete.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "people": {
+            "description": "Of each person in each room.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DeletedSnapshot"
+            }
+          },
+          "missed_rooms": {
+            "description": "How many rooms could not be read to their end.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "dry_run": {
+            "description": "Whether it only shows what would happen, as `--dry-run` asks for.",
+            "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "The reason's length.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "panel",
+          "stage",
+          "read",
+          "messages",
+          "edits",
+          "going",
+          "people",
+          "missed_rooms",
+          "dry_run",
+          "reason_chars"
+        ]
+      },
+      "DeletedSnapshot": {
+        "description": "What the question before messages are deleted says of one person in one\nroom.",
+        "type": "object",
+        "properties": {
+          "room": {
+            "description": "The room, as `room:N`.",
+            "type": "string"
+          },
+          "user": {
+            "description": "The person, as `user:N`.",
+            "type": "string"
+          },
+          "listed": {
+            "description": "How many messages and edits of theirs are on the list.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "refused": {
+            "description": "How many of those the account may not delete.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "done": {
+            "description": "How many are deleted.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "failed": {
+            "description": "How many could not be.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "room",
+          "user",
+          "listed",
+          "refused",
+          "done",
+          "failed"
+        ]
+      },
       "KnockSnapshot": {
         "description": "The question before a request to join is sent (D740).",
         "type": "object",
@@ -6819,6 +6940,18 @@ expression: schema
             "anyOf": [
               {
                 "$ref": "#/$defs/ActingSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "deleting": {
+            "description": "The question before several messages are deleted, while it is open\n(D467, protocol 77).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DeletingSnapshot"
               },
               {
                 "type": "null"

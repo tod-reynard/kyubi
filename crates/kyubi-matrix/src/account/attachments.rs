@@ -20,7 +20,8 @@
 //! `privacy.attachments.unstrippable`, and asks the core's
 //! `attachment_permit` over the kept item's inventory; only its permit,
 //! with the send-as permit and the item itself, reaches [`upload`], which
-//! is the only code in kyubi that calls one of the SDK's upload or
+//! with `upload_own`, for the picture the account is shown with in a room
+//! (D469), is the only code in kyubi that calls one of the SDK's upload or
 //! attachment methods (clippy's `disallowed-methods` and `kyubi-e2e`'s
 //! inventory test hold that).
 //!
@@ -53,6 +54,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use kyubi_core::attachment::{
     AttachmentPermit, Finding, NameMode, NameSources, Naming, NotClean, Sniffed, Unstrippable,
@@ -61,14 +63,15 @@ use kyubi_core::attachment::{
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::send::SendPermit;
 pub use kyubi_media::{Done, MediaError};
-use kyubi_media::{Prepared, Settings};
+use kyubi_media::{ImageFormat, Prepared, Settings};
 use matrix_sdk::attachment::{
     AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
 };
+use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::reply::Reply;
-use matrix_sdk::ruma::UInt;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::TextMessageEventContent;
+use matrix_sdk::ruma::{OwnedMxcUri, UInt};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Error;
@@ -777,6 +780,95 @@ pub async fn upload(
         .send_attachment(permit.name(), mime, item.bytes().to_vec(), config)
         .await
         .map_err(|_refused| SendError::Queue(Box::new(Error::FailedSendingAttachment)))
+}
+
+/// The longest edge of a picture somebody is shown with, in pixels. It is
+/// never drawn larger than a face, and a homeserver makes the small ones
+/// from it.
+const OWN_PICTURE_SIDE: u32 = 1024;
+
+/// How long the upload of such a picture may take.
+const OWN_PICTURE_WAITS: Duration = Duration::from_secs(120);
+
+/// Why a picture the account is to be shown with was not uploaded.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PictureError {
+    /// It is no JPEG, PNG, WebP or GIF.
+    #[error("that file is not a JPEG, PNG, WebP or GIF picture")]
+    NotAPicture,
+    /// It could not be read, or is too large to.
+    #[error("the picture could not be read, or is too large")]
+    Unreadable,
+    /// Something in it could not be removed.
+    #[error("the picture holds details that could not be removed")]
+    Unclean,
+    /// The homeserver did not take it.
+    #[error("the homeserver did not take the picture")]
+    NotTaken,
+}
+
+/// Cleans a picture the account is to be shown with. Everybody can fetch it
+/// from the homeserver, without a key and for as long as the server keeps
+/// it, so it is always cleaned as an attachment is by default, whatever the
+/// settings let a file in a message keep, and nobody is asked about what
+/// stays: it does not go out then.
+pub(super) async fn own_picture(bytes: Vec<u8>) -> Result<Prepared, PictureError> {
+    let rules = RoomAttachments {
+        unstrippable: Unstrippable::Refuse,
+        max_dimension: OWN_PICTURE_SIDE,
+        ..RoomAttachments::DEFAULTS
+    };
+    // Only ffmpeg asks for the policy, and gets none here.
+    let settings = settings(rules, None, NetworkPolicy::Tor);
+    let turn = STEP.acquire().await;
+    let turn = turn.map_err(|_closed| PictureError::Unreadable)?;
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        if ImageFormat::of(kyubi_media::sniff(&bytes).mime).is_none() {
+            return Err(PictureError::NotAPicture);
+        }
+        Prepared::new(bytes, &settings).map_err(|_unmade| PictureError::Unreadable)
+    })
+    .await
+    .map_err(|_stopped| PictureError::Unreadable)?
+}
+
+/// Uploads a cleaned picture the account is to be shown with, under the
+/// core's permit, and gives its address. It has no name there.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one upload of such a picture, under its AttachmentPermit (verification.md §17, AT-7)"
+)]
+pub(super) async fn upload_own(
+    client: &Client,
+    acct: AcctId,
+    item: Prepared,
+) -> Result<OwnedMxcUri, PictureError> {
+    let upload = Upload {
+        acct: core_acct(acct),
+        dest: UploadDest::ProfileAvatar,
+        item: item.item(),
+        sniffed: item.sniffed(),
+        caption: None,
+        naming: Naming::Neutral,
+    };
+    let permit = attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse)
+        .map_err(|_unclean| PictureError::Unclean)?;
+    if permit.item() != item.item() || permit.dest() != UploadDest::ProfileAvatar {
+        return Err(PictureError::NotTaken);
+    }
+    let mime = item.mime_type().parse();
+    let mime = mime.map_err(|_unparsable| PictureError::NotAPicture)?;
+    let once = RequestConfig::new()
+        .disable_retry()
+        .timeout(OWN_PICTURE_WAITS);
+    let answer = client
+        .media()
+        .upload(&mime, item.into_bytes(), Some(once))
+        .await;
+    answer
+        .map(|taken| taken.content_uri)
+        .map_err(|_refused| PictureError::NotTaken)
 }
 
 #[cfg(test)]

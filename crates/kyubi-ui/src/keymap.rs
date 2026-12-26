@@ -1357,6 +1357,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The field for a reason in the questions that have one (D463): the
     // keys start on the answers, so a letter typed as one is never text.
     {
+        use crate::workspace::deleting_actions as deleting;
         use crate::workspace::membership_actions::leave_question;
         use crate::workspace::reason_actions as reason;
         use crate::workspace::room_commands_actions as rooms;
@@ -1364,6 +1365,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         for asking in [
             "LeavingRoom && !Input",
             "RoomsQuestion && !Input",
+            "DeletingMessages && !Input",
             "SpaceBrowser && leaving && !Input",
             "Timeline && deleting && !Input",
             "ThreadPanel && deleting && !Input",
@@ -1387,6 +1389,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 "secondary-enter",
                 rooms::Confirm,
                 "RoomsQuestion > ReasonField > Input",
+            ),
+            all(
+                "secondary-enter",
+                deleting::Confirm,
+                "DeletingMessages > ReasonField > Input",
             ),
         ]);
     }
@@ -1437,6 +1444,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+    }
+    // The question before several messages are deleted (D467). `enter` alone
+    // never deletes.
+    {
+        use crate::workspace::deleting_actions as deleting;
+        use crate::workspace::tasks_actions as tasks;
+        const ASKING: &str = "DeletingMessages && !Input";
+        rows.extend([
+            bare("y", deleting::Confirm, ASKING),
+            all("secondary-enter", deleting::Confirm, ASKING),
+            bare("n", deleting::Cancel, ASKING),
+            all("escape", deleting::Cancel, ASKING),
+            bare("s", deleting::StopReading, ASKING),
+            all("alt-s", deleting::StopReading, ASKING),
+            bare("p", tasks::TogglePause::default(), ASKING),
+            bare("b", tasks::ToBackground, ASKING),
         ]);
     }
     // Asking to join a room (`knocking.rs`, D740). `enter` alone never
