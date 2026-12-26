@@ -285,6 +285,10 @@ account list ([D790](architecture.md#decision-records), built
 lock held waits eight seconds for a kyubi that may be quitting, then
 says that kyubi is already running and ends.
 
+On Windows, `<data>` is `AppData\Local\kyubi\data`. A start that finds
+the data of an earlier version under `AppData\Roaming` moves them there
+first ([D792](architecture.md#decision-records)).
+
 ## Account lifecycle
 
 ### States

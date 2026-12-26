@@ -83,6 +83,26 @@ pub fn make_private_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Has the disk hold which names are in `dir`: that a file or a folder was
+/// renamed into it, or is gone from it. Answers whether the file system does
+/// that: on Windows only NTFS does, and the others say that it went well and
+/// do nothing (MS-FSA 2.1.5.7, note 80, read 2026-12-23).
+///
+/// # Errors
+///
+/// When `dir` cannot be opened or flushed.
+pub fn flush_names(dir: &Path) -> io::Result<bool> {
+    #[cfg(windows)]
+    {
+        windows::flush_names(dir)
+    }
+    #[cfg(unix)]
+    {
+        File::open(dir)?.sync_all()?;
+        Ok(true)
+    }
+}
+
 /// Who an access-control entry names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trustee {

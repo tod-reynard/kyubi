@@ -13332,6 +13332,56 @@ Reason: a fixed bar would refuse libraries that kyubi cannot do without,
 matrix-sdk and GPUI among them, and would let through a crate that
 passes by numbers while a fault in it could do harm.
 
+### D792. The data directory leaves the roaming folder by itself (accepted; the choices listed as proposed are proposed)
+
+On Windows `<data>` was `AppData\Roaming\kyubi\data`, against the design
+(bug B621), and a domain with roaming profiles copies that folder to a
+server. It is `AppData\Local\kyubi\data` now. `<config>` stays where it
+is and roams.
+
+- **Kyubi moves existing data at its start**, before it opens anything.
+  Nobody is asked: nothing changes for the user, and both folders are
+  theirs.
+- **Step by step, and never the only copy.** On one volume the folder is
+  renamed. On two it is set aside as `data.moving`, copied to
+  `data.partial` in the new place, flushed and compared byte by byte,
+  given its name, and only then is what was set aside deleted. A start
+  that is killed anywhere, or a power cut, leaves everything in one of
+  these, and the next start goes on. What to do next is the verified
+  core's (component 149); `kyubi`'s `data_move.rs` looks and does it.
+- **What cannot be told stops the start; what cannot be moved does
+  not.** Where a folder cannot be read, or the copy fails, kyubi says so
+  and creates nothing: a new, empty folder would hide the data. Where
+  some program has a file open in the old folder, kyubi uses it there
+  for this run, says so, and tries again at the next start. The first
+  time it says instead that an older kyubi may still run, and ends: the
+  versions before D790 take no lock, and after an update that is the
+  likeliest program.
+- **Data that kyubi did not move is never deleted** *(proposed)*. An
+  older version that runs later makes a new folder in the old place, and
+  a folder set aside may stand beside a new one that is not its copy.
+  Both stay, unused, and the status line names them at every start.
+- **Under two locks**: D790's lock file in `Local\kyubi` until kyubi
+  ends, and one in `Roaming\kyubi` while something moves, against a
+  second computer with the same folder on a server.
+- **The keys need nothing.** Entries of the Windows keyring do not name
+  the folder and do not roam; `keys.enc` is in `<data>` and goes with
+  it.
+- **The first computer to start takes the data** *(proposed)*. Where two
+  computers of one user share the roaming folder, the data go to the one
+  that starts this version first, and the other then has none. With the
+  keyring only the computer that made the data could ever open them, so
+  that one is to start first; if the other did, its `Local\kyubi\data`
+  goes back by hand. No release has had the old folder, so nothing is
+  built for it.
+- **Going back is by hand**: an older version looks in the old place and
+  finds nothing there.
+
+Reason: to go on using the old folder where there is one would leave the
+users with the most to lose where they are, and two places for good. To
+copy always, also on one volume, would double the data for a moment and
+gain nothing over a rename, which is one step.
+
 ### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
 
 The owner wrote on 2026-12-23 that in use they open tabs for what they

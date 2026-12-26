@@ -75,6 +75,11 @@ zbus.workspace = true
 # Embeds resources/kyubi.ico in the Windows executable (build.rs).
 embed-resource.workspace = true
 
+# The move of `<data>` over an encrypted database (`data_move/tests.rs`).
+[dev-dependencies]
+kyubi-sqlite.workspace = true
+rusqlite.workspace = true
+
 # The bundled emoji faces as DirectWrite draws them (`tests/faces.rs`).
 [target.'cfg(windows)'.dev-dependencies]
 image.workspace = true

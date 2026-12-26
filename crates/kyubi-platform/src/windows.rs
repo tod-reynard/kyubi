@@ -8,6 +8,7 @@ use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::io;
 use std::os::windows::ffi::OsStrExt as _;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::Path;
 use std::ptr::NonNull;
@@ -29,6 +30,9 @@ use windows::Win32::Security::{
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
     SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
+};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_BACKUP_SEMANTICS, GetVolumeInformationByHandleW,
 };
 use windows::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
 use windows::Win32::System::Console::{
@@ -81,6 +85,34 @@ fn win_err(e: &windows::core::Error) -> io::Error {
     } else {
         code
     })
+}
+
+// --- Directories -------------------------------------------------------------
+
+/// `flush_names` in the crate's root.
+#[expect(unsafe_code, reason = "the name of a volume's file system (D792)")]
+pub(crate) fn flush_names(dir: &Path) -> io::Result<bool> {
+    // Its flush asks for the right to write.
+    let dir = File::options()
+        .write(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(dir)?;
+    dir.sync_all()?;
+    let mut name = [0_u16; 16];
+    // SAFETY: the handle is of a directory that is open until the end of this
+    // function, and the buffer is passed with its length.
+    unsafe {
+        GetVolumeInformationByHandleW(
+            HANDLE(dir.as_raw_handle()),
+            None,
+            None,
+            None,
+            None,
+            Some(&mut name),
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    Ok(wide_text(&name) == "NTFS")
 }
 
 // --- Console and dialog ------------------------------------------------------

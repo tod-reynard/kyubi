@@ -28,6 +28,8 @@
 mod authenticate;
 mod config;
 mod contrast;
+#[cfg(any(windows, test))]
+mod data_move;
 mod features;
 mod folders;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -257,14 +259,21 @@ fn directories(
             root: Some(root),
         });
     }
-    let project = directories::ProjectDirs::from("", "", "kyubi")
-        .ok_or("no platform directories for this user")?;
+    let project = platform_directories()?;
     Ok(Dirs {
         root: None,
         config: project.config_dir().to_path_buf(),
-        data: project.data_dir().to_path_buf(),
+        // Not `data_dir`, which on Windows is copied to a server where
+        // profiles roam (B621). Elsewhere the two are one.
+        data: project.data_local_dir().to_path_buf(),
         cache: project.cache_dir().to_path_buf(),
     })
+}
+
+/// The directories the platform gives kyubi.
+fn platform_directories() -> Result<directories::ProjectDirs, String> {
+    directories::ProjectDirs::from("", "", "kyubi")
+        .ok_or_else(|| "no platform directories for this user".to_owned())
 }
 
 /// This build's kind.
@@ -947,16 +956,38 @@ fn fixture_store(
     Err("a release build has no fixture credential store".to_owned())
 }
 
+/// Moves the data directory out of the roaming folder where it still is
+/// there (D792), and gives the directories of this run. A root the user named
+/// stays as it is.
+#[cfg(windows)]
+fn settle_data(dirs: Dirs) -> Result<(Dirs, Option<data_move::Settled>), String> {
+    if dirs.root.is_some() {
+        return Ok((dirs, None));
+    }
+    let roaming = platform_directories()?.data_dir().to_path_buf();
+    let Some(folders) = data_move::Folders::between(&roaming, &dirs.data) else {
+        return Ok((dirs, None));
+    };
+    let settled = data_move::settle(&folders, &data_move::RealDisk, QUITTING)?;
+    let data = settled.data.clone();
+    Ok((Dirs { data, ..dirs }, Some(settled)))
+}
+
 /// Makes this process the one kyubi of `data` (D790).
 fn hold(data: &Path) -> Result<SoleInstance, String> {
-    hold_instance(data, QUITTING).map_err(|e| match e {
+    hold_instance(data, QUITTING).map_err(not_held)
+}
+
+/// Why this process is not the one kyubi of a data directory, for the user.
+fn not_held(e: InstanceError) -> String {
+    match e {
         InstanceError::Held => "Kyubi is already running. Use the window that is open, or quit \
              it first."
             .to_owned(),
         InstanceError::Io(e) => {
             format!("could not tell whether another Kyubi uses the data directory: {e}")
         }
-    })
+    }
 }
 
 fn main() -> ExitCode {
@@ -1007,6 +1038,13 @@ fn main() -> ExitCode {
     ) {
         return refuse(&reason);
     }
+    // Before anything may look into the data directory or make it: where it
+    // is, is not known before (D792).
+    #[cfg(windows)]
+    let (dirs, settled) = match settle_data(dirs) {
+        Ok(settled) => settled,
+        Err(reason) => return refuse(&reason),
+    };
     // From here on this is the one kyubi of the data directory, until it
     // ends: nothing below may read or write there beside another (D790).
     let instance = match hold(&dirs.data) {
@@ -1180,6 +1218,11 @@ fn main() -> ExitCode {
     };
     let mut ready = Some(ready);
     let left = Rc::new(Left::default());
+    #[cfg(windows)]
+    if let Some(settled) = &settled {
+        settled.log();
+        left.say.set(settled.behind.map(data_move::Behind::text));
+    }
     let left_in_app = Rc::clone(&left);
     let writing_in_app = Rc::clone(&writing);
     // An automation session leaves the machine's notification state alone:
@@ -1229,6 +1272,8 @@ fn main() -> ExitCode {
     writing.borrow_mut().end();
     // The accounts have ended, so the next kyubi may have the data.
     drop(instance);
+    #[cfg(windows)]
+    drop(settled);
     if left.failed.get() {
         ExitCode::FAILURE
     } else {
@@ -1249,6 +1294,8 @@ struct Left {
     failed: std::cell::Cell<bool>,
     /// The accounts, once they are shown; ended as kyubi quits.
     manager: std::cell::OnceCell<Arc<Manager>>,
+    /// What the window says once it is open.
+    say: std::cell::Cell<Option<&'static str>>,
 }
 
 /// The start, ready but for the secret store.
@@ -1442,7 +1489,7 @@ impl Opened {
         cx.spawn(async move |cx| {
             let opened = opening.await;
             cx.update(|cx| {
-                window_opened(opened, automation, &runtime, presence, &left.failed, cx);
+                window_opened(opened, automation, &runtime, presence, &left, cx);
                 if let Some(before) = before {
                     let _gone = before.update(cx, |_, window, _| window.remove_window());
                 }
@@ -1639,7 +1686,7 @@ fn window_opened(
     automation: Option<StartEndpoint>,
     handle: &tokio::runtime::Handle,
     presence: kyubi_ui::WindowPresence,
-    failed: &std::cell::Cell<bool>,
+    left: &Left,
     cx: &mut gpui::App,
 ) {
     match opened {
@@ -1647,11 +1694,20 @@ fn window_opened(
             // A resume or a network change wakes every account (D107).
             wakes::watch(&stage, cx);
             locking::watch(window.into(), &stage, cx);
+            if let Some(text) = left.say.take() {
+                stage
+                    .read(cx)
+                    .workspace()
+                    .clone()
+                    .update(cx, |workspace, cx| {
+                        workspace.say_failed(text, cx);
+                    });
+            }
             if let Some(start) = automation
                 && let Err(e) = start(window.into(), stage, handle, cx)
             {
                 let _reported = refuse(&format!("the automation endpoint did not start: {e}"));
-                failed.set(true);
+                left.failed.set(true);
                 cx.quit();
             }
             if presence == kyubi_ui::WindowPresence::Shown {
@@ -1660,7 +1716,7 @@ fn window_opened(
         }
         Err(e) => {
             let _reported = refuse(&format!("could not open the window: {e}"));
-            failed.set(true);
+            left.failed.set(true);
             cx.quit();
         }
     }
@@ -1737,6 +1793,19 @@ mod tests {
         Context::Window {
             profile: kyubi_core::settings::DEFAULT_PROFILE,
         }
+    }
+
+    /// B621: only the settings are in the folder that a domain copies to a
+    /// server.
+    #[cfg(windows)]
+    #[test]
+    fn the_data_directory_does_not_roam() {
+        let platform = kyubi_core::dirs::choose_root(BuildKind::Release, false, false);
+        let dirs = directories(platform, None, None).expect("the platform's folders");
+        let roaming = std::env::var_os("APPDATA").expect("the roaming folder");
+        assert!(dirs.config.starts_with(&roaming));
+        assert!(!dirs.data.starts_with(&roaming));
+        assert!(!dirs.cache.starts_with(&roaming));
     }
 
     fn parse(words: &[&str]) -> Result<Run, String> {

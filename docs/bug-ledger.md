@@ -9241,9 +9241,10 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: a list of the directories each OS
   gives, checked on that OS against the design's, which must not hold a
   path under the roaming folder. It does not exist.
-- **Regression test**: none yet.
-- **Fixed by**: not fixed. Existing data has to move, which
-  [TODO.md](../TODO.md) plans.
+- **Regression test**: `data_move::tests` in `kyubi`, and
+  `the_data_directory_does_not_roam` there, on Windows.
+- **Fixed by**: this entry's commit (D792), which also moves the data of
+  earlier versions.
 
 ### B630. 2026-12-23, an error of a database's move holds the page key
 

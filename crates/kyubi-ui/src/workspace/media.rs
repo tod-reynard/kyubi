@@ -344,6 +344,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Puts `text` in the status line as something that did not succeed: what
+    /// the start has to say once the window is open.
+    pub fn say_failed(&mut self, text: &'static str, cx: &mut Context<'_, Self>) {
+        self.say(StatusLine::failed(text), cx);
+    }
+
     /// `media::Save`: fetches a message's file, asks where it goes, and
     /// writes it there; or gives up one that is still being fetched.
     pub(super) fn save_media(

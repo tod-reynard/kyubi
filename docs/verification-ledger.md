@@ -64706,3 +64706,121 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: until the proof lands every start is told to stop, so the
   shell must not ask yet.
+
+### 2026-12-23, The move of the data folder, verified
+
+- **Component and properties**:
+  [149. The move of the data folder](verification.md#149-the-move-of-the-data-folder),
+  DM-1 to DM-9, in `kyubi-core::data_move`, against the spec frozen in
+  `ec3cd5f6`. Proved: all nine, that is the whole contract of
+  `next_step`, whose body was a stub, and the four lemmas that failed
+  with empty bodies: `lemma_dm6_no_data_is_lost`,
+  `lemma_dm6_what_is_used_is_complete`, `lemma_dm7_the_steps_end` and
+  `lemma_dm7_a_move_in_values`. The other four lemmas verified before,
+  the two of DM-9 among them, and are unchanged. Not proved: none. The
+  entry of the specification is
+  ["The move of the data folder, not verified"](#2026-12-23-the-move-of-the-data-folder-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `data_move.rs` has 689 lines without blank and comment
+  lines, 71 more than the frozen spec: 20 of the body in place of the
+  stub's 2, and 53 of proof, in two private specification functions, two
+  private lemmas and the bodies of the four.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  proof went through at the first run; no run of it failed.
+  - The module
+    (`cargo verus focus -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --verify-module data_move`),
+    15 verified, 0 errors, 127 s, of which 8 s in the solver, with 18.7
+    million rlimit units.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,141 verified, 0 errors, in 5 min 34 s.
+  - `cargo clippy -p kyubi-core --all-targets --locked -- -D warnings`
+    passed. `scripts/verus-api-check.py`: 0 findings in 731 files.
+    verusfmt 0.7.4 and rumdl passed. Not run: `just`, and rustdoc.
+  - The largest function is `lemma_dm7_a_move_in_values`, 10.3 of the 30
+    million units, the same to within 0.2 % with each of five solver
+    seeds. Giving its values one by one to `compute_only` instead did
+    not end within ten minutes, and was dropped.
+
+  Trimmed: each of the two `=~=` asserts and the two `reveal_with_fuel`
+  is needed; the module fails without it.
+
+- **Exec bugs a failed proof exposed**: none; no run of the body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The tests of the move of the data folder" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (Claude Fable 5.2) read the frozen
+  spec beside the proof and found nothing wrong in it. Of its four
+  findings none changed the spec: `DeleteAside` rests on NEW being
+  ASIDE's copy, which the core is not told, and the shell now gives
+  ASIDE as `Unusable` where the copy's own mark is missing or the disk
+  does not say that it holds NEW's name; two machines with one roaming
+  folder, against which the shell takes a second lock; how the last step
+  ended reaches the core only through the places, which cannot lose
+  data; and the bare ASIDE below. For the shell it found that Windows
+  answers "not found" for a server that is away, and that a flush of a
+  folder does nothing but on NTFS. *The caller* says how each is met.
+  The prover changed no specification function, `requires`, `ensures` or
+  public signature, and found no statement false or unprovable. Four
+  doubts, none of them answered here, all about what the statements
+  suppose or how section 149 puts them:
+  - A bare ASIDE that cannot be deleted stops the start. With NEW
+    missing or bare it is given as `Unusable` after the failure, and
+    then the answer is `Stop`, though nothing is in ASIDE and OLD could
+    be used. DM-5 says so; *The caller* says that "a deletion that fails
+    keeps nobody from their accounts", which holds only where NEW has
+    the data.
+  - A file or a link under the name NEW is `Holds`, and beside it an
+    ASIDE that holds the only copy is deleted. DM-6 does not reach that,
+    since its runs begin with nothing in NEW and no other program puts
+    anything there. Given as `Unusable`, such a NEW would stop the
+    start.
+  - Two machines with one roaming folder: where NEW of the one holds
+    data already, it is told to delete an ASIDE that the other has just
+    set aside and is copying. *Not proved* says that the first machine
+    takes such data, not that it may delete it.
+  - `MoveOld` to ASIDE removes a bare NEW first, as its comment says; in
+    the model NEW stays bare when the step is done. No answer tells the
+    two apart.
+
+  The component is on the high-stakes list; the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the lock, looking, renaming, copying, comparing,
+  flushing and deleting, which are the shell's; what section 149 lists
+  under *Not proved*.
+
+- **Notes**: DM-6 rests on one invariant, `spec_sound`: what is in NEW
+  is complete and the same data as a complete ASIDE; OLD or ASIDE holds
+  something incomplete or out of date only beside a complete NEW whose
+  rename is on the disk; and where that rename can be undone, OLD is
+  missing, or ASIDE still has the same data complete. One step keeps it
+  and every complete data (`lemma_event_keeps_data`), without a hint.
+  DM-7 is unfolding.

@@ -2157,7 +2157,9 @@ as given:
   fetch remote content.
 - On Windows, `<data>` is `ProjectDirs::data_local_dir`, not `data_dir`,
   because `data_dir` is under the roaming AppData folder (checked in the
-  `directories` 6.0.0 source on 2026-11-29). `<config>` stays in
+  `directories` 6.0.0 source on 2026-11-29). Until 2026-12-23 it was
+  `data_dir` all the same (B621); a start moves what is there out of it
+  ([D792](architecture.md#decision-records)). `<config>` stays in
   `config_dir`, which roams; settings files key rooms by room ID, which
   D32 keeps plain ([Q22](open-questions.md#for-the-user)). Backups and
   cloud-synced folders are the user's choice and outside kyubi.
