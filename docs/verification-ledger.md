@@ -63948,8 +63948,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
-  an extension for [D681](architecture.md#decision-records): BR-15 to
-  BR-17, new, and the words and clauses of BR-9 to BR-11 that a hold
+  an extension for [D681](architecture.md#decision-records): BR-16 to
+  BR-18, new, and the words and clauses of BR-9 to BR-11 that a hold
   changes. `Heard::Hold`, `Run::go_on` and `Run::held`, in
   `kyubi-core::broadcast`. Specified and frozen; audited since. Not
   proved: `Run::step`, whose arm for a hold is a stub, and `Run::go_on`.
@@ -63970,29 +63970,29 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and 2 errors, the stubs `step` and `go_on`. Failed runs: with the new
   definitions `lemma_br2_a_parent_in_values`, which had nothing to do
   with them, went over its resource limit, and
-  `lemma_br16_a_held_run_in_values` came near it. Both are split into
+  `lemma_br17_a_held_run_in_values` came near it. Both are split into
   private lemmas; the first keeps its statement word for word, and now
   takes 2.6 million units and the second 3.7 million.
 
 - **Exec bugs a failed proof exposed**: none.
 
-- **Second statements**: BR-15 and BR-17: the clauses of `step` on
-  `held`, `Send` and `Done`; BR-16: the clauses of `go_on` in the run's
-  own states, `lemma_br16_a_hold_leaves_no_trace`; and for all three
-  `lemma_br16_a_held_run_in_values`.
+- **Second statements**: BR-16 and BR-18: the clauses of `step` on
+  `held`, `Send` and `Done`; BR-17: the clauses of `go_on` in the run's
+  own states, `lemma_br17_a_hold_leaves_no_trace`; and for all three
+  `lemma_br17_a_held_run_in_values`.
 
 - **Mutants**: planned for the independent mutation pass (D84), none
   run. Misreadings, for the specification function and the body
-  together: (1) BR-15, when a send ends in a held run the account's next
+  together: (1) BR-16, when a send ends in a held run the account's next
   target is asked for: the clause that a held run never answers `Send`,
-  and the values; (2) BR-15, a hold after a stop holds the run: the type
-  invariant and the values; (3) BR-15, a stop leaves the run held: the
-  same; (4) BR-16, going on asks for a target of an account whose send
+  and the values; (2) BR-16, a hold after a stop holds the run: the type
+  invariant and the values; (3) BR-16, a stop leaves the run held: the
+  same; (4) BR-17, going on asks for a target of an account whose send
   is still under way: the clause that no account has two, and the values
-  (`early`); (5) BR-16, it asks for one target of all, and not one of
+  (`early`); (5) BR-17, it asks for one target of all, and not one of
   each account: the clause that no account idles, and the values; (6)
-  BR-16, it asks for every target that waits: the clause that no account
-  has two; (7) BR-17, a held run is done once nothing is under way: the
+  BR-17, it asks for every target that waits: the clause that no account
+  has two; (7) BR-18, a held run is done once nothing is under way: the
   clause on `Done`. Slips, the body alone: (8) `go_on` marks the targets
   and answers none; (9) it answers them and leaves them waiting; (10) it
   leaves the run held; (11) a stop of a held run answers `Wait` though
@@ -64037,7 +64037,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [138. Background tasks](verification.md#138-background-tasks), BT-1 to
   BT-15, and the extension of
   [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
-  BR-15 to BR-17, both as frozen in `5ed37e3e`, before any proof
+  BR-16 to BR-18, both as frozen in `5ed37e3e`, before any proof
   ([D89](architecture.md#decision-records)). Nothing was written or
   proved.
 
@@ -64243,7 +64243,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [138. Background tasks](verification.md#138-background-tasks), BT-1 to
   BT-18, in `kyubi-core::tasks`, and
   [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
-  BR-9 to BR-11 as amended and BR-15 to BR-17, in
+  BR-9 to BR-11 as amended and BR-16 to BR-18, in
   `kyubi-core::broadcast`, both against the specs as frozen in
   `4da3417`. Proved: all of them, that is the whole contracts of the
   twenty-four functions of `tasks` that were stubs and of `Run::step`
@@ -64325,7 +64325,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Spec review**: a script compared each specification function, type,
   constant, lemma statement and contract of the two frozen files with
   the proved ones: one differs, that of the private `Run::rest`, whose
-  `ensures` had to say what `Done` means in a held run (BR-17). The
+  `ensures` had to say what `Done` means in a held run (BR-18). The
   revised clauses of section 138 were not audited before the proof; a
   second, narrow audit ran beside it, and what it asks for is not in
   this entry. No clause was found false. On the high-stakes list; the

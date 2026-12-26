@@ -6223,7 +6223,7 @@ to a verified rule begins with the verus-specifier.
       [verification.md §138](docs/verification.md#138-background-tasks),
       BT-1 to BT-18, and
       [§49](docs/verification.md#49-sending-to-several-rooms), BR-9 to
-      BR-11 as amended and BR-15 to BR-17;
+      BR-11 as amended and BR-16 to BR-18;
       [D680 to D682](docs/architecture.md#decision-records)). The
       twenty-four stubs of `kyubi-core::tasks`, `Run::step` and
       `Run::go_on` have bodies that meet the specs frozen in `4da3417`,

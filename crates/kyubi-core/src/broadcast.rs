@@ -5,7 +5,7 @@
 //! whether the user is asked first, and in which order the sends go.
 //!
 //! Component 49 of [verification.md](../../../docs/verification.md),
-//! properties BR-1 to BR-17 (D132, D681;
+//! properties BR-1 to BR-14 (D132;
 //! [plans/multi-room-send.md](../../../docs/plans/multi-room-send.md)). The
 //! shell
 //!
@@ -23,6 +23,8 @@
 //!   how each send ended, and sends to the target each answer names;
 //! - holds the run with [`Heard::Hold`], and sends to the targets that
 //!   [`Run::go_on`] names.
+//!
+//! What a run that is held does is BR-16 to BR-18 (D681).
 //!
 //! A target's account is the layout's interned account, its room is the
 //! window's number for the room, and its thread the interned key of the
@@ -450,7 +452,7 @@ pub closed spec fn spec_next_of(run: RunModel, account: AcctRef, i: int) -> bool
         0 <= j < i && (#[trigger] run.targets[j]).account == account ==> !(run.states[j] is Waiting)
 }
 
-/// BR-9 to BR-11 and BR-15. The state of the target at place `i` after the send
+/// BR-9 to BR-11 and BR-16. The state of the target at place `i` after the send
 /// to `target` ended as `ended`.
 pub closed spec fn spec_state_after(
     run: RunModel,
@@ -469,7 +471,7 @@ pub closed spec fn spec_state_after(
     }
 }
 
-/// BR-9 to BR-11 and BR-15. A run after what it heard. A stop ends a hold, and
+/// BR-9 to BR-11 and BR-16. A run after what it heard. A stop ends a hold, and
 /// a run that was stopped is not held any more.
 pub closed spec fn spec_heard(run: RunModel, heard: Heard) -> RunModel {
     match heard {
@@ -492,7 +494,7 @@ pub closed spec fn spec_heard(run: RunModel, heard: Heard) -> RunModel {
     }
 }
 
-/// BR-16. Whether going on asks for the target at place `i`: it is the next one
+/// BR-17. Whether going on asks for the target at place `i`: it is the next one
 /// of its account, which is sending to none.
 pub closed spec fn spec_begins(run: RunModel, i: int) -> bool {
     &&& spec_next_of(run, run.targets[i].account, i)
@@ -501,7 +503,7 @@ pub closed spec fn spec_begins(run: RunModel, i: int) -> bool {
             ==> !(run.states[j] is Sending)
 }
 
-/// BR-16. A run after it went on.
+/// BR-17. A run after it went on.
 pub closed spec fn spec_went_on(run: RunModel) -> RunModel {
     if run.held {
         RunModel {
@@ -522,7 +524,7 @@ pub closed spec fn spec_went_on(run: RunModel) -> RunModel {
     }
 }
 
-/// BR-16. The targets among a run's first `n` that going on asks for, in the
+/// BR-17. The targets among a run's first `n` that going on asks for, in the
 /// plan's order.
 pub closed spec fn spec_asked_for(run: RunModel, n: int) -> Seq<Target>
     decreases n,
@@ -1838,7 +1840,7 @@ fn sending_at(targets: &[Target], states: &[Progress], target: Target) -> (place
     None
 }
 
-/// BR-16. The accounts a run is sending through now.
+/// BR-17. The accounts a run is sending through now.
 fn sending_accounts(targets: &[Target], states: &[Progress]) -> (accounts: Vec<AcctRef>)
     requires
         targets@.len() == states@.len(),
@@ -2982,7 +2984,7 @@ impl Run {
     /// - BR-11: the run has ended exactly when no send is under way and it is
     ///   not held with a target that waits: then each target is sent, failed or,
     ///   only if the run was stopped, not reached.
-    /// - BR-15: nor is a target asked for while the run is held. A stop ends the
+    /// - BR-16: nor is a target asked for while the run is held. A stop ends the
     ///   hold, and a run that was stopped is not held again.
     /// - BR-12: the function has no precondition and never panics.
     pub fn step(&mut self, heard: Heard) -> (next: Next)
@@ -3001,7 +3003,7 @@ impl Run {
                 #[trigger] final(self)@.states[i]) is Sending ==> next == Next::Send(
                     old(self)@.targets[i],
                 ),
-            // BR-11 and BR-17. The end.
+            // BR-11 and BR-18. The end.
             next is Done <==> forall|i: int|
                 0 <= i < final(self)@.states.len() ==> !((
                 #[trigger] final(self)@.states[i]) is Sending) && (final(self)@.held ==> !(
@@ -3029,7 +3031,7 @@ impl Run {
             // BR-10. Nothing more once stopped, and a stop is for good.
             final(self)@.stopped <==> old(self)@.stopped || heard is Stop,
             final(self)@.stopped ==> !(next is Send),
-            // BR-15. Nothing more while held, and nothing but a stop ends that
+            // BR-16. Nothing more while held, and nothing but a stop ends that
             // here.
             final(self)@.held <==> !final(self)@.stopped && (old(self)@.held || heard is Hold),
             final(self)@.held ==> !(next is Send),
@@ -3105,7 +3107,7 @@ impl Run {
     /// Goes on with a held run. The answer is the targets to send to now, all at
     /// once, and may be empty.
     ///
-    /// - BR-16: they are the next target of each account that is sending to none,
+    /// - BR-17: they are the next target of each account that is sending to none,
     ///   in the plan's order, so afterwards every account with a target that
     ///   waits has one send under way, and none has two. An account whose send
     ///   did not end meanwhile goes on when that ends, as ever. A run that is
@@ -3222,7 +3224,7 @@ impl Run {
 
     /// Whether the run is held.
     ///
-    /// - BR-15: it is from the hold on until it goes on or is stopped.
+    /// - BR-16: it is from the hold on until it goes on or is stopped.
     pub fn held(&self) -> (held: bool)
         ensures
             held == self@.held,
@@ -3235,7 +3237,7 @@ impl Run {
         self.held
     }
 
-    /// BR-11 and BR-17. What follows when nothing is to be sent: the end, or a
+    /// BR-11 and BR-18. What follows when nothing is to be sent: the end, or a
     /// wait for the sends under way or, while the run is held, for what waits.
     fn rest(&self) -> (next: Next)
         ensures
@@ -4670,7 +4672,7 @@ proof fn lemma_stopped(run: RunModel)
 {
 }
 
-/// BR-15. A run that is held still holds, and one that was stopped is not held.
+/// BR-16. A run that is held still holds, and one that was stopped is not held.
 proof fn lemma_held(run: RunModel)
     requires
         spec_run_holds(run),
@@ -4679,7 +4681,7 @@ proof fn lemma_held(run: RunModel)
 {
 }
 
-/// BR-16. Whether an account of a run has a send under way, or a target among
+/// BR-17. Whether an account of a run has a send under way, or a target among
 /// the first `n` that waits.
 spec fn spec_busy(run: RunModel, account: AcctRef, n: int) -> bool {
     exists|j: int|
@@ -4687,7 +4689,7 @@ spec fn spec_busy(run: RunModel, account: AcctRef, n: int) -> bool {
         run.states[j] is Sending || j < n && run.states[j] is Waiting)
 }
 
-/// BR-16. The first target of an account that waits.
+/// BR-17. The first target of an account that waits.
 proof fn lemma_first_waiting(run: RunModel, i: int) -> (first: int)
     requires
         0 <= i < run.targets.len(),
@@ -4707,7 +4709,7 @@ proof fn lemma_first_waiting(run: RunModel, i: int) -> (first: int)
     }
 }
 
-/// BR-16. A held run that went on holds, held still or not.
+/// BR-17. A held run that went on holds, held still or not.
 proof fn lemma_went_on(run: RunModel)
     requires
         spec_run_holds(run),
@@ -4731,7 +4733,7 @@ proof fn lemma_went_on(run: RunModel)
     }
 }
 
-/// BR-16. The targets that going on asks for among a run's first `n`, and that
+/// BR-17. The targets that going on asks for among a run's first `n`, and that
 /// no two are of one account.
 proof fn lemma_asked_for(run: RunModel, n: int)
     requires
@@ -5720,7 +5722,7 @@ pub proof fn lemma_br9_a_run_in_values(a: AcctRef, b: AcctRef)
     reveal_with_fuel(spec_in_state, 4);
 }
 
-/// The five targets of [`lemma_br16_a_held_run_in_values`].
+/// The five targets of [`lemma_br17_a_held_run_in_values`].
 spec fn spec_five(a: AcctRef, b: AcctRef) -> Seq<Target> {
     seq![main_of(a, 1), main_of(a, 2), main_of(a, 3), main_of(b, 4), main_of(b, 5)]
 }
@@ -5846,13 +5848,13 @@ proof fn lemma_five_go_on_late(a: AcctRef, b: AcctRef, both: RunModel)
     assert(spec_asked_for(both, 5) =~= seq![main_of(a, 2), main_of(b, 5)]);
 }
 
-/// BR-15 to BR-17, in values: a run over rooms 1 to 3 of one account and 4 and 5
+/// BR-16 to BR-18, in values: a run over rooms 1 to 3 of one account and 4 and 5
 /// of another. Held while rooms 1 and 4 are being sent, it asks for nothing when
 /// they end, and going on then asks for rooms 2 and 5. Going on after room 1
 /// alone has ended asks for room 2, and room 4's end then for room 5. A second
 /// hold changes nothing, nor does one after a stop; a stop ends the hold, and
 /// going on after it does nothing.
-pub proof fn lemma_br16_a_held_run_in_values(a: AcctRef, b: AcctRef)
+pub proof fn lemma_br17_a_held_run_in_values(a: AcctRef, b: AcctRef)
     requires
         a != b,
     ensures
@@ -5932,10 +5934,10 @@ pub proof fn lemma_br16_a_held_run_in_values(a: AcctRef, b: AcctRef)
     reveal_with_fuel(spec_asked_for, 1);
 }
 
-/// BR-15 and BR-16. A hold costs a run nothing but time: going on right after
+/// BR-16 and BR-17. A hold costs a run nothing but time: going on right after
 /// it changes nothing, and going on after a send has ended meanwhile leaves the
 /// run where that end would have left it without the hold.
-pub proof fn lemma_br16_a_hold_leaves_no_trace(run: RunModel, target: Target, sent: bool)
+pub proof fn lemma_br17_a_hold_leaves_no_trace(run: RunModel, target: Target, sent: bool)
     requires
         spec_run_holds(run),
         !run.stopped,
@@ -6016,7 +6018,7 @@ pub proof fn lemma_br16_a_hold_leaves_no_trace(run: RunModel, target: Target, se
     }
 }
 
-/// BR-16. A run that has just been held has nothing to begin: each account with
+/// BR-17. A run that has just been held has nothing to begin: each account with
 /// a target that waits has a send under way.
 proof fn lemma_begins_none(run: RunModel, i: int)
     requires
@@ -6034,7 +6036,7 @@ proof fn lemma_begins_none(run: RunModel, i: int)
     }
 }
 
-/// BR-16. Nothing is asked for where nothing begins.
+/// BR-17. Nothing is asked for where nothing begins.
 proof fn lemma_asked_none(run: RunModel, n: int)
     requires
         0 <= n <= run.targets.len(),
