@@ -38036,9 +38036,14 @@ pub struct GoesBack { pub panel: PanelId, pub dock: Region }
 pub struct ClosePlan { pub back: Vec<GoesBack>, pub closes: bool }
 
 impl Layout {
-    pub fn close_plan(&self, what: Closing, homes: &[ViewHome]) -> (r: ClosePlan);
+    pub fn close_plan(&self, what: Closing, homes: &[ViewHome], pins: &[PanelId]) -> (r: ClosePlan);
 }
 ```
+
+`pins` came with
+[component 169](#169-tabs-that-dont-fit-and-pinned-tabs) on 2026-12-26:
+a pinned tab does not close, so it does not go back either (TO-7).
+Without pins the answer is what it was.
 
 **The caller** is `kyubi-ui`'s workspace, in the same feature. What it
 is to do:
@@ -38652,8 +38657,9 @@ module, with [component 148](#148-where-a-closed-panel-goes)'s
 component 1 changes: `Layout` knows no pins, and the shell hands them
 in.
 
-**Status.** Verified on 2026-12-26, TO-1 to TO-7. The independent
-property test and mutation pass are open ([TODO.md](../TODO.md)).
+**Status.** Verified on 2026-12-26, TO-1 to TO-7, after an audit whose
+nine findings are in the ledger entry. The independent property test and
+mutation pass are open ([TODO.md](../TODO.md)).
 
 *Sketch:*
 
@@ -38661,7 +38667,7 @@ property test and mutation pass are open ([TODO.md](../TODO.md)).
 // tab_row
 pub struct Span { pub from: i32, pub to: i32 }
 pub struct Place { pub across: Span, pub down: Span }
-pub fn hidden_tabs(tabs: &Vec<Place>, view: Place, button: u32, shown: usize)
+pub fn hidden_tabs(tabs: &Vec<Place>, view: Place, button: u32, shown: Option<usize>)
     -> (r: Option<Vec<usize>>);
 
 // layout
@@ -38680,18 +38686,27 @@ is to do:
 
 - It measures the tabs and what shows them in the last frame, in whole
   pixels, and draws another frame when this one has them elsewhere. The
-  button has one width whatever it says.
+  button has one width whatever it says, by how wide the whole row is.
+  With `wrap`, where a narrower row would move the tabs, that width
+  stays free also while no button is drawn, and `button` is 0. A row
+  that fits is not left scrolled: GPUI brings its offset back within
+  what there is to scroll.
 - Where pinned tabs stand in a part of their own, it asks `hidden_tabs`
-  for each part and shows the button when either needs it, with `button`
-  0 for the pinned part, which the button takes nothing from.
-- It keeps the pinned panels of the workspace shown, in no order that
-  matters, and adds one only by the user's action or from a saved
-  layout. It ends a preview's or thread's mark when it pins the panel.
+  for each part, with `shown` only for the one that has the shown tab,
+  and shows the button when either needs it. For the pinned part
+  `button` is 0, as the button takes nothing from it.
+- It keeps the pinned panels with the layout they are of, in no order
+  that matters: a loaded or reopened layout brings its own. It adds one
+  only by the user's action or from a saved layout. Where an edit makes
+  a new panel in a pinned one's place (`replace_context`,
+  `open_in_place`), the new one is pinned.
 - It calls `settle_pins` after every change of the layout: an edit, an
   undo, a load.
 - Each edit by which the user closes panels is `close_unpinned`, after
-  `close_plan` with the same pins; the entry in a pinned tab's own menu
-  is `close`. What kyubi closes itself does not ask.
+  `close_plan` with the same pins. The entry in a pinned tab's own menu
+  is `close`, after `close_plan` without pins, so a log goes back to its
+  dock from there as [D780](architecture.md#decision-records) says. What
+  kyubi closes itself does not ask.
 
 **Properties.**
 
@@ -38699,32 +38714,34 @@ is to do:
   axes, give or take one pixel at each end for the shell's rounding.
 - TO-2. The button. It is needed exactly when the tabs, from the first
   one's beginning to the last one's end, take more than the row would
-  have without the button. Second statements:
-  `lemma_to2_the_button_does_not_decide`, that a row needs it just as
-  much while it is drawn as while it is not, so it cannot flicker; and
-  `lemma_to2_all_in_view_needs_no_button`.
+  have without the button, and never for the shown tab alone. Second
+  statements: `lemma_to2_the_button_does_not_decide`, that a row needs
+  it just as much while it is drawn as while it is not, for tabs that
+  stay where they are; and `lemma_to2_all_in_view_needs_no_button`.
 - TO-3. The hidden tabs. While the button is needed, the answer is the
   places of the tabs that are not in view, each once and in order,
   without the one whose panel is shown, which is before the user's eyes
   even where its tab is cut. Second statement: `lemma_to3_an_example`.
-- TO-4. What is pinned. A live panel of the centre that is among the
-  pins and is no start panel. A pin of a panel in a dock, or of one that
-  is gone, says nothing and does no harm.
+- TO-4. What is pinned, in one layout. A live panel of the centre that
+  is among the pins and is no start panel. A pin of a panel in a dock,
+  or of one that is gone, says nothing and does no harm.
 - TO-5. Pinned tabs stand first. `settle_pins` puts the pinned tabs of
-  every group before the others, both in the order they had. Every group
-  keeps its panels and shows the one it showed; the focus, the trees,
-  the links and everything else are as they were; it pushes nothing to
-  undo and keeps what could be redone; and where the tabs stand so
-  already the whole workspace is as it was. Second statements: the
-  literal clauses on each group's tabs,
-  `lemma_to5_settling_twice_is_settling_once` and
+  every group before the others, both in the order they had, and ends
+  the preview's or thread's mark of each, which an undo may bring back:
+  no open then replaces a pinned tab. Every group keeps its panels and
+  shows the one it showed; the focus, the trees, the links and
+  everything else are as they were; it pushes nothing to undo and keeps
+  what could be redone; and where the tabs stand so already the whole
+  workspace is as it was. Second statements: the literal clauses on each
+  group's tabs, `lemma_to5_settling_twice_is_settling_once` and
   `lemma_to5_an_example`.
 - TO-6. What closes. `close_unpinned` closes exactly the panels the edit
   would close (HM-1) that are not pinned, one after another by `close`'s
   rules (LT-4), group by group in reading order and tab by tab, in one
   step to undo. With none it changes nothing at all. The others stay
   where they are, and other regions are as they were. A stale name is
-  refused as for the edit. Closing all but a live group or tab is never
+  refused as for the edit, and else only where the panels to close are
+  all that the centre has. Closing all but a live group or tab is never
   refused, and no close is refused for being the centre's last while a
   tab is pinned. Second statements: the clauses on single panels, the
   one that a pinned tab is pinned still, the one for the close key on a
@@ -38740,7 +38757,9 @@ is to do:
    any.
 3. The order in which `close_unpinned` closes, and so the order in which
    "Reopen closed" brings back, is that of the edits it stands in for.
-4. An unpinned tab moved before a pinned one is put behind the pinned
+4. A tab that is replaced in place, such as a room sent to from another
+   account, stays pinned.
+5. An unpinned tab moved before a pinned one is put behind the pinned
    ones again, and a pinned one that is moved to another group is pinned
    there.
 
@@ -38993,6 +39012,7 @@ island lands.
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
+| Tabs that don't fit, and pinned tabs | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Tabs that don't fit and pinned tabs, component 169"), by neither Verus role ([D77](architecture.md#decision-records)), from D962, D963 and the prose of the section. `workspace/tab_row_tests.rs` and `workspace/pinned_tabs_tests.rs` test the callers |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

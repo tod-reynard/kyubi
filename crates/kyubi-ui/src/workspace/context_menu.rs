@@ -20,13 +20,13 @@
 //! stops the action.
 
 use gpui::{
-    Action, AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, InteractiveElement,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, point,
-    prelude::FluentBuilder as _, px,
+    Action, AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    WeakEntity, Window, div, point, prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
-use kyubi_core::layout::{NodeView, Region, Visibility};
+use kyubi_core::layout::{NodeView, PanelId, Region, Visibility};
 use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
@@ -49,7 +49,7 @@ use super::status_bar::actions::Part;
 use super::threads::wants_reading;
 use super::timeline_view::{SHOW_THREADS, THREADS};
 use super::unsent::actions as unsent;
-use super::{PanelKind, Workspace, region_name};
+use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
 use crate::accounts::{self, navigator};
 use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
@@ -115,6 +115,11 @@ pub mod actions {
         /// screen*.
         Panel {
             /// The panel's number.
+            panel: u64,
+        },
+        /// The tabs of a group, each of which it goes to (D962).
+        Tabs {
+            /// The number of any panel of the group.
             panel: u64,
         },
         /// A member of a members view or of a timeline's member sidebar.
@@ -253,6 +258,29 @@ struct Item {
     on_chosen: bool,
     /// Whether a line stands above it.
     starts_group: bool,
+    /// The tab it goes to, in the menu of a group's tabs.
+    tab: Option<TabEntry>,
+}
+
+/// What an entry of the menu of a group's tabs shows of its tab.
+#[derive(Clone, Copy)]
+struct TabEntry {
+    panel: PanelId,
+    /// Whether the group shows it.
+    shown: bool,
+    /// Whether the group's tabs are of more than one account.
+    mixed: bool,
+}
+
+impl Item {
+    /// Its ID's end: `id`, and in the menu of a group's tabs, whose entries
+    /// share one, the panel's number.
+    fn key(&self) -> String {
+        self.tab.map_or_else(
+            || self.id.to_owned(),
+            |tab| format!("{}.{}", self.id, tab.panel.raw()),
+        )
+    }
 }
 
 /// The entries of a menu as they are gathered.
@@ -292,6 +320,7 @@ impl Items {
             action,
             on_chosen: on,
             starts_group: std::mem::take(&mut self.line) && !self.all.is_empty(),
+            tab: None,
         });
     }
 
@@ -368,6 +397,7 @@ pub(super) struct ContextMenu {
     label: &'static str,
     items: Vec<Item>,
     selected: usize,
+    scroll: ScrollHandle,
     at: Point<Pixels>,
     tokens: Tokens,
     focus: FocusHandle,
@@ -409,7 +439,11 @@ impl Workspace {
             self.read_rights(account, room, cx);
         }
         let (label, items) = self.menu_items(&subject, window, cx);
-        let first = items.iter().position(|item| item.action.is_some());
+        // The tab the group shows, or the first entry that does something.
+        let first = items
+            .iter()
+            .position(|item| item.tab.is_some_and(|tab| tab.shown))
+            .or_else(|| items.iter().position(|item| item.action.is_some()));
         let Some(selected) = first else {
             self.status = Some("Refused: there is nothing to do with that".into());
             cx.notify();
@@ -433,18 +467,21 @@ impl Workspace {
                     }
                 });
             });
-            ContextMenu {
+            let menu = ContextMenu {
                 workspace,
                 subject,
                 label,
                 items,
                 selected,
+                scroll: ScrollHandle::new(),
                 at,
                 tokens,
                 back: window.focused(cx),
                 focus,
                 _blur: blur,
-            }
+            };
+            menu.show_selected();
+            menu
         });
         let focus = menu.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -619,6 +656,7 @@ impl Workspace {
             | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
+            | Subject::Tabs { .. }
             | Subject::StatusBar
             | Subject::App => {}
         }
@@ -704,6 +742,10 @@ impl Workspace {
             Subject::Panel { panel } => {
                 self.panel_items(&mut items, *panel, cx);
                 "Panel"
+            }
+            Subject::Tabs { panel } => {
+                self.tab_items(&mut items, *panel);
+                "Tabs"
             }
             Subject::Member { panel, .. } => {
                 use super::members::actions as members;
@@ -1309,6 +1351,15 @@ impl Workspace {
             let keep = panel::KeepOpen { panel: Some(raw) };
             items.named("keep", "Keep open", keep);
         }
+        if self.may_pin(panel) {
+            let pin = panel::TogglePin { panel: Some(raw) };
+            let label = if self.is_pinned(panel) {
+                "Unpin tab"
+            } else {
+                "Pin tab"
+            };
+            items.named("pin_tab", label, pin);
+        }
         if let PanelKind::Timeline(account, room) = kind {
             if !self.not_joined_yet(account, room) {
                 let unread = accounts::GoToUnread;
@@ -1388,6 +1439,31 @@ impl Workspace {
             }
             self.report_room_item(items, account, cx);
             self.membership_items(items, account, room);
+        }
+    }
+
+    /// The entries of the menu of the tabs of panel `raw`'s group: each goes
+    /// to its tab.
+    fn tab_items(&self, items: &mut Items, raw: u64) {
+        let group = self
+            .panel_numbered(raw)
+            .and_then(|p| self.layout.group_of(p));
+        let Some(NodeView::TabGroup { panels, active, .. }) =
+            group.and_then(|group| self.layout.node(group))
+        else {
+            return;
+        };
+        let mixed = self.of_several_accounts(&panels);
+        for (i, panel) in panels.iter().enumerate() {
+            let go = crate::actions::ActivatePanel { panel: panel.raw() };
+            items.push("tab", self.listed_title(*panel, mixed), Box::new(go), false);
+            if let Some(item) = items.all.last_mut() {
+                item.tab = Some(TabEntry {
+                    panel: *panel,
+                    shown: i == active,
+                    mixed,
+                });
+            }
         }
     }
 
@@ -1560,6 +1636,14 @@ impl Workspace {
                 of(*panel);
                 ("kyubi.tab", format!(".{panel}"))
             }
+            Subject::Tabs { panel } => {
+                of(*panel);
+                let group = self
+                    .panel_numbered(*panel)
+                    .and_then(|p| self.layout.group_of(p));
+                let name = group.map_or_else(String::new, node_name);
+                ("kyubi.group.", format!(".{name}.more"))
+            }
             Subject::Member { panel, member } => {
                 of(*panel);
                 ("kyubi.panel.", format!(".member.{member}"))
@@ -1670,7 +1754,18 @@ impl ContextMenu {
             }
         }
         self.selected = to;
+        self.show_selected();
         cx.notify();
+    }
+
+    /// Scrolls the selected entry into view, in a menu taller than the
+    /// window. The lines between groups, and what lies under the menu, are
+    /// children of what scrolls too.
+    fn show_selected(&self) {
+        let before = self.items.iter().take(self.selected);
+        let above = self.items.iter().take(self.selected + 1);
+        let lines = above.filter(|item| item.starts_group).count();
+        self.scroll.scroll_to_item(1 + before.count() + lines);
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -1734,10 +1829,19 @@ impl ContextMenu {
             .as_ref()
             .and_then(|back| a11y::shortcut(action.as_ref(), back, window, cx));
         let menu = cx.entity().downgrade();
+        let key = item.key();
+        let drawn = item.tab.and_then(|tab| {
+            let workspace = self.workspace.upgrade()?;
+            Some(workspace.read(cx).listed_tab(tab.panel, tab.mixed))
+        });
+        let (avatar, spoken, mark) = drawn.map_or((None, None, None), |drawn| {
+            (Some(drawn.avatar), Some(drawn.label), drawn.mark)
+        });
+        let shown = item.tab.is_some_and(|tab| tab.shown);
         div()
-            .id(SharedString::from(format!("menu-item-{}", item.id)))
+            .id(SharedString::from(format!("menu-item-{key}")))
             .role(Role::MenuItem)
-            .aria_label(item.label.clone())
+            .aria_label(spoken.unwrap_or_else(|| item.label.clone()))
             .keys_on(selected)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.items.len())
@@ -1746,7 +1850,7 @@ impl ContextMenu {
                 gpui::StatefulInteractiveElement::aria_keyshortcuts,
             )
             .pressable(
-                format!("kyubi.menu.item.{}", item.id),
+                format!("kyubi.menu.item.{key}"),
                 cx.listener(move |this, _, window, cx| {
                     this.selected = ix;
                     this.confirm(window, cx);
@@ -1777,13 +1881,17 @@ impl ContextMenu {
             .text_size(scaled(12.5))
             .text_color(t.text)
             .when(selected, |d| d.bg(t.selection))
+            .when(avatar.is_some(), |d| d.gap(scaled(8.)))
+            .children(avatar)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    .when(shown, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .child(item.label.clone()),
             )
+            .children(mark)
             .children(keys.map(|keys| {
                 div()
                     .flex_none()
@@ -1823,6 +1931,7 @@ impl Render for ContextMenu {
             .max_w(scaled(WIDTH.1))
             .max_h(height)
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .p(scaled(5.))

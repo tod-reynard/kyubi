@@ -13410,19 +13410,19 @@ only and don't close easily.
   "Close" in its own menu closes it, and so does the close key after
   unpinning. What Kyubi itself closes, such as a room that was left,
   goes as before.
-- **It stays pinned** through moves between groups, undo, a restart and
-  a layout saved with its rooms. A tab that is closed and opened again
-  is an ordinary one (**proposed**).
-- **While tabs don't fit** pinned ones stay before the row that scrolls,
-  on half the bar at most (**proposed**); with `wrap` they are the first
-  of the rows.
+- **It stays pinned** through moves between groups, a restart and a
+  layout saved with its rooms, and what opens in its place is pinned. A
+  tab that is closed and opened again is an ordinary one (**proposed**).
+- **While tabs don't fit** pinned ones stay before the row that scrolls.
+  They scroll too only once the others are down to a width of about one
+  tab (**proposed**); with `wrap` they are the first of the rows.
 - **The layout knows no pins.** The shell keeps the pinned panels beside
   it and hands them to the core, as it does the docks a closed panel
   goes back to ([D780](#decision-records)): `settle_pins` puts them
   first and is no step to undo, and `close_unpinned` closes the rest
   (component 169, TO-4 to TO-7). A panel's number is never used again in
-  one layout, so a pin of a closed panel names nothing until an undo
-  brings the panel back.
+  one layout, so the pin of a panel that closed names nothing, and the
+  shell forgets it.
 - **"Pin" means this only.** What makes a preview an ordinary tab was
   called "the pin" in places; it is "Keep open" everywhere, as its
   action already was.

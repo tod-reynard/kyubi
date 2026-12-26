@@ -2231,7 +2231,7 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.replace_context(panel, facts));
+        self.edited_in_place(panel, window, cx, |l| l.replace_context(panel, facts));
         if let Some(model) = self.accounts.get(account) {
             let _sent = model
                 .handle

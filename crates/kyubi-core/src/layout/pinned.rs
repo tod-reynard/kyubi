@@ -4,9 +4,10 @@
 //! they stand before the others of their group, and an edit that closes
 //! several panels, or the one that has focus, leaves them. [`Layout`] itself
 //! knows no pins: the shell keeps the pinned panels and hands them in, as it
-//! does the docks of [`Layout::close_plan`]. A panel's ID is never used
+//! does the docks of [`Layout::close_plan`]. A layout never uses a panel's ID
 //! again, so a pin outlives its panel without harm, and holds again when an
-//! undo brings the panel back.
+//! undo brings the panel back. Another layout, such as a loaded one, numbers
+//! its panels anew: it has pins of its own.
 use super::Closing;
 #[cfg(verus_only)]
 use super::edit::{pushed_many, replaced};
@@ -74,12 +75,30 @@ pub open spec fn spec_settled_node(m: LayoutModel, pins: Seq<PanelId>, n: NodeId
     }
 }
 
+/// TO-5. The record of panel `p` after [`Layout::settle_pins`]: a pinned tab
+/// is nobody's preview and no timeline's thread, so that no open replaces it.
+pub open spec fn spec_settled_panel(
+    m: LayoutModel,
+    pins: Seq<PanelId>,
+    p: PanelId,
+) -> PanelInfoModel {
+    if spec_pinned(m, pins, p) {
+        PanelInfoModel { opened_by: None, ..m.info[p] }
+    } else {
+        m.info[p]
+    }
+}
+
 /// TO-5. The arrangement after [`Layout::settle_pins`].
 pub open spec fn spec_settled(m: LayoutModel, pins: Seq<PanelId>) -> LayoutModel {
     LayoutModel {
         nodes: IMap::new(
             |n: NodeId| m.nodes.contains_key(n),
             |n: NodeId| spec_settled_node(m, pins, n),
+        ),
+        info: IMap::new(
+            |p: PanelId| m.info.contains_key(p),
+            |p: PanelId| spec_settled_panel(m, pins, p),
         ),
         ..m
     }
@@ -133,7 +152,8 @@ pub open spec fn spec_group_named(m: LayoutModel, what: Closing) -> NodeId {
 }
 
 /// TO-6. Why `what` was refused (LT-10): it names no live panel, or no live
-/// tab group; or else for what closing the panels one by one is refused.
+/// tab group; or else the panels to close are all that the centre has, and
+/// closing them one by one is refused for its last.
 pub open spec fn close_unpinned_err(
     m: LayoutModel,
     what: Closing,
@@ -152,7 +172,7 @@ pub open spec fn close_unpinned_err(
                         spec_closing(m, what, pins, s),
                         next,
                         e,
-                    )
+                    ) && centre_within(m, spec_closing(m, what, pins, s))
             } else {
                 group_err(m, g, e)
             }
@@ -275,8 +295,9 @@ impl Layout {
     }
 
     /// Puts the pinned tabs of every group before its others, both in the
-    /// order they had (TO-5). Every group shows the panel it showed, and
-    /// nothing else changes. It is no step to undo: the shell calls it after
+    /// order they had, and ends the preview's or thread's mark of each, which
+    /// an undo may have brought back (TO-5). Every group shows the panel it
+    /// showed, and nothing else changes. It is no step to undo: the shell calls it after
     /// each edit, an undo too, and it changes nothing where the tabs stand
     /// so already.
     pub fn settle_pins(&mut self, pins: &[PanelId])
@@ -305,6 +326,9 @@ impl Layout {
                 final(self)@.now.is_group(g) && 0 <= i < j < final(self)@.now.tabs(g).len()
                     && spec_pinned(final(self)@.now, pins@, final(self)@.now.tabs(g)[j])
                     ==> spec_pinned(final(self)@.now, pins@, final(self)@.now.tabs(g)[i]),
+            forall|p: PanelId| #[trigger]
+                spec_pinned(final(self)@.now, pins@, p)
+                    ==> final(self)@.now.info[p].opened_by is None,
             final(self)@.now.focused_panel() == old(self)@.now.focused_panel(),
     {
         proof {
@@ -331,7 +355,7 @@ impl Layout {
                 arena.dead() == self.arena.dead(),
                 arena@ == settled_upto(m, pins@, ids@, k as int),
                 !changed ==> arena@ == m,
-                changed ==> arena@ != m,
+                changed ==> arena@.nodes != m.nodes,
             decreases ids@.len() - k,
         {
             let n = get(&ids, k);
@@ -378,10 +402,61 @@ impl Layout {
         proof {
             assert(ids@.take(k as int) =~= ids@);
             assert(arena@.nodes =~= spec_settled(m, pins@).nodes);
+        }
+        let moved = changed;
+        let ghost nodes = arena@.nodes;
+        let all = self.arena.panel_ids();
+        let mut ended = false;
+        // A pinned tab that still had a mark.
+        let ghost mut had: PanelId = arbitrary();
+        let mut k: usize = 0;
+        proof {
+            assert(all@.take(0) =~= Seq::<PanelId>::empty());
+            assert(arena@.info =~= panels_upto(m, pins@, all@, 0));
+        }
+        while k < all.len()
+            invariant
+                k <= all@.len(),
+                m == self@.now,
+                self@ == old(self)@,
+                self.arena.repr_ok(),
+                self.arena@ == m,
+                forall|p: PanelId| all@.contains(p) <==> m.info.contains_key(p),
+                arena.repr_ok(),
+                arena.dead() == self.arena.dead(),
+                arena@ == (LayoutModel { nodes, info: panels_upto(m, pins@, all@, k as int), ..m }),
+                !ended ==> arena@.info == m.info,
+                ended ==> spec_pinned(m, pins@, had) && m.info[had].opened_by is Some,
+            decreases all@.len() - k,
+        {
+            let p = get(&all, k);
+            proof {
+                assert(all@.contains(p));
+                assert(all@.take(k as int + 1) =~= all@.take(k as int).push(p));
+                lemma_push_contains(all@.take(k as int), p);
+            }
+            if self.arena.panel_mark(p).is_some() && self.is_pinned(pins, p) {
+                arena.table_set_mark(p, None);
+                ended = true;
+                proof {
+                    had = p;
+                }
+            }
+            proof {
+                assert(arena@.info =~= panels_upto(m, pins@, all@, k as int + 1));
+            }
+            k += 1;
+        }
+        proof {
+            assert(all@.take(k as int) =~= all@);
+            assert(arena@.info =~= spec_settled(m, pins@).info);
             assert(arena@ == spec_settled(m, pins@));
             lemma_settled(m, pins@);
+            if ended {
+                assert(arena@.info[had] != m.info[had]);
+            }
         }
-        if changed {
+        if moved || ended {
             let closed: Vec<ClosedPanel> = Vec::new();
             self.commit(arena, self.next_panel, false, false, None, &closed);
         }
@@ -656,6 +731,23 @@ spec fn settled_upto(m: LayoutModel, pins: Seq<PanelId>, ids: Seq<NodeId>, k: in
     }
 }
 
+/// The panel records of `m` with those of the first `k` of the panels `ids`
+/// settled.
+spec fn panels_upto(m: LayoutModel, pins: Seq<PanelId>, ids: Seq<PanelId>, k: int) -> IMap<
+    PanelId,
+    PanelInfoModel,
+> {
+    IMap::new(
+        |p: PanelId| m.info.contains_key(p),
+        |p: PanelId|
+            if ids.take(k).contains(p) {
+                spec_settled_panel(m, pins, p)
+            } else {
+                m.info[p]
+            },
+    )
+}
+
 /// `keep` by a predicate and by its opposite split a sequence in two.
 proof fn lemma_split<T>(s: Seq<T>, yes: spec_fn(T) -> bool, no: spec_fn(T) -> bool)
     requires
@@ -790,6 +882,8 @@ proof fn lemma_settled(m: LayoutModel, pins: Seq<PanelId>)
                     pins,
                     m2.tabs(g)[j],
                 ) ==> spec_pinned(m2, pins, m2.tabs(g)[i])
+            &&& forall|p: PanelId| #[trigger]
+                spec_pinned(m2, pins, p) ==> m2.info[p].opened_by is None
             &&& m2.focused_panel() == m.focused_panel()
         }),
 {
@@ -979,6 +1073,7 @@ pub proof fn lemma_to5_settling_twice_is_settling_once(m: LayoutModel, pins: Seq
         lemma_settled_as_it_was(m2, pins, g);
     }
     assert(spec_settled(m2, pins).nodes =~= m2.nodes);
+    assert(spec_settled(m2, pins).info =~= m2.info);
 }
 
 /// `keep` over what two opposite predicates kept, one after the other.

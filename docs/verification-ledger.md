@@ -63907,3 +63907,76 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: as in the entry of the spec.
 
 - **Notes**: none.
+
+### 2026-12-26, Tabs that don't fit, and pinned tabs, verified
+
+- **Component and properties**:
+  [169. Tabs that don't fit, and pinned tabs](verification.md#169-tabs-that-dont-fit-and-pinned-tabs),
+  TO-1 to TO-7: `kyubi-core::tab_row` (`hidden_tabs`) and
+  `kyubi-core::layout`'s new module `pinned` (`Layout::is_pinned`,
+  `settle_pins`, `close_unpinned`), and a third parameter of
+  `Layout::close_plan` in `homes`, component 148
+  ([D962, D963](architecture.md#decision-records)). HM-1 to HM-6 hold as
+  before for the panels that are not pinned.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, in the main session (Claude
+  Code harness, cloud container), for the specification and the proof
+  both; the audit by the verus-auditor, a subagent
+  ([D89](architecture.md#decision-records)). The proof was written
+  beside the specification, before the audit, against the usual order.
+
+- **Effort**: one session, about three hours with the audit. `tab_row`
+  verified at its first run, 10 verified, 0 errors. `pinned` with
+  `homes` took two: 22 verified, 3 errors, then 40 verified, 0 errors
+  with `tab_row`. After the changes the audit led to, 51 verified, 0
+  errors, at the first run.
+
+- **Exec bugs a failed proof exposed**: none. The three errors were a
+  loop invariant of `is_pinned` without the pins read so far, a base
+  case of the ghost sequence of settled groups, and a trigger over the
+  reading order.
+
+- **Second statements**: `lemma_to2_the_button_does_not_decide`,
+  `lemma_to2_all_in_view_needs_no_button`, `lemma_to3_an_example`,
+  `lemma_to5_settling_twice_is_settling_once`, `lemma_to5_an_example`,
+  `lemma_to6_an_example`, and the literal clauses named in the section;
+  all proved.
+
+- **Mutants**: one, by the auditor: a `close_unpinned` that refuses to
+  close a panel where the centre keeps a pinned one passed the first
+  specification. The clause that refusals are exact, added for it,
+  excludes it. The mutation pass is open ([TODO.md](../TODO.md)).
+
+- **Second check**: missing; the independent property test is open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: nine findings of the audit, none of them a false
+  statement. Changed in the specification: a pinned tab could become a
+  preview again after an undo, so `settle_pins` ends its marks (TO-5);
+  refusals are exact (TO-6); `shown` is an `Option`, for a part of the
+  row that does not have the shown tab; and no button for the shown tab
+  alone (TO-2). Said in the section as the caller's duty: the button's
+  room stays free with `wrap`; the pins belong to one layout; a replaced
+  panel hands its pin on; "Close" in a pinned tab's menu asks
+  `close_plan` without pins; a row that fits is not left scrolled.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: that the shell measures and calls as the section
+  says, which view tests hold (`workspace/tab_row_tests.rs`,
+  `workspace/pinned_tabs_tests.rs`), and that `close_unpinned` without
+  pins leaves the same focus history as the edit it stands in for.
+
+- **Notes**: a test of the shell found what no clause says: the shell
+  forgets the pins of closed panels after each edit, so it has to read
+  whether a panel is pinned before the edit that replaces it.

@@ -1287,6 +1287,8 @@ security-ordered, with the safe end first.
 | `application.start_profile` | **`last`**, `ask`, or a profile's name | application | replace | which profile launch activates ([D241](architecture.md#decision-records)) |
 | `profile.label` | text, default empty | profile | replace | what the switcher calls the profile; empty shows its name (D241) |
 | `tabs.keep_previews` | **`when-used`**, `when-asked` | profile | replace | what makes a preview a tab: using it, such as writing in it ([D99](architecture.md#decision-records)), or only asking for a tab, with what was written waiting in its room ([D960](architecture.md#decision-records)), and one view beside a room, whose place the next takes ([D961](architecture.md#decision-records)); built 2026-12-25 and 2026-12-26 |
+| `tabs.overflow` | **`scroll`**, `shrink`, `wrap` | profile | replace | what a group's tabs do when there are more than fit: one row that scrolls, tabs that get narrower first, or up to three rows ([D962](architecture.md#decision-records)); built 2026-12-26 |
+| `tabs.pinned_names` | `true`, **`false`** | profile | replace | whether a pinned tab shows its name beside its icon ([D963](architecture.md#decision-records)); built 2026-12-26 |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |
 | `settings.new_file_format` | **`jsonc`**, `yaml`, `toml` | application | replace | format of files kyubi creates |
 

@@ -208,6 +208,9 @@ mod pausing_tests;
 pub use pausing::start_mode;
 mod people;
 mod person;
+mod pinned_tabs;
+#[cfg(test)]
+mod pinned_tabs_tests;
 mod pins;
 mod pointed;
 mod poll_dialog;
@@ -289,6 +292,9 @@ mod status;
 pub(crate) mod status_bar;
 mod stickers;
 pub(crate) mod switcher;
+mod tab_row;
+#[cfg(test)]
+mod tab_row_tests;
 mod text_dialog;
 mod text_line;
 mod text_page;
@@ -734,9 +740,9 @@ pub struct Workspace {
     reroutes: reroute::Reroutes,
     /// The accounts that rest, or may (`pausing.rs`).
     rests: pausing::Rests,
-    /// Whether only asking makes a tab, as [`Workspace::gives_way`] draws
-    /// it (`one_place.rs`).
-    tabs_asked: bool,
+    /// The settings of tabs, as they are drawn (`one_place.rs`,
+    /// `tab_row.rs`).
+    tabs: kyubi_settings::groups::Tabs,
     /// What is open over an account's page in the account manager
     /// (`account_page.rs`).
     account_page: account_page::PageUi,
@@ -862,7 +868,7 @@ impl Workspace {
             this.report_rooms(cx);
             this.privacy_changed(cx);
             this.look_at_uses(cx);
-            this.previews_changed(cx);
+            this.tabs_changed(cx);
         });
         let mut this = Self {
             layout,
@@ -973,7 +979,7 @@ impl Workspace {
             removal: removal::RemovalUi::default(),
             reroutes: reroute::Reroutes::default(),
             rests: pausing::Rests::default(),
-            tabs_asked: false,
+            tabs: kyubi_settings::groups::Tabs::default(),
             account_page: account_page::PageUi::default(),
             pastes: paste_check::PasteUi::default(),
             receipts: receipts::ReceiptsUi::default(),
@@ -1000,7 +1006,7 @@ impl Workspace {
         this.listen_for_badges(window, cx);
         this.say_unread_settings(cx);
         this.say_lost(cx);
-        this.previews_changed(cx);
+        this.tabs_changed(cx);
         this
     }
 
@@ -2597,9 +2603,15 @@ impl Workspace {
             cx.notify();
             return;
         };
-        self.close_or_send_home(Closing::Panel(panel), window, cx, |this, window, cx| {
-            this.sidebar_edit(SidebarEdit::Close(panel), window, cx, |l| l.close(panel));
-        });
+        self.close_or_send_home(
+            Closing::Panel(panel),
+            true,
+            window,
+            cx,
+            |this, window, cx| {
+                this.sidebar_edit(SidebarEdit::Close(panel), window, cx, |l| l.close(panel));
+            },
+        );
     }
 
     /// Opens `kind` from the focused panel by the core's rules for where an
@@ -4080,6 +4092,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &actions::panel::KeepOpen, _, cx| {
                 this.keep_open(a.panel, cx);
             }))
+            .on_action(cx.listener(|this, a: &actions::panel::TogglePin, _, cx| {
+                this.toggle_pin(a.panel, cx);
+            }))
             .on_action(cx.listener(|this, _: &actions::ReopenClosed, w, cx| {
                 this.reopen_closed(w, cx);
             }))
@@ -4114,9 +4129,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| {
                 this.in_the_centre(w, cx, |this, _, w, cx| {
                     let p = this.layout.focused_panel();
-                    this.close_or_send_home(Closing::Panel(p), w, cx, |this, w, cx| {
-                        this.sidebar_edit(SidebarEdit::Close(p), w, cx, |l| l.close(p));
-                    });
+                    this.close_unpinned(Closing::Panel(p), w, cx);
                 });
             }))
             .on_action(cx.listener(|this, a: &actions::panel::Close, w, cx| {
@@ -4124,23 +4137,17 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::CloseGroup, w, cx| {
                 this.in_the_centre(w, cx, |this, g, w, cx| {
-                    this.close_or_send_home(Closing::Group(g), w, cx, |this, w, cx| {
-                        this.sidebar_edit(SidebarEdit::CloseGroup(g), w, cx, |l| l.close_group(g));
-                    });
+                    this.close_unpinned(Closing::Group(g), w, cx);
                 });
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOtherTabs, w, cx| {
                 this.in_the_centre(w, cx, |this, g, w, cx| {
-                    this.close_or_send_home(Closing::OtherTabs(g), w, cx, |this, w, cx| {
-                        this.edit(w, cx, |l| l.close_other_tabs(g));
-                    });
+                    this.close_unpinned(Closing::OtherTabs(g), w, cx);
                 });
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOthers, w, cx| {
                 this.in_the_centre(w, cx, |this, g, w, cx| {
-                    this.close_or_send_home(Closing::OtherGroups(g), w, cx, |this, w, cx| {
-                        this.edit(w, cx, |l| l.close_others(g));
-                    });
+                    this.close_unpinned(Closing::OtherGroups(g), w, cx);
                 });
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleZoom, w, cx| {
@@ -4188,6 +4195,9 @@ impl Render for Workspace {
                     return this.activate_nth_tab(nth, w, cx);
                 }
                 this.step_tab_in_view(true, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ListTabs, w, cx| {
+                this.list_tabs(w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ActivatePanel, w, cx| {
                 this.activate_panel(a.panel, w, cx);

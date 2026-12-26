@@ -609,6 +609,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // is `fn-ctrl` with an arrow, which tiles windows (D860).
         all("secondary-pagedown", actions::NextTab, "TabGroup"),
         all("secondary-pageup", actions::PrevTab, "TabGroup"),
+        vim("space t l", actions::ListTabs, WS),
+        vim("space t p", panel::TogglePin::default(), WS),
         bare("g t", actions::NextTab, TG),
         bare("g shift-t", actions::PrevTab, TG),
         all("up", actions::palette::SelectPrev, PAL),
@@ -2054,6 +2056,8 @@ fn panel_rows(os: OperatingSystem) -> Vec<Row> {
             crate::workspace::members_actions::ToggleMembers,
             WS,
         ),
+        kyubi(p.tabs, actions::ListTabs, WS),
+        kyubi(p.pin, panel::TogglePin::default(), WS),
     ]);
     rows
 }
@@ -2075,6 +2079,10 @@ struct PanelKeys {
     bottom: &'static str,
     /// Show or hide the focused timeline's member list.
     members: &'static str,
+    /// List the tabs of the group.
+    tabs: &'static str,
+    /// Pin or unpin the tab.
+    pin: &'static str,
 }
 
 /// Writes [`PanelKeys`] for one modifier, `alt-` or `ctrl-alt-`.
@@ -2105,6 +2113,8 @@ macro_rules! panel_keys {
             right: concat!($m, "r"),
             bottom: concat!($m, "b"),
             members: concat!($m, "m"),
+            tabs: concat!($m, "t"),
+            pin: concat!($m, "p"),
         }
     };
 }

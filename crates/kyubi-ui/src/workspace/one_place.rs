@@ -46,6 +46,12 @@ impl Workspace {
     /// Whether a preview of this window becomes a tab only when the user
     /// asks for it. A setting that cannot be read is its default.
     pub(super) fn tabs_only_when_asked(&self, cx: &App) -> bool {
+        self.tab_settings(cx).keep_previews == KeepPreviews::WhenAsked
+    }
+
+    /// The window's settings of tabs. Those that cannot be read are their
+    /// defaults.
+    fn tab_settings(&self, cx: &App) -> Tabs {
         let profile = self.window_profile();
         cx.try_global::<SettingsGlobal>()
             .and_then(|settings| {
@@ -55,7 +61,7 @@ impl Workspace {
                     .and_then(|stack| stack.group::<Tabs>())
                     .ok()
             })
-            .is_some_and(|tabs| tabs.keep_previews == KeepPreviews::WhenAsked)
+            .unwrap_or_default()
     }
 
     /// The user did something in the panel numbered `raw`, such as writing
@@ -91,11 +97,12 @@ impl Workspace {
         }
     }
 
-    /// What the settings say of previews may have changed: how panels are
-    /// drawn follows it.
-    pub(super) fn previews_changed(&mut self, cx: &mut Context<'_, Self>) {
-        let asked = self.tabs_only_when_asked(cx);
-        if std::mem::replace(&mut self.tabs_asked, asked) != asked {
+    /// What the settings say of tabs may have changed: how panels are drawn
+    /// follows it.
+    pub(super) fn tabs_changed(&mut self, cx: &mut Context<'_, Self>) {
+        let tabs = self.tab_settings(cx);
+        if self.tabs != tabs {
+            self.tabs = tabs;
             self.data_revision += 1;
             cx.notify();
         }
@@ -118,7 +125,8 @@ impl Workspace {
     /// Whether `panel` is shown as one that makes way: a preview, and where
     /// only asking makes a tab a view beside a room too.
     pub(super) fn gives_way(&self, panel: PanelId) -> bool {
-        self.layout.is_preview(panel) || (self.tabs_asked && self.is_beside_a_room(panel))
+        self.layout.is_preview(panel)
+            || (self.tabs.keep_previews == KeepPreviews::WhenAsked && self.is_beside_a_room(panel))
     }
 
     /// Opens a view that belongs beside a room, from panel `from`: by the

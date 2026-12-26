@@ -1947,7 +1947,7 @@ impl Workspace {
                 expanded: Vec::new(),
             },
         );
-        self.edit(window, cx, |l| l.replace_context(panel, facts));
+        self.edited_in_place(panel, window, cx, |l| l.replace_context(panel, facts));
         if self.revision == before {
             self.browsers.remove(&new_context);
             return Err(HostError::NotHere);

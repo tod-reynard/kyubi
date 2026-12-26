@@ -79,6 +79,8 @@ actions!(
         NextTab,
         /// Activate the previous tab.
         PrevTab,
+        /// List the tabs of the group, to go to one of them.
+        ListTabs,
     ]
 );
 
@@ -445,7 +447,7 @@ pub struct FocusGroup {
     pub group: usize,
 }
 
-/// The actions on one panel: keeping a preview (D99), closing a panel by
+/// The actions on one panel: keeping a preview (D99), pinning (D963), closing a panel by
 /// its number (D160) and dropping a
 /// dragged panel, room (D100) or group (D102).
 pub mod panel {
@@ -461,6 +463,17 @@ pub mod panel {
         /// The panel's number, as in its `kyubi.panel.<view>.<p>` ID. The
         /// focused panel when absent, or the navigator's preview while the
         /// navigator has focus.
+        #[serde(default)]
+        pub panel: Option<u64>,
+    }
+
+    /// Pin a tab, or unpin it (D963): it stands first in its group, shows
+    /// its icon only, and stays when others close.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = panel)]
+    pub struct TogglePin {
+        /// The panel's number, as in `KeepOpen`. The focused panel when
+        /// absent.
         #[serde(default)]
         pub panel: Option<u64>,
     }
