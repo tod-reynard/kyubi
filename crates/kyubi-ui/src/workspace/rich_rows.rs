@@ -67,7 +67,7 @@ use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, T
 use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
-use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_facts, link_reply};
+use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
@@ -80,7 +80,7 @@ use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
-use super::link_opener::{LINK_DONE, LinkAsk};
+use super::link_opener::{LINK_DONE, LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
@@ -2951,24 +2951,24 @@ impl Workspace {
             }
         };
         let row = self.message_row(action.panel, action.row).ok();
-        let from = (panel, row.map(|found| found.row));
-        self.go_to_link(from, account, href, window, cx);
+        self.go_to_link((panel, row), account, href, window, cx);
     }
 
     /// Does with the link `href` of message `row`, or of a button under it,
     /// in panel `panel` of `account` what the core answers.
     pub(super) fn go_to_link(
         &mut self,
-        (panel, row): (u64, Option<RowKey>),
+        (panel, row): (u64, Option<PanelRow>),
         account: usize,
         href: String,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let policy = self.panel_policy(account, cx);
-        match link_action_for(&link_facts(&href), policy) {
+        match link_action_for(&facts(&href), policy) {
             LinkAction::OpenInApp => {
-                self.send_link_from((panel, row), account, href, false, window, cx);
+                let from = (panel, row.map(|found| found.row));
+                self.send_link_from(from, account, href, false, window, cx);
             }
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,
@@ -2978,7 +2978,7 @@ impl Workspace {
                 },
                 cx,
             ),
-            LinkAction::CopyOnly => self.ask_link(panel, LinkAsk::Copy { href }, cx),
+            LinkAction::CopyOnly => self.ask_link(panel, LinkAsk::copy(href), cx),
             LinkAction::Refuse => {
                 self.status = Some("Refused: this link is never opened".into());
                 cx.notify();

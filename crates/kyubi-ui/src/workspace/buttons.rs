@@ -332,12 +332,13 @@ impl Workspace {
             (Press::Off(why), _) => self.press_refused(why, cx),
             (Press::Open, Does::Link(address)) => {
                 let address = address.to_string();
-                let from = (at.panel.raw(), Some(row.key));
-                self.go_to_link(from, at.account, address, window, cx);
+                let panel = at.panel.raw();
+                let from = self.message_row(Some(panel), Some(row.key.0)).ok();
+                self.go_to_link((panel, from), at.account, address, window, cx);
             }
             (Press::Copy, Does::Copy(text)) => {
                 let text = text.to_string();
-                self.ask_link(at.panel.raw(), LinkAsk::Text { text }, cx);
+                self.ask_link(at.panel.raw(), LinkAsk::copy_text(text), cx);
             }
             (Press::Form, Does::Command(_)) => {
                 let (id, bot) = writer(&row);
