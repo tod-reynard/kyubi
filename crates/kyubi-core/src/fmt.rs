@@ -3892,6 +3892,10 @@ debug_variants!(crate::device_name::NameFound {
     Empty,
     Named,
 });
+debug_variants!(crate::device_name::RequestEnd {
+    Answered,
+    Unanswered,
+});
 
 impl fmt::Debug for crate::device_name::RemovalOutcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

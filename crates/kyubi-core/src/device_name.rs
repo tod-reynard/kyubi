@@ -40,8 +40,8 @@ mod typed;
 pub use typed::{
     AskModel, DialogEvent, DialogModel, DialogStage, FlagModel, NameAsk, NameDialog, NameFlag,
     NameFound, NamePermit, NameRefusal, RemovalAsk, RemovalModel, RemovalOutcome, RemovalPermit,
-    RemovalRead, RemovalRequest, RemovalStep, StageModel, TYPED_NAME_MAX, name_found,
-    removal_permit, typed_permit,
+    RemovalRead, RemovalRequest, RemovalStep, RequestEnd, StageModel, TYPED_NAME_MAX, name_found,
+    removal_permit, request_end, typed_permit,
 };
 
 verus! {

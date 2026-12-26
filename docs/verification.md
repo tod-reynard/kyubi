@@ -7541,9 +7541,10 @@ where two were possible:
 [D545](architecture.md#decision-records); ledger entry "Taking a
 device's name away"). The dialog's part is in
 `device_name::typed::dialog`, the permit and the steps in
-`device_name::typed::removal`. Specified and frozen, not proved yet:
-every body is a stub. The properties decide what is sent, so they are on
-the high-stakes list like DN-9 to DN-17.
+`device_name::typed::removal`. Specified and frozen, audited and frozen
+again the same day (how the first request ended was added), not proved
+yet: every body is a stub. The properties decide what is sent, so they
+are on the high-stakes list like DN-9 to DN-17.
 
 *Sketch*, beside the four functions of `NameDialog` above:
 
@@ -7555,6 +7556,9 @@ pub fn removal_permit(ask: RemovalAsk, actor: AcctId) -> (answer: Option<Removal
 pub enum NameFound { Absent, Empty, Named }
 pub fn name_found(name: Option<&str>) -> (found: NameFound);
 
+pub enum RequestEnd { Answered, Unanswered }
+pub fn request_end(status: Option<u16>) -> (end: RequestEnd);
+
 pub enum RemovalStep { Read(RemovalRead), Send(RemovalRequest), End(RemovalOutcome) }
 impl RemovalPermit { pub fn begin(self) -> (step: RemovalStep); }
 pub struct RemovalRead { /* private */ }      // no Clone
@@ -7562,7 +7566,7 @@ impl RemovalRead { pub fn answered(self, found: Option<NameFound>) -> (next: Rem
 pub struct RemovalRequest { /* private */ }   // no Clone
 impl RemovalRequest {
     pub fn display_name(&self) -> (name: Option<&'static str>);
-    pub fn over(self) -> (next: RemovalStep);
+    pub fn over(self, end: RequestEnd) -> (next: RemovalStep);
 }
 
 pub enum RemovalOutcome {
@@ -7594,22 +7598,26 @@ step twice, and no request that the core did not hand out.
   `RemovalPermit` exactly when the account that would act is the ask's.
 - DN-20. What is read and sent. A removal begins with a read of the
   device. Only if that finds a name is a rename without a name sent; the
-  device is read again; only if that still finds a name is the rename to
-  the empty name sent; and the device is read a last time. So each
-  request goes out once at most, the empty name only after the other
-  request and after a read since then that found a name, nothing after a
-  read that failed, and there are three reads at most. What a request's
-  end was, taken, refused or not known, is not asked, since a read
-  follows each. `name_found` tells no name, the empty name and a name of
-  one character or more apart; white space alone is a name.
+  device is read again, however the request ended; only if that still
+  finds a name, and the server answered the first request, is the rename
+  to the empty name sent; and the device is read a last time. So each
+  request goes out once at most, the empty name only after an answer to
+  the other request and after a read since then that found a name,
+  nothing after a read that failed, and there are three reads at most.
+  How the second request ended changes nothing. `request_end` says what
+  an answer is, from the HTTP status: 2xx, done, and 4xx, refused, but
+  not 408 or 429; no other status, and not the lack of one. `name_found`
+  tells no name, the empty name and a name of one character or more
+  apart; white space alone is a name.
 - DN-21. What is said. The end claims what the last read showed and no
   more: `NoName` where it found none, `EmptyName` where it found the
-  empty one, `StillNamed` where a name stood after both requests. Where
-  it failed: `NotSent` if nothing had been sent, `Unknown` if a request
-  had. `already` is true exactly when the first read found it so, and
-  then nothing was sent. `name_gone` holds of `NoName` and `EmptyName`
-  alone. No function here has a precondition or panics, and every
-  removal ends, after five steps at most before its end.
+  empty one, `StillNamed` where a name stood after both requests, or
+  after a first one that was not answered. Where it failed: `NotSent` if
+  nothing had been sent, `Unknown` if a request had. `already` is true
+  exactly when the first read found it so, and then nothing was sent.
+  `name_gone` holds of `NoName` and `EmptyName` alone. No function here
+  has a precondition or panics, and every removal ends, after five steps
+  at most before its end.
 
 Each rule is stated a second time (D77). DN-18: the literal clauses of
 `ask`, `propose_removal` and `keep_name`, and
@@ -7620,14 +7628,17 @@ and any event; and `lemma_dn19_a_removal_was_asked_about`, over any
 past: an open question has behind it the warning passed and then a wish
 or an empty submit, not answered since, and a removal that is waited for
 a confirmation given while the question was open. DN-20: the literal
-clauses of `answered`, `over`, `begin`, `display_name` and `name_found`;
-`lemma_dn20_what_a_removal_sends`, the whole removal by the place of
-each step, for any three reads; and `lemma_dn20_what_counts_as_a_name`,
-in values. DN-21: a clause of `answered` for each outcome and those of
-`name_gone`; `lemma_dn21_what_a_removal_says`, each outcome by what the
-three reads gave; and `lemma_dn21_no_more_than_the_last_read`, which is
-relational: the end against the read before it, and `already` against
-whether a request is among the steps.
+clauses of `answered`, `over`, `begin`, `display_name`, `name_found` and
+`request_end`; `lemma_dn20_what_a_removal_sends`, the whole removal by
+the place of each step, for any three reads and any two ends of its
+requests; and `lemma_dn20_what_counts_as_a_name` and
+`lemma_dn20_what_counts_as_an_answer`, in values. DN-21: a clause of
+`answered` for each outcome and those of `name_gone`;
+`lemma_dn21_what_a_removal_says`, each outcome by what the three reads
+gave and how the requests ended; and
+`lemma_dn21_no_more_than_the_last_read`, which is relational: the end
+against the read before it, and `already` against whether a request is
+among the steps.
 
 **When the shell asks** (DN-18 to DN-21). The dialog's button "Remove
 the name" calls `propose_removal`. At the question the dialog shows no
@@ -7640,31 +7651,54 @@ the account's actor, which calls `removal_permit` with its own account,
 then `begin`, and loops: on `Read` it sends `GET /devices/{deviceId}`
 and calls `answered` with `Some(name_found(..))` of the answer's
 `display_name`, or `None` for any error; on `Send` it sends `PUT` with
-exactly `display_name()` and calls `over` whatever came back; on `End`
-it answers the outcome. Where `name_gone` says so the dialog closes;
+exactly `display_name()` and calls `over` with `request_end` of the
+status, whatever came back: 200 for a success, which `ruma` reports
+without its status; the status of a refusal that is the homeserver's own
+word, an answer with an `errcode`, as `account::login` and
+`account::deed` tell it; and `None` for everything else; on `End` it
+answers the outcome. Where `name_gone` says so the dialog closes;
 otherwise, and where the actor refused, had no session or never
 answered, the dialog calls `removal_failed`. An actor that never
 answered counts as `Unknown`.
 
-Two facts of the pinned libraries the shell relies on (read 2026-12-26).
-`Client::rename_device` always sends a name, so the request without one
-is `ruma`'s `update_device::v3::Request`, which leaves the field out
-when it is `None`; and `get_device`'s answer has `display_name` as an
-`Option`, `None` for a missing field and for `null`. And matrix-sdk
-0.20.1 repeats a request by itself after an answer that it takes for
-passing, a 429 or a 5xx, so "once" holds on the wire only with
-`RequestConfig::disable_retry`, as in `account::deed`.
+Three facts of the pinned libraries the shell relies on (read
+2026-12-26). `Client::rename_device` always sends a name, so the request
+without one is `ruma`'s `update_device::v3::Request`, which leaves the
+field out when it is `None`; and `get_device`'s answer has
+`display_name` as an `Option`, `None` for a missing field and for
+`null`. `ruma` takes every answer below 400 for a success, so the shell
+cannot tell a 3xx from a 2xx. And matrix-sdk 0.20.1 repeats a request by
+itself in two cases. One is an answer that it takes for passing, a 429
+or a 5xx; the shell turns that off with `RequestConfig::disable_retry`,
+as in `account::deed`. The other: after an `M_UNKNOWN_TOKEN` it
+refreshes the access token and, if that works, sends the request once
+more (`src/client/futures.rs`), and `disable_retry` does not turn that
+off. The one refused so was not carried out, so the server still carries
+out each request once at most, though the wire may show it twice; the
+end is that of the last one, and a refresh that failed is no answer.
 
 Where D545 did not speak, these readings were made, each the one that
 sends or claims less where two were possible:
 
-- **A refused first request goes on** like any other: the device is
-  read, and if a name stands the empty name is sent, since a server may
-  demand the field that the first request leaves out.
-- **A request without an answer** is followed by a read as well. If that
-  read finds a name the empty name is sent; if it fails nothing more is.
-  A request that arrives after the read that followed it is not known
-  of.
+- **A refused first request goes on**: the device is read, and if a name
+  stands the empty name is sent, since a server may demand the field
+  that the first request leaves out. Refused is any 4xx but 408 and 429,
+  a 401, 403 or 404 too: where the refusal is of the caller or the
+  device and not of the missing field, the read or the empty name can be
+  expected to be refused as well.
+- **A request without an answer** is followed by a read as well. After
+  the first request, the empty name is not sent whatever that read
+  finds: a name that still stands is `StillNamed` (D545, since the
+  audit; until then the empty name went out). A request that arrives
+  after the read that followed it is not known of.
+- **What counts as no answer** beyond a lost connection: 408 and 429,
+  every 5xx, 501 too, and every status below 200, from 300 to 399 and
+  above 499. An answer without an `errcode` is not the homeserver's own
+  word (AE-11 reads it so too), so the shell gives `None` for the 403 of
+  a proxy's own page. Where a server answers a 5xx to a rename without a
+  name each time, the user is told each time that the name still stands.
+- **`StillNamed` does not say which** of its two cases it is, since D545
+  has the same said of both.
 - **A request that could not be sent at all** counts as sent: the client
   cannot tell in every case. If the read after it fails too, the end is
   `Unknown`, not `NotSent`.
@@ -7674,7 +7708,8 @@ sends or claims less where two were possible:
 - **`Unknown` after the empty name** is said even where the second read
   still found a name, since the request after it may have worked.
 - **`already` is said of an empty name too**, and that is not taken
-  further: D545 sends nothing to a device that has one.
+  further: D545 sends nothing to a device that has one (proposed there),
+  also where a request without a name would turn it into none.
 - **"Send anyway" with nothing in the field** leads to the question like
   "Rename" does.
 - **The question drops a shown flag.** Whoever goes back is at the
@@ -7722,16 +7757,17 @@ of its own, which `enter` in the field does not reach; that the device
 read and renamed is the one the dialog was opened for, since neither the
 ask nor the permit names it, and that it is the acting account's; that
 the shell sends each request once, with `display_name()`'s value and no
-other, with the client's own retries off; that nothing else in the shell
-sends an empty name; that the actor answers a step with what came of
-that step; what a homeserver does with a rename without a name or with
-the empty one, what it tells other servers, and whether a read shows
-what other users are shown; that no other client renames the device
-between a read and a request, in which case a name is taken away that
-the user did not see, or between the last read and the end, which then
-is out of date, and that a name which still stands is the old one; and
-that a request without an answer is not carried out after the read that
-followed it.
+other, with the client's own retries off; that the status it gives
+`request_end` is that of the homeserver's own answer to that request;
+that nothing else in the shell sends an empty name; that the actor
+answers a step with what came of that step; what a homeserver does with
+a rename without a name or with the empty one, what it tells other
+servers, and whether a read shows what other users are shown; that no
+other client renames the device between a read and a request, in which
+case a name is taken away that the user did not see, or between the last
+read and the end, which then is out of date, and that a name which still
+stands is the old one; and that a request without an answer is not
+carried out after the read that followed it.
 
 **Effort.** 100 to 200 exec lines; 300 to 700 proof lines; 1 to 2 weeks.
 

@@ -47,7 +47,7 @@ mod removal;
 pub use dialog::{DialogEvent, DialogModel, DialogStage, NameDialog, StageModel};
 pub use removal::{
     NameFound, RemovalModel, RemovalOutcome, RemovalPermit, RemovalRead, RemovalRequest,
-    RemovalStep, name_found, removal_permit,
+    RemovalStep, RequestEnd, name_found, removal_permit, request_end,
 };
 
 verus! {

@@ -471,7 +471,7 @@ impl NameDialog {
         None
     }
 
-    /// DN-18. The removal came to nothing: the name still stands, nothing was
+    /// DN-19. The removal came to nothing: the name still stands, nothing was
     /// sent, or it is not known. Answers whether the dialog waited for a
     /// removal's end; it then takes names again. While it waits for a
     /// rename's answer this changes nothing, as [`NameDialog::failed`] and

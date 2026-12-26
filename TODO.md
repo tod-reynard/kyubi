@@ -2315,12 +2315,14 @@ What M6 built is under Done. What is left of the rules in
       removal's failure among them, against the model of what the user
       has in front of them; (2) a removal driven to its end over every
       combination of what its three reads find (none, empty, a name, a
-      failure), built through a `match` with no wildcard: the requests
-      in their order and what is said; (3) a removal over a mock
-      homeserver that keeps a name, drops it, refuses the request
-      without one, or does not answer, with each request counted on the
-      wire. Also, the tests that submit the empty name through a dialog
-      and expect an ask (`the_empty_name_is_never_sent`,
+      failure) and how its two requests end (answered or not), built
+      through a `match` with no wildcard: the requests in their order
+      and what is said, and which HTTP statuses count as an answer; (3)
+      a removal over a mock homeserver that keeps a name, drops it,
+      refuses the request without one, answers 429 or 502, or does not
+      answer, with each request counted on the wire. Also, the tests
+      that submit the empty name through a dialog and expect an ask
+      (`the_empty_name_is_never_sent`,
       `an_ask_goes_only_to_its_own_account` and the random run) hold
       what was so before D545: the empty text now leads to the question.
       Done when they run in CI's test job.

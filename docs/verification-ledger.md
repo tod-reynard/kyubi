@@ -63669,14 +63669,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Size**: the diff of the specification is the measure; the proof's
   entry gives the final one.
 
-- **Effort**: one session, Verus run in the container, focused runs of
-  the three modules, two or three minutes each. On the frozen text:
-  `device_name::typed` 13 verified, 0 errors; `typed::dialog` 15
-  verified, 7 errors; `typed::removal` 3 verified, 11 errors. The errors
-  are the stubs (`stage`, `ask`, `propose_removal`, `keep_name`,
-  `confirm_removal`, `removal_failed`; `name_found`, `removal_permit`,
-  `begin`, `answered`, `display_name`, `over`, `name_gone`) and five of
-  the seven new lemmas (`lemma_dn19_a_removal_was_asked_about`,
+- **Effort**: two sessions, the second for the audit's findings, by the
+  same model in the same setting. Verus run in the container, focused
+  runs of the three modules, one to three minutes each. On the text
+  frozen first, `1af268e93`: `device_name::typed` 13 verified, 0 errors;
+  `typed::dialog` 15 verified, 7 errors; `typed::removal` 3 verified, 11
+  errors. The errors are the stubs (`stage`, `ask`, `propose_removal`,
+  `keep_name`, `confirm_removal`, `removal_failed`; `name_found`,
+  `removal_permit`, `begin`, `answered`, `display_name`, `over`,
+  `name_gone`) and five of the seven new lemmas
+  (`lemma_dn19_a_removal_was_asked_about`,
   `lemma_dn20_what_counts_as_a_name`, `lemma_dn20_what_a_removal_sends`,
   `lemma_dn21_what_a_removal_says`,
   `lemma_dn21_no_more_than_the_last_read`).
@@ -63686,9 +63688,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   fails for the empty text alone. The first run was refused: a public
   specification function may not name a private one in `decreases`.
 
+  On the text frozen second, "Freeze the spec of taking a device's name
+  away again": `device_name::typed` 13 verified, 0 errors;
+  `typed::dialog`, where a comment alone changed, 15 and 7 as before;
+  `typed::removal` 5 verified, 12 errors, which are the seven stubs of
+  before and the new `request_end`, and the four lemmas of DN-20 and
+  DN-21 of before. The new `lemma_dn20_what_counts_as_an_answer`
+  verifies with an empty body.
+
   To see that the contracts can be met and the lemmas are true, the
   specifier wrote bodies and proofs in a copy of the tree that was not
-  kept: all three modules verified there, 13, 23 and 16.
+  kept: all three modules verified there, 13, 23 and 16, and
+  `typed::removal` of the second freeze with 17.
 
 - **Exec bugs a failed proof exposed**: none.
 
@@ -63697,11 +63708,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the clauses of `confirm_removal`, `removal_failed` and
   `removal_permit`, `lemma_dn19_only_the_answer_removes` and
   `lemma_dn19_a_removal_was_asked_about`. DN-20, the clauses of `begin`,
-  `answered`, `over`, `display_name` and `name_found`,
-  `lemma_dn20_what_a_removal_sends` and
-  `lemma_dn20_what_counts_as_a_name`. DN-21, a clause of `answered` for
-  each outcome, those of `name_gone`, `lemma_dn21_what_a_removal_says`
-  and `lemma_dn21_no_more_than_the_last_read`.
+  `answered`, `over`, `display_name`, `name_found` and `request_end`,
+  `lemma_dn20_what_a_removal_sends`, `lemma_dn20_what_counts_as_a_name`
+  and `lemma_dn20_what_counts_as_an_answer`. DN-21, a clause of
+  `answered` for each outcome, those of `name_gone`,
+  `lemma_dn21_what_a_removal_says` and
+  `lemma_dn21_no_more_than_the_last_read`.
 
 - **Mutants**: planned, for the independent pass (D84). Misreadings,
   each in the body and the specification function together:
@@ -63713,17 +63725,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     (6) a rename's failure ends the wait for a removal.
   - DN-20: (7) a name of white space alone is taken for the empty one;
     (8) the empty name is sent first; (9) the empty name is sent after a
-    second read that failed.
+    second read that failed. Since the audit: (18) how the first request
+    ended is ignored, and the empty name follows a second read that
+    finds a name in every case; (19) a 5xx counts as an answer; (20) no
+    response counts as one; (21) 408 and 429 count as one; (22) a
+    refusal counts as none.
   - DN-21: (10) `StillNamed` is said after a read that failed; (11)
     `already` is said of what the second read found; (12) `Unknown`
-    counts as gone.
+    counts as gone. Since the audit: (23) `Unknown` is said where a name
+    still stands after a first request without an answer.
 
   Slips, each in a body alone: (13) DN-19, the permit is given to any
   account; (14) DN-19, a confirmation leaves the question open, so that
   it gives a second ask; (15) DN-18, `ask` makes an ask of the empty
   text, which is the frozen body; (16) DN-20, the second rename leaves
   the name out as well; (17) DN-20, `over` always answers the second
-  read, so that the empty name is sent over and over.
+  read, so that the empty name is sent over and over. Since the audit:
+  (24) DN-20, `over` has every first request answered.
 
   The specifier ran all 17 against the bodies of the copy, focused on
   the module: Verus rejected each. (1) at `ask`, the lemma of DN-18 and
@@ -63736,7 +63754,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   proof of `lemma_dn20_what_a_removal_sends`; (10) and (11) at
   `answered` and both lemmas of DN-21; (12) at `name_gone` and
   `lemma_dn21_no_more_than_the_last_read`; the slips at their own
-  function. That is no substitute for the independent pass.
+  function. For the second freeze it ran (7) to (13), (16) and (17)
+  again and (18) to (24) for the first time, and Verus rejected each:
+  the old ones where it did before, (8) to (11) at
+  `lemma_dn21_what_a_removal_says` too; (18) at `answered`,
+  `lemma_dn20_what_a_removal_sends` and
+  `lemma_dn21_what_a_removal_says`; (19) to (22) at `request_end` and
+  `lemma_dn20_what_counts_as_an_answer`; (23) at `answered` and both
+  lemmas of DN-21; (24) at `over`. That is no substitute for the
+  independent pass.
 
 - **Second check**: missing for DN-18 to DN-21; the row "Device names"
   in *Property tests in the shell* says so, and [TODO.md](../TODO.md)
@@ -63756,9 +63782,37 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   privacy-and-security.md, and against the rename dialog and the actor's
   rename in the shell, which will be the callers. A stub that always
   refuses, sends nothing or ends at once fails its contract, as the run
-  above shows. The readings are listed in the section. Not audited yet
-  (D89), and the owner has not read the top-level statements, though the
-  component is on the high-stakes list.
+  above shows. The readings are listed in the section.
+
+  Audited on 2026-12-26 before its proof (D89), by the verus-auditor on
+  Claude Fable 5.2 (`claude-fable-5-2`) at `high`, as `1af268e93`: no
+  WRONG, no WEAK, three DOUBTs.
+  1. `over` took nothing about how a request ended. So a first request
+     that never arrived (a proxy's 502, a 429, a reset connection, a
+     dropped Tor circuit) led to the empty name after a second read that
+     still found the old one, though the server might have dropped the
+     name on that request. *Accepted*: D545 now says that the empty name
+     is sent only when the server answered the first request, by doing
+     it or refusing it, and the spec is frozen again. `over` takes a
+     `RequestEnd`, which the second read keeps; a name found there after
+     a first request without an answer ends in `StillNamed` with nothing
+     more sent; and `request_end` decides from the HTTP status what an
+     answer is. The lemmas of DN-20 and DN-21 range over the requests'
+     ends as well as the reads, and (18) to (24) are planned for it.
+  2. A device that already has an empty name is sent nothing, also where
+     a request without a name would turn it into none. *Kept* as
+     designed; D545 names it as proposed now.
+  3. "Once on the wire" is not given by `disable_retry` alone:
+     matrix-sdk 0.20.1 sends a request again after a token refresh when
+     it was answered `M_UNKNOWN_TOKEN` (`src/client/futures.rs`).
+     *Contract kept*: the refused one was not carried out. The section's
+     shell protocol said otherwise and is corrected.
+
+  Two slips in comments were corrected as well: `removal_failed` was
+  labelled DN-18 and is DN-19's, and the comment on `NoName`'s `already`
+  spoke of an empty name. The second freeze has not been audited. The
+  owner has not read the top-level statements, though the component is
+  on the high-stakes list.
 
 - **Upgrade breakage**: none.
 
@@ -63768,5 +63822,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: a removal is a value for each step, used up by its answer,
   instead of one state and an input that may not fit: with that, two
   requests of one kind, or an answer out of turn, cannot be written.
-  matrix-sdk repeats a request after some errors by itself; the callers
-  must turn that off for "once" to hold on the wire.
+  matrix-sdk repeats a request after some errors by itself, and the
+  callers must turn that off; the one it repeats after a token refresh
+  in any case was refused and not carried out.
