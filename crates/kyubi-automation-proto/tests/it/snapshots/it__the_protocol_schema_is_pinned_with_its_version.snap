@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 73,
+  "protocol_version": 74,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -954,7 +954,7 @@ expression: schema
                 "default": null
               },
               "identity": {
-                "description": "What the room says of its members' changed identities, until it\nis settled (protocol 72).",
+                "description": "What the room says of its members' changed identities, until it\nis settled (protocol 74).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/IdentitySnapshot"
@@ -1510,7 +1510,7 @@ expression: schema
                 "default": null
               },
               "identity": {
-                "description": "What the room says of its members' changed identities, until it\nis settled (protocol 72).",
+                "description": "What the room says of its members' changed identities, until it\nis settled (protocol 74).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/IdentitySnapshot"
@@ -2526,7 +2526,7 @@ expression: schema
                 "type": "boolean"
               },
               "replaced": {
-                "description": "Whether the account's own identity was replaced elsewhere, until\nthe user settles it (protocol 72).",
+                "description": "Whether the account's own identity was replaced elsewhere, until\nthe user settles it (protocol 74).",
                 "type": "boolean",
                 "default": false
               },
@@ -3593,7 +3593,7 @@ expression: schema
         ]
       },
       "IdentitySnapshot": {
-        "description": "What a panel's room says of its members' changed identities (D870,\nprotocol 72).",
+        "description": "What a panel's room says of its members' changed identities (D870,\nprotocol 74).",
         "type": "object",
         "properties": {
           "change": {
