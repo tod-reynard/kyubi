@@ -167,7 +167,7 @@ higher `rust-version`, and Cargo refuses to build a crate whose
 |---|---|---|---|
 | `matrix-sdk`, `-ui`, `-crypto`, `-sqlite`, `-base` | 0.20.1 | 1.96 | API |
 | `arti-client`, `tor-dirmgr` | 0.49.0 | 1.92 | API |
-| `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | 1.91 | API |
+| `notify` | 9.0.0 | 1.91 | API |
 | `cargo-deny` (tool) | 0.22.2 | 1.95 | API |
 | `cargo-nextest` (tool) | 0.9.152 | 1.91 | API |
 
@@ -718,7 +718,6 @@ lists the same versions.
 | `serde-saphyr` | `2.2.0` (3.0.0-rc.1 exists and is not used) | 2026-11-18 | MIT OR Apache-2.0 | 1.89 | `kyubi-settings` | defaults `serialize`, `deserialize`, `comments` | API |
 | `yaml-edit` | `0.3.6` | 2026-10-31 | Apache-2.0 | 1.70 | `kyubi-settings` | default `binary` (YAML `!!binary` through `base64`) | API. Failed the full round-trip test ([Q8](open-questions.md#settled-by-a-test-or-prototype), 2026-12-01); kept under [D40](architecture.md#decision-records) for YAML edits, whose weaker guarantee has its own property test. Kyubi uses only its lossless lexer (`yaml_edit::lex`), to bound values and find anchors, aliases and merge keys (M3, 2026-12-01) |
 | `notify` | `9.0.0` | 2026-11-21 | CC0-1.0 | 1.91 | `kyubi-settings` | default `macos_fsevent` | API |
-| `notify-debouncer-full` | `0.8.0` | 2026-11-21 | MIT OR Apache-2.0 | 1.91 | `kyubi-settings` | default | API; requires `notify ^9.0.0` |
 | `serde_path_to_error` | `0.1.20` | 2025-09-15 | MIT OR Apache-2.0 | 1.61 | `kyubi-settings` | none | API |
 | `miette` | `7.6.0` | 2025-04-27 | Apache-2.0 | 1.70 | `kyubi` (the `config check` CLI only) | as needed for terminal output | API |
 | `serde`, `serde_json` | `1.0.229`, `1.0.157` | 2026-07-18, 2026-12-07 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix`, `kyubi-feature-threads` (`serde` alone, its settings' values); `serde_json` also in `kyubi` (D22's log layer, `kyubi logs` and `kyubi config`) and `kyubi-ui` (the settings editor's values, M3) | `serde/derive` | API. `serde_json` moved from 1.0.154 to 1.0.157 on 2026-12-07 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (patched in `>= 1.0.157`, read in the advisory database that day), inside the publish-age cooldown, which was waived for that one `cargo update -p serde_json --precise 1.0.157` in each workspace |

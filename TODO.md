@@ -4712,14 +4712,6 @@ What is left:
       and account markers). Done when each is built or dropped from
       configuration.md.
 
-- [ ] Drop `notify-debouncer-full`: nothing uses it since 2026-12-26
-      ([D533](docs/architecture.md#decision-records)). It was left in
-      the manifests because other waiting branches change the same lines
-      of the lockfiles, and `watch.rs` names it with a bare `use` for
-      cargo's unused_dependencies lint. Done when that line is gone and
-      `Cargo.toml`, `kyubi-settings`' manifest, both lockfiles and
-      [docs/dependencies.md](docs/dependencies.md) no longer name it.
-
 - [ ] `kyubi config`: the parts left after the first subcommands. Built
       (M3, 2026-12-01): `check`, `path`, `defaults`, `schema` and
       `get <key> [--explain] [--profile <name>]`
@@ -6432,6 +6424,15 @@ to a verified rule begins with the verus-specifier.
       ([D337](docs/architecture.md#decision-records)) waits without a
       budget, for every test and for matrix-sdk's own helpers.
       `mock_server::a_drop_needs_no_budget` holds it to that.
+
+- [x] `notify-debouncer-full` is gone (2026-12-26): nothing used it
+      since saved settings files are read again
+      ([D533](docs/architecture.md#decision-records)). Neither manifest,
+      neither lockfile nor [docs/dependencies.md](docs/dependencies.md)
+      names it, and the bare `use` in `watch.rs` went with it. The
+      workspace lints clean with warnings denied, cargo's
+      unused_dependencies among them, and the fuzz targets check with
+      their lockfile.
 
 - [x] A mention in a message to several rooms stays one (2026-12-25,
       [D236](docs/architecture.md#decision-records), as Q407 was

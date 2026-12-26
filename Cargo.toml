@@ -138,7 +138,6 @@ jsonc-parser = { version = "0.34.0", features = ["cst"] }
 jsonschema = { version = "0.63.2", default-features = false }
 miette = "7.6.0"
 notify = "9.0.0"
-notify-debouncer-full = "0.8.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
 schemars = "1.2.3"

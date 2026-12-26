@@ -13,9 +13,6 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use notify::{Config, Event, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _};
-// Nothing uses this crate any more. Named only so that cargo doesn't report
-// it as unused until TODO.md's "Drop `notify-debouncer-full`" is done.
-use notify_debouncer_full as _;
 
 /// What a report names.
 #[derive(Debug, Clone, PartialEq, Eq)]

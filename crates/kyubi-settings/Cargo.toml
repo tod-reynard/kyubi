@@ -23,7 +23,6 @@ jsonschema.workspace = true
 kyubi-core.workspace = true
 kyubi-settings-macros.workspace = true
 notify.workspace = true
-notify-debouncer-full.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
