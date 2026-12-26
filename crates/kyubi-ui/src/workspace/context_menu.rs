@@ -41,6 +41,7 @@ use self::actions::{At, Subject};
 use super::account_page::actions as account_actions;
 use super::forward::actions::Forward;
 use super::inbox::Line;
+use super::members::MemberAct;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
 use super::messages_at::MessagesAt;
@@ -251,8 +252,9 @@ const USUAL_ORDER: &str = "Use the usual order";
 struct Item {
     /// Names it in its accessibility ID, `kyubi.menu.item.<id>`.
     id: &'static str,
-    label: &'static str,
-    action: Box<dyn Action>,
+    label: SharedString,
+    /// What it does; none for a line that only says something.
+    action: Option<Box<dyn Action>>,
     /// Whether the action acts on what is selected or focused, so that the
     /// subject is chosen again before it runs. Otherwise the action names
     /// its object itself.
@@ -270,7 +272,28 @@ struct Items {
 }
 
 impl Items {
-    fn push(&mut self, id: &'static str, label: &'static str, action: Box<dyn Action>, on: bool) {
+    fn push(
+        &mut self,
+        id: &'static str,
+        label: impl Into<SharedString>,
+        action: Box<dyn Action>,
+        on: bool,
+    ) {
+        self.add(id, label.into(), Some(action), on);
+    }
+
+    /// A line that says something and does nothing.
+    fn says(&mut self, id: &'static str, label: impl Into<SharedString>) {
+        self.add(id, label.into(), None, false);
+    }
+
+    fn add(
+        &mut self,
+        id: &'static str,
+        label: SharedString,
+        action: Option<Box<dyn Action>>,
+        on: bool,
+    ) {
         self.all.push(Item {
             id,
             label,
@@ -407,7 +430,8 @@ impl Workspace {
         }
         let (label, items) = self.menu_items(&subject, window, cx);
         let quick = self.menu_reactions(&subject, &items, cx);
-        if items.is_empty() {
+        let entries = items.iter().filter(|item| item.action.is_some()).count();
+        if entries == 0 {
             self.status = Some("Refused: there is nothing to do with that".into());
             cx.notify();
             return;
@@ -434,7 +458,7 @@ impl Workspace {
                 workspace,
                 subject,
                 label,
-                selected: menu_start(quick.as_ref().map_or(0, |(_, q)| q.len()), items.len()),
+                selected: menu_start(quick.as_ref().map_or(0, |(_, q)| q.len()), entries),
                 items,
                 quick,
                 at,
@@ -749,7 +773,20 @@ impl Workspace {
                 if !acts.is_empty() {
                     items.on_chosen("mark", "Mark", members::Mark);
                 }
+                let role = self.chosen_role(*panel).map(|role| role.exact);
+                // Whoever may not change it is told it all the same.
+                if let Some(role) = &role
+                    && !acts.iter().any(|(act, _)| *act == MemberAct::SetRole)
+                {
+                    items.says("role", format!("Role: {role}"));
+                }
                 for (act, label) in acts {
+                    let label: SharedString = match &role {
+                        Some(role) if act == MemberAct::SetRole => {
+                            format!("{label} (now: {role})").into()
+                        }
+                        _ => label.into(),
+                    };
                     items.push(act.id(), label, act.action(), true);
                 }
                 "Member"
@@ -1227,6 +1264,13 @@ impl Workspace {
         );
         let of = Some(account);
         items.line();
+        if self.rests(account - 1) {
+            let connect = account_actions::Resume { account: of };
+            items.named("resume", "Connect", connect);
+        } else if self.can_pause(account - 1) {
+            let pause = account_actions::Pause { account: of };
+            items.named("pause", "Pause", pause);
+        }
         if self.uses_tor(account - 1) {
             let circuit = account_actions::NewTorCircuit { account: of };
             items.named("new_circuit", "New Tor circuit", circuit);
@@ -1668,9 +1712,16 @@ impl ContextMenu {
         self.quick.as_ref().map_or(&[], |(_, cells)| cells)
     }
 
+    /// The entries that do something, which [`MenuPlace::Entry`] numbers, each
+    /// with its place among all.
+    fn entries(&self) -> impl Iterator<Item = (usize, &Item)> {
+        let all = self.items.iter().enumerate();
+        all.filter(|(_, item)| item.action.is_some())
+    }
+
     /// Moves the selection where the core says (QR-8).
     fn step(&mut self, step: GridStep, cx: &mut Context<'_, Self>) {
-        let (quick, entries) = (self.cells().len(), self.items.len());
+        let (quick, entries) = (self.cells().len(), self.entries().count());
         self.selected = menu_step(self.selected, step, quick, entries);
         cx.notify();
     }
@@ -1691,9 +1742,9 @@ impl ContextMenu {
 
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let run: Option<(Box<dyn Action>, bool)> = match self.selected {
-            MenuPlace::Entry(ix) => {
-                let item = self.items.get(ix);
-                item.map(|item| (item.action.boxed_clone(), item.on_chosen))
+            MenuPlace::Entry(nth) => {
+                let item = self.entries().nth(nth).map(|(_, item)| item);
+                item.and_then(|item| Some((item.action.as_ref()?.boxed_clone(), item.on_chosen)))
             }
             MenuPlace::Quick(ix) => {
                 let cell = self.cells().get(ix);
@@ -1714,7 +1765,7 @@ impl ContextMenu {
     #[cfg(test)]
     pub(super) fn shown(&self) -> (Vec<&'static str>, usize) {
         let selected = match self.selected {
-            MenuPlace::Entry(ix) => ix,
+            MenuPlace::Entry(nth) => self.entries().nth(nth).map_or(usize::MAX, |(ix, _)| ix),
             MenuPlace::Quick(_) => usize::MAX,
         };
         (self.items.iter().map(|i| i.id).collect(), selected)
@@ -1812,18 +1863,36 @@ impl ContextMenu {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
-        let place = MenuPlace::Entry(ix);
+        let Some(action) = &item.action else {
+            // Read with the entries around it; no key and no press selects it.
+            return div()
+                .id(SharedString::from(format!("menu-item-{}", item.id)))
+                .debug_selector(|| format!("menu-item-{}", item.id))
+                .role(Role::MenuItem)
+                .aria_label(item.label.clone())
+                .accessibility_id(format!("kyubi.menu.item.{}", item.id))
+                .aria_position_in_set(ix + 1)
+                .aria_size_of_set(self.items.len())
+                .px(scaled(9.))
+                .py(scaled(4.))
+                .text_size(scaled(12.5))
+                .text_color(t.text_muted)
+                .truncate()
+                .child(item.label.clone())
+                .into_any_element();
+        };
+        let place = MenuPlace::Entry(self.entries().take_while(|(at, _)| *at < ix).count());
         let selected = self.selected == place;
         // The binding in force where the focus was, as the palette has it.
         let keys = self
             .back
             .as_ref()
-            .and_then(|back| a11y::shortcut(item.action.as_ref(), back, window, cx));
+            .and_then(|back| a11y::shortcut(action.as_ref(), back, window, cx));
         let menu = cx.entity().downgrade();
         div()
             .id(SharedString::from(format!("menu-item-{}", item.id)))
             .role(Role::MenuItem)
-            .aria_label(item.label)
+            .aria_label(item.label.clone())
             .keys_on(selected)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.items.len())
@@ -1862,7 +1931,13 @@ impl ContextMenu {
             .text_size(scaled(12.5))
             .text_color(t.text)
             .when(selected, |d| d.bg(t.selection))
-            .child(div().flex_1().min_w_0().truncate().child(item.label))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(item.label.clone()),
+            )
             .children(keys.map(|keys| {
                 div()
                     .flex_none()

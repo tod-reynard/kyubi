@@ -111,6 +111,14 @@ impl Workspace {
                 .filter(|i| self.uses_tor(*i))
                 .map(|i| i + 1)
                 .collect(),
+            pausable: (0..self.accounts.len())
+                .filter(|i| self.can_pause(*i))
+                .map(|i| i + 1)
+                .collect(),
+            resting: (0..self.accounts.len())
+                .filter(|i| self.rests(*i))
+                .map(|i| i + 1)
+                .collect(),
             browsed: self.nav.account + 1,
             account_known: known.is_some(),
             spaces,
@@ -224,8 +232,8 @@ impl Workspace {
             }
         };
 
-        let connected = self
-            .listed_profiles(cx)
+        let profiles = self.listed_profiles(cx);
+        let connected = profiles
             .iter()
             .filter(|row| matches!(row.state, ProfileState::Shown | ProfileState::Background))
             .count();
@@ -239,6 +247,10 @@ impl Workspace {
             ],
         );
         needs(connected > 1, &["profile::Next", "profile::Previous"]);
+        let waits = profiles
+            .iter()
+            .any(|row| matches!(row.state, ProfileState::Waiting(_)));
+        needs(waits, &["profile::ConnectNow"]);
         needs(
             self.stage().is_some() && self.account_to_move(None).is_some(),
             &["profile::MoveAccount"],
@@ -264,6 +276,12 @@ impl Workspace {
             &["workspace::DiscardUnreadAccountSettings"],
         );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
+        let passphrase = crate::at_rest::has_passphrase(cx);
+        needs(passphrase == Some(false), &["passphrase::Set"]);
+        needs(
+            passphrase == Some(true),
+            &["app::Lock", "passphrase::Change", "passphrase::UseKeyring"],
+        );
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
         needs(zooms(ZoomStep::Reset), &["app::ResetZoom"]);
@@ -384,6 +402,7 @@ impl Workspace {
             &["person::SelectNextRoom", "person::SelectPreviousRoom"],
         );
         needs(self.mutual_selected(), &["person::OpenRoom"]);
+        needs(self.mutual_has_others(), &["person::NextAccount"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
         needs(

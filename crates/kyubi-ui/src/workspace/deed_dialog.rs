@@ -367,7 +367,7 @@ impl Workspace {
             .get(account)
             .is_some_and(|model| model.handle.command(Command::Deed(command)).is_ok());
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -452,7 +452,7 @@ impl Workspace {
             }
             refused => {
                 let why = refused.and_then(Result::err).map_or_else(
-                    || "Refused: the account has stopped".to_owned(),
+                    || "Refused: the account is not connected".to_owned(),
                     |why| format!("Refused: {why}"),
                 );
                 self.close_deed(at, window, cx);

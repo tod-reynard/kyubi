@@ -227,6 +227,10 @@ pub struct Offer {
     pub accounts: Vec<(usize, Text)>,
     /// Those of them that can have a new Tor circuit.
     pub over_tor: Vec<usize>,
+    /// Those of them that can be paused.
+    pub pausable: Vec<usize>,
+    /// Those of them that rest, and can be connected.
+    pub resting: Vec<usize>,
     /// The one of them the navigator browses.
     pub browsed: usize,
     /// Whether the focused panel, or the selection in it, names an account.
@@ -301,6 +305,8 @@ impl Offer {
             places: Places::default(),
             accounts: Vec::new(),
             over_tor: Vec::new(),
+            pausable: Vec::new(),
+            resting: Vec::new(),
             browsed: 0,
             account_known: true,
             spaces: Vec::new(),
