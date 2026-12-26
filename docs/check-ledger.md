@@ -7260,3 +7260,32 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the tests run the actions. The keymap's own tests hold
   that the keys are bound.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `an_unused_account_pauses_by_itself`, wrong check
+
+- **Check**: `pausing_tests::an_unused_account_pauses_by_itself`, a view
+  test of `kyubi-ui`, in a cloud container.
+- **Change under test**: files as replies (D694), which touches nothing
+  of it.
+- **What failed**: "nobody asks what waits", in 1 of 51 runs.
+- **Cause**: the pause comes at a random time within three minutes, and
+  the test looked for the last time a second before they were over. That
+  is what the code says; the failure did not come again to be watched.
+- **Bug**: none.
+- **Follow-up**: it looks once more at the end, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the pinned protocol schema after a build of one crate, slip
+
+- **Check**: `the_protocol_schema_is_pinned_with_its_version`, read in
+  the diff before it could fail on GitHub's machines.
+- **Change under test**: the same (protocol 74).
+- **What failed**: the snapshot differed in 11,000 lines, not 21.
+- **Cause**: it was written by a build of `kyubi-automation-proto`
+  alone, where `serde_json` sorts the keys. In the workspace `gpui`
+  turns on `preserve_order`.
+- **Bug**: none.
+- **Follow-up**: written again with
+  `--features serde_json/preserve_order,schemars/preserve_order`, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

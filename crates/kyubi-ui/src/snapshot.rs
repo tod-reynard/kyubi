@@ -443,6 +443,8 @@ pub enum ModelSnap {
         paste: Option<String>,
         /// The question a link asks before it opens, while it waits.
         link: Option<LinkAskSnap>,
+        /// The attachment review dialog, while it is open.
+        attachment: Option<Box<crate::workspace::ReviewSnap>>,
     },
     /// A members view of (account, room): the members of the membership
     /// shown that the filter keeps, by the actor's interned key, in the

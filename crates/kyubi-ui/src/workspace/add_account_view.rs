@@ -27,7 +27,7 @@ use super::add_account::{
     left_text,
 };
 use super::badges::Badged as _;
-use super::key_tip::Words;
+use super::key_tip::{ButtonLook as _, Words};
 use super::timeline_view::click_all;
 use crate::a11y::Pressable as _;
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -193,6 +193,20 @@ impl Workspace {
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
+        self.plain_text_button(panel, places, accessibility_id, label, strong, actions)
+            .into_any_element()
+    }
+
+    /// The button of [`Self::text_button_in`], to be added to.
+    pub(super) fn plain_text_button(
+        &self,
+        panel: u64,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: impl Into<SharedString>,
+        strong: bool,
+        actions: Vec<Box<dyn Action>>,
+    ) -> gpui::Stateful<gpui::Div> {
         let t = &self.tokens;
         let label = label.into();
         let named = actions.last().map(|action| action.boxed_clone());
@@ -210,14 +224,8 @@ impl Workspace {
             .px(scaled(12.))
             .py(scaled(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(if strong { t.accent } else { t.divider })
-            .bg(t.surface_raised)
-            .hover(|d| d.border_color(t.border))
-            .text_size(scaled(12.5))
-            .when(strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+            .button_look(t, strong)
             .child(label)
-            .into_any_element()
     }
 
     /// One field of a form under its label, in key context `context`.

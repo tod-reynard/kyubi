@@ -16,7 +16,7 @@
 use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
+use gpui::{Context, Entity, ListOffset, TestAppContext, VisualTestContext, Window, px};
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_core::send::{ReceiptKind, TypingEnd, receipt_check, typing_end};
 use kyubi_core::thread_rules::{Subscription, UnreadCounts};
@@ -627,6 +627,33 @@ fn a_list_asked_for_again_is_waited_for(cx: &mut TestAppContext) {
 /// dropped instead, and the notice says why.
 #[gpui::test]
 fn a_draft_typed_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
+    let (workspace, panel, cx) = waits_with(cx, |ws, panel, window, cx| {
+        let composer = ws.thread_composer(panel).expect("a composer");
+        composer.update(cx, |state, cx| state.set_value("half a reply", window, cx));
+    });
+    let draft = cx.update(|_, cx| {
+        let composer = workspace.read(cx).thread_composer(panel);
+        composer.map(|composer| composer.read(cx).value().to_string())
+    });
+    assert_eq!(draft.as_deref(), Some("half a reply"), "the draft is kept");
+}
+
+/// So does a file under review there.
+#[gpui::test]
+fn a_file_attached_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
+    let (workspace, panel, cx) = waits_with(cx, |ws, panel, window, cx| {
+        ws.open_review(panel.raw(), vec![1], "fox.jpg".to_owned(), window, cx);
+    });
+    let kept = |ws: &Workspace, _: &gpui::App| ws.review_dialogs.dialogs.contains_key(&panel.raw());
+    assert!(workspace.read_with(cx, kept));
+}
+
+/// A move to the next unread thread waits for the list while `write` leaves
+/// something unsent in the thread's panel, which then stays. Gives the panel.
+fn waits_with(
+    cx: &mut TestAppContext,
+    write: impl FnOnce(&mut Workspace, PanelId, &mut Window, &mut Context<'_, Workspace>),
+) -> (Entity<Workspace>, PanelId, &mut VisualTestContext) {
     let (handle, heard_by, _replies) = Recording::start(false, false);
     let (workspace, cx) = workspace(cx, handle);
     let panel = open_thread_panel(&workspace, cx, 2);
@@ -644,10 +671,7 @@ fn a_draft_typed_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
             update: ListUpdate::Paging(Paging::Loading),
         },
     );
-    workspace.update_in(cx, |ws, window, cx| {
-        let composer = ws.thread_composer(panel).expect("a composer");
-        composer.update(cx, |state, cx| state.set_value("half a reply", window, cx));
-    });
+    workspace.update_in(cx, |ws, window, cx| write(ws, panel, window, cx));
     cx.run_until_parked();
     for update in [
         ListUpdate::Entries(vec![VectorDiff::Reset {
@@ -673,20 +697,13 @@ fn a_draft_typed_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
         !heard(&heard_by, "open ").contains(&"open 1 4".to_owned()),
         "the unread thread is not opened"
     );
-    let (notice, waits, draft) = cx.update(|_, cx| {
+    let (notice, waits) = cx.update(|_, cx| {
         let ws = workspace.read(cx);
-        let draft = ws
-            .thread_composer(panel)
-            .map(|composer| composer.read(cx).value().to_string());
-        (
-            ws.notice.clone(),
-            ws.threads.unread_waits(panel.raw()),
-            draft,
-        )
+        (ws.notice.clone(), ws.threads.unread_waits(panel.raw()))
     });
     assert_eq!(notice.as_deref(), Some(KEPT_FOR_DRAFT));
     assert!(!waits, "the move was dropped");
-    assert_eq!(draft.as_deref(), Some("half a reply"), "the draft is kept");
+    (workspace, panel, cx)
 }
 
 /// The composer of a thread is left as a room's (D863): by `escape` for the

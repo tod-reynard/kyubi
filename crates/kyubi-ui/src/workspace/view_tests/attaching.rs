@@ -9,6 +9,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use eyeball_im::VectorDiff;
 use gpui::{
     ClipboardEntry, ClipboardItem, Entity, ExternalPaths, FileDropEvent, Image, ImageFormat,
     Modifiers, TestAppContext, VisualTestContext,
@@ -20,17 +21,25 @@ use kyubi_matrix::account::actor::{
 };
 use kyubi_matrix::account::attachments::{AttachmentSend, Done, Review, RoomAttachments};
 use kyubi_matrix::account::previews::PreviewPixels;
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::send_as::Target;
+use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
-use super::super::attachment_review::{ReviewSnap, actions as review};
+use super::super::attachment_review::{Control, ReviewSnap, actions as review};
+use super::super::layouts::Preset;
 use super::super::{OpenKind, Workspace};
 use super::rich::draw;
-use super::workspace;
+use super::{feed, message_row, thread_waiting, workspace};
 use crate::a11y::Pressables;
+use crate::accounts::Reader;
 
 type Answer = Box<dyn FnOnce(PrepareOutcome) + Send>;
+
+/// The thread a file went to, the message it answers, and whether the user
+/// confirmed answering one that another account's keys decrypted.
+type To = (Option<ThreadKey>, Option<RowKey>, bool);
 
 /// What an actor was asked, and the prepares it has not answered.
 #[derive(Default)]
@@ -38,6 +47,9 @@ struct Asked {
     files: Vec<(Vec<u8>, String)>,
     waiting: Vec<Answer>,
     sent: Vec<AttachmentSend>,
+    /// Where each prepare and each send went.
+    prepared: Vec<Option<ThreadKey>>,
+    to: Vec<To>,
     /// Whether the test answers the sends too, and those that wait.
     holds_sends: bool,
     sending: Vec<oneshot::Sender<SendOutcome>>,
@@ -63,14 +75,26 @@ impl AccountHandle for Keeping {
         let mut asked = held(&self.asked);
         match command {
             Command::PrepareAttachment {
-                attachment, done, ..
+                attachment,
+                thread,
+                done,
+                ..
             } => {
+                asked.prepared.push(thread);
                 asked.files.push((attachment.bytes, attachment.name));
                 asked.waiting.push(Box::new(move |outcome| {
                     let _answered = done.send(outcome);
                 }));
             }
-            Command::SendAttachment { send, done, .. } => {
+            Command::SendAttachment {
+                send,
+                thread,
+                answers,
+                confirmed,
+                done,
+                ..
+            } => {
+                asked.to.push((thread, answers, confirmed));
                 asked.sent.push(send);
                 if asked.holds_sends {
                     asked.sending.push(done);
@@ -592,4 +616,366 @@ fn the_lines_go_under_the_picture_in_a_narrow_panel(cx: &mut TestAppContext) {
         assert_eq!(lines.top() < shown.bottom(), beside, "{width}: {lines:?}");
         assert!(lines.size.width >= gpui::px(200.), "{width}: {lines:?}");
     }
+}
+
+/// Has the draft of the focused panel answer `row`, which its timeline has.
+fn reply_to(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, row: u64) {
+    let panel = focused(workspace, cx);
+    workspace.update(cx, |ws, cx| {
+        let target = Target {
+            acct: ws.accounts.first().expect("the account").acct,
+            room: RoomKey(1),
+        };
+        ws.timeline_ui.entry(panel).or_default().reply_to = Some((RowKey(row), false, target));
+        cx.notify();
+    });
+    settle(cx);
+}
+
+/// The focused panel's draft and the row it answers.
+fn draft(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (Option<String>, Option<RowKey>) {
+    let panel = focused(workspace, cx);
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let composer = ws.composers.get(&panel);
+        let reply = ws.timeline_ui.get(&panel).and_then(|ui| ui.reply_to);
+        (
+            composer.map(|c| c.read(cx).value().to_string()),
+            reply.map(|(row, ..)| row),
+        )
+    })
+}
+
+/// A file goes out as the answer to the message the composer replies to, as
+/// a text would, and the dialog says so. The reply is then done, and what
+/// was typed stays (B1060). Another message's file answers nothing.
+#[gpui::test]
+fn a_file_answers_what_the_draft_answers(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    let row = message_row(5, false);
+    feed(&workspace, cx, vec![VectorDiff::PushBack { value: row }]);
+    settle(cx);
+    cx.simulate_input("later");
+    settle(cx);
+    let said = |cx: &mut VisualTestContext| {
+        draw(cx);
+        cx.debug_bounds("attachment-reply").is_some()
+    };
+
+    attach(&workspace, cx, panel, "fox.jpg");
+    answer(&asked, cx, picture(1, "fox.jpg", false));
+    assert!(!said(cx));
+    // Also a reply chosen while the dialog is open.
+    reply_to(&workspace, cx, 5);
+    assert!(dialog(&workspace, cx).expect("the dialog").replies);
+    assert!(said(cx), "the dialog names the reply");
+    cx.dispatch_action(review::Send);
+    settle(cx);
+    assert_eq!(held(&asked).to, [(None, Some(RowKey(5)), false)]);
+    assert_eq!(draft(&workspace, cx), (Some("later".to_owned()), None));
+    assert_eq!(dialog(&workspace, cx), None);
+
+    attach(&workspace, cx, panel, "owl.jpg");
+    answer(&asked, cx, picture(2, "owl.jpg", false));
+    reply_to(&workspace, cx, 5);
+    workspace.update(cx, |ws, cx| {
+        let draft = ws.review_dialogs.dialogs.get_mut(&panel).expect("it");
+        draft.forwarded = true;
+        cx.notify();
+    });
+    assert!(!said(cx));
+    cx.dispatch_action(review::Send);
+    settle(cx);
+    assert_eq!(held(&asked).to.last(), Some(&(None, None, false)));
+    assert_eq!(draft(&workspace, cx).1, Some(RowKey(5)), "it still waits");
+}
+
+/// A file that did not go leaves the reply and its dialog as they were; so
+/// does the question of `composer.confirm_send` when the answer is no.
+#[gpui::test]
+fn a_file_that_did_not_go_still_answers(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    held(&asked).holds_sends = true;
+    let panel = focused(&workspace, cx);
+    let row = message_row(5, false);
+    feed(&workspace, cx, vec![VectorDiff::PushBack { value: row }]);
+    reply_to(&workspace, cx, 5);
+    attach(&workspace, cx, panel, "fox.jpg");
+    answer(&asked, cx, picture(1, "fox.jpg", false));
+    for outcome in [SendError::Gone, SendError::ConfirmSend] {
+        cx.dispatch_action(review::Send);
+        settle(cx);
+        answer_send(&asked, cx, Err(outcome));
+        cx.dispatch_action(crate::accounts::send_as::Cancel);
+        settle(cx);
+        let shown = dialog(&workspace, cx).expect("the dialog");
+        assert!(shown.replies && !shown.sending);
+        assert_eq!(draft(&workspace, cx).1, Some(RowKey(5)));
+    }
+    cx.dispatch_action(review::Send);
+    settle(cx);
+    answer_send(&asked, cx, Ok(()));
+    assert_eq!(held(&asked).to, [(None, Some(RowKey(5)), false); 3]);
+    assert_eq!(draft(&workspace, cx).1, None);
+}
+
+/// What is on its way answers what it answered when it was sent, and the
+/// dialog says so though the composer answers another message by then. A file
+/// dropped before its account asked about it brings up no question, nor does
+/// one whose workspace was left.
+#[gpui::test]
+fn the_dialog_names_the_message_the_file_answers(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    held(&asked).holds_sends = true;
+    let panel = focused(&workspace, cx);
+    let another = TimelineRow {
+        sender_name: "Dave".to_owned(),
+        ..message_row(6, false)
+    };
+    let rows = [message_row(5, false), another];
+    let rows = rows.map(|value| VectorDiff::PushBack { value });
+    feed(&workspace, cx, rows.into());
+    let says = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let draft = ws.review_dialogs.dialogs.get(&panel)?;
+            let whose = ws.review_reply(ws.messages_in(panel)?, draft)?;
+            Some(whose.text(Reader::Eye).to_owned())
+        })
+    };
+    let waits = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |ws, _| {
+            let ui = ws.timeline_ui.get(&panel);
+            ui.is_some_and(|ui| ui.send_confirm.is_some())
+        })
+    };
+    let review = |cx: &mut VisualTestContext, item| {
+        reply_to(&workspace, cx, 5);
+        attach(&workspace, cx, panel, "fox.jpg");
+        answer(&asked, cx, picture(item, "fox.jpg", false));
+        cx.dispatch_action(review::Send);
+        settle(cx);
+    };
+
+    review(cx, 1);
+    reply_to(&workspace, cx, 6);
+    assert_eq!(says(cx).as_deref(), Some("Carol"));
+    answer_send(&asked, cx, Err(SendError::ConfirmSend));
+    assert_eq!(says(cx).as_deref(), Some("Carol"));
+    cx.dispatch_action(crate::accounts::send_as::Cancel);
+    settle(cx);
+    assert_eq!(
+        says(cx).as_deref(),
+        Some("Dave"),
+        "what it would answer now"
+    );
+    cx.dispatch_action(review::Cancel);
+
+    review(cx, 2);
+    cx.dispatch_action(review::Cancel);
+    answer_send(&asked, cx, Err(SendError::ConfirmSend));
+    assert!(!waits(cx), "a question about a file that is gone");
+
+    review(cx, 3);
+    answer_send(&asked, cx, Err(SendError::ConfirmSend));
+    assert!(waits(cx));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.apply_preset(Preset::Classic, window, cx);
+        let previous = ws.session.previous.as_ref().expect("what was left");
+        let mut left = previous.timelines.ui.values();
+        assert!(left.all(|ui| ui.send_confirm.is_none()));
+    });
+    assert!(!waits(cx));
+}
+
+/// Which part of the dialog has the keys, by the end of its ID.
+fn keys_on(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Control> {
+    let panel = focused(workspace, cx);
+    cx.update(|window, cx| {
+        let ws = workspace.read(cx);
+        ws.review_dialogs.dialogs.get(&panel)?.keys_on(window, cx)
+    })
+}
+
+/// In the caption `enter` sends and `shift-enter` makes a new line, as in
+/// the composer. `tab` goes to the buttons, to the one that sends first, and
+/// around; `enter` and `space` press the one that has the keys, and nothing
+/// else does.
+#[gpui::test]
+fn the_dialog_works_by_keys(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    let keys = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+    };
+    attach(&workspace, cx, panel, "fox.jpg");
+    cx.simulate_input("one");
+    keys(cx, "enter");
+    assert_eq!(held(&asked).sent.len(), 0);
+    let why = workspace.read_with(cx, |ws, _| ws.status.as_deref().map(str::to_owned));
+    assert!(why.is_some_and(|why| why.contains("still being processed")));
+    answer(&asked, cx, picture(1, "fox.jpg", false));
+    keys(cx, "shift-enter");
+    cx.simulate_input("two");
+    keys(cx, "enter");
+    let caption = held(&asked).sent.last().and_then(|s| s.caption.clone());
+    assert_eq!(caption.as_deref(), Some("one\ntwo"));
+    assert_eq!(dialog(&workspace, cx), None);
+
+    attach(&workspace, cx, panel, "fox.jpg");
+    answer(&asked, cx, picture(2, "fox.jpg", true));
+    assert_eq!(keys_on(&workspace, cx), Some(Control::Caption));
+    let around = [
+        Control::Send,
+        Control::Cancel,
+        Control::OriginalQuality,
+        Control::KeepName,
+        Control::Confirm,
+        Control::Caption,
+    ];
+    for control in around {
+        keys(cx, "tab");
+        assert_eq!(keys_on(&workspace, cx), Some(control));
+    }
+    for control in around.into_iter().rev().skip(1) {
+        keys(cx, "shift-tab");
+        assert_eq!(keys_on(&workspace, cx), Some(control));
+    }
+    // GPUI presses what has the keys when `space` is let go.
+    let space = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("space");
+        let keystroke = gpui::Keystroke::parse("space").expect("a key");
+        cx.simulate_event(gpui::KeyUpEvent { keystroke });
+        settle(cx);
+    };
+    // From the one that sends back to the box that confirms.
+    keys(cx, "shift-tab shift-tab");
+    space(cx);
+    assert_eq!(keys_on(&workspace, cx), Some(Control::Confirm));
+    assert!(dialog(&workspace, cx).expect("the dialog").confirmed);
+    keys(cx, "shift-tab");
+    space(cx);
+    assert!(dialog(&workspace, cx).expect("the dialog").keep_name);
+    // The box that had the keys goes with what it was about.
+    keys(cx, "tab alt-q");
+    assert_eq!(keys_on(&workspace, cx), Some(Control::Caption));
+    answer(&asked, cx, picture(3, "fox.jpg", false));
+    assert_eq!(held(&asked).sent.len(), 1);
+    keys(cx, "tab enter");
+    let sent = held(&asked).sent.last().map(|s| (s.item, s.keep_name));
+    assert_eq!(sent, Some((3, true)));
+    assert_eq!(dialog(&workspace, cx), None);
+
+    attach(&workspace, cx, panel, "fox.jpg");
+    answer(&asked, cx, picture(4, "fox.jpg", false));
+    keys(cx, "tab escape");
+    assert_eq!(dialog(&workspace, cx), None, "escape works on a button");
+    attach(&workspace, cx, panel, "fox.jpg");
+    answer(&asked, cx, picture(5, "fox.jpg", false));
+    keys(cx, "tab tab enter");
+    assert_eq!(dialog(&workspace, cx), None);
+    assert_eq!(held(&asked).sent.len(), 2);
+}
+
+/// Thread 7 of room 1, in a panel that has the focus, its composer with the
+/// keys.
+fn open_thread(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update_in(cx, |ws, window, cx| {
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    settle(cx);
+    write(workspace, cx);
+}
+
+/// Gives the keys to the focused panel's composer.
+fn write(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update_in(cx, |ws, window, cx| {
+        let at = ws.messages_at(ws.layout.focused_panel());
+        ws.focus_composer_at(at.expect("a room or a thread"), window, cx);
+    });
+    settle(cx);
+}
+
+/// A file is attached in a thread as in a room, pasted or dropped there, and
+/// goes to the thread, once the user has answered what the thread's panel
+/// asks: first about its root, which another account's keys decrypted, then
+/// for `composer.confirm_send`.
+#[gpui::test]
+fn a_file_goes_to_the_thread_it_was_attached_in(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    open_thread(&workspace, cx);
+    held(&asked).holds_sends = true;
+    let image = || {
+        let bytes = Image::from_bytes(ImageFormat::Png, vec![7]);
+        vec![ClipboardEntry::Image(bytes)]
+    };
+    paste(cx, image());
+    answer(&asked, cx, picture(1, "", false));
+    assert_eq!(held(&asked).prepared, [Some(ThreadKey(7))]);
+    cx.simulate_input("words");
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    let asks = |cx: &mut VisualTestContext| thread_waiting(&workspace, cx).map(|(what, _)| what);
+    answer_send(&asked, cx, Err(SendError::NeedsConfirmation));
+    assert_eq!(asks(cx).as_deref(), Some("pooled_thread_reply"));
+    assert!(dialog(&workspace, cx).expect("the dialog").sending);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    answer_send(&asked, cx, Err(SendError::ConfirmSend));
+    assert_eq!(asks(cx).as_deref(), Some("attachment"));
+    // No: the dialog can be changed, and sent, again.
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(asks(cx), None);
+    assert!(!dialog(&workspace, cx).expect("the dialog").sending);
+    assert_eq!(keys_on(&workspace, cx), Some(Control::Caption));
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    answer_send(&asked, cx, Ok(()));
+    assert_eq!(dialog(&workspace, cx), None);
+    let there = |confirmed| (Some(ThreadKey(7)), None, confirmed);
+    assert_eq!(held(&asked).to, [there(false), there(true), there(false)]);
+
+    // Dropping the dialog takes the question with it.
+    write(&workspace, cx);
+    paste(cx, image());
+    answer(&asked, cx, picture(2, "", false));
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    answer_send(&asked, cx, Err(SendError::NeedsConfirmation));
+    click(cx, ".attachment.cancel");
+    assert_eq!((dialog(&workspace, cx), asks(cx)), (None, None));
+    assert_eq!(held(&asked).discarded, [2]);
+}
+
+/// A thread's composer has the button that attaches a file, and a file
+/// dropped on the thread is attached there and not in the room beside it.
+#[gpui::test]
+fn a_file_dropped_on_a_thread_is_for_the_thread(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = std::env::temp_dir().join(format!("kyubi-drop-{}", AcctId::new_random()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let path = dir.join("fox.png");
+    std::fs::write(&path, b"a picture").expect("a file");
+    let (workspace, cx, asked) = open(cx);
+    open_thread(&workspace, cx);
+    let panel = focused(&workspace, cx);
+    let button = format!("kyubi.panel.thread.{panel}.attach");
+    let position = drawn(cx, &button).expect("the thread's button");
+    cx.simulate_event(FileDropEvent::Entered {
+        position,
+        paths: ExternalPaths(vec![path].into()),
+    });
+    draw(cx);
+    cx.simulate_event(FileDropEvent::Submit { position });
+    settle(cx);
+    std::fs::remove_dir_all(&dir).expect("removed");
+    assert!(dialog(&workspace, cx).is_some());
+    assert_eq!(held(&asked).prepared, [Some(ThreadKey(7))]);
 }

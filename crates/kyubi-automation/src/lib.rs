@@ -52,7 +52,7 @@ use kyubi_ui::snapshot::{
     CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, PersonRoomSnap, UnsentSnap, VimSnap,
     WorkspaceSnap,
 };
-use kyubi_ui::workspace::{CommandSnap, RoomsSnap};
+use kyubi_ui::workspace::{CommandSnap, ReviewSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -1215,6 +1215,29 @@ fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> Comm
     }
 }
 
+/// A panel's attachment review dialog.
+fn review_snapshot(review: &ReviewSnap) -> AttachmentReviewSnapshot {
+    AttachmentReviewSnapshot {
+        stage: review.stage.to_owned(),
+        done: review.done.map(str::to_owned),
+        findings: review.findings.iter().map(|k| (*k).to_owned()).collect(),
+        parse_ok: review.parse_ok,
+        confirmed: review.confirmed,
+        keep_name: review.keep_name,
+        original_quality: review.original_quality,
+        sending: review.sending,
+        name: review.name.clone(),
+        mime_type: review.mime_type.map(str::to_owned),
+        len: review.len.and_then(|n| u64::try_from(n).ok()),
+        width: review.dimensions.map(|(width, _)| width),
+        height: review.dimensions.map(|(_, height)| height),
+        animated: review.animated,
+        pictured: review.pictured,
+        caption_chars: review.caption_chars,
+        replies: review.replies,
+    }
+}
+
 /// The question before rooms are joined or left by a command.
 fn rooms_snapshot(question: &RoomsSnap) -> RoomsSnapshot {
     RoomsSnapshot {
@@ -1672,26 +1695,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 undisclosed: p.undisclosed,
                 max_selections: p.max_selections,
             }),
-            attachment: attachment.as_ref().map(|a| {
-                Box::new(AttachmentReviewSnapshot {
-                    stage: a.stage.to_owned(),
-                    done: a.done.map(str::to_owned),
-                    findings: a.findings.iter().map(|k| (*k).to_owned()).collect(),
-                    parse_ok: a.parse_ok,
-                    confirmed: a.confirmed,
-                    keep_name: a.keep_name,
-                    original_quality: a.original_quality,
-                    sending: a.sending,
-                    name: a.name.clone(),
-                    mime_type: a.mime_type.map(str::to_owned),
-                    len: a.len.and_then(|n| u64::try_from(n).ok()),
-                    width: a.dimensions.map(|(width, _)| width),
-                    height: a.dimensions.map(|(_, height)| height),
-                    animated: a.animated,
-                    pictured: a.pictured,
-                    caption_chars: a.caption_chars,
-                })
-            }),
+            attachment: attachment.as_ref().map(|a| Box::new(review_snapshot(a))),
             invite: invite.as_ref().map(|i| InviteDialogSnapshot {
                 user_chars: i.chars,
                 reason_chars: i.reason_chars,
@@ -1874,6 +1878,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             read_only,
             paste,
             link,
+            attachment,
         } => PanelModel::Thread {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1942,6 +1947,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
             paste: paste.as_deref().map(|text| shown(text, clear)),
+            attachment: attachment.as_ref().map(|a| Box::new(review_snapshot(a))),
         },
         ModelSnap::Members {
             account,

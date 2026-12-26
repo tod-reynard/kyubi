@@ -47,7 +47,7 @@ const OTHER: &str = "@carol:hs.test";
 
 /// The answers of the room list's connection, in order; then nothing new.
 #[derive(Clone, Default)]
-struct Queue(Arc<Mutex<VecDeque<Value>>>);
+pub(crate) struct Queue(Arc<Mutex<VecDeque<Value>>>);
 
 impl Queue {
     fn push(&self, answer: Value) {
@@ -147,7 +147,7 @@ fn first() -> Value {
 }
 
 /// A started account whose room is open and that may send and redact.
-async fn start(name: &str) -> (Account, Queue) {
+pub(crate) async fn start(name: &str) -> (Account, Queue) {
     start_with(name, slow()).await
 }
 
@@ -223,7 +223,7 @@ async fn start_from(
 }
 
 /// The row whose message reads `text`.
-fn row(account: &Account, text: &str) -> RowKey {
+pub(crate) fn row(account: &Account, text: &str) -> RowKey {
     account
         .rows
         .iter()
@@ -269,7 +269,7 @@ fn place(account: &Account, text: &str) -> Place {
 }
 
 /// The bodies of the requests whose path holds `part`, once `count` came.
-async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, Value)> {
+pub(crate) async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, Value)> {
     tokio::time::timeout(STEP, async {
         loop {
             let seen = seen(account, part).await;
@@ -283,7 +283,7 @@ async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, V
     .expect("the requests reach the homeserver")
 }
 
-async fn seen(account: &Account, part: &str) -> Vec<(String, Value)> {
+pub(crate) async fn seen(account: &Account, part: &str) -> Vec<(String, Value)> {
     let requests = account.server.server().received_requests().await;
     requests
         .unwrap_or_default()
@@ -470,7 +470,7 @@ fn in_threads(confirm: &'static str) -> RoomSettingsLookups {
 
 /// The thread under "a text" opened, with its two replies loaded: its root's
 /// row in the room, and the thread.
-async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
+pub(crate) async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
     let room = account.room;
     let event = |id: &str, body: &str, thread: bool| {
         let mut content = json!({ "msgtype": "m.text", "body": body });
@@ -524,7 +524,7 @@ async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
 }
 
 /// The row of the open thread that says `text`.
-fn reply(account: &Account, text: &str) -> Option<RowKey> {
+pub(crate) fn reply(account: &Account, text: &str) -> Option<RowKey> {
     let mut rows = account.thread_rows.iter();
     let found =
         rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
@@ -1337,6 +1337,7 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
     let (done, review) = oneshot::channel();
     account.command(Command::PrepareAttachment {
         room,
+        thread: None,
         attachment: Attachment {
             bytes: b"a note".to_vec(),
             name: "note.txt".to_owned(),
@@ -1350,12 +1351,19 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
     account.command(Command::SendAttachment {
         send_as: SendAs::new(account.handle.acct()),
         room,
+        target: Target {
+            acct: account.handle.acct(),
+            room,
+        },
+        thread: None,
+        answers: None,
         send: AttachmentSend {
             item: review.item,
             caption: Some("a file".to_owned()),
             keep_name: false,
             confirmed,
         },
+        confirmed: false,
         done,
     });
     account.answer(queued).await.expect("it is queued");

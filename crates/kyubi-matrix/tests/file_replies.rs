@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of files that answer a message or go to a thread (B1060)
+//! through a started actor, against matrix-sdk's `MatrixMockServer`: what
+//! the event says of the message it answers and of its thread, and that a
+//! file which was refused is still there to be sent. Every identifier is
+//! synthetic.
+
+use kyubi_matrix::account::actor::{AccountHandle as _, Command, SendError};
+use kyubi_matrix::account::attachments::{Attachment, AttachmentSend};
+use kyubi_matrix::account::rows::RowKey;
+use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::threads::ThreadKey;
+use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+use crate::actor_timelines::Account;
+use crate::message_edits::{open_thread, requests, row, seen, start};
+
+/// Has the homeserver take files, and the account know what it offers.
+pub(crate) async fn takes_files(account: &Account) {
+    let stored = json!({ "content_uri": "mxc://hs.test/note" });
+    Mock::given(path_regex("/media/.*/upload"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(stored))
+        .mount(account.server.server())
+        .await;
+    // matrix-sdk asks for the largest upload before each one, at one of the
+    // two addresses, as the server's versions say.
+    let largest = json!({ "m.upload.size": 1_000_000 });
+    Mock::given(path_regex("/media/.*config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(largest))
+        .mount(account.server.server())
+        .await;
+    // Which steps a file needs depends on the network policy.
+    account.command(Command::RefreshServerFacts {
+        policy: kyubi_core::egress::NetworkPolicy::Direct,
+        capabilities: Vec::new(),
+    });
+}
+
+/// Prepares a note, for `thread` or the room, as its dialog sends it.
+pub(crate) async fn note(account: &mut Account, thread: Option<ThreadKey>) -> AttachmentSend {
+    prepared(account, thread, b"a note".to_vec(), "note.txt").await
+}
+
+/// Prepares the file `name`, with all that is found in it confirmed.
+async fn prepared(
+    account: &mut Account,
+    thread: Option<ThreadKey>,
+    bytes: Vec<u8>,
+    name: &str,
+) -> AttachmentSend {
+    let (done, review) = oneshot::channel();
+    account.command(Command::PrepareAttachment {
+        room: account.room,
+        thread,
+        attachment: Attachment {
+            bytes,
+            name: name.to_owned(),
+        },
+        original_quality: None,
+        done,
+    });
+    let review = account.answer(review).await.expect("it is prepared");
+    AttachmentSend {
+        item: review.item,
+        caption: Some("see this".to_owned()),
+        keep_name: false,
+        confirmed: review.findings.iter().map(|f| f.id).collect(),
+    }
+}
+
+/// Sends `file` as `send_as` and gives the answer.
+pub(crate) async fn send(
+    account: &mut Account,
+    file: &AttachmentSend,
+    thread: Option<ThreadKey>,
+    answers: Option<RowKey>,
+    send_as: SendAs,
+) -> Result<(), SendError> {
+    let (done, queued) = oneshot::channel();
+    account.command(Command::SendAttachment {
+        send_as,
+        room: account.room,
+        target: Target {
+            acct: account.handle.acct(),
+            room: account.room,
+        },
+        thread,
+        answers,
+        send: file.clone(),
+        confirmed: false,
+        done,
+    });
+    account.answer(queued).await
+}
+
+/// The first event the homeserver was sent.
+async fn sent(account: &Account) -> Value {
+    requests(account, "/send/", 1).await[0].1.clone()
+}
+
+/// A file attached while the draft answers a message says so, and mentions
+/// that message's sender, as a text does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_answers_a_message() {
+    let (mut account, _queue) = start("file-reply").await;
+    takes_files(&account).await;
+    let me = SendAs::new(account.handle.acct());
+    let answers = Some(row(&account, "another's"));
+    let file = note(&mut account, None).await;
+    let queued = send(&mut account, &file, None, answers, me).await;
+    queued.expect("it is queued");
+    let sent = sent(&account).await;
+    assert_eq!(sent["msgtype"], "m.file");
+    assert_eq!(sent["body"], "see this");
+    assert_eq!(
+        sent["m.relates_to"],
+        json!({ "m.in_reply_to": { "event_id": "$other:hs.test" } })
+    );
+    assert_eq!(sent["m.mentions"]["user_ids"], json!(["@carol:hs.test"]));
+    account.stop().await;
+}
+
+/// A file attached in a thread goes to that thread.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_goes_to_a_thread() {
+    let (mut account, _queue) = start("file-thread").await;
+    takes_files(&account).await;
+    let me = SendAs::new(account.handle.acct());
+    let (_root, thread) = open_thread(&mut account).await;
+    let file = note(&mut account, Some(thread)).await;
+    let queued = send(&mut account, &file, Some(thread), None, me).await;
+    queued.expect("it is queued");
+    let sent = sent(&account).await;
+    assert_eq!(sent["msgtype"], "m.file");
+    let relation = &sent["m.relates_to"];
+    assert_eq!(relation["rel_type"], "m.thread");
+    assert_eq!(relation["event_id"], "$text:hs.test");
+    // Answering a message is only for clients that know no threads.
+    assert_eq!(relation["is_falling_back"], true);
+    account.stop().await;
+}
+
+/// A file that was refused stays with the account until it goes or is taken
+/// away, so that pressing Send again sends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_file_can_be_sent_again() {
+    let (mut account, _queue) = start("file-again").await;
+    takes_files(&account).await;
+    let file = note(&mut account, None).await;
+    let answers = Some(row(&account, "another's"));
+    let stranger = SendAs::new(kyubi_matrix::storage::AcctId::new_random());
+    let refused = send(&mut account, &file, None, answers, stranger).await;
+    assert!(matches!(refused, Err(SendError::Refused(_))), "{refused:?}");
+    account.settle().await;
+    assert_eq!(seen(&account, "/media/").await.len(), 0);
+
+    let me = SendAs::new(account.handle.acct());
+    let queued = send(&mut account, &file, None, answers, me).await;
+    queued.expect("it is queued");
+    let relation = &sent(&account).await["m.relates_to"];
+    assert_eq!(relation["m.in_reply_to"]["event_id"], "$other:hs.test");
+    let again = send(&mut account, &file, None, None, me).await;
+    assert!(again.is_err(), "one file goes out once");
+    account.stop().await;
+}
+
+/// A file in which something was found goes out only once the user confirmed
+/// that, and can be confirmed after it was refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_goes_once_what_was_found_is_confirmed() {
+    let (mut account, _queue) = start("file-found").await;
+    takes_files(&account).await;
+    let me = SendAs::new(account.handle.acct());
+    let answers = Some(row(&account, "another's"));
+    // It names its author.
+    let bytes = include_bytes!("../../kyubi-media/tests/corpus/document.pdf").to_vec();
+    let file = prepared(&mut account, None, bytes, "document.pdf").await;
+    assert!(!file.confirmed.is_empty(), "something is found");
+    let unconfirmed = AttachmentSend {
+        confirmed: Vec::new(),
+        ..file.clone()
+    };
+    let refused = send(&mut account, &unconfirmed, None, answers, me).await;
+    assert!(refused.is_err());
+    account.settle().await;
+    assert_eq!(seen(&account, "/media/").await.len(), 0);
+    let queued = send(&mut account, &file, None, answers, me).await;
+    queued.expect("it is queued");
+    let relation = &sent(&account).await["m.relates_to"];
+    assert_eq!(relation["m.in_reply_to"]["event_id"], "$other:hs.test");
+    account.stop().await;
+}
