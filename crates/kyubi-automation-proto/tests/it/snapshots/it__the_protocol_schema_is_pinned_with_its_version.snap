@@ -3237,6 +3237,13 @@ expression: schema
               "null"
             ]
           },
+          "sign": {
+            "description": "The icon it shows for that: `all`, `mentions` or `quiet` where the\nlevel is set for the room, `silent` where nothing notifies (protocol\n79, D507).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "membership": {
             "description": "The account's membership where it is not joined: `invited`, or\n`asked` for its request to join (protocol 39).",
             "type": [
