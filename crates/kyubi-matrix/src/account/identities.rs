@@ -993,7 +993,7 @@ impl Watch {
             }
             told.clone_from(&notice);
         }
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_IDENTITY_NOTICE,
             change = notice.as_ref().map_or("none", |n| n.change.name()),
             people = notice.as_ref().map_or(0, |n| n.people.len()),

@@ -1056,30 +1056,6 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("act", "string"), ("reason", "string")],
     },
     EventDecl {
-        name: ACCOUNT_IDENTITY_NOTICE,
-        level: "info",
-        fields: &[
-            ("change", "string"),
-            ("people", "number"),
-            ("holds", "boolean"),
-        ],
-    },
-    EventDecl {
-        name: ACCOUNT_IDENTITY_SETTLED,
-        level: "info",
-        fields: &[("what", "string")],
-    },
-    EventDecl {
-        name: ACCOUNT_IDENTITY_UNREAD,
-        level: "warn",
-        fields: &[("what", "string")],
-    },
-    EventDecl {
-        name: ACCOUNT_OWN_IDENTITY,
-        level: "warn",
-        fields: &[("replaced", "boolean")],
-    },
-    EventDecl {
         name: ACCOUNT_RECEIPT_SENT,
         level: "info",
         fields: &[
@@ -1107,6 +1083,30 @@ pub const EVENTS: &[EventDecl] = &[
         name: UI_FONTS_NOT_LOADED,
         level: "warn",
         fields: &[("count", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_IDENTITY_NOTICE,
+        level: "debug",
+        fields: &[
+            ("change", "string"),
+            ("people", "number"),
+            ("holds", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_IDENTITY_SETTLED,
+        level: "info",
+        fields: &[("what", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_IDENTITY_UNREAD,
+        level: "warn",
+        fields: &[("what", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_IDENTITY,
+        level: "warn",
+        fields: &[("replaced", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_AVATAR,
