@@ -277,7 +277,7 @@ attempt, successful or not, is recorded in
 | 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-15 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and once for as long as the account's actor lives, unless that failed and the user starts a check of older pictures after it; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23. While a check of older pictures that the user started covers a picture, `downloaded` counts as `fetch` for it, and media that waits for a click loads for it, in the check's own list alone; nothing else changes. Each download of that check waits two to ten seconds. For a drawn message and a check alike, a download starts only while no other runs, none starts for a check that was stopped, a picture whose download failed is tried again only by a check started after that download, and one that arrived or was too large never ([D584](architecture.md#decision-records), MX-12 to MX-15); specified and proved 2026-12-23 |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 145 | Animated pictures | `kyubi-core::animation` | AM-1 to AM-11 | In the media viewer a picture plays unless it was paused or the system asks for less motion; elsewhere it plays while the setting, the pointer or the selection, or a press, asks for it and it is in sight, holds its frame out of sight or paused, and is its still picture otherwise; nothing moves unasked where the system asks for less motion, nor in a room whose setting was not read; a press of its badge plays what does not move and pauses what does; only what can move is tried, anything but a JPEG once pressed, and never what proved to stand still; the badge is on an image or sticker known or said to move, while it does not, and a button that pauses on what would go on without the pointer; a file is fetched only for a picture that is to play, never for a pointer alone where `privacy.media.autoload` holds it back or over 8 MiB, and never over 64 MiB; a frame said to last 10 ms or less lasts 100, and none is shorter than 20; at most 64 play at once, of at most 3840 × 2160 pixels each, holding at most 256 MiB; in a room its setting counts and elsewhere the account's ([D750, D751](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 145 | Animated pictures | `kyubi-core::animation` | AM-1 to AM-11 | In the media viewer a picture plays unless it was paused or the system asks for less motion; elsewhere it plays while the setting, the pointer or the selection, or a press, asks for it and it is in sight, holds its frame out of sight or paused, and is its still picture otherwise; nothing moves unasked where the system asks for less motion, nor in a room whose setting was not read; a press of its badge plays what does not move and pauses what does; only what can move is tried, anything but a JPEG once pressed, and never what proved to stand still; the badge is on an image or sticker known or said to move, while it does not, and a button that pauses on what would go on without the pointer; a file is fetched only for a picture that is to play, never for a pointer alone where `privacy.media.autoload` holds it back or over 8 MiB, and never over 64 MiB; a frame said to last 10 ms or less lasts 100, and none is shorter than 20; at most 64 play at once, of at most 3840 × 2160 pixels each, holding at most 256 MiB; in a room its setting counts and elsewhere the account's ([D750, D751](architecture.md#decision-records)); specified, audited and proved 2026-12-23, AM-11 changed and proved 2026-12-26 |
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 135 | Long messages | `kyubi-core::long_message` | LM-1 to LM-13 | A message goes as a message exactly when it fits into an event and the user said so, or said nothing and it is within the comfort limit or the setting is `off`; it goes as a file unasked only under `automatic` and only where the file loses nothing; everything else is asked about, a setting that cannot be read included, and no question offers a message that cannot be sent; an event fits with a content of up to 61,440 bytes, or 44,800 where it is encrypted; a room whose encryption is not known counts as encrypted; a remembered file writes `automatic` and a remembered message `off`, in the profile, the account or the room by where the value in force comes from, and nowhere where the room's plain value would not win; the file is Markdown only where the text was read so, or for `/paste --as md`; an extension has 1 to 8 of `a` to `z` and `0` to `9`; and a caption is empty where the text hides something, and else the whole first line or ends with a word in the second half of what is allowed, where one ends there ([D670](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -40846,7 +40846,9 @@ under D15 the core makes them: `kyubi-core::animation`, specified on
 2026-12-23 by the verus-specifier (ledger entry "Animated pictures"),
 audited the same day and frozen again with the audit's findings, and
 proved the same day against that second freeze (ledger entry "Animated
-pictures, verified"). The independent mutation pass
+pictures, verified"). On 2026-12-26 AM-11 was changed after a second
+audit, and proved (ledger entry "Animated pictures, the button of a
+selected one, verified"). The independent mutation pass
 ([D84](architecture.md#decision-records)) and the property test have not
 run, and the owner has not read AM-10's clauses, which are on the
 high-stakes list. Since 2026-12-26 a received animation is decoded in a
@@ -41016,7 +41018,9 @@ pub fn animated_images(in_room: bool, room: Option<AnimatedImages>,
   which say what holds of the window afterwards and what is over a limit
   at a refusal; `lemma_am7_limits_in_values`; and
   `lemma_am7_fewer_refuse_nothing`, that one that stops never stops
-  another.
+  another. `admitted` alone does not let a picture play: the shell joins
+  DC-3's limit to it, so one with a side over 8192 pixels does not play
+  either.
 - AM-8. The setting. In a room the room's answer, and `never` while
   there is none. Elsewhere the account's, and `hover` while there is
   none. Neither place hears the other's. Second statements: the literal
@@ -41042,10 +41046,11 @@ pub fn animated_images(in_room: bool, room: Option<AnimatedImages>,
   `lemma_am10_fetches_in_values`, D751's sentences.
 - AM-11. The button that pauses. Outside the viewer a picture has it
   exactly while it moves, the pointer is on it, and it would still be
-  wanted to move with neither the pointer nor the selection on it: play
-  was pressed last, or nothing was and the setting is `always` without
-  the system asking for less motion. Second statements: the literal
-  clause of `shows_pause`, `lemma_am11_the_button_is_on_what_goes_on`,
+  wanted to move without the pointer: play was pressed last, or nothing
+  was, the system does not ask for less motion and the setting is
+  `always`, or `hover` with its message selected. Second statements: the
+  literal clause of `shows_pause`,
+  `lemma_am11_the_button_is_on_what_goes_on`,
   `lemma_am11_never_beside_the_badge` and
   `lemma_am11_buttons_in_values`.
 
@@ -41059,6 +41064,12 @@ admitted, the default) fails its contract.
 - **A pause holds the frame, also once the pointer has left**, in the
   viewer too. D750 lets a press count over the setting for as long as
   the picture is on screen.
+- **Outside a room without the account's answer the default holds**, and
+  not `never`: there is no room there that could say `never`. The shell
+  passes `in_room` true everywhere today (2026-12-26).
+- **A picture that plays under the pointer and by the selection has the
+  pause button**, with `hover` too: it would go on without the pointer,
+  which is all D750 asks, and it has no badge to press meanwhile.
 - **A press counts over the wish for less motion**, as "nothing moves
   until it is pressed" says.
 - **Out of sight stops every picture outside the viewer**, in a picker
@@ -42118,6 +42129,10 @@ was taken over.
 - How long "too long" is, and what the pixels show.
 - What becomes of the files that wait while no process can be started.
   D841 has them shown as files; nothing here says after how many starts.
+- That no frame of an animation is larger than the size it was opened
+  with. `answer_bytes` alone would allow one of 8192 × 8192 pixels, the
+  most that the request's bound lets through. The shell's clamp holds
+  it, in `Player::ask` (`crates/kyubi-decoder/src/film.rs`).
 - That the pixels fit the machine's memory.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.

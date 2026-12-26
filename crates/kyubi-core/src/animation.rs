@@ -185,12 +185,13 @@ pub closed spec fn spec_file_step(facts: FileFacts) -> FileStep {
 
 /// AM-11. Whether a picture has the button that pauses it: outside the
 /// viewer, on one that moves under the pointer, and would be wanted to move
-/// if neither the pointer nor the selection were on it.
+/// without the pointer on it. One whose message is selected would be, with
+/// `hover` too.
 pub closed spec fn spec_shows_pause(facts: PlayFacts, now: Motion, ended: bool) -> bool {
     &&& !facts.viewer
     &&& spec_moving(now, ended)
     &&& facts.pointed
-    &&& spec_wanted(PlayFacts { pointed: false, selected: false, ..facts })
+    &&& spec_wanted(PlayFacts { pointed: false, ..facts })
 }
 
 /// The setting `timeline.animated_images`.
@@ -517,19 +518,19 @@ pub fn file_step(facts: FileFacts) -> (step: FileStep)
 
 /// AM-11. Whether a picture has the button that pauses it, outside the
 /// viewer: while it moves under the pointer and would go on without the
-/// pointer and the selection. `now` and `ended` are as in [`press`]. Not to be
-/// asked of a custom emoji, which has no room for a button: `facts` do not say
-/// what the picture is.
+/// pointer, as one does whose message is selected. `now` and `ended` are as
+/// in [`press`]. Not to be asked of a custom emoji, which has no room for a
+/// button: `facts` do not say what the picture is.
 pub fn shows_pause(facts: PlayFacts, now: Motion, ended: bool) -> (shown: bool)
     ensures
         shown == spec_shows_pause(facts, now, ended),
         // Without its steps.
         shown <==> !facts.viewer && now is Plays && !ended && facts.pointed && (facts.pressed
-            == Some(true) || (facts.pressed is None && facts.setting is Always
-            && !facts.reduced_motion)),
+            == Some(true) || (facts.pressed is None && !facts.reduced_motion && (
+        facts.setting is Always || (facts.setting is Hover && facts.selected)))),
 {
-    let unasked = PlayFacts { pointed: false, selected: false, ..facts };
-    !facts.viewer && moving(now, ended) && facts.pointed && wanted(unasked)
+    let left = PlayFacts { pointed: false, ..facts };
+    !facts.viewer && moving(now, ended) && facts.pointed && wanted(left)
 }
 
 /// AM-6. How many milliseconds a frame is shown whose file gives it
@@ -1061,8 +1062,8 @@ pub proof fn lemma_am10_fetches_in_values()
 }
 
 /// AM-11. The button is on what moves under the pointer and would go on once
-/// the pointer and the selection left it, and on nothing that would stop
-/// then. A press of it asks for a pause.
+/// the pointer left it, and on nothing that would stop then. A press of it
+/// asks for a pause.
 pub proof fn lemma_am11_the_button_is_on_what_goes_on(facts: PlayFacts, now: Motion, ended: bool)
     requires
         !facts.viewer,
@@ -1070,7 +1071,6 @@ pub proof fn lemma_am11_the_button_is_on_what_goes_on(facts: PlayFacts, now: Mot
         ({
             let left = PlayFacts {
                 pointed: false,
-                selected: false,
                 active: true,
                 covered: false,
                 on_screen: true,
@@ -1097,9 +1097,11 @@ pub proof fn lemma_am11_never_beside_the_badge(
 }
 
 /// AM-11. D750 in values, for a picture that plays under the pointer: with
-/// `hover` it has no button, with `always` it has one, and so it has under
-/// each setting once play was pressed; none without the pointer, none in the
-/// viewer, and none once it ended.
+/// `hover` it has no button, but has one while its message is selected; with
+/// `always` it has one, and so it has under each setting once play was
+/// pressed. The selection gives none with `never`, nor where the system asks
+/// for less motion. There is none without the pointer, none in the viewer,
+/// and none once it ended.
 pub proof fn lemma_am11_buttons_in_values()
     ensures
         ({
@@ -1108,17 +1110,23 @@ pub proof fn lemma_am11_buttons_in_values()
                 setting: AnimatedImages::Hover,
                 pressed: None,
                 pointed: true,
-                selected: true,
+                selected: false,
                 active: true,
                 covered: false,
                 on_screen: true,
                 reduced_motion: false,
             };
+            let selected = PlayFacts { selected: true, ..hover };
             let always = PlayFacts { setting: AnimatedImages::Always, ..hover };
             let pressed = PlayFacts { pressed: Some(true), ..hover };
             let never = PlayFacts { setting: AnimatedImages::Never, ..pressed };
             let shown = |facts: PlayFacts| spec_shows_pause(facts, Motion::Plays, false);
             &&& !shown(hover)
+            &&& shown(selected)
+            &&& !shown(PlayFacts { pointed: false, ..selected })
+            &&& !shown(PlayFacts { setting: AnimatedImages::Never, ..selected })
+            &&& !shown(PlayFacts { reduced_motion: true, ..selected })
+            &&& !shown(PlayFacts { pressed: Some(false), ..selected })
             &&& shown(always)
             &&& shown(pressed)
             &&& shown(never)

@@ -70396,3 +70396,112 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the shell was not finished when this was written, so its
   part was read from the plan and not from code.
+
+### 2026-12-26, Animated pictures, the button of a selected one, verified
+
+- **Component and properties**:
+  [145. Animated pictures](verification.md#145-animated-pictures),
+  AM-11, in `kyubi-core::animation`, after the audit of the component's
+  second freeze (*Spec review*). `spec_shows_pause` asked whether a
+  picture would still be wanted with neither the pointer nor the
+  selection on it. It now asks that of the pointer alone, as D750 says,
+  so with `hover` a picture that plays because its message is selected
+  has the button. The body, the literal clause of `shows_pause`,
+  `lemma_am11_the_button_is_on_what_goes_on` and
+  `lemma_am11_buttons_in_values` follow. AM-1 to AM-10 and DC-1 to DC-10
+  are unchanged. The entry of the proof is
+  ["Animated pictures, verified"](#2026-12-23-animated-pictures-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. It changed the
+  spec and the one line of the body together; no prover was needed.
+
+- **Size**: one field gone from a struct in the spec, the body and a
+  lemma, one literal clause, and five more cases in values. No proof
+  code.
+
+- **Effort**: one session, verified at the first run. The module in the
+  crate
+  (`cargo verus focus -p kyubi-core --fwd-verus-args-to roots -- --verify-module animation`)
+  gives 44 verified and 0 errors, in under 3 minutes with the build. The
+  whole crate's gate
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`)
+  gives 10459 verified and 0 errors in 9 minutes. Clippy on all targets
+  of the crate gave no warning.
+
+- **Exec bugs a failed proof exposed**: none. The bug was in the spec
+  and the body alike, and the proof held of both. The auditor found it
+  by reading D750.
+
+- **Second statements**: the literal clause of `shows_pause`, with the
+  two ways a setting keeps a picture going named apart;
+  `lemma_am11_the_button_is_on_what_goes_on`; and
+  `lemma_am11_buttons_in_values`, which has the button with `hover` and
+  the message selected, and none with it not selected, with `never`,
+  with the wish for less motion, after a pause or without the pointer.
+
+- **Mutants**: the rule as it was, the selection dropped with the
+  pointer, in the spec function and the body together: run in a copy, 41
+  verified and 3 errors, in the literal clause and both lemmas. Mutant
+  (59) of the entry
+  ["Animated pictures, not verified"](#2026-12-23-animated-pictures-not-verified),
+  "it is on what the selection keeps going", is the rule now, and is no
+  mutant any more. Planned: with `hover` the button is there without the
+  selection (the same three); the selection gives it with `never` (the
+  literal clause and the values); and the slip that the body alone still
+  drops the selection.
+
+- **Second check**: the row "Animated pictures" of
+  *Property tests in the shell*: not built. It is part of the `TODO.md`
+  item "Animated pictures, component 145", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89; Claude Fable 5.2) audited on
+  2026-12-26 the second freeze of component 145, which no one had
+  audited, and the new words of component 153 (commit `5fae5a1b`). It
+  read D190, D750 to D752 and D850, sections 145 and 153, `animation.rs`
+  whole, `decoding.rs`, `egress/media.rs` and `egress/preview.rs` in
+  part, the shell's `film.rs`, `previews.rs` and `motions.rs`, and the
+  Matrix 1.18 client-server API on `is_animated`. It ran `focus` on
+  `animation` and `decoding` in a copy with two lemmas of its own as
+  probes: 87 verified and 1 error, the probe meant to fail for finding
+  (1). AM-10 needed no change. The specifier had the findings, and what
+  was decided on each, from the session that started both:
+  - (1) AM-11, wrong: D750 gives the button to a picture that "would go
+    on without the pointer", and the spec dropped the selection too.
+    With `hover`, a picture that played because its message was selected
+    had neither badge nor button for someone who uses only the mouse.
+    Mended, as above.
+  - (2) AM-7 with DC-3, a doubt: a picture with a side over 8192 pixels
+    does not play either. No code changed. AM-7's text says it, and D751
+    is to.
+  - (3) AM-8, a doubt: outside a room, without the account's answer, the
+    setting is `hover`. Kept: no room is there that could say `never`,
+    so the default holds, and the shell passes `in_room` true everywhere
+    today. A reading in section 145 now.
+  - (4) Sections 145 and 153, weak: that no frame is larger than the
+    size its animation was opened with rests on the shell's clamp in
+    `Player::ask`, since `answer_bytes` alone would allow 8192 × 8192.
+    Listed under *Not proved* of section 153.
+
+  The changed AM-11 has not been audited again. The owner has not read
+  AM-10's clauses, which are on the high-stakes list and unchanged.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell does with the answers (section
+  145, *The caller* and *Not proved*).
+
+- **Notes**: `motions.rs` already gives `shows_pause` the facts with
+  `selected` in them, so nothing changes in the shell.
