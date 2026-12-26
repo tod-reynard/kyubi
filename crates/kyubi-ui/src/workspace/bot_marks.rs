@@ -75,10 +75,10 @@ pub(super) fn told(t: &Tokens, id: String) -> Stateful<Div> {
 impl Workspace {
     /// Notes the bots that `event` shows, before the event is applied.
     pub(super) fn note_bots(&mut self, account: usize, event: &AccountEvent) {
-        let (room, diffs) = match event {
-            AccountEvent::Timeline { room, diffs, .. }
-            | AccountEvent::Threads(ThreadEvent::Timeline { room, diffs, .. }) => (room, diffs),
-            _ => return,
+        let (AccountEvent::Timeline { room, diffs, .. }
+        | AccountEvent::Threads(ThreadEvent::Timeline { room, diffs, .. })) = event
+        else {
+            return;
         };
         self.bots.writers.note((account, *room), diffs);
     }
