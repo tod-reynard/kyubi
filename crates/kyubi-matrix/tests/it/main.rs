@@ -67,6 +67,10 @@ mod latest_names;
 mod links;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../long_messages.rs"]
+mod long_messages;
+#[path = "../looks.rs"]
+mod looks;
 #[path = "../mark_read.rs"]
 mod mark_read;
 #[path = "../matrix_to.rs"]
@@ -121,6 +125,8 @@ mod pool_own_answer;
 mod preview_rules;
 #[path = "../previews.rs"]
 mod previews;
+#[path = "../put_out.rs"]
+mod put_out;
 #[path = "../quiet.rs"]
 mod quiet;
 #[path = "../quotes.rs"]
@@ -179,6 +185,8 @@ mod timeline;
 mod timeline_list;
 #[path = "../typed_name.rs"]
 mod typed_name;
+#[path = "../unread.rs"]
+mod unread;
 #[path = "../uri_differential.rs"]
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]

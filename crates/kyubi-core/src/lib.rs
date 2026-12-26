@@ -100,6 +100,9 @@
 //! For a room's notifications: which level applies in it, which messages that
 //! lets through, and which unread marks the room and its space show under it
 //! ([`levels`]).
+//! For kyubi's icon in the taskbar: how many unread messages that notify there
+//! are over accounts and profiles, what the icon shows of that, and when it
+//! flashes ([`taskbar`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -114,26 +117,29 @@
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
 //! command's name says by its table of flags, what the word at the caret is,
-//! and whom a word or a pattern names ([`command`]). For the commands bots
-//! describe in a room: which are offered, which one a name means, and which
-//! parameter each word behind it is for ([`bot_command`]). For the feature
-//! modules' switches: whether a module without one or with one runs, whether
-//! what it shows in a room is offered there, and that an event of a module that
-//! is not active leaves a trace ([`switch`]). For the privacy dashboard: what
-//! the accounts of a profile expose and how serious that is, what a device's
-//! name gives away, how a setting's default is restored, and what a dismissal
-//! covers ([`privacy_audit`]). For the sidebar of a timeline panel: whether its
-//! room's members or threads are drawn, beside the messages or over them, and
-//! what the lists' buttons and keys leave of it ([`room_sidebar`]). For image
-//! packs: which are listed and in which order, what an image of one is for,
-//! what a custom emoji is called, and when a room's packs are asked for again
-//! ([`image_packs`]). For the command palette: which commands it lists for what
-//! is typed, and in which order ([`command_search`]). For what lies on the
-//! disk: what locks kyubi, and how long until a time without input does
-//! ([`lock`]); and what a log file is by its first bytes, which of its frames
-//! is read next, and what a run does with its own ([`log_file`]). For the
-//! reactions to a message: which keys are shown as one, who is counted for it,
-//! and what a press on one does ([`reactions`]).
+//! and whom a word or a pattern names ([`command`]). For reading a room: at
+//! which message it opens and how long that one is looked for, where the line
+//! over the new ones stands, when its panel may count as showing the newest,
+//! and what the buttons over the messages show and lead to ([`reading`]). For
+//! the commands bots describe in a room: which are offered, which one a name
+//! means, and which parameter each word behind it is for ([`bot_command`]). For
+//! the feature modules' switches: whether a module without one or with one
+//! runs, whether what it shows in a room is offered there, and that an event of
+//! a module that is not active leaves a trace ([`switch`]). For the privacy
+//! dashboard: what the accounts of a profile expose and how serious that is,
+//! what a device's name gives away, how a setting's default is restored, and
+//! what a dismissal covers ([`privacy_audit`]). For the sidebar of a timeline
+//! panel: whether its room's members or threads are drawn, beside the messages
+//! or over them, and what the lists' buttons and keys leave of it
+//! ([`room_sidebar`]). For image packs: which are listed and in which order,
+//! what an image of one is for, what a custom emoji is called, and when a
+//! room's packs are asked for again ([`image_packs`]). For the command palette:
+//! which commands it lists for what is typed, and in which order
+//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
+//! long until a time without input does ([`lock`]); and what a log file is by
+//! its first bytes, which of its frames is read next, and what a run does with
+//! its own ([`log_file`]). For the reactions to a message: which keys are shown
+//! as one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -145,6 +151,10 @@
 //!
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
+//!
+//! For a long message: whether it goes as a message or as a file or is asked
+//! about first, what of the answer is remembered and where, and the file's
+//! kind and caption ([`long_message`]).
 //!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
@@ -264,6 +274,8 @@ pub mod log_select;
 
 pub mod logs;
 
+pub mod long_message;
+
 pub mod members;
 
 pub mod message_search;
@@ -301,6 +313,8 @@ pub mod quiet;
 pub mod reactions;
 
 pub mod readers;
+
+pub mod reading;
 
 pub mod received;
 
@@ -349,6 +363,8 @@ pub mod switcher;
 pub mod sync_restart;
 
 pub mod text_file;
+
+pub mod taskbar;
 
 pub mod theme;
 

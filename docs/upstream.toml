@@ -87,6 +87,20 @@ then = "once a release has it, look at D52 again"
 nice = true
 check = [{ page = "https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/libavformat/mov.c", lacks = "grid box with non seekable input" }]
 
+[gpui-attention-end]
+for = "GPUI having a call that takes a window's request for attention back"
+holds_up = "on X11 the taskbar's mark stays when the messages were read elsewhere (D832)"
+then = "bump GPUI and end it with the flash"
+check = [{ crate = "gpui", after = "0.3.0", file = "src/platform.rs", has = '(?i)fn (?:cancel|clear|end|stop|withdraw|unset)\w*attention\w*' }]
+report = "not sent"
+
+[gpui-attention-wayland]
+for = "GPUI asking for attention on Wayland, through xdg-activation"
+holds_up = "Sway and others like it do not mark kyubi's window (D832)"
+then = "bump GPUI and see the mark there"
+check = [{ crate = "gpui_platform_linux", after = "0.3.0", file = "src/linux/wayland/window.rs", lacks = 'fn request_attention\(&self\) \{\}' }]
+report = "not sent"
+
 [gpui-cached-views]
 for = "GPUI keeping the accessibility nodes of a view drawn with `.cached()` (its issue 200, once Zed's 66690)"
 holds_up = "kyubi may not cache any view that a screen reader or a test must see"
@@ -144,12 +158,6 @@ for = "a GPUI release whose root accessibility node has bounds; its main branch 
 holds_up = "Orca's flat review reaches nothing in kyubi's window (Q131)"
 then = "bump GPUI and run the orca-linux workflow: its flat review should speak timeline rows"
 check = [{ crate = "gpui", after = "0.3.0", file = "src/window/a11y.rs", has = "root_bounds" }]
-
-[gpui-taskbar-badge]
-for = "GPUI having a call for a badge on the taskbar or dock icon"
-holds_up = "kyubi shows no unread count there"
-then = "bump GPUI and build the badge"
-check = [{ crate = "gpui", after = "0.3.0", file = "src/platform.rs", has = '(?i)fn \w*(?:badge|overlay_icon|dock_tile)\w*' }]
 
 [gpui-unicode-properties]
 for = "a GPUI release that no longer pins unicode-properties to 0.1.3; its main branch does not"

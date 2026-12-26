@@ -202,7 +202,7 @@ pub(crate) fn opening(saved: Option<&GeometryFile>, cx: &App) -> (WindowBounds, 
         y: placed.rect.y.saturating_sub(dy),
         ..placed.rect
     });
-    tracing::info!(
+    tracing::debug!(
         name: log_events::LAYOUT_WINDOW_PLACED,
         state = state_name(saved.state),
         moved = placed.moved
