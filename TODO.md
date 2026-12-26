@@ -5713,18 +5713,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       [design mockup](docs/design/mockups/workspace.html); proposed
       2026-12-25). *Problem:* a bot's commands have to be known by heart
       and typed as text, its buttons are not shown, and nothing tells a
-      bot from a person. *Step 1, the commands, is written*
-      ([D920](docs/architecture.md#decision-records), 2026-12-25), with
-      view tests against a fake bot; it does not work before component
-      160 is proved, since the core's functions are stubs until then. It
-      has not been tried with a real bot. Steps 2 to 4 are open.
-      *Intended outcome:* commands of bots in the composer's `/` menu
-      (MSC4391), buttons with a form for values (MSC4604), a "Bot" tag
-      from what Kyubi knows already, and a typing line that says a bot
-      prepares a reply, behind `features.bots`. *Done when:* the four
-      steps of the plan's order of work are built and tested, each with
-      its record; the last one waits for the owner to read the drafts of
-      a profile field for bots and of a mark for AI-generated text.
+      bot from a person. *Step 1, the commands, is built*
+      ([D920](docs/architecture.md#decision-records), 2026-12-26),
+      tested against a fake bot and tried in the running app with
+      scripted ones, never with a bot of somebody else's. Steps 2 to 4
+      are open. *Intended outcome:* commands of bots in the composer's
+      `/` menu (MSC4391), buttons with a form for values (MSC4604), a
+      "Bot" tag from what Kyubi knows already, and a typing line that
+      says a bot prepares a reply, behind `features.bots`. *Done when:*
+      the four steps of the plan's order of work are built and tested,
+      each with its record; the last one waits for the owner to read the
+      drafts of a profile field for bots and of a mark for AI-generated
+      text.
 
 - [ ] Local machine translation with optional AI-agent LLM backend
       ([plan](docs/plans/machine-translation.md),
