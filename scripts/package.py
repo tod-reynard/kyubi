@@ -5,9 +5,10 @@
     package.py linux   --app DIR --out DIR --runtime FILE   an AppImage
     package.py windows --app DIR --out DIR                  an installer
 
-DIR holds what app.yml puts together: the programs `kyubi` and `kyubi-tor`,
-`commit`, and on Linux `lib/`, the libraries the AppImage brings along. FILE
-is the AppImage runtime (https://github.com/AppImage/type2-runtime).
+DIR holds what app.yml puts together: the programs `kyubi`, `kyubi-decoder`
+and `kyubi-tor`, `commit`, and on Linux `lib/`, the libraries the AppImage
+brings along. FILE is the AppImage runtime
+(https://github.com/AppImage/type2-runtime).
 
 Both are made on Linux, from the distribution's own tools: patchelf, strip
 and mksquashfs for the AppImage, makensis for the installer.
@@ -44,6 +45,7 @@ import windows_needs  # noqa: E402
 release_check = importlib.import_module("release-check")
 
 ROOT = Path(__file__).resolve().parent.parent
+PROGRAMS = ("kyubi", "kyubi-decoder", "kyubi-tor")
 LINUX = ROOT / "packaging" / "linux"
 WINDOWS = ROOT / "packaging" / "windows"
 
@@ -105,7 +107,7 @@ def appimage(app: Path, work: Path, out: Path, name: str, runtime: Path, when: i
     tree = work / "AppDir"
     program = tree / "usr" / "lib" / "kyubi"
     program.mkdir(parents=True)
-    for binary in ("kyubi", "kyubi-tor"):
+    for binary in PROGRAMS:
         to = program / binary
         shutil.copyfile(app / binary, to)
         executable(to)
@@ -157,7 +159,7 @@ def appimage(app: Path, work: Path, out: Path, name: str, runtime: Path, when: i
 def installer(app: Path, work: Path, out: Path, name: str, when: int) -> Path:
     files = work / "app"
     files.mkdir()
-    for file in ("kyubi.exe", "kyubi-tor.exe", "commit"):
+    for file in (*(f"{program}.exe" for program in PROGRAMS), "commit"):
         shutil.copyfile(app / file, files / file)
     shutil.copyfile(LINUX / "icons" / "128.png", files / "kyubi.png")
     shutil.copyfile(ROOT / "LICENSE", files / "LICENSE.txt")
@@ -193,7 +195,7 @@ def main() -> int:
     if args.system == "linux" and args.runtime is None:
         die("an AppImage needs --runtime")
     exe = ".exe" if args.system == "windows" else ""
-    programs = [args.app / f"kyubi{exe}", args.app / f"kyubi-tor{exe}"]
+    programs = [args.app / f"{program}{exe}" for program in PROGRAMS]
     if found := build_paths.of_files(programs):
         die("a program holds paths of the machine that built it:\n  " + "\n  ".join(found))
     if any(release_check.contains(p, release_check.sentinel()) for p in programs):

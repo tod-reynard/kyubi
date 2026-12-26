@@ -666,7 +666,7 @@ fn edit_settings(ctl: &Ctl) {
         "settings_editor::SetTarget",
         Some(json!({ "scope": "application" })),
     );
-    let file = config.join("settings.jsonc");
+    let file = config.join("settings.toml");
     let editor = set_in_editor(ctl, "composer.send_key", "ctrl-enter");
     assert_eq!(editor["error"], false, "{editor}");
     let row = setting(&editor, "composer.send_key").expect("a row");
@@ -676,12 +676,9 @@ fn edit_settings(ctl: &Ctl) {
     let editor = set_in_editor(ctl, "timeline.show_membership_events", "false");
     assert_eq!(editor["error"], false, "{editor}");
     let before = std::fs::read_to_string(&file).expect("the application file");
+    assert!(before.contains("send_key = \"ctrl-enter\""), "{before}");
     assert!(
-        before.contains("\"composer.send_key\": \"ctrl-enter\""),
-        "{before}"
-    );
-    assert!(
-        before.contains("\"timeline.show_membership_events\": false"),
+        before.contains("show_membership_events = false"),
         "{before}"
     );
     let editor = set_in_editor(ctl, "composer.send_key", "enter");
@@ -773,7 +770,7 @@ fn edit_settings(ctl: &Ctl) {
     let row = setting(&editor, "log.filter").expect("a row");
     assert_eq!(row["here"], "\"info\"");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(text.contains("\"log.filter\": \"info\""), "{text}");
+    assert!(text.contains("filter = \"info\""), "{text}");
     ctl.act("settings_editor::Reset", None);
     let editor = ctl.until("the reset", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
@@ -783,7 +780,7 @@ fn edit_settings(ctl: &Ctl) {
     });
     assert_eq!(editor["error"], false, "{editor}");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(!text.contains("log.filter"), "{text}");
+    assert!(!text.contains("filter ="), "{text}");
 
     // The search narrows the rows and keeps the selected one.
     ctl.act("settings_editor::FocusSearch", None);
@@ -800,6 +797,30 @@ fn edit_settings(ctl: &Ctl) {
         (editor["total"] == rows.len() as u64 && setting(editor, "log.filter")?["selected"] == true)
             .then_some(())
     });
+
+    // A file saved outside kyubi is in force at once, saved in place and
+    // replaced as a text editor does (D533). Only here does a watch over
+    // real directories meet the running app, in a root that had no
+    // configuration directory when it started.
+    let shown = |what: &str, value: &str| {
+        ctl.until(what, Duration::from_secs(10), |s| {
+            let row = setting(model(s, "settings")?, "timeline.show_membership_events")?;
+            (row["value"] == value).then_some(())
+        });
+    };
+    let text = std::fs::read_to_string(&file).expect("the application file");
+    let turned = text.replacen(
+        "show_membership_events = false",
+        "show_membership_events = true",
+        1,
+    );
+    assert_ne!(turned, text);
+    std::fs::write(&file, turned).expect("saved in place");
+    shown("the value saved in place", "true");
+    let new = config.join("settings.toml.new");
+    std::fs::write(&new, text).expect("written beside it");
+    std::fs::rename(&new, &file).expect("replaced");
+    shown("the value of the new file", "false");
 
     // The rail's marker shows the tag, and only account 1's.
     ctl.act("workspace::OpenNavigator", None);
@@ -1691,7 +1712,8 @@ fn several_rooms(ctl: &Ctl, fixture: &Fixture) {
 /// A picture with a caption goes to rooms of two accounts from its review
 /// dialog (D232), account 1's `general` having the focus. The question comes
 /// first, and `peer-a` then downloads the same processed picture in each
-/// room, from the right account and under the neutral name.
+/// room, from the right account and under the neutral name. The timeline
+/// shows it, decoded in the confined process beside the app (D850).
 fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
     let within = Duration::from_secs(30);
     let staged = |s: &Value, stage: &str| {
@@ -1701,6 +1723,7 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
     let photo =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../kyubi-media/tests/corpus/photo-camera.jpg");
     let given = std::fs::metadata(&photo).expect("the photo's size").len();
+    let seen = last_log_seq(ctl);
 
     ctl.act("composer::Attach", Some(json!({ "path": photo })));
     let reviewed = ctl.until("the picture reviewed", within, |s| {
@@ -1749,6 +1772,19 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
         assert_eq!(read["name"], "image.jpg", "in {room}");
         assert_eq!(read["bytes"], reviewed, "what was reviewed, in {room}");
     }
+    // The row draws pixels only once a decoding process answered with them.
+    ctl.until("the picture shown in its room", within, |s| {
+        timeline_in(s, "acct:1", "general")?["rows"]
+            .as_array()?
+            .iter()
+            .any(|row| row["rich"]["image"] == "shown")
+            .then_some(())
+    });
+    assert_eq!(
+        log_names_since(ctl, seen, &["decoder.start_failed", "decoder.ended"]),
+        Vec::<String>::new(),
+        "every decoding process was confined and answered"
+    );
 }
 
 /// The place of the first room of the second account in a broadcast's rows

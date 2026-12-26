@@ -123,18 +123,20 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-decoder` (a module's thumbnails), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
-| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
-| `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `reqwest` with `socks`, tokio |
+| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
+| `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `kyubi-platform` (one process starts at a time, D850), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
-| `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
+| `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `kyubi-platform` (as `kyubi-net`), `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
+| `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions | `kyubi-core`, `kyubi-media`, `kyubi-platform`, `image` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
+| `wiremock` | lib, vendored, tests only | The mock HTTP server under matrix-sdk's `MatrixMockServer`, MIT or Apache-2.0, changed so that its drop cannot hang a test (D337) | tokio, hyper |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
 | `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D25): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `kyubi-platform`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
@@ -251,8 +253,9 @@ MXID, a room ID or a homeserver name.
   keys.enc.old                   the same after a move to the keyring, for a week (D634)
   keys.enc.old.rejected-N        an earlier one that may have the only copy of a key (D634)
   keyring-id                     random id of this installation's keyring entry (D634)
-  session/windows.enc            per profile, the layout restored at start and the
-                                 layouts saved under a name (D480); sealed (D32)
+  session/windows.enc            per profile, the layout restored at start, the
+                                 layouts saved under a name (D480) and the commands
+                                 that had not ended (D682); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)
@@ -6489,15 +6492,14 @@ as not built; what D252 says of one room stands.
   "Send". No composer and no draft is touched.
 - **What is sent** follows D252: nothing names the room or the sender it
   came from, nobody is mentioned, and an emote becomes a text. A person
-  the message links to is only a name, as in any message to several
-  rooms (D410); a link to a room stays, since it is often what the
-  message is about. The row is read when the message is sent, and once
-  more after a question: a message deleted or edited meanwhile is
-  refused. A text without formatting goes as it is. One with formatting
-  is written as Markdown and read as such in every room, whatever
-  `composer.markdown` says there: the setting is about what is typed,
-  and no room is opened to read it. A message that no Markdown hides
-  again is refused.
+  the message links to is only a name (D410); a link to a room stays,
+  since it is often what the message is about. The row is read when the
+  message is sent, and once more after a question: a message deleted or
+  edited meanwhile is refused. A text without formatting goes as it is.
+  One with formatting is written as Markdown and read as such in every
+  room, whatever `composer.markdown` says there: the setting is about
+  what is typed, and no room is opened to read it. A message that no
+  Markdown hides again is refused.
 - **A file is reviewed once,** in the first ticked room that can receive
   it, which opens for it as in D252. The review names all the rooms and
   the accounts, and its button sends to them by D232: each account
@@ -6513,6 +6515,53 @@ newcomer finds it, and every rule that keeps a broadcast from linking
 accounts or reaching a room twice already exists. Opening the
 broadcast's own picker instead would have replaced the list, and its
 order, at the first tick.
+
+### D236. A mention stays one in a message to several rooms (accepted; the choices listed as proposed are proposed)
+
+Built on 2026-12-23. It carries out what the owner answered to
+[Q407](open-questions.md#for-the-user) and D132 records, and supersedes
+D410's line that a message to several rooms calls nobody.
+
+- **People and rooms are links** in every target, and a person is in the
+  message's `m.mentions` too. The homeserver notifies only members, so
+  elsewhere a person is a link and no more. That a link tells a room of
+  somebody it may not know was weighed in Q407.
+- **`@room` is `@room`** in every target. Where the account may not
+  notify the room, the message goes without that effect, and the
+  picker's row says so. The word typed out, without taking it from the
+  menu, is text, as in any message.
+- **The composer's account makes the links.** A mention in a draft holds
+  a key that only this account can read; to another one it is somebody
+  else. So the account's actor turns the keys into links before the
+  rooms are offered (`BroadcastCommand::Carry`), and no key is in what
+  is handed to the accounts. If the account does not answer, nothing is
+  sent, since names would notify nobody (**proposed**).
+- **What notifies is said before it goes** (**proposed**). A message
+  notifies people in a target when it mentions a person, and everyone
+  there when it holds `@room` and the account may notify that room. The
+  picker and the question say in how many rooms `@room` may notify
+  everyone, and how many people are mentioned. A send goes on without a
+  question only when nothing it notifies now, in any target, is missing
+  from what was last shown for that target. So a flag and a second try,
+  which show no list, ask first when the message notifies somebody, also
+  through one account; and when a room's level changes after the picker
+  or the question was drawn, so that `@room` would now notify a room
+  that was said to stay quiet, the question is asked with the new
+  counts. Fewer notifications than shown ask nothing.
+  `broadcast.confirm_accounts` does not silence it, as it does not
+  silence a room's own `composer.confirm_send`. The rule is BR-15 of
+  [component 49](verification.md#49-sending-to-several-rooms).
+- **The links are the account's** (**proposed**). They hold user and
+  room IDs, so for a message to several rooms the interface holds what
+  D410 says it does not; it never prints them. When the account the
+  message was written in is removed, a message that waits to be sent
+  again keeps the names alone, which notify nobody.
+- **What stays.** A custom emoji goes out as its name (D512), a file's
+  caption mentions nobody, and a forwarded message calls nobody (D410,
+  D235).
+
+Reason: the owner chose it. The rest keeps a message that is written
+once from notifying more people than its writer saw.
 
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
@@ -7273,6 +7322,33 @@ The owner asked for quick ways to reply and react from the viewer
   yet, so each lacks what it cannot do. (Since D614 a thread panel's
   messages take reactions.)
 
+### D304. A disk with no room for the internet mark is no reason to warn (accepted)
+
+Every save to some disks ended in a warning that the file could not be
+marked as coming from the internet (2026-12-25). It had been D300's
+**proposed** choice to say so. This supersedes that sentence and leaves
+the rest of D300.
+
+- **Why it comes.** On Windows the mark is a named stream of the file.
+  NTFS keeps those. exFAT, many network shares and other mounted file
+  systems need not. Checked 2026-12-25 on a CI runner: on an exFAT disk
+  the file is written and its mark is refused, where NTFS takes both.
+- **The rule.** Where the file system says that it holds no named
+  streams, or refuses the stream's name, the file is saved and the
+  status line says "File saved", as on Linux. Nobody can act on more: it
+  is so for every file on that disk. Chromium lets a download go on in
+  silence too when it cannot mark it
+  ([base_file.cc](https://chromium.googlesource.com/chromium/src/+/ca82da4b11/components/download/internal/common/base_file.cc),
+  read 2026-12-25). What protects such a file is its name, which never
+  ends in what a system runs unless the user types it (AT-34 to AT-36).
+  What is lost is Office's Protected View for a document there.
+- **What is still said.** A file system that could have held the mark
+  and did not is unexpected, and the status line says that the file is
+  not marked.
+- **In the log** `account.file_saved` tells the two apart as
+  `no_room_for_mark` and `unmarked`, and has the system's error number
+  in `code`, which was thrown away until now.
+
 ### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
 
 The form for a new account added `direct` accounts by password alone.
@@ -7646,7 +7722,7 @@ Proposed with [D340](#decision-records), on the same day.
 Reason: seven rules of the core and any number of push rules can silence
 a message, and until now none of them said so.
 
-### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed)
+### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed; its first and third points superseded by D615 on 2026-12-25)
 
 The one-time audit of the core's specifications found three live faults
 in how threads open
@@ -7830,6 +7906,30 @@ like any other when its run fails, so a bad one doesn't hold the line.
 Rejected: an earlier date on the request, which goes ahead too, but
 would stand on master as a false one.
 
+### D337. The tests' mock server is patched so that its drop cannot hang (accepted)
+
+2026-12-26. `wiremock` 0.6.5, the mock HTTP server under matrix-sdk's
+`MatrixMockServer`, waits for its own locks with
+`futures::executor::block_on` when a server or a guard is dropped.
+Inside a poll that has used up tokio's budget those locks never give
+way, and the test spins for good. It stopped at least nine tests between
+2026-12-22 and 2026-12-26, one of them in a shared landing, each in one
+to thirteen of a hundred runs.
+
+- **The patch.** `[patch.crates-io]` puts `crates/wiremock`, a copy of
+  0.6.5 with both waits changed, in its place: they run under
+  `tokio::task::unconstrained`, so a lock that is free is given. The
+  program that ships has no wiremock in it, patched or not.
+- **Why not in the tests.** About 70 files start a mock server, and
+  matrix-sdk's own helpers (`sync_room`, `ok_and_run`) drop a guard
+  inside themselves, in the middle of a test, where no wrapper of ours
+  is. Each test was mended by hand until now, and each new one could
+  hang again.
+- **Leaving it.** Once a release of wiremock drops without a wait that
+  tokio's budget can stop, the copy and the entry go. `wiremock-drop` in
+  [upstream.toml](upstream.toml) watches for a release. The change has
+  not been offered upstream yet, which is the owner's to send.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner
@@ -7918,7 +8018,7 @@ copying between its compartments a step of its own for the same reason
 as the list of ideas cites it). Rejected: writing the account beside the
 text on the clipboard, where every other program could read it.
 
-### D360. Message search reads the messages the account already keeps, and makes no index (accepted; the choices listed as proposed are proposed)
+### D360. Message search reads the messages the account already keeps, and makes no index (accepted; the choices listed as proposed are proposed; [D890](#decision-records) replaces "Nothing new is stored", "What can be found" and "One account at a time")
 
 The design asked for a message search over matrix-sdk's search index,
 which was to be new data at rest and so needed its encryption settled
@@ -8617,7 +8717,7 @@ SL-9). Built on 2026-12-22 as follows.
 - **A message to several rooms calls nobody.** Its mentions go out as
   their names (D132, **proposed**): whom a pill names is a person of one
   account's room, who may not be in the others, and a link would tell
-  those rooms of the first.
+  those rooms of the first. *Superseded by D236 on 2026-12-23.*
 
 Reason: a mention that is a range the user can edit into would name one
 person and link another. The text field already keeps atomic tokens with
@@ -8642,7 +8742,8 @@ how they are drawn, not how they are chosen).
 - **The most recent first.** What was picked in this window since it
   opened stands first, and common ones fill the two rows behind it. It
   is kept in memory only (**proposed**): what a person reacts with is
-  about them, and a file of it would need a reason.
+  about them, and a file of it would need a reason. (Since D515 the
+  account's most used reactions, which D516 keeps, stand behind it.)
 - **`:` completes the same emoji** by short code in the composer (D410).
 - **The filter** matches a name or a short code that holds what was
   typed, best first by the core's `rank`. Letters scattered over a name,
@@ -9712,7 +9813,7 @@ desktop notification.
   selected, nothing more is loaded, and the room sends receipts as usual
   again.
 
-### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
+### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed; that the log's button carries no count superseded by D814 on 2026-12-26)
 
 The owner asked for both on 2026-12-23: a click on the inbox in the
 status bar shows the inbox, also where the bottom dock shows something
@@ -9896,15 +9997,16 @@ of (account, room, person), a navigation panel like the member list.
   HTML may name remote images. Long texts are cut (**proposed**: a bio
   at 4,000 characters and 60 lines, any other field at 256 characters
   and one line).
-- **No blocking of single devices yet.** The panel says which devices
-  get the account's keys, and offers no button to block one: matrix-sdk
-  0.20.1 passes over its own local block under
-  `encryption.send_to = cross-signed-devices`, which is the default
-  (`IdentityBasedStrategy`, `share_strategy.rs`), so a blocked device
-  would go on reading ([Q740](open-questions.md#for-the-user)). The
-  account's own other devices are a second case: one the account holds
-  as verified gets any key it asks for, blocked or not
-  (`should_share_key`, `gossiping/machine.rs`), and the panel says so.
+- **No blocking of single devices yet.** (superseded by D444 on
+  2026-12-23) The panel says which devices get the account's keys, and
+  offers no button to block one: matrix-sdk 0.20.1 passes over its own
+  local block under `encryption.send_to = cross-signed-devices`, which
+  is the default (`IdentityBasedStrategy`, `share_strategy.rs`), so a
+  blocked device would go on reading
+  ([Q740](open-questions.md#for-the-user)). The account's own other
+  devices are a second case: one the account holds as verified gets any
+  key it asks for, blocked or not (`should_share_key`,
+  `gossiping/machine.rs`), and the panel says so.
 
 The user ID and the device IDs are drawn and copied and are in no label,
 accessibility ID or snapshot (D92).
@@ -10059,6 +10161,107 @@ the role in the room.
 Reason: a role, a nickname and a membership are facts of one room. Shown
 once for the whole panel, they read as facts of the person.
 
+### D444. One device of a person can be blocked, and matrix-sdk-crypto is patched for it (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a way to block a single device of a
+person, as other clients have. The coordinator settled how: with a small
+patch, or another way that keeps the promise under every value of
+`encryption.send_to`. It answers Q740 with its choice (c) and replaces
+D440's *No blocking of single devices yet*.
+
+- **What a block promises.** From the next message on, the device is
+  given no key of the account that blocks it, in any room, whatever
+  `send_to` says. It keeps what it could already read, and the person's
+  other devices, or anybody else in the room, can still pass on what
+  they read. Some apps do so by themselves: a client built on matrix-sdk
+  gives a key its user received to that user's other verified devices
+  when they ask, and puts it in the user's key backup, which those
+  devices read. The question says so in plain words, and that the block
+  is no secret: the device is told that it was blocked
+  (`m.room_key.withheld` with the code `m.blacklisted`), as every client
+  with such a block does.
+- **The key changes first.** A room key the device already has is not
+  used again: before the next message in each room it was shared in, the
+  account makes a new one and gives it to everyone else.
+- **Every way a key goes out keeps to it**: with a message; when the
+  device asks for a key, one it once had included; and with the shared
+  history of a room (MSC4268, Q70).
+- **A block stays** until the user lifts it. Verifying the person does
+  not lift it, and neither does a homeserver that leaves the device out
+  of an answer and names it again later: a blocked device stays listed,
+  signed out or not. A device the person signs in later is a new one and
+  is not blocked.
+- **A block is one account's** (D11), kept in that account's own crypto
+  store with the device's other trust. In a profile with several
+  accounts the question names the panel's account and offers a second
+  answer: all of the profile's accounts that share a room with the
+  person, those that do not know it themselves included, and do not
+  block the device yet. Each of them sets its own block, at once. One
+  whose store does not have the device asks its homeserver for the
+  person's devices first, at a turn of its own (D332), and the panel
+  says for which accounts the block could not be set and why. An account
+  that still waits when the user presses again for the same device, or
+  that leaves the profile, does nothing more. The person can see that
+  each of these accounts blocked the device, and the question says that
+  too.
+- **Lifting a block** is the same button and key. Its second answer is
+  every account of the profile that blocks the device, whether or not it
+  still shares a room with the person. A device whose block is lifted
+  has no trust set by hand; one the user had marked as verified by hand
+  before the block is not so marked again. The keys go to it from the
+  next message on. One that its homeserver stopped listing while it was
+  blocked stays in the list until the account next asks for the person's
+  devices.
+- **The accounts can differ**: the panel's account blocks and another
+  one that shares a room does not, or the other way round. The question
+  then has a third answer that does the reverse for the others alone: to
+  lift their blocks where the panel's account has none, or to set theirs
+  where it has one. So no block is out of reach, and none has to be set
+  first to be lifted.
+- **The user's own devices are not blocked**, nor are those of a person
+  who is another account of the same profile. Signing one out is the way
+  to stop it. Who the person is counts when the answer is given, too, as
+  an account may say it while the question stands. An account that is
+  locked or paused may not have said who it is, and one can join the
+  profile later, so such a block can come to be. It is shown like any
+  other, and the panel of each account that set one has the button that
+  lifts it. The panel of an account that does not block the device names
+  the one that does and has no button, as there is nothing it could set
+  for itself. An account never blocks a device of its own user, since it
+  says who it is together with the rooms it shares.
+- **The panel shows** a blocked device as blocked by its own account
+  and, where another account of the profile blocks it, says so.
+- **The patch.** `[patch.crates-io]` replaces `matrix-sdk-crypto` 0.20.1
+  in the root workspace by `crates/matrix-sdk-crypto`, a copy with five
+  changes, each marked "Kyubi (D444)":
+  1. `IdentityBasedStrategy`, which `cross-signed-devices` is, withholds
+     keys from a blocked device as the other strategies do. Upstream
+     looks at the owner's signature alone, in 0.21.0 too (read
+     2026-12-23).
+  2. A blocked device that asks for a key gets none.
+  3. An interactive verification does not turn a block into trust.
+  4. A blocked device that a homeserver no longer lists is kept.
+  5. Only the call that sets a device's trust by hand sets or lifts a
+     block. Upstream saves a device whole from a copy it read before, so
+     an answer about the person's devices could undo a block set
+     meanwhile.
+- **Advisories.** cargo-deny skips a crate that is a copy, so
+  `just deny` asks for advisories on the vendored crates by itself
+  (`scripts/patched-advisories.py`).
+- **Its end.** The copy goes when an upstream release keeps all five.
+  Until then a new matrix-sdk version copies the crate again with the
+  same five changes, and the tests of `kyubi-matrix` that block a device
+  with real keys fail if one is forgotten.
+- **The core decides** which device may be blocked, which accounts the
+  second answer covers, and whether a device can read
+  (`kyubi-core::person`, verification.md section 111).
+
+Reason: a button that promises to stop a device from reading must always
+do so. Not chosen: offering it only under the two values matrix-sdk
+honours it for, since the default is the third; and sending under
+another strategy while somebody is blocked, which would change who else
+can read.
+
 ### D450. A space may have a room order of its own, kept sealed (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the order the navigator lists rooms in
@@ -10199,6 +10402,60 @@ other sender.
 
 Reason: the owner's request. In a room of many, a message without its
 sender says little.
+
+### D453. The navigator can always show the open room (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for an option to have the navigator always
+show the active room. `navigator::RevealFocused` did so once, on a
+press. The [plan](plans/navigator-and-splits.md) had proposed the option
+as `navigator.sync`.
+
+- **`navigator.follow_open_room`**, off by default (**proposed**), as
+  moving between two rooms side by side would otherwise take the
+  navigator back and forth. It belongs to the profile, since one
+  navigator shows all its accounts.
+- **The open room** is the focused panel's, or from the navigator the
+  one last looked at. While another view without a room has the focus,
+  such as the settings or the inbox, there is none, so a second room
+  beside it does not draw the navigator away. A thread, a member list or
+  a search in a room count as that room.
+- **When another room becomes the open one**, however that came about,
+  the navigator shows it: it selects the room's row and scrolls to it.
+  Where the tree it shows has a row for the room, nothing else changes.
+  Otherwise it browses the room's account and a tab that has it, and
+  unfolds what the room stands under, as `navigator::RevealFocused`
+  does. Focus stays where it is.
+- **Browsing stays possible.** The navigator goes to a room once. Who
+  then looks at another space, folds the one the room is in or scrolls
+  away is left alone until another room is opened (**proposed**). The
+  settings or another view in front of the room and closed again change
+  nothing; a room closed and opened again is shown again.
+- **The room stays in sight.** Where a new message elsewhere moves the
+  room's row, the list scrolls after it, if the row was in sight and
+  selected.
+- **It waits** while there is text in the filter or the form that
+  creates or joins is open, and shows the room afterwards, so that it
+  takes nothing away that the user is typing. It waits too while the
+  navigator is not on screen, and until the account lists the room and
+  has told its spaces, as at a start.
+- **Ways to it:** the settings, a right click on the button that shows
+  the open room, the palette, and `navigator::ToggleFollow`
+  (`space n a`). The button looks pressed while the option is on.
+- **Of several rows of one room** a reveal selects the one nearest to
+  the selection, so a room selected under one subspace stays there, and
+  the first one in a tab just browsed (**proposed**).
+- **The core decides** (`kyubi_core::navigator::follow` and `row_of`,
+  NV-8 and NV-10 to NV-13,
+  [verification.md §22](verification.md#22-account-markers-and-selection-moves)).
+  [D824](#decision-records) is built with it (`kept_row`, NV-9): with
+  the option on or off, the selection stays on its room when the list
+  changes.
+
+Reason: the owner's request. Editors have the same option for the open
+file
+([VS Code, `explorer.autoReveal`](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/files/browser/files.contribution.ts),
+read 2026-12-25), and the open room is easily lost in a long list or
+another space.
 
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 
@@ -11050,6 +11307,84 @@ ones alike.
 Reason: the owner's request. A small emoji is hard to tell apart and its
 name says what the sender meant; the code is what to type for it.
 
+### D515. The quick reactions are a list of the user's own, and the ones they use most stand behind it (accepted; the choices listed as proposed are proposed)
+
+The quick reactions were three emoji in the source: thumbs up, a heart
+and thumbs down, on `l`, `h` and `d` and under an image in the media
+viewer. The owner asked on 2026-12-25 to choose them, to be offered what
+they use most, or both.
+
+- **Two settings.** `timeline.quick_reactions` is the list, by default
+  the three there were. `timeline.most_used_reactions` is how many of
+  the most used stand behind it, from 0 to 6, by default 3
+  (**proposed**). Both can be set for all profiles, a profile, an
+  account, a space or a room.
+- **The keys follow the list alone.** `timeline::QuickReact` sends the
+  `nth` of it, and the `kyubi` preset has the first three on `l`, `h`
+  and `d`. A key whose reaction changed by itself as habits do would
+  send the wrong one, so what is used most gets buttons and no key.
+- **An entry** is an emoji, or the name of one, with or without colons:
+  `:tada:`. A name that is no emoji of Unicode's is looked up among the
+  custom emoji of the room, by the first pack that has it. An address of
+  a picture is not taken: it names a homeserver, and a settings file is
+  plain text.
+- **Places stay.** An entry that is no emoji, or a custom one the room
+  does not have, shows no button, and its key says so. Those behind it
+  keep their keys. The first eight entries count. An entry that means
+  the same as one before it is shown once.
+- **Where they are offered.** Under an image in the media viewer, those
+  the message does not have yet, since the others stand beside them as
+  its reactions. At the top of a message's menu, all of them, the ones
+  the account has sent marked, since a press takes those back (D513).
+  The menu opens on its first entry as before, so that `enter` never
+  sends a reaction nobody pointed at; `up` from there goes to the emoji.
+  They stand in one line, and the menu is as wide as that line needs.
+  The buttons over a message are no part of this.
+- **In the picker** the account's most used emoji stand behind what was
+  picked in this window, before the common ones.
+- **What is used most** is counted as D516 says.
+
+Reason: a fixed list is learnt by the fingers and a changing one is
+right without being set up. Each is wrong in the other's place.
+
+### D516. How often each reaction was sent is counted per account and kept sealed (accepted; the choices listed as proposed are proposed)
+
+D411 kept recently picked emoji in memory only, since a file of them
+would need a reason. Offering the most used ones is that reason.
+
+- **What counts.** Each reaction the account sends from this computer,
+  however it was chosen. Taking one back counts nothing, and neither
+  does what is sent elsewhere. Only an emoji of Unicode's or a custom
+  one is counted, never another text.
+- **Per account.** Accounts never share counts, also in one profile: a
+  reaction offered in one account because another one uses it could tell
+  others that both are one person.
+- **Habits change.** The counts are halved when one reaches 64, so that
+  what was used long ago gives way (**proposed**). Of two used equally
+  often, the one used last stands first. 64 reactions are kept
+  (**proposed**).
+- **Where.** One value in the account's own store, sealed under its
+  store key for this purpose alone, as its drafts are (D412). It holds
+  no room, message, person or time. It goes with the account's data.
+- **A settings file that cannot be read** has said nothing: the next
+  broader value holds until it can, as for any setting without a safest
+  value (D147). Counts made meanwhile go once the 0 is read again.
+- **Off means gone.** Where `timeline.most_used_reactions` is 0 for a
+  room, what is sent there is not counted. Where it is 0 for the account
+  as a whole, the stored counts are deleted and nothing is counted in
+  any of its rooms, also in one with a value of its own.
+- **Nothing is sent.** Neither the settings nor the counts leave the
+  computer. A name in the list that needs a room's packs asks the
+  homeserver for them once the room is opened, as a message with a
+  custom emoji does (D511): the user set it. A most used custom emoji is
+  only looked up in what the account holds, since nobody chose to ask.
+  The picture of either is fetched when a message's menu or the media
+  viewer first draws it.
+
+Reason: which emoji a person sends says something about them, so it is
+kept as their drafts are, only as much as the ranking needs, and not at
+all where they turn it off.
+
 ### D520. A room opens at the first unread message (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that rooms open at the unread mark. Until
@@ -11200,6 +11535,135 @@ button then leads back to the reply.
 Reason: a room that opens in the middle of its messages needs a short
 way to their end, and a jump that cannot be undone is one people learn
 not to make.
+
+### D530. A condition block may ask for the operating system (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for one configuration that works on every
+computer, whatever its system.
+[Condition blocks](configuration.md#condition-blocks) gain three
+conditions, `[os=linux]`, `[os=macos]` and `[os=windows]`.
+
+- **What holds.** Exactly the one that names the system kyubi runs on,
+  in every lookup, with a room or without one. FreeBSD counts as Linux,
+  as GPUI has it. Two of them in one block never hold together, and the
+  file's diagnostics say so.
+- **What such a block may set.** A block that asks for the system alone
+  may set whatever the plain values around it may set, an
+  application-only setting such as `privacy.attachments.ffmpeg_path`
+  included, since no member of a room can make the condition hold. As
+  soon as a block also has a condition of a room or a panel, the old
+  rule stands and it holds only settings a room may set.
+- **Trust.** The condition is trusted. A block with an untrusted
+  condition beside it stays untrusted.
+- **Precedence** (**proposed**). As every block: over the plain values
+  of its own section and under the next scope, with ties broken by name.
+- **The editor writes where the value is** (**proposed**). Where a
+  file's own block for this system sets a setting, an edit or a reset of
+  that setting in that file goes to the block, since a plain value
+  beneath it would change nothing here. The other systems' values stay.
+- **Policy files** still hold plain values only.
+
+Reason: a file that a user keeps in a repository and shares between
+computers otherwise needs a copy for each system, only because a
+program's path or the zoom that suits its screens differs there.
+
+### D531. Your own keys are a list in one keymap file, and it is the same file on every system (accepted as a feature; the choices listed as proposed are proposed)
+
+The user keymap was designed as sections of a key context with a table
+of keys ([ui-and-keyboard.md](ui-and-keyboard.md#user-keymap-files)),
+and as a list of rules in
+[the keybindings plan](plans/keybindings-and-actions.md). On 2026-12-23
+the owner asked for it with the operating system in `when`. The list is
+built; the sections are dropped.
+
+- **One file,** `<config>/keymap.jsonc`, `.yaml` or `.toml`, for every
+  profile and account. An entry of its `bindings` has `keys` (one or a
+  list), `action` (a name, or `false` to take the keys away), and may
+  have `args` and `when`. Accounts, rooms and profiles have no keys of
+  their own ([Q366](open-questions.md#for-the-user), D840).
+- **`when` may ask for the system,** as `os=macos`, anywhere beside
+  other conditions, with `!`, `&&`, `||` and parentheses. The answer is
+  put in when the file is read, so it is the same at every depth of the
+  focus; GPUI would find it only on an element that carries it. `=` and
+  `==` mean the same. A side of `>` that on some system holds by the
+  system alone is refused on all of them, since it is no place to be
+  inside of.
+- **`secondary-`** is Command on macOS and Ctrl elsewhere, as in the
+  built-in presets, so most entries need no condition.
+- **Every entry is checked on every system,** also one for another
+  system, so a mistake in it is seen where the file is written. An entry
+  with a mistake is left out and the rest applies.
+- **Order.** The file's entries come after the preset's and the
+  modules', in file order, so at one depth the later one wins.
+- **When it is read** (**proposed**). At the start, when it is saved
+  ([D533](#decision-records)) and by `keymap::Reload`. A file that stops
+  parsing leaves the keys of its last good read. `keymap::OpenFile`
+  makes the file if there is none and opens it in the user's editor.
+
+Reason: with a list, two keys for one action and one key with two
+conditions are each one entry, and `when` is the word VS Code's users
+know. The conditions of settings and of keys use the same names for the
+systems, so one word is learned once.
+
+### D532. New files are TOML, and Kyubi opens them in the user's own editor (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner said on 2026-12-23 that TOML was meant to be the default, that
+the schemas the files name were missing, and that the settings view
+should have a button that opens the file.
+
+- **TOML** is the format of every settings and keymap file kyubi makes,
+  and of `kyubi config defaults`. A file that exists stays as it is.
+- **`kyubi config convert`** writes a file in another format with its
+  comments, and never leaves two that count for one scope
+  ([configuration.md](configuration.md#another-format)). The old file is
+  kept beside it as `.bak` (**proposed**).
+- **The schemas are written at every start** where they differ, and a
+  start goes on without them.
+- **"Edit as text"** opens the file of all profiles or of a profile in
+  the program the system opens it with, else in the plain text editor,
+  else shows its folder
+  ([configuration.md](configuration.md#opening-the-files)). An account's
+  settings, a room's and a space's have none, since they say whom the
+  user talks to.
+
+Reason: TOML has comments, no commas to forget and one way to write a
+section. A text editor completes the keys and marks a mistake only where
+the schema is there.
+
+### D533. Saved files are in force at once, and a mistake keeps what was (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 whether kyubi reloads an edited
+configuration while it runs. It did not. It does now, for the settings
+files and the keymap file
+([configuration.md](configuration.md#watching-files)).
+
+- **A mistake loosens nothing and breaks nothing** (**proposed**). As
+  D147 says for a file that stops parsing, what was in force stays. That
+  now holds for each way a whole file cannot be read, a second file for
+  one scope among them, and for a scope that had no file. A single value
+  that cannot be read is the safest one where D147 names one, so
+  `network.require_tor = "yes"` requires Tor and disconnects what is not
+  on it. A setting without a safety order keeps the value it had.
+- **A deleted file is believed at the second look** (**proposed**), one
+  second later, since many editors replace the file they save.
+- **The accounts' settings are not looked at.** They are sealed (D620).
+- **It is said** (**proposed**): in which file, line and setting a
+  mistake is, without a word of the file, or that the settings were read
+  again and which of the changed ones wait for a start.
+- **Each file stands alone** (**proposed**). One that cannot be opened,
+  and a directory that cannot be watched, hold up none of the others: a
+  `network.require_tor` saved in one profile's file must not wait for a
+  broken file of another.
+- **The watcher's own log records are dropped**, at every `log.filter`:
+  `notify` writes paths into them.
+- **No debouncer.** `notify-debouncer-full` pairs renames and follows
+  each file. A look reads every file, so 100 ms of quiet is enough.
+  Nothing uses the crate any more; it leaves the manifests in a change
+  of its own.
+
+Reason: a user who edits the file sees at once whether it says what they
+meant. The files are few and small, so reading all of them is cheaper
+than being wrong about which one changed.
 
 ### D540. The account manager has a page for each account (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -12330,6 +12794,57 @@ This supersedes the part of D303's last point that says so.
 Reason: someone who reads a thread expects its messages to behave as
 those of the room it hangs in.
 
+### D615. A thread opens in the split that is there (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 that a thread open in an existing split
+instead of a new one. Under D330 the first thread of each timeline made
+a split of its own, whatever stood beside the timeline, so with two
+rooms side by side, or after going on to the next room, a third column
+appeared. This supersedes D330's first point ("The first thread splits,
+always") and its third ("Where the split does not fit, a tab"); the rest
+of D330 stands.
+
+- **Only a centre that is not split is split.** The first thread from a
+  timeline in the centre that has no thread place opens in another tab
+  group of the centre, and in a new group to the right only when the
+  timeline's group is the centre's only one.
+- **Threads gather** (proposed). Of several other groups the thread goes
+  to the most recently used one that holds a timeline's thread panel,
+  not counting a thread that was kept or moved, and without one to the
+  most recently used. A thread never opens over its own room, so two
+  rooms side by side have their threads in each other's group. It is a
+  tab after the active one there and in front of it, so a room that
+  stood there is one press on its tab away.
+- **The group becomes the thread place in the same edit**, as before, so
+  the timeline's next thread takes the first one's place and one undo
+  takes back both.
+- **The next room goes on with the thread place** (proposed). A timeline
+  previewed in place of another, from the navigator or by back and
+  forward, takes over that room's thread place, and the thread panel in
+  it is then the new room's: it stays on screen until the new room's
+  first thread takes its place. A thread that was kept (`shift-p`) or
+  moved stays, as with the same room's next thread.
+- **`threads.open_in` stays as it is.** `split` means this rule, `tab`
+  the tab beside the room. No setting brings D330's third column back.
+- **The case without room is gone.** A new group is made only beside the
+  centre's one group, where a split always fits.
+
+Reason: a column for each room's threads leaves none of them wide enough
+to read, and the user who made a split has said where the second thing
+goes. What D330 guarded against, a thread that covers a conversation, is
+what the owner asks for; the conversation keeps its tab. Without the
+fourth point, someone who clicks from room to room would gather a thread
+tab for each, which D200 rules out.
+
+In the fourth point a "timeline" is a room's or a thread's, as the core
+has one role for both: a thread that back leads to in the room's place
+hands the thread place on to the room that comes after it.
+
+Not chosen: a third value of `threads.open_in` for a split of its own,
+which `ctrl-w` and a drag give already; and closing the last room's
+thread when the next room is previewed, which takes away what may be
+being read beside it.
+
 ### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that nothing on the disk say in plain text
@@ -13142,6 +13657,131 @@ else out of a room's timeline, and one past the hard limit could not be
 sent at all. The question by default keeps a change of form from
 happening unseen.
 
+### D680. Work that goes on by itself is listed in one view (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the
+[background tasks view](plans/background-tasks-view.md) in the bottom
+dock, with a button in the status bar: first for the commands that act
+on many people or rooms, with pause, resume and cancel, then for images
+that load slowly, and later for large downloads. This record, D681 and
+D682 replace the plan where they differ from it.
+
+- **One list for each profile.** The view `Tasks`, titled "Background
+  tasks", belongs to the profile's workspace (D240), so it can hold
+  nothing of another profile. It is a tab of the bottom dock.
+- **What is listed at once**: work on more than one person, room or
+  setting. That is inviting, removing, banning and changing roles,
+  joining, leaving, renaming, a message to several rooms, and saving
+  several settings of a room.
+- **What is listed only once it is slow** (**proposed**): work the user
+  waits for anyway, such as an image that loads, a file that is fetched
+  to be saved, or an act on one person. It stands in the list after five
+  seconds and goes when it ends, but never sooner than two seconds after
+  it came, so that nothing flashes past. The images that load in one
+  room are one line.
+- **What a line says**: the account, what is done, how many are done,
+  not done and left, and why it waits. A line of several people or rooms
+  unfolds into one line for each, with what came of it.
+- **What has ended stays** until the user clears it, fifty at most, the
+  oldest going first (**proposed**). It is in memory only. A task that
+  was cut off (D682) is not among the fifty: it stays until it is gone
+  on with or cleared.
+- **The button** is a toggle, as the inbox's and the log's are (D436).
+  It counts what goes on, and says when something ended with a part not
+  done or that it was cut off, until the view has been on screen. A task
+  the user cancelled is not counted: they were there.
+- **Nothing is said of progress to a screen reader.** The end of a
+  listed task is said once, politely, except that something the user
+  only waited for, such as an image, says nothing when all is well
+  (**proposed**, [Q970](open-questions.md#for-the-user)). The number
+  done is in the line for whoever goes there.
+- **What the server or the SDK does not tell is not made up.** An image
+  or a download has no percentage, since matrix-sdk 0.20.1 gives the
+  bytes of a download only when all are there. Such a line shows how
+  long it has gone on.
+- **In logs and snapshots** a task is its number, its kind and its
+  counts, never whom or what it is about (D22, D54).
+
+Reason: the owner's request. Bulk commands showed how far they were only
+in the panel they were typed in, which had to stay open.
+
+### D681. A bulk command can be paused and cancelled between two requests (accepted; the choices listed as proposed are proposed)
+
+- **Between two requests.** Each person, room or setting is one step,
+  sent once and answered before the next. Pausing and cancelling take
+  effect there. The request on its way is not taken back, since the
+  server may have done it: until its answer is in, the view says that
+  the task pauses, and only then that it is paused.
+- **What is done stays done.** Cancelling undoes nothing. The view says
+  so where it offers it, and shows how many were done, not done and not
+  begun, and whose outcome is not known. An invitation that shares a
+  room's history is several requests that the SDK sends by itself; three
+  seconds after a cancel it is given up, and its outcome is then not
+  known.
+- **What a person agreed to is judged again after a pause**, like after
+  a pause of the server's (D470): the room may have changed meanwhile.
+  The list never grows. A leave is judged by whether the account is
+  still in the room; what its question warned of is not compared again
+  (**proposed**). A file that is fetched to be saved can be cancelled
+  but not paused, and images that load can be neither.
+- **When the homeserver asks for a pause**, the task waits as long as it
+  asks, and the view counts down. Where the server names no time it is
+  five seconds. A step that was put off again after five such pauses, or
+  for longer than an hour, counts as not done, and the next one still
+  waits, an hour at most (**proposed**; until now a pause of more than a
+  minute gave the step up and the next was sent at once). The pause
+  holds for all bulk work of that account, and resuming a paused task
+  does not cut it short.
+- **One bulk request at a time for an account.** Two bulk commands of
+  one account take turns, step by step: what a step reads and what it
+  then sends share one turn, so neither command writes over what the
+  other wrote in between. Two accounts do not wait for each other. A
+  paused task holds up nothing, except that a paused message to several
+  rooms is still the profile's one (D132).
+- **The question goes, the work stays.** The question that was agreed to
+  shows the progress as before. It can be sent to the background, and
+  closing its panel or starting another command does that by itself.
+  Until now closing the panel stopped a command on rooms and not one on
+  people.
+- **A message to several rooms** keeps its own queue (D132, component
+  49) and its rules for a room's queue (D231, D234). It is paused there:
+  accounts finish the sends on their way and begin no other. A pause
+  does not stop the send queues, so ordinary messages go on. Only
+  what failed is offered to be sent again there, never a message
+  that may still go out by itself (D231).
+- **Trying again** asks again about those that were not done, in the
+  same question the command first had. What the rules refused is left
+  out. A step that turns out to need a question of its own, because the
+  room changed meanwhile, is not done, and trying again asks that
+  question.
+
+Reason: honest controls. A cancel that claimed to stop what the server
+has already been asked for would be believed.
+
+### D682. A bulk command that was cut off is offered again, never continued by itself (accepted; the choices listed as proposed are proposed)
+
+- **Cut off at once.** An account that stops, for "Require Tor", a
+  pause, a sign-out or its removal, ends its tasks there and then
+  (D233). What was not begun is not done, what was on its way is not
+  known, and the task says that it was cut off. Nothing of it is sent
+  when the account starts again. A message to several rooms goes on for
+  its other accounts.
+- **After a restart** (**proposed**) the view lists the commands on more
+  than one person or room that had not ended, paused ones too, as cut
+  off. "Go on" asks about those left in the command's own question,
+  which reads their rooms afresh. Only the answer to that question sends
+  anything.
+- **Where it is kept.** In the profile's entry of the sealed session
+  file (D110), with the rooms, the people and the reason, until it is
+  gone on with or cleared. A removed account's are deleted with it. What
+  has ended is not kept.
+- **A message to several rooms is not kept** (D132): which rooms it was
+  for would link the accounts it goes through.
+
+Reason: hours may lie between the two, in which a room, the user's role
+or their mind has changed. A ban that goes out at a start, unasked, is
+worse than one that has to be asked for again.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message
@@ -13319,6 +13959,125 @@ Reason: traffic recorded today can be read once its key exchange is
 broken, so waiting costs what is sent meanwhile. The hybrid is at least
 as strong as X25519 alone. Blending in with old versions is worth less
 than that.
+
+### D740. Asking to join a room (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for knocking: asking to be let into a room
+whose join rule is `knock` or `knock_restricted`
+([Matrix v1.18, Knocking](https://spec.matrix.org/v1.18/client-server-api/#knocking-on-rooms)).
+Until this record a request could be withdrawn (D280) and answered
+(D473), but not made.
+
+- **One path.** What an account may ask, and what each ask leads to, is
+  `kyubi_core::knocking`
+  ([verification.md §144](verification.md#144-asking-to-join)).
+  `kyubi_matrix::account::knocking` is the only place that sends a
+  request to join, and takes the core's permit, which names the room and
+  the reason.
+- **"Ask to join" stands in place of "Join"** where the room's rule is
+  known to be `knock`: in a space's browser, on a room's link or address
+  and in `/join`. For `knock_restricted` the account tries to join
+  first, since it may be in one of the rooms the rule lists. When a join
+  is refused as forbidden, kyubi reads the room's summary and opens the
+  question if the room takes requests.
+- **The question names what becomes visible**: the account it is sent
+  as, and that the room's members see its user ID, name and picture and
+  the reason, which is not encrypted and stays in the room's history
+  even if the request is withdrawn. It is asked every time. `enter`
+  alone does not send it.
+- **The reason is optional**, plain text and at most 500 characters. A
+  longer one is refused, not cut (**proposed**). Blanks at its ends are
+  dropped, and one that holds nothing else is not sent.
+- **`/knock`** takes one room, a reason and `--via`, and opens the same
+  question with the reason filled in. `--yes` answers it beforehand
+  (**proposed**).
+- **An ask ends** after two minutes (D280). Within them matrix-sdk
+  0.20.1 sends it again after a 429 or a server error: its `knock` takes
+  no request configuration, and a request of kyubi's own could not note
+  a room that is new to the client's store.
+- **It goes to the room the question was about.** An alias is looked up
+  again when the user agrees. If it leads to another room by then,
+  nothing is sent.
+- **The question opens only where the user still is.** The homeserver
+  can take seconds to answer, first to a join and then about the room.
+  Who has begun to type or gone elsewhere since they pressed the button
+  is told so in the status line, since a `y` of their text would answer
+  the question.
+- **Nothing is joined by itself.** A request that is granted comes back
+  as an invitation, which the user accepts like any other
+  (**proposed**): it may come days later, when the user no longer waits
+  for it, and joining tells the room that they are there.
+
+Reason: asking is the one way into such a room, and it shows a stranger
+who the user is before the user has seen anything of the room. So it
+says so first, and goes nowhere by itself.
+
+### D741. A request to join says what became of it (accepted; the choices listed as proposed are proposed)
+
+- A room the account has asked to join stays in the navigator, marked as
+  waiting. Its panel says that the request is waiting and has "Withdraw
+  request" (D280).
+- When the homeserver tells of an answer, the status bar says so without
+  the room's name, and the panel shows it: let in (the invitation takes
+  the panel over), turned down, with the reason given, or banned. A
+  request the user withdrew, here or on another device, is not told as
+  an answer. Which of these a change of membership is, is the core's.
+- A homeserver does not always tell: tuwunel 2.1.0 tells a new
+  connection nothing of a room the account is out of (checked on
+  2026-12-23), so a request answered while kyubi was closed would wait
+  for ever. While a request waits, kyubi therefore asks the homeserver
+  for the account's own membership too: after a start, 10 s after asking
+  and once an hour. Where it says twice, 45 s apart, that the request is
+  over and no sync has said so, the panel says that it ended, or that
+  the account is banned, without who or why, which only the sync tells
+  (**proposed**). An invitation or a join is noted in the same way: a
+  room that lets people in by itself can answer before the reply to the
+  request, which the SDK then writes over the answer.
+- A request that was turned down can be made again from that panel, by
+  the same question (**proposed**).
+
+Reason: asking and never hearing back is what makes people ask again.
+
+### D742. Those who can answer a request are told of it, once (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for requests to be answered in the inbox.
+
+- **The inbox has a tab "Requests"**, beside its notifications and
+  invitations. It lists who asks to join which room, with name, picture,
+  user ID and reason, for each room where the account may let that
+  person in, turn them down or ban them, as `kyubi_core::moderation`
+  judges it. The acts are those of the members view (D473), on one
+  person, or on several that are marked, through the same path (D470).
+  The members view keeps its list "Asking to join", which now shows the
+  reason too.
+- **Nobody else is told.** An account that could do nothing about a
+  request, for want of power or because the user keeps the room
+  read-only (D350), sees no count, no entry and no notification. The
+  desktop notification goes only to those who could also turn the
+  request down or ban who makes it (**proposed**): many rooms let every
+  member invite, and none of them asked to be the doorkeeper.
+- **A flood stays small.** At most 500 requests a room are listed, the
+  newest first, with the count of all of them (**proposed**). The
+  desktop notification names nobody and quotes nothing ("Someone asks to
+  join a room"), and comes once a room and profile until the user has
+  looked at the requests (**proposed**). Somebody seen who withdraws and
+  asks again brings no second one, before or after that look, as far as
+  those who asked are remembered, at most 2000 a room. The requests a
+  start finds bring none.
+- **It keeps to the quiet settings.** A muted room, quiet hours and "do
+  not disturb" drop the notification; the count stays.
+- **What a stranger wrote is untrusted**: plain text, at most 500
+  characters shown, and their picture only as the media settings allow
+  ([D190](#decision-records)).
+- **What is asked of the homeserver**: the list of those who ask
+  (`GET /rooms/{roomId}/members?membership=knock`), once a start for
+  each joined room that takes requests and where the account may answer
+  them, and again after a change there, at most once in ten seconds a
+  room.
+
+Reason: a request nobody sees is not answered. The person who knocks
+chooses their name and what they write, so neither may reach the desktop
+unasked, nor may their number.
 
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 
@@ -13614,6 +14373,76 @@ unseen. Making it an ordinary tab from the start would put a tab bar
 before everybody who only looked. The shell has no rule of its own about
 what still runs: the core says it (KV-1, IR-10).
 
+### D812. What stands at the window's edge takes its last pixel (accepted)
+
+A pointer thrown at the edge of a maximized window stops there, which
+makes a target at the edge the easiest one to hit. Kyubi wasted it: a
+tab group's one-pixel frame, a scroll bar's inset and the space round
+the window bar's buttons owned the outermost pixels. The owner asked for
+these targets on 2026-12-25.
+
+- **The window bar's controls are as high as the bar**, with the same
+  drawing inside.
+- **Along the other sides the pointer is moved inwards**: a listener
+  before all others stops an event in a narrow band and sends it again
+  from just inside. The media viewer has a band at the top as well. A
+  side the app itself resizes the window by has none.
+- **A selection of text is not moved** once it began elsewhere.
+
+Reason: one rule for the window covers every panel, those not yet
+written too, and changes no drawing. Extending each control by itself
+would have to be remembered for each new one, and cannot reach through a
+frame. The window bar is not done the same way because Windows asks what
+is under the pointer there before it sends a press, to move, snap and
+close the window.
+
+### D813. The log opens with a chord in the default keys (accepted)
+
+The owner asked for a log button in the status bar on 2026-12-25. There
+was one (D436), but nobody could see it: its icon was drawn without a
+colour, which GPUI does not draw at all (B822). Its tooltip had no key
+either, since only Vim's keys reached the log.
+
+- **`secondary-shift-l` runs `workspace::OpenLog`** in the `kyubi`
+  preset, beside `secondary-shift-m` for the inbox. The `standard`
+  preset keeps the chord for the right dock.
+- **The tooltip of a button that shows a view** has the toggle's key, or
+  while the view is not shown the key that opens it.
+- **A test reads the sources**: every icon names its colour.
+
+### D814. The log's button counts the warnings and errors nobody has seen (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for a badge on the log's button, "for
+warnings and above". It supersedes D436's "It carries no count".
+
+- **What counts**: every record of level `warn` or `error` that was
+  stored in the log, Kyubi's own and the libraries', of every profile,
+  since the log was last on screen. The count goes on from the start of
+  the run, so what went wrong before the window opened is in it.
+- **A record the full log has dropped still counts** (**proposed**). The
+  log holds the newest 4,096 records, so the badge can say more than the
+  panel lists. The other choice lets an error nobody saw leave the count
+  by itself.
+- **What clears it**: a log panel on screen, in any window. The window
+  that shows one has no badge, and what its panel has read counts as
+  seen in every other window. What the panel's filter leaves out counts
+  as seen too (**proposed**). A window that is not drawn, as a minimized
+  one may be, shows nobody the log, so it clears nothing.
+- **An error is louder than a warning.** With warnings alone the badge
+  is as quiet as the inbox's. With an error among them it is in the
+  danger colour and has an exclamation mark before the number, so that
+  nobody needs the colour to tell (**proposed**). The number is that of
+  both together.
+- **The button says it in words** to a screen reader and in its tooltip:
+  how many errors, and how many warnings.
+- **It costs nothing at rest.** The windows wake when a warning or an
+  error is stored and when the log was seen, at most four times a
+  second, and nothing asks in between. A wake that comes too early is
+  put off, never dropped.
+- **The core decides** what counts, what is unseen and how loud the
+  badge is (`kyubi_core::log_badge`,
+  [verification.md §151](verification.md#151-the-badge-of-the-logs-button)).
+
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
 M6 asked for every *Verified core* item to be closed. Each new feature
@@ -13682,8 +14511,8 @@ another room under it. The owner decided on 2026-12-23, answering Q322:
 after a change of the list, the folds or the order, the selection is on
 the room it was on, and moves to the nearest row when that room leaves
 the list. Which row is nearest is for the specification to say, in
-`kyubi_core::navigator` (D15). Not built yet: [TODO.md](../TODO.md),
-"The navigator's selection follows its room".
+`kyubi_core::navigator` (D15). Built 2026-12-25 (`kept_row`, NV-9): the
+row now at the room's old place, or the last one.
 
 ### D825. On Unix the directory check reads the owner too (accepted)
 
@@ -13878,7 +14707,7 @@ Reason: a question with one good answer costs the owner's attention and
 holds up work, and a choice that can be changed later costs little when
 it turns out wrong.
 
-### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; the choices listed as proposed are proposed)
+### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; one process for the pictures of a profile superseded by D850 on 2026-12-25; the choices listed as proposed are proposed)
 
 The owner set these rules on 2026-12-23, when they chose that videos
 play inside kyubi ([Q354](open-questions.md#for-the-user)), for pictures
@@ -13945,6 +14774,151 @@ The owner's answer to [Q363](open-questions.md#for-the-user) on
 Reason: a fixed bar would refuse libraries that kyubi cannot do without,
 matrix-sdk and GPUI among them, and would let through a crate that
 passes by numbers while a fault in it could do harm.
+
+### D850. The decoding process: one program, confined by each system's own means, that proves it before it gets a byte (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for received pictures and video to be
+decoded where a crafted file finds nothing worth taking, on Windows,
+Linux and macOS (D841). This record says how, for every kind of media.
+It supersedes D841 where that gives the pictures of one profile one
+process.
+
+- **Every file gets a new process**, pictures, video and sound alike,
+  which ends with its answer. So a file that takes its process over
+  finds no other file there, and none is blamed for what another did.
+  Wiping a shared process between pictures was considered and cannot be
+  relied on, since a decoder that was taken over can skip the wipe. A
+  process of its own costs little: it has started, confined itself and
+  proved it in 3.7 ms on Windows and 0.9 ms on Linux (medians of 100 on
+  GitHub's runners, 2026-12-25; macOS was not measured).
+
+- **A program of its own**, `kyubi-decoder`, stands beside `kyubi` as
+  `kyubi-tor` does. It links the decoders, and neither the Matrix nor
+  the interface's libraries. It has a pipe in and a pipe out and nothing
+  else: no argument, variable or message names an account, a room or a
+  file. Its error output goes nowhere.
+
+- **What confines it** is in `kyubi-platform` (`confined.rs`), written
+  against each system's own calls, with no new dependency:
+
+  | System | Means |
+  |---|---|
+  | Windows | a token with every group turned off, no privilege and a restricting list with nobody on it, so no object with an access list admits it; the untrusted integrity level; a job of one process with a memory limit; no `win32k` calls, no child process, no new code, no library from elsewhere |
+  | Linux | a `seccomp` list of 26 allowed system calls for all its threads, none of which takes a path or makes a descriptor, thread or process; no memory that is code; limits on memory, files and processor time |
+  | macOS | a sandbox profile that denies everything; a limit on processor time. The system does not enforce one on memory |
+
+  It is not built on user namespaces, which some distributions refuse,
+  nor on Landlock, which has nothing left to refuse here.
+
+- **It proves it.** Once confined, and before it reads anything, the
+  process tries to read and make a file, open a socket, start a program,
+  open the process that started it and make memory into code. It reports
+  what worked. Only if nothing did does the core give the permit that a
+  picture is handed over under ([verification.md](verification.md),
+  component 153), and a permit is good for one file. In a process that
+  has threads, they run before it is confined, since a system may refuse
+  what the C library does at a thread's start (B860).
+
+- **It ends with kyubi.** On Windows the job ends it. On Linux and macOS
+  a process that waits sees its pipe close, and one that computes for
+  ever is ended after 30 seconds of the processor's time. A fault ends
+  it at once: the system's own handling is put back before it is
+  confined, since `seccomp` refuses Rust's handler what it needs (B861).
+  What is accepted: a process that was taken over can sleep on after
+  kyubi has ended, and still reaches nothing.
+
+- **One process starts at a time** in all of kyubi
+  (`kyubi_platform::starting`). Windows gives a child every handle that
+  is marked for inheriting at that moment, and `kyubi-tor` could get the
+  pipe of a decoding process (B863).
+
+- **What it answers is hostile too.** An answer is a size and pixels,
+  never a file that something else would decode. The core says which
+  sizes may answer which question before a byte of the pixels is read,
+  and anything else ends the process.
+
+- **When it ends or takes too long**, the file is asked for once more,
+  in a new process, and after that refused. Once more, since a process
+  can also be ended from outside, for want of memory for example.
+
+- **Starts that fail wait longer each time** (**proposed**: 1 second,
+  doubled up to 64). Up to four starts may overlap, and they are counted
+  in the order they end. A start failed when the process gave no permit:
+  it did not run, did not report in time, spoke another version of the
+  messages, or was not confined. One that got its permit and ended later
+  is no failed start and brings no wait. Otherwise the hostile files of
+  one sender would hold up every picture. The price is that an
+  installation whose decoder dies on every file starts it up to twice
+  for each picture.
+
+- **Pictures**: at most three processes work at once, and up to three
+  unused ones wait ready, confined and judged. All accounts share them,
+  over the profiles too: a process has no account and ends with its one
+  file, so nothing passes from one account to another through it. Each
+  may hold 768 MiB (**proposed**), which a photo of 50 megapixels fits
+  in, turned and with a colour profile. An avatar or thumbnail may take
+  8 seconds and any other picture 15 (**proposed**).
+
+- **One account's pictures hold up no other's requests** (D134). An
+  account has at most two of the three processes, and it asks its server
+  for the next file without waiting for the last one to be decoded, up
+  to eight previews in memory. What is accepted: pictures of several
+  accounts that each take the whole time make another account's appear
+  later on the screen. Its server sees nothing of that until eight of
+  its previews wait.
+
+- **Nothing else in kyubi decodes received files.** `clippy.toml`
+  refuses the functions that do, and each other place that calls one
+  names whose bytes it reads. One such place reads a received file all
+  the same: what a file gives away (D580) is still read in the main
+  process, by kyubi's own walk over its parts and two metadata crates,
+  until [TODO.md](../TODO.md)'s item moves it.
+
+- **Video and sound**: the same confinement, with the library that D851
+  chooses.
+
+- **A picture the user sends** is still decoded in the main process: it
+  is their own file, and the metadata step reads far more of it than its
+  pixels. HEIC and AVIF would go through the user's own ffmpeg (D637),
+  which no build runs yet; they should move to the library of D851,
+  which reads from memory (**proposed**).
+
+Reason: the owner wants to play files from people they do not trust, and
+no decoder is free of faults. Asking the process itself, each time, is
+the only check that also covers a system kyubi was never tested on.
+Chromium confines its renderers by the same means on
+[Windows](https://chromium.googlesource.com/chromium/src/+/main/docs/design/sandbox.md)
+and
+[macOS](https://chromium.googlesource.com/chromium/src/+/HEAD/sandbox/mac/seatbelt_sandbox_design.md)
+(read 2026-12-23); a new dependency would add code to the one place that
+has to be small.
+
+### D851. Videos and sounds play through FFmpeg's libraries, built into a program of its own (accepted; the choices listed as proposed are proposed)
+
+The owner chose FFmpeg's libraries over libmpv on 2026-12-25, after both
+had played the same files in the confined process of D850. The
+measurements, and how the player is to work, are in
+[plans/video-playback.md](plans/video-playback.md). It completes the
+answer to [Q354](open-questions.md#for-the-user).
+
+- **FFmpeg comes with kyubi**, and nothing has to be installed. Kyubi
+  looks for no ffmpeg on the system to play a file.
+- **It is built from source**, named by version and hash, linked into
+  the program, and without network, protocols, devices, encoders and
+  hardware decoding (**proposed**). Linked in, it runs on Windows with
+  every protection of D850 on (tried on 2026-12-25).
+- **It stands in a program of its own**, `kyubi-player` (**proposed**),
+  so that the decoder of pictures keeps to Rust.
+- **Each video or sound gets a new process**, which asks kyubi for the
+  bytes it wants and gives back pictures and samples. It opens no file
+  and no address.
+
+Reason: libmpv reads files with FFmpeg too, so both play the same ones.
+But the ready-made libmpv for Windows runs only with three of the
+protections off, it hands its sound to no other program without a patch,
+and its renderer for a computer without a graphics card dropped frames
+at 60 a second. The price is that the clock, the queues and later the
+subtitles are kyubi's own work.
 
 ### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
 
@@ -14107,6 +15081,204 @@ from no selection `Prev` goes to the newest row on screen (TL-18), and
 Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
+
+### D890. Kyubi keeps an encrypted index of messages, and fetches old ones once the user has said how far back (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for a fast search over all past messages,
+encrypted rooms included, across the accounts of the active profile. The
+plan with its measurements is
+[plans/message-search-index.md](plans/message-search-index.md). This
+replaces three points of [D360](#decision-records), as each step of the
+plan is built. What D360 says about the homeserver's own search and
+about avatars stands, as does all of [D361](#decision-records).
+
+- **An index per account**, in a database encrypted page by page like
+  the account's others (D630), under the same key and in the account's
+  cache directory. It holds the text of messages, never media.
+- **Old messages are fetched only after the user has answered** how far
+  back. Kyubi asks once per profile, at the first search in it. The
+  depth can be set for a profile, an account and a room, "off" included,
+  which keeps nothing of a room.
+- **Fetching is a task in the background tasks view**, one per account.
+  It is paused, continued and cancelled there and nowhere else.
+- **Accounts stay apart** (D11, D134). An index is filled by its own
+  account alone. A search of several accounts asks each and puts the
+  answers together on the way to the screen. Other profiles are never
+  searched.
+- **Deleted messages leave the index**, and an edited one is indexed as
+  its latest edit has it.
+- **The core decides** what is found, as before (component 103), and
+  what the index holds (component 157). The index only proposes
+  candidates.
+- **Finding by meaning comes last**, runs on this computer, and is off
+  until turned on. No cloud model is part of it (**proposed**).
+- **Limits** on age and on disk space, the latter per profile, are
+  settings (**proposed**).
+
+Reason: a search over what happens to be loaded misses most of an
+account's history, and reading every stored event for each search grows
+with the account. An index that kyubi writes itself has none of the
+faults that ruled out matrix-sdk's in D360: no room ID in a file name,
+nothing fetched without being asked for, and parts of words are found in
+every script.
+
+### D891. The message index follows the event cache's writes, and a room whose write did not end is read again (accepted)
+
+The first step of D890's plan, built on 2026-12-25. The index is a
+second copy of what matrix-sdk's event cache holds, so it has to hear of
+a message decrypted hours later, of an edit and of a deletion, and it
+must not stay behind for good after a crash.
+
+- **It wraps the store and not the timeline.** kyubi hands matrix-sdk an
+  event-cache store that passes every call on and tells the index of the
+  events written, through `save_event` and
+  `handle_linked_chunk_updates`. matrix-sdk 0.20.1 writes a message
+  again when its key arrives, so a room need not be open.
+  matrix-sdk-base's trait for such a store is public and meant to be
+  implemented.
+- **What the event cache lets go of, the index keeps.** The event cache
+  shortens a room's history whenever a sync leaves a gap, and forgets
+  every room's when the account starts or stops ignoring somebody.
+- **A deletion is followed itself**, not only what matrix-sdk makes of
+  the deleted message: once the event cache has forgotten a message, it
+  rewrites nothing when that message is deleted.
+- **People the account ignores are not searched.** What they said before
+  stays in the index, so that it is found again once they are no longer
+  ignored.
+- **A write is announced before it is made.** The room is marked in the
+  index's own database, flushed to the disk, before the event cache
+  writes, and the mark goes once the index holds what was written. At
+  the next start a room that is still marked, or was never read whole,
+  is read again from the event cache. One mark covers all writes of a
+  room that are out at once. Where the index cannot be written to or
+  opened, an empty file beside it, `messages.behind`, has every room
+  read again at the next start.
+- **The order does not matter.** What the index holds of an event is the
+  most that was ever known of it, and a deleted one stays deleted
+  (component 157), so rooms are read while new messages arrive.
+- **A deleted message leaves no text**, nor do the edits of it: the
+  tables and the words are overwritten as they are deleted
+  (`secure_delete`, and FTS5's own `secure-delete`). FTS5 supports that
+  only where it can read the text again, so the text is kept in a table
+  and the words refer to it.
+- **An index that is damaged, or that another version wrote, is deleted
+  and made anew** from the event cache. It then lacks what only the
+  index had kept, until old messages are fetched (the plan's third
+  step). One that cannot be opened for another reason, such as a full
+  disk, is left alone, and costs that run the search and nothing else.
+- **A deletion in a stretch that was never fetched is not known**, as in
+  the room's timeline. That ends with the plan's third step, which
+  fetches gaps.
+- **The senders' names are not in it.** `from:` compares with the names
+  as the room has them when one searches, read from the account's store.
+
+Two other ways were turned down. Reading what the event cache tells its
+subscribers misses what is written while nobody listens. Comparing the
+two copies at each start reads every message of the account each time.
+
+### D892. A search can look through every account of the profile, and in one room, account or stretch of time (accepted; the choices listed as proposed are proposed)
+
+The second step of D890's plan. The owner asked on 2026-12-25 for one
+search over all accounts of the active profile, with a way to restrict
+it to one.
+
+- **Three scopes:** this room, this account and all accounts. The search
+  opens in the scope of the key or button that opened it, and
+  `search::ToggleScope` goes on to the next. Another profile's accounts
+  are never searched, nor named (D134).
+- **Each account searches its own index** and answers the window alone.
+  No account learns what another one was asked or found, nothing is
+  asked of a homeserver, and nothing new is stored. So all are asked at
+  once: no server sees it.
+- **A message that several accounts have stands once,** with the mark of
+  each. It counts as one only where the accounts hold it alike: the same
+  room, event, sender, time, text and kind of file. Where they differ,
+  both are listed. Kyubi cannot tell which of two homeservers changed a
+  message, and one account may not have an edit yet.
+- **It opens as the search's own account** where that one has it, and
+  otherwise as the first of the rail that has. A press on another
+  account's mark, or `shift-a` before `enter`, opens it as that one
+  (**proposed**; the person view does the same, D442).
+- **An account that is paused or stopped is not searched,** and the
+  search says how many are left out (**proposed**). One that is only
+  offline is. Connecting one only to search would show on its
+  homeserver.
+- **The count is honest.** Each account lists its newest 200, and the
+  newest 200 of all are shown. Where one found more and another found
+  some too, a message may be counted twice, so the search then says "up
+  to".
+- **Four filters** beside D361's two. `account:` and `in:` narrow to the
+  accounts and rooms one of whose names begins with what follows, each
+  word of a name counting and the whole name without its spaces, as
+  `from:` does. A room also goes by its main address. `before:` and
+  `after:` take `2025`, `2025-03` or `2025-03-09`, in this computer's
+  time zone, and leave out the year, month or day named, as
+  [Slack's do](https://slack.green/en/blog/slack-search-operators)
+  (tested there by its author, read 2026-12-26).
+- **Filters alone are a search**: `in:garden before:2025` lists the
+  newest messages of that room from before 2025. A date that cannot be
+  read, and a filter with nothing after its colon, narrow nothing,
+  because every one is half typed for a moment. The search says that it
+  could not read a date.
+- **The core decides** what the filters mean, which messages they leave
+  in and how the accounts' lists are put together (component 103, MS-15
+  to MS-21).
+
+Reason: accounts of one profile may be linked by their use (D134), and
+the user remembers a message, not the account that received it.
+Interleaving the lists in the window keeps D11's rule that no account
+handles another's data. A list for each account would show a shared
+room's messages twice and hide which is the newest.
+
+### D930. Received SVG pictures are drawn, whole, each in a decoding process with a short time limit; Mermaid stays code (accepted; the choices listed as proposed are proposed)
+
+The owner chose on 2026-12-25 that kyubi draws SVG pictures that people
+send, once the decoding process exists, and that a Mermaid diagram stays
+the code it was sent as. The measurements are in
+[the research of that day](research/2026-12-25-svg-and-mermaid.md).
+
+- **Only the decoding process reads an SVG**
+  ([D841](#decision-records)), a new process for each file, with resvg.
+  It answers with pixels. Received bytes never reach GPUI's own SVG or
+  image elements, which run in the main process and open local files
+  that an SVG names.
+- **An SVG reaches nothing outside itself.** Links to files and
+  addresses are refused by kyubi's own resolver, and the process could
+  not follow them. A picture embedded in the SVG is drawn.
+- **No list of allowed elements** (**proposed**). Everyday files use
+  styles, `use`, clip paths and text, and a list that keeps out every
+  slow file would refuse many of them. What a hostile file can do is
+  crash or hold up a process that has nothing but that file. This rests
+  on each picture having a process of its own. If several come to share
+  one, the list is needed.
+- **Two seconds, once** (**proposed**). An SVG that takes longer, or
+  whose process ends without an answer, is shown as a file, and is not
+  tried again by itself, whatever other pictures get, since tiny files
+  that never finish are easy to make. The slowest of 1,508 everyday
+  files took 0.12 s at 1,024 px, and of 257 at 3,840 px 0.9 s.
+- **At most 1 MiB, not compressed** (**proposed**). The largest everyday
+  file had 452 kB.
+- **Kyubi chooses the size in pixels**, from the space on screen and the
+  shape the process reports, never from the size the file asks for. A
+  larger view is drawn anew.
+- **Text is drawn with kyubi's own fonts** (**proposed**), since the
+  process can open no others. It can look different from what the sender
+  saw.
+- **Avatars are not covered.** One is drawn unasked, in many places, for
+  everybody in a room, so SVG avatars would keep to a strict profile as
+  well. That is for their own record.
+- **Mermaid is not drawn.** The code stays readable and can be copied.
+  mermaid.js needs a browser engine. The one Rust port that withstood
+  hostile diagrams is ten months old, is released weekly, and made a
+  test program of 27 MB with three kinds of diagram
+  ([D842](#decision-records)).
+
+Reason: an SVG picture is an ordinary thing to send, and today it is a
+file that has to be opened in a browser, which runs its scripts. resvg
+runs none. It does crash and hang on crafted files, so what makes it
+safe is where it runs and for how long, not trust in it. Three of its
+faults are reported (upstream wait `resvg-hostile-files`). Their fixes
+will not loosen the limits, since resvg does not bound its own work.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

@@ -1080,11 +1080,13 @@ fn holds_port(entry: &[u8]) -> (port: bool)
     false
 }
 
-/// Says what is wrong with an entry as typed; `None` when some server's name
-/// could match it.
+/// Says what is wrong with an entry as typed; `None` when something written
+/// like a server's name, of whatever length, could match it.
 ///
-/// - MO-18: an entry has a fault exactly when no server's name can match it
-///   (`lemma_mo18_a_fault_is_an_entry_no_host_matches`). It is `Empty` when
+/// - MO-18: an entry has a fault exactly when nothing written like a server's
+///   name can match it (`lemma_mo18_a_fault_is_an_entry_no_host_matches`).
+///   The specification's bounds on the length are not looked at: `[1]` and a
+///   name of 300 letters match nobody and are no fault. It is `Empty` when
 ///   nothing was typed; `Port` when it has a colon outside brackets, or
 ///   something after them, and no character that is wrong anywhere; and
 ///   `Character` otherwise.
@@ -1914,7 +1916,8 @@ pub proof fn lemma_mo17_more_allowed_and_more_denied(acl: AclModel, entry: Seq<u
 
 }
 
-/// MO-18. An entry has a fault exactly when no server's name can match it.
+/// MO-18. An entry has a fault exactly when nothing written like a server's
+/// name, of whatever length, can match it.
 pub proof fn lemma_mo18_a_fault_is_an_entry_no_host_matches(entry: Seq<u8>)
     ensures
         spec_entry_fault(entry) is Some <==> forall|name: Seq<u8>| #[trigger]

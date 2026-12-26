@@ -180,6 +180,7 @@ startup yet
 | `matrix_sdk::Client` | account actor | Owns the `OlmMachine`, event cache and send queue. |
 | State and crypto stores | `<data>/accounts/<acct-id>/sdk/` | `matrix-sdk-state.sqlite3`, `matrix-sdk-crypto.sqlite3`. Two accounts never share a directory ([research/matrix-sdk.md §2](research/matrix-sdk.md)). |
 | Event-cache and media stores | `<cache>/accounts/<acct-id>/` | Placed there through the `cache_path` argument of `sqlite_store_with_config_and_cache_path`, which opens these two stores under the cache path with the same config and key *[source]* ([builder/mod.rs L333, L832–849](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/builder/mod.rs#L333)). |
+| Message index | `<cache>/accounts/<acct-id>/messages.sqlite3` | kyubi's own, for the search, encrypted page by page under the same key as the stores ([D890, D891][dr]). Filled from the account's own event cache alone. |
 | Store key | OS keyring, `acct-id`; `<data>/keys.enc` where no keyring exists | A random 32-byte key passed through `SqliteStoreConfig::key` ([D14][dr]). |
 | Serialized session | OS keyring, `acct-id`; `<data>/accounts/<acct-id>/session.enc` when it does not fit the keyring | `Client::session()` serialized. Rewritten on every token refresh. Whether a session fits Windows Credential Manager's 2,560-byte limit is [Q37](open-questions.md#settled-by-a-test-or-prototype). |
 | `reqwest::Client` | built by `kyubi-net::make_http_client(EgressPermit)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
@@ -1876,6 +1877,14 @@ pooled results the account shows
 ([Strict trust for pooled results](#strict-trust-for-pooled-results-q10)),
 and the settings editor says so beside it. Mapping a value to its SDK
 type is boundary conversion in `kyubi-matrix`.
+
+Under every value of `encryption.send_to` a device the user blocked in
+its owner's [profile view](ui-and-keyboard.md#profile) gets no key
+([D444][dr], built 2026-12-23): not with a message, not when it asks for
+one, and not with a room's shared history. Upstream's
+`IdentityBasedStrategy` does not look at the block, so kyubi builds with
+a patched copy of matrix-sdk-crypto
+([dependencies.md](dependencies.md#matrix-sdk-crypto-a-patched-copy)).
 
 ### Shields
 

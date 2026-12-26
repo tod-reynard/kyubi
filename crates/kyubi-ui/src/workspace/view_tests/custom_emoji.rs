@@ -40,6 +40,10 @@ const WAVE: &str = "mxc://example.org/wave";
 struct Asked {
     /// The rooms whose packs were asked for.
     packs: Vec<RoomKey>,
+    /// Those whose packs were looked for in what the account holds alone.
+    held: Vec<RoomKey>,
+    /// How often it was to look at its counts of reactions again.
+    looks: usize,
     /// The pictures asked for, with the room each is shown in.
     pictures: Vec<(PreviewKey, RoomKey)>,
     texts: Vec<DraftText>,
@@ -77,6 +81,8 @@ impl AccountHandle for Account {
         let mut asked = lock(&self.asked);
         match command {
             Command::LoadImagePacks { room, .. } => asked.packs.push(room),
+            Command::HeldImagePacks { room } => asked.held.push(room),
+            Command::LookAtReactionUses => asked.looks += 1,
             Command::LoadPreviews { wants } => {
                 let wants = wants.iter().map(|want| (want.preview, want.room));
                 asked.pictures.extend(wants);
@@ -176,6 +182,7 @@ impl<'a> Window<'a> {
         let (workspace, cx) = workspace(cx, Arc::new(handle));
         workspace.update_in(cx, |ws, window, cx| {
             ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+            ws.features.watch(0, RoomKey(1));
         });
         cx.run_until_parked();
         Self {
@@ -734,4 +741,207 @@ fn a_room_without_stickers_says_so(cx: &mut TestAppContext) {
         Some("Refused: no sticker is selected")
     );
     assert_eq!(w.asked().stickers, []);
+}
+
+/// The settings of room 1 as its actor answers them.
+fn quick_settings(list: &[&str], most: u8) -> AccountEvent {
+    use kyubi_matrix::account::room_settings::RoomSettingValues;
+    let values = RoomSettingValues(vec![
+        (
+            "timeline.quick_reactions".to_owned(),
+            Some(serde_json::json!(list)),
+        ),
+        (
+            "timeline.most_used_reactions".to_owned(),
+            Some(serde_json::json!(most)),
+        ),
+    ]);
+    AccountEvent::RoomSettings {
+        room: RoomKey(1),
+        in_thread: values.clone(),
+        values,
+    }
+}
+
+const PARTY: &str = "\u{1f389}";
+const EYES: &str = "\u{1f440}";
+const FOX: &str = "mxc://example.org/fox";
+
+/// The quick reactions are the user's list, a custom one by its name in the
+/// room's packs, and behind it what the account sent most. An entry that is
+/// not to be had keeps its place and says so (D515, QR-1 to QR-4).
+#[gpui::test]
+fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    // Without settings: the ones there always were, and nothing counted.
+    let thumb = "\u{1f44d}";
+    w.rows(vec![message_row(5, false)]);
+    assert_eq!(
+        quick(&mut w),
+        [(thumb, 1), ("\u{2764}\u{fe0f}", 2), ("\u{1f44e}", 3)].map(at)
+    );
+    assert!(w.asked().held.is_empty(), "no entry needs them");
+    // The room may have a list of its own, so no key sends by another.
+    w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    w.cx.dispatch_action(accounts::QuickReact { nth: 1 });
+    w.cx.run_until_parked();
+    let unread = "Refused: the settings of this room are not read yet";
+    assert_eq!(w.status().as_deref(), Some(unread));
+
+    // A most used custom emoji is looked up in what the account holds: no
+    // homeserver is asked for packs that nobody named.
+    w.event(AccountEvent::ReactionUses(vec![FOX.into()]));
+    assert_eq!(quick(&mut w).len(), 3);
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().held, [RoomKey(1)]);
+    assert_eq!(w.asked().packs, []);
+    w.event(AccountEvent::ReactionUses(Vec::new()));
+
+    // A name no emoji of Unicode's has needs the room's packs, once.
+    w.event(quick_settings(&[":fox:", "nap", ":tada:"], 2));
+    assert_eq!(quick(&mut w), [at((PARTY, 3))]);
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().packs, [RoomKey(1)]);
+    w.packs_come(packs());
+    // `nap` is a sticker alone, and Unicode's own `:tada:` goes first.
+    let list = [(FOX, 1), (PARTY, 3)].map(at);
+    assert_eq!(quick(&mut w), list);
+
+    // Of the most used, the first two that the room has and the list lacks.
+    let used = [
+        PARTY,
+        "mxc://example.org/elsewhere",
+        EYES,
+        FOX,
+        thumb,
+        "\u{1f600}",
+    ];
+    w.event(AccountEvent::ReactionUses(used.map(Into::into).to_vec()));
+    let all: Vec<_> = list
+        .iter()
+        .cloned()
+        .chain([(EYES.to_owned(), None), (thumb.to_owned(), None)])
+        .collect();
+    assert_eq!(quick(&mut w), all);
+
+    // Each key sends the entry of its place, or says why not.
+    for (nth, key) in [(1, FOX), (3, PARTY)] {
+        w.cx.dispatch_action(accounts::QuickReact { nth });
+        w.cx.run_until_parked();
+        assert_eq!(
+            w.asked().reactions.last(),
+            Some(&(RowKey(5), key.to_owned()))
+        );
+    }
+    for nth in [0, 2, 5] {
+        w.cx.dispatch_action(accounts::QuickReact { nth });
+        w.cx.run_until_parked();
+        let why = format!("Refused: quick reaction {nth} is not set, or this room lacks it");
+        assert_eq!(w.status(), Some(why));
+    }
+    assert_eq!(w.asked().reactions.len(), 2);
+    assert_eq!(w.asked().packs, [RoomKey(1)], "once for a room");
+    assert_eq!(w.asked().held, [RoomKey(1)]);
+    // Any settings may turn the counting off.
+    let looks = w.asked().looks;
+    w.workspace.update(w.cx, Workspace::refresh_features);
+    assert_eq!(w.asked().looks, looks + 1);
+}
+
+fn at((key, nth): (&str, usize)) -> (String, Option<usize>) {
+    (key.to_owned(), Some(nth))
+}
+
+/// The quick reactions offered in room 1, each with its place in the list.
+fn quick(w: &mut Window<'_>) -> Vec<(String, Option<usize>)> {
+    let workspace = &w.workspace;
+    w.cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let at = ws.messages_at(ws.layout.focused_panel()).expect("a room");
+        let quick = ws.quick_reactions(at, std::iter::empty(), cx).into_iter();
+        quick.map(|one| (one.key, one.nth)).collect()
+    })
+}
+
+/// A message's menu has them at the top, those the account sent marked. It
+/// opens on its first entry, `up` leads to them, and the pointer and the keys
+/// send them alike (D515, QR-8).
+#[gpui::test]
+fn a_message_s_menu_starts_with_the_quick_reactions(cx: &mut TestAppContext) {
+    use crate::workspace::context_menu_actions as menu;
+    let mut w = Window::with_packs(cx);
+    w.event(quick_settings(&["fox", PARTY], 1));
+    w.event(AccountEvent::ReactionUses(vec![EYES.into()]));
+    let mut row = message_row(5, false);
+    row.reactions = vec![Reaction {
+        key: PARTY.to_owned(),
+        count: 1,
+        own: true,
+        others: Vec::new(),
+        image: None,
+    }];
+    w.rows(vec![row]);
+    w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    let open = |w: &mut Window<'_>| {
+        w.cx.dispatch_action(menu::Open::default());
+        w.cx.run_until_parked();
+        draw(w.cx);
+        w.cx.run_until_parked();
+    };
+    let shown = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| {
+            let menu = workspace.read(cx).menu.as_ref().expect("a menu");
+            menu.read(cx).quick_shown()
+        })
+    };
+    open(&mut w);
+    let cells = [(FOX, false), (PARTY, true), (EYES, false)];
+    let cells = cells.map(|(key, own)| (key.to_owned(), own)).to_vec();
+    assert_eq!(shown(&mut w), (cells.clone(), None));
+    // Past the ends nothing moves, and down goes back to the entries.
+    for (keys, selected) in [
+        ("up", Some(0)),
+        ("left", Some(0)),
+        ("right right right", Some(2)),
+        ("down", None),
+        ("right", None),
+        ("up left right", Some(1)),
+    ] {
+        w.keys(keys);
+        assert_eq!(shown(&mut w), (cells.clone(), selected), "{keys}");
+    }
+    w.keys("enter");
+    assert_eq!(w.asked().reactions, [(RowKey(5), PARTY.to_owned())]);
+    open(&mut w);
+    w.click("menu-most_used.1");
+    assert_eq!(
+        w.asked().reactions.last(),
+        Some(&(RowKey(5), EYES.to_owned()))
+    );
+    assert!(w.workspace.read_with(w.cx, |ws, _| ws.menu.is_none()));
+
+    // A menu of something else has none.
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        let on = Some(menu::Subject::StatusBar);
+        ws.open_menu(&menu::Open { on, at: None }, window, cx);
+    });
+    assert_eq!(shown(&mut w), (Vec::new(), None));
+}
+
+/// The picker starts with what the account sent most, without its tone and
+/// behind what was picked in this window.
+#[gpui::test]
+fn the_picker_starts_with_the_most_used(cx: &mut TestAppContext) {
+    let mut w = Window::with_packs(cx);
+    let used = ["\u{1f44d}\u{1f3fd}", FOX, EYES];
+    w.event(AccountEvent::ReactionUses(used.map(Into::into).to_vec()));
+    w.write();
+    w.cx.dispatch_action(composer::PickEmoji);
+    w.cx.run_until_parked();
+    let (_, category, selected) = w.picked();
+    assert_eq!(category.as_deref(), Some("Recent and common"));
+    assert_eq!(selected.as_deref(), Some("\u{1f44d}"));
+    w.keys("right");
+    assert_eq!(w.picked().2.as_deref(), Some(EYES));
 }
