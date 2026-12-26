@@ -14156,3 +14156,29 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1020. Several rooms are changed only as a list of changes said (proposed)
+
+2026-12-26, extends D471 to several rooms and spaces of one account. The
+page and its reasons are in
+[plans/several-rooms-at-once.md](plans/several-rooms-at-once.md).
+
+- **A setting the user did not edit is never written**, whatever the
+  rooms have. Where they differ, the page says so and shows no value as
+  if it were everybody's.
+- **A list of every change comes before anything is saved**: the room,
+  its value now and the new one. A change can be left out. Rooms that
+  have the value already, rooms where the user may not change it and
+  spaces that have no such setting are named and get no request.
+- **What was agreed to is what is done.** Just before a room's request
+  its value and the user's power there are read again. If the value is
+  not the one the list showed, the room is left alone and the user is
+  told. Matrix has no write that depends on the old value, so a change
+  by somebody else between that reading and the write can still be
+  overwritten.
+- **Each room is judged as the "Manage" view judges it**: one permission
+  for one change in one room, so that several rooms open no way around
+  the checks for one.
+- The core decides all of it (component 175,
+  `kyubi_core::several_rooms`); the requests run as one background task
+  of the account (D680).
