@@ -13493,3 +13493,50 @@ from no selection `Prev` goes to the newest row on screen (TL-18), and
 Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
+
+### D950. A room's topic is shown whole from its header, with its formatting, and edited as Markdown (accepted as features; the choices listed as proposed are proposed)
+
+The owner asked for both on 2026-12-25: a click on the topic in a room's
+header shows it, and topics have formatting and are edited as Markdown.
+They left open whether the click opens a popover or the room info in a
+split.
+
+- **A click opens a card** (**proposed**) over the messages, under the
+  header, with the whole topic. Nothing moves, no panel opens and no
+  split is made, so whoever only clicks stays in the one conversation
+  (D200). `timeline::ShowTopic` (`space o t`, the panel's menu, the
+  palette) opens and closes it as the click does. `escape`, its button
+  and a press elsewhere close it. It leaves the keys with the messages
+  and scrolls with `pagedown` and `pageup`. Its buttons lead to the room
+  info (D362) and, where the account may change the topic, to the field
+  that does.
+- **Which form of the topic is shown** is the core's decision
+  (`kyubi-core::topic`, properties TP-1 to TP-4). An `m.room.topic`
+  event has the plain `topic` and, since Matrix 1.15, `m.topic`, a list
+  of the same text in several forms
+  ([Matrix 1.20](https://spec.matrix.org/v1.20/client-server-api/#mroomtopic),
+  read 2026-12-25). An empty `topic` is no topic, whatever `m.topic`
+  holds. Otherwise the first form kyubi understands counts, which is
+  plain text or HTML with text in it, and `topic` where there is none.
+- **Formatting is a message's.** The same sanitizer and the same drawing
+  as a message's: nothing is fetched, a custom emoji is its name, a
+  spoiler is masked until it is pressed, and a link is asked about and
+  opened as one in a message is. Headings are drawn at the size of the
+  text and lists as lines of it, as the specification advises against
+  topics that shout. The card has a largest height and scrolls.
+- **The header stays one line** of text without formatting. The room
+  info, the card and the Manage view (D471) draw the formatting. A
+  room's row in a list, an invitation and a space's rooms keep the plain
+  text, which is all the homeserver gives of rooms not joined.
+- **Editing is Markdown, always** (**proposed**), in the Manage view and
+  after `/topic`: `composer.markdown` is about messages. What is sent
+  has the text as it was typed as `topic` and as the plain form, and the
+  HTML form before that when there is formatting, as Element sends it.
+  The field starts from the Markdown that gives the topic again; where
+  no Markdown does, it says that saving a change drops the rest of the
+  formatting.
+
+Reason: a header shows the first words of a topic, and the rest was only
+in the room info. A popover is what costs a newcomer least and what a
+power user closes with one key; the click can lead to the room info
+instead by changing one action.

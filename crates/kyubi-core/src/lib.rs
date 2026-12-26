@@ -154,6 +154,8 @@
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
 //!
+//! For a room's topic: which of the forms its event holds is shown ([`topic`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -365,6 +367,8 @@ pub mod timeline;
 pub mod timeline_list;
 
 pub mod timing;
+
+pub mod topic;
 
 pub mod vim;
 
