@@ -13122,10 +13122,11 @@ in the queue all the same, and the server refused it there.
   edit cannot turn a message into a file. An edit carries its content
   twice; one past the hard limit is refused with that reason, and the
   text stays.
-- **Several rooms** (**proposed**). The comfort limit is not applied. A
-  message past the hard limit in any of the rooms is refused before the
-  first one is sent, and the reason names the way that works: attach a
-  file and choose *Send to several rooms…* (D232).
+- **Several rooms** (**proposed**). The comfort limit is not applied.
+  Whom the message mentions counts, as for one room (D236). A message
+  past the hard limit in any of the rooms is refused before the first
+  one is sent, and the reason names the way that works: attach a file
+  and choose *Send to several rooms…* (D232).
 - **Egress (D16).** No new host and no new content: the text goes to the
   same server and the same room. In a room without encryption the server
   now keeps it as a media file too, which deleting the message need not

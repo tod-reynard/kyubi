@@ -74,7 +74,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 29: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B571, B572, B583, B585, B586, B597, B673, B674, B730, B1081, B1111, B1114 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 30: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B571, B572, B583, B585, B586, B597, B673, B674, B730, B1081, B1090, B1111, B1114 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 7: B58, B81, B211, B407, B474, B475, B582 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 2: B65, B800 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 8: B56, B71, B111, B116, B120, B216, B217, B671 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -10749,6 +10749,30 @@ found is answered under I or V, which would have come before it.
   opening a profile asks, taken from every place one can be opened from.
 - **Regression test**: `a_profile_opened_over_the_page_asks_each_time`.
 - **Fixed by**: this entry's commit.
+
+### B1090. 2026-12-26, a long message to several rooms is measured without its mentions
+
+- **Found by**: reading the merge of mentions in such a message (D236)
+  with the check of its length (D670), which came to land one after the
+  other.
+- **Where**: `kyubi-matrix`, `account::long_messages::fits_every`,
+  unverified shell.
+- **What goes wrong**: the check asked before the first room gets the
+  message counted its text alone, since such a message mentioned nobody
+  when the check was written. A text just below the limit that mentions
+  many people passed, and then each room's own check, which counts them,
+  refused it: as "not sent" for each room, without the reason and the
+  way that works. Where one room is encrypted and another is not, the
+  second could get it alone.
+- **Since**: both changes are on `master`.
+- **Would have caught it first**: the test of the check
+  ([E](#checks-the-entries-call-for)), had it asked both checks about
+  messages of every kind a draft can be, and not about plain text alone.
+- **Regression test**:
+  `long_messages::several_rooms_are_asked_what_each_room_is` in
+  `kyubi-matrix`, now with 100 people too.
+- **Fixed by**: this entry's commit: the same event is measured as in
+  each room, with its links and mentions.
 
 ### B1110. 2026-12-26, the homeserver is asked once a minute which rooms the account is in
 
