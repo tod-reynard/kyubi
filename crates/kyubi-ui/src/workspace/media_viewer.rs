@@ -1595,8 +1595,33 @@ impl Render for MediaViewer {
         let under = [
             note.map(ToOwned::to_owned),
             viewed.as_ref().and_then(|v| v.caption.clone()),
-            ws.status.as_ref().map(ToString::to_string),
         ];
+        // The status bar's, which the viewer covers. It comes and goes by
+        // itself, so it lies over the file and takes no room from it (B247).
+        let message = ws.viewer_message().map(|message| {
+            div()
+                .debug_selector(|| "media-viewer-message".to_owned())
+                .absolute()
+                .bottom(scaled(12.))
+                .left(scaled(48.))
+                .right(scaled(48.))
+                .flex()
+                .flex_row()
+                .justify_center()
+                .child(
+                    div()
+                        .min_w_0()
+                        .occlude()
+                        .p(scaled(4.))
+                        .rounded(scaled(6.))
+                        .border_1()
+                        .border_color(t.divider)
+                        .bg(t.overlay)
+                        .shadow_lg()
+                        .text_size(scaled(12.))
+                        .child(message),
+                )
+        });
         let previous = self.render_side(
             beside(Step::Prev),
             ("previous", "Previous file", Icon::ChevronLeft),
@@ -1729,13 +1754,15 @@ impl Render for MediaViewer {
             .child(head)
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_row()
                     .child(previous)
                     .child(stage)
-                    .child(next),
+                    .child(next)
+                    .children(message),
             )
             .children(under)
             .children(ask.map(|ask| div().flex_none().px(scaled(12.)).pb(scaled(8.)).child(ask)))

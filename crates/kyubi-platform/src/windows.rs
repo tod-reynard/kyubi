@@ -30,7 +30,9 @@ use windows::Win32::Security::{
     SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
-use windows::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+use windows::Win32::Storage::FileSystem::{
+    GetVolumeInformationByHandleW, GetVolumeInformationW, GetVolumePathNameW,
+};
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
 };
@@ -65,6 +67,9 @@ use crate::{AceFact, AceKind, AclFacts, FolderFacts, Owner, Rights, Trustee};
 const ACCESS_ALLOWED: u8 = 0;
 const ACCESS_DENIED: u8 = 1;
 
+/// The volume flag of a file system with named streams (winnt.h).
+const FILE_NAMED_STREAMS: u32 = 0x0004_0000;
+
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
@@ -81,6 +86,28 @@ fn win_err(e: &windows::core::Error) -> io::Error {
     } else {
         code
     })
+}
+
+// --- Files -------------------------------------------------------------------
+
+/// Whether the file system an open file is on keeps named streams.
+#[expect(unsafe_code, reason = "Win32 volume query (D304)")]
+pub(crate) fn holds_streams(file: &File) -> io::Result<bool> {
+    let mut flags = 0;
+    // SAFETY: the handle is `file`'s, open for the call, and `flags` is a
+    // writable `u32`; nothing else is asked for.
+    unsafe {
+        GetVolumeInformationByHandleW(
+            HANDLE(file.as_raw_handle()),
+            None,
+            None,
+            None,
+            Some(&raw mut flags),
+            None,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    Ok(flags & FILE_NAMED_STREAMS != 0)
 }
 
 // --- Console and dialog ------------------------------------------------------

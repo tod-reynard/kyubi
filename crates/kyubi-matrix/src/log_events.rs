@@ -430,8 +430,10 @@ pub const ACCOUNT_IMAGE_PACKS_ASKED: &str = "account.image_packs_asked";
 /// `fetched`, `held` (by the room's media settings) or `failed`.
 pub const ACCOUNT_FILE: &str = "account.file";
 /// A fetched file was written where the user chose, or not; `outcome` is
-/// `saved`, `unmarked` (saved, without the system's mark of a file from the
-/// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
+/// `saved`, `no_room_for_mark` (saved on a file system that cannot hold the
+/// system's mark of a file from the internet), `unmarked` (saved where it
+/// could, and the system refused), `exists`, `no_folder`, `not_allowed`,
+/// `full` or `failed`. `code` is the system's error number, or -1.
 pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
 /// An image or a text was fetched for the media viewer, or not; `outcome` is
 /// as `account.preview`'s or `account.text_preview`'s.
@@ -1249,7 +1251,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_FILE_SAVED,
         level: "info|warn",
-        fields: &[("outcome", "string")],
+        fields: &[("outcome", "string"), ("code", "number")],
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,

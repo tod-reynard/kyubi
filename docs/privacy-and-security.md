@@ -2154,7 +2154,9 @@ as given:
   treat them as downloaded, while the media URL is not written to disk
   (inferred; that the marks are written is tested on each system). Linux
   has no such mark. A disk that cannot hold it still gets the file, and
-  the status line says so.
+  nothing is said ([D304](architecture.md#decision-records)). The status
+  line warns of a file that a disk with room for the mark holds without
+  it.
 - The file is written beside the chosen place and takes its name last. A
   save that fails leaves no part of it and an earlier file as it was.
 - What was fetched to be saved is not added to the media cache. kyubi
