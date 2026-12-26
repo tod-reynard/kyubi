@@ -231,6 +231,46 @@ fn the_keys_ask_for_a_held_image(cx: &mut TestAppContext) {
     assert_eq!(asked(&heard), [(7, 1, true)]);
 }
 
+/// An image that takes long is among the background tasks, one that loads
+/// at once never is, and one that failed meanwhile is said to be missed.
+#[gpui::test]
+fn a_slow_image_is_listed(cx: &mut TestAppContext) {
+    let (workspace, cx, _heard) = shown(cx);
+    let tasks = |cx: &mut VisualTestContext| {
+        let snap = workspace.read_with(cx, |ws, _| ws.tasks_snap());
+        let line = |task: &super::super::tasks::TaskSnap| (task.kind, task.state);
+        snap.tasks.iter().map(line).collect::<Vec<_>>()
+    };
+    let wait = |cx: &mut VisualTestContext, secs: u64| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(secs));
+        cx.run_until_parked();
+    };
+    assert_eq!(tasks(cx), []);
+    wait(cx, 4);
+    assert_eq!(tasks(cx), []);
+    wait(cx, 2);
+    assert_eq!(tasks(cx), [("images", "running")]);
+    answer(&workspace, cx, 1, pixels(4, 2));
+    wait(cx, 3);
+    assert_eq!(tasks(cx), [], "it is there now");
+}
+
+/// What an account that stops was loading is not under way any more.
+#[gpui::test]
+fn an_image_does_not_load_at_a_stopped_account(cx: &mut TestAppContext) {
+    let (workspace, cx, _heard) = shown(cx);
+    let tasks =
+        |cx: &mut VisualTestContext| workspace.read_with(cx, |ws, _| ws.tasks_snap().tasks.len());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(6));
+    cx.run_until_parked();
+    assert_eq!(tasks(cx), 1);
+    workspace.update(cx, |ws, cx| ws.actor_gone(0, cx));
+    cx.run_until_parked();
+    assert_eq!(tasks(cx), 0);
+}
+
 /// An answer for the same image in another room says nothing of this one.
 #[gpui::test]
 fn an_answer_counts_in_its_own_room(cx: &mut TestAppContext) {
@@ -292,7 +332,7 @@ fn a_removed_account_keeps_no_previews(cx: &mut TestAppContext) {
         assert_eq!(peek(ws), Some("shown"));
         ws.account_removed(0, cx);
         assert_eq!(peek(ws), Some("loading"), "nothing is kept");
-        ws.preview_answered(0, RoomKey(1), PREVIEW, pixels(4, 2));
+        ws.preview_answered(0, RoomKey(1), PREVIEW, pixels(4, 2), cx);
         assert_eq!(peek(ws), Some("loading"), "nothing is taken");
     });
 }
@@ -310,9 +350,9 @@ fn an_answer_counts_for_its_own_account(cx: &mut TestAppContext) {
             heard: Heard::default(),
         });
         ws.accounts.push(super::model(other, 1));
-        ws.preview_answered(0, RoomKey(1), PREVIEW, pixels(4, 2));
+        ws.preview_answered(0, RoomKey(1), PREVIEW, pixels(4, 2), cx);
         assert_eq!((peek(ws, 0), peek(ws, 1)), (Some("shown"), Some("loading")));
-        ws.preview_answered(1, RoomKey(1), PREVIEW, PreviewAnswer::Held);
+        ws.preview_answered(1, RoomKey(1), PREVIEW, PreviewAnswer::Held, cx);
         assert_eq!((peek(ws, 0), peek(ws, 1)), (Some("shown"), Some("held")));
         ws.account_removed(0, cx);
         assert_eq!((peek(ws, 0), peek(ws, 1)), (Some("loading"), Some("held")));

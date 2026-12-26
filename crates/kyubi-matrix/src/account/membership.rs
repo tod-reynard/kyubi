@@ -43,6 +43,7 @@ use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use tokio::sync::oneshot;
 
 use super::avatars::Face;
+use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::person::{self, CutText, Verified};
 use super::rows::{self, Keys, Person, RoomKey};
 use crate::log_events;
@@ -57,6 +58,9 @@ pub struct ChangeMembership {
     pub ask: MembershipAsk,
     /// Whether the user agreed to the leave question.
     pub confirmed: bool,
+    /// Pauses and cancels it, where it is one of a list: a leave the user
+    /// agreed to takes the account's turn then (D681).
+    pub stop: Option<Stop>,
     /// Why, for a leave or a declined invitation. An invitation is accepted
     /// without one: only the SDK's own join takes the history its inviter
     /// shared, and that takes no reason.
@@ -165,6 +169,9 @@ pub enum MembershipError {
     /// No usable answer came back: the homeserver may have done it.
     #[error("no answer came back, and the homeserver may have done it")]
     Unclear,
+    /// The user cancelled before it was sent.
+    #[error("cancelled before this one")]
+    Stopped,
 }
 
 impl MembershipError {
@@ -180,6 +187,7 @@ impl MembershipError {
             Self::TooManyTries => "too_many_tries",
             Self::Refused => "refused",
             Self::Unclear => "unclear",
+            Self::Stopped => "stopped",
         }
     }
 
@@ -481,7 +489,6 @@ async fn leave(
     // The account is out of the room by now, whatever fails below. The next
     // sync takes the room off the list where the store did not, if the
     // homeserver tells of it (B752).
-    let out = |state| matches!(state, RoomState::Left | RoomState::Banned);
     let noted = note_state(&sdk_room, |now| !out(now), RoomState::Left).await;
     if as_the_sdk {
         // Only a room the store has as left: B753 is what follows when the
@@ -496,6 +503,11 @@ async fn leave(
         }
     }
     Ok(())
+}
+
+/// Whether an account in `state` is out of the room.
+const fn out(state: RoomState) -> bool {
+    matches!(state, RoomState::Left | RoomState::Banned)
 }
 
 /// How long the homeserver has to forget a room. Nothing depends on it.
@@ -546,6 +558,56 @@ async fn send_leave(
             MembershipError::NotAllowed => Ok(()),
             other => Err(other),
         },
+    }
+}
+
+/// Leaves `key` as one of a list, in the account's turn: the one `/leave`
+/// request alone, whatever way the permit names, so that a pause the
+/// homeserver wants is seen and counted down (D681). After a pause it is
+/// judged again.
+async fn leave_in_turn(
+    client: &Client,
+    keys: &Keys,
+    key: RoomKey,
+    reason: Option<&Reason>,
+    stop: &Stop,
+) -> Result<(), MembershipError> {
+    let mut tries = Tries::new(stop, vec![0]);
+    loop {
+        let _kept = match tries.stop.keep().await {
+            Ok(kept) => kept,
+            Err(_stopped) => return Err(MembershipError::Stopped),
+        };
+        let sdk_room = room_of(client, keys, key);
+        let permit = match answer(sdk_room.as_ref(), key, MembershipAsk::Leave, true) {
+            Step::Leave(permit) => permit,
+            Step::Refuse(refusal) => return Err(MembershipError::refused(refusal)),
+            // No answers to a confirmed leave (JL-1, JL-3).
+            Step::Confirm | Step::Join => return Err(MembershipError::Refused),
+        };
+        let id = keys
+            .room_id(RoomKey(permit.room()))
+            .ok_or(MembershipError::UnknownRoom)?;
+        let mut request = leave_room::v3::Request::new(id);
+        request.reason = Reason::field(reason);
+        let request = client.send(request).with_request_config(once());
+        let sent = tries
+            .act(async move { request.await.map(|_left| ()).map_err(Into::into) })
+            .await;
+        return match sent {
+            // Not allowed: it is not in the room, as in `leave`.
+            Ok(Sent::Got(())) | Err(Failure::NotAllowed) => {
+                if let Some(room) = &sdk_room {
+                    let _noted = note_state(room, |now| !out(now), RoomState::Left).await;
+                }
+                Ok(())
+            }
+            Ok(Sent::Paused) => continue,
+            Err(Failure::Stopped) => Err(MembershipError::Stopped),
+            Err(Failure::TooManyTries) => Err(MembershipError::TooManyTries),
+            Err(Failure::Unclear) => Err(MembershipError::Unclear),
+            Err(_) => Err(MembershipError::Refused),
+        };
     }
 }
 
@@ -678,6 +740,16 @@ async fn accept(client: &Client, room: &Room) -> MembershipOutcome {
     }
 }
 
+/// Whether the user confirmed an ask, and how it is then carried out.
+enum Confirmed {
+    /// The user has not been asked.
+    No,
+    /// At once.
+    Yes,
+    /// The leave of one room of a list, in the account's turn.
+    InTurn(Stop),
+}
+
 /// Joins a room the account was put out of again (D438), over the servers
 /// of the members its client knows, since the account's own may have nobody
 /// left there (inventory row 29).
@@ -723,9 +795,18 @@ async fn change(
     keys: &Keys,
     key: RoomKey,
     ask: MembershipAsk,
-    confirmed: bool,
+    confirmed: Confirmed,
     reason: Option<&Reason>,
 ) -> MembershipOutcome {
+    let confirmed = match confirmed {
+        Confirmed::InTurn(stop) => {
+            return leave_in_turn(client, keys, key, reason, &stop)
+                .await
+                .map(|()| MembershipChange::Left);
+        }
+        Confirmed::Yes => true,
+        Confirmed::No => false,
+    };
     let sdk_room = room_of(client, keys, key);
     let answer = answer(sdk_room.as_ref(), key, ask, confirmed);
     match (answer, sdk_room) {
@@ -764,8 +845,14 @@ pub async fn run(
         ask,
         confirmed,
         reason,
+        stop,
         done,
     } = command;
+    let confirmed = match stop {
+        Some(stop) if confirmed && ask == MembershipAsk::Leave => Confirmed::InTurn(stop),
+        _ if confirmed => Confirmed::Yes,
+        _ => Confirmed::No,
+    };
     let outcome = change(client, keys, room, ask, confirmed, reason.as_ref()).await;
     log_events::ended!(
         outcome.is_ok(), info | warn,

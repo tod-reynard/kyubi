@@ -336,7 +336,7 @@ impl Workspace {
         if again || !runs {
             return self.replace_actor(index, For::Pause, cx);
         }
-        if model.handle.busy() > 0 {
+        if model.handle.busy() > 0 || self.tasks.go_on_at(index) {
             self.rests.warned = Some((index, now));
             return Err(held_back(0));
         }
@@ -477,6 +477,7 @@ impl Workspace {
         };
         let busy = sends
             || handle.busy() > 0
+            || self.tasks.go_on_at(index)
             || self.account_changes(index)
             || self.recoveries.get(&index) == Some(&"recovering")
             || self.verification.under_way(index);

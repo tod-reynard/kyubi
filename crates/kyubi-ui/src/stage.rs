@@ -1497,7 +1497,10 @@ impl Stage {
         shown.update(cx, |ws, cx| ws.see_window(window, cx));
         let mut saves = Vec::new();
         for ws in self.seats.values() {
-            saves.extend(ws.update(cx, |ws, cx| ws.save_now(cx)));
+            saves.extend(ws.update(cx, |ws, cx| {
+                ws.cut_tasks(cx);
+                ws.save_now(cx)
+            }));
             saves.extend(ws.update(cx, Workspace::save_drafts_now));
         }
         if self.seats.len() <= 1 {

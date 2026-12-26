@@ -186,6 +186,7 @@ fn asks(command: &Command) -> Asks<'_> {
         // is read from the account's own store.
         Command::Links(
             LinkCommand::Open { .. }
+            | LinkCommand::Join { .. }
             | LinkCommand::Permalink { .. }
             | LinkCommand::Locate { .. }
             | LinkCommand::Replied { .. },

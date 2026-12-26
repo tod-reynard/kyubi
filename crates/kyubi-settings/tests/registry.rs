@@ -115,6 +115,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.status_bar.shown", json!(true)),
         ("appearance.status_bar.keys", json!(true)),
         ("appearance.status_bar.log", json!(true)),
+        ("appearance.status_bar.tasks", json!(true)),
         ("appearance.status_bar.accounts", json!(true)),
         ("appearance.status_bar.keep_messages", json!(false)),
         (

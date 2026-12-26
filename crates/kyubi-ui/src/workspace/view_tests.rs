@@ -2051,6 +2051,7 @@ mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
+mod tasks;
 
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;

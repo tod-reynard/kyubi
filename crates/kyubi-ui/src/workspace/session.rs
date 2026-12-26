@@ -34,7 +34,8 @@
 //! shown again, and each account's navigator, its folds and the space it
 //! browsed, named by room ID through the same `Name` and `Find` questions
 //! and restored when the account answers. What the file names that the
-//! account no longer has is dropped then.
+//! account no longer has is dropped then. The commands that had not ended are
+//! kept in it too, and written at each of their steps (`tasks/kept.rs`, D682).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -203,6 +204,26 @@ impl SessionUi {
         ProfileRef::new(u32::try_from(at + 1).unwrap_or(u32::MAX))
     }
 
+    /// The ID of account `account`'s room, where it is known.
+    pub(super) fn room_name(&self, account: usize, room: RoomKey) -> Option<&SavedId> {
+        self.rooms.get(&(account, room))
+    }
+
+    /// The user ID of somebody account `account` sees, where it is known.
+    pub(super) fn person_name(&self, account: usize, user: UserKey) -> Option<&SavedId> {
+        self.people.get(&(account, user))
+    }
+
+    /// Notes the ID of a room, as the file named it.
+    pub(super) fn room_is(&mut self, account: usize, room: RoomKey, id: SavedId) {
+        self.rooms.insert((account, room), id);
+    }
+
+    /// Notes the user ID of somebody, as the file named them.
+    pub(super) fn person_is(&mut self, account: usize, user: UserKey, id: SavedId) {
+        self.people.insert((account, user), id);
+    }
+
     /// Takes an actor's names for account `account`'s `rooms`, `threads`
     /// and `people`, in the order asked.
     pub(super) fn named(
@@ -212,7 +233,11 @@ impl SessionUi {
         threads: &[ThreadKey],
         people: &[UserKey],
         names: Names,
-    ) {
+    ) -> bool {
+        let named = |names: &[Option<SavedId>]| names.iter().any(Option::is_some);
+        let any = named(&names.rooms)
+            || named(&names.people)
+            || names.threads.iter().any(Option::is_some);
         for (room, name) in rooms.iter().zip(names.rooms) {
             if let Some(name) = name {
                 self.rooms.insert((account, *room), name);
@@ -228,6 +253,7 @@ impl SessionUi {
                 self.people.insert((account, *user), name);
             }
         }
+        any
     }
 }
 
@@ -259,6 +285,13 @@ pub(super) struct NameAsk {
     rooms: Vec<RoomKey>,
     threads: Vec<ThreadKey>,
     people: Vec<UserKey>,
+}
+
+impl NameAsk {
+    /// The account that is asked.
+    pub(super) const fn account(&self) -> usize {
+        self.account
+    }
 }
 
 /// The answers to the questions sent, each as it comes; an actor gone
@@ -324,7 +357,7 @@ fn case_name(case: SessionCase) -> &'static str {
     }
 }
 
-fn manager(cx: &App) -> Option<Arc<Manager>> {
+pub(super) fn manager(cx: &App) -> Option<Arc<Manager>> {
     cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0))
 }
 
@@ -875,9 +908,42 @@ impl Workspace {
                 }
             }
         }
+        for own in self.unnamed_in_tasks() {
+            let ask = name_ask(&mut asks, own.account);
+            for room in own.rooms {
+                if !ask.rooms.contains(&room) {
+                    ask.rooms.push(room);
+                }
+            }
+            for user in own.people {
+                if !ask.people.contains(&user) {
+                    ask.people.push(user);
+                }
+            }
+        }
         let mut asks: Vec<NameAsk> = asks.into_values().collect();
         asks.sort_by_key(|a| a.account);
         asks
+    }
+
+    /// The rooms and the people of the commands that are kept (D682) which no
+    /// save has named yet, by account.
+    pub(super) fn unnamed_in_tasks(&self) -> Vec<NameAsk> {
+        let mut asks: HashMap<usize, NameAsk> = HashMap::new();
+        for (a, mut in_rooms, mut whom) in self.tasks.keys() {
+            in_rooms.retain(|room| self.session.room_name(a, *room).is_none());
+            whom.retain(|user| self.session.person_name(a, *user).is_none());
+            if in_rooms.is_empty() && whom.is_empty() {
+                continue;
+            }
+            let ask = name_ask(&mut asks, a);
+            // Two commands can be about the same ones.
+            in_rooms.retain(|room| !ask.rooms.contains(room));
+            whom.retain(|user| !ask.people.contains(user));
+            ask.rooms.extend(in_rooms);
+            ask.people.extend(whom);
+        }
+        asks.into_values().collect()
     }
 
     /// The rooms each account is asked to name for a save, by account.
@@ -1054,6 +1120,7 @@ impl Workspace {
         let (mut window, panels, unnamed) = self.window_file(&self.layout)?;
         Self::mark_sidebars(&mut window, &self.sidebar_lists());
         window.navigator = self.nav_files();
+        window.tasks = self.kept_tasks();
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
         window.dismissed = Dismissals::of(&self.privacy.dismissed);
@@ -1128,7 +1195,11 @@ impl Workspace {
     /// Asks each actor for the names a save lacks, and answers the
     /// questions sent.
     pub(super) fn ask_names(&self) -> Vec<(NameAsk, oneshot::Receiver<Names>)> {
-        let asks = self.unnamed();
+        self.send_asks(self.unnamed())
+    }
+
+    /// Sends `asks` to their actors, and answers those that were taken.
+    pub(super) fn send_asks(&self, asks: Vec<NameAsk>) -> Vec<(NameAsk, oneshot::Receiver<Names>)> {
         let mut pending = Vec::with_capacity(asks.len());
         for ask in asks {
             let Some(model) = self.accounts.get(ask.account) else {
@@ -1148,12 +1219,15 @@ impl Workspace {
         pending
     }
 
-    /// Takes the names the actors gave.
-    pub(super) fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) {
+    /// Takes the names the actors gave. Whether there was one.
+    pub(super) fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) -> bool {
+        let mut any = false;
         for (ask, names) in answers {
-            self.session
+            any |= self
+                .session
                 .named(ask.account, &ask.rooms, &ask.threads, &ask.people, names);
         }
+        any
     }
 
     /// Writes the layout as it is now, with the names at hand.
@@ -1180,6 +1254,7 @@ impl Workspace {
     /// the accounts write. The workspace is gone before kyubi quits, so the
     /// app waits for the drafts itself.
     pub(crate) fn save_at_close(&mut self, cx: &mut Context<'_, Self>) {
+        self.cut_tasks(cx);
         drop(self.save_now(cx));
         let mut drafts = Some(self.save_drafts_now(cx));
         App::on_app_quit(cx, move |_| super::drafts::all_written(drafts.take())).detach();
@@ -1194,6 +1269,7 @@ impl Workspace {
     ) -> impl Future<Output = ()> + use<> {
         self.see_window_from_app(cx);
         self.media.abandon();
+        self.cut_tasks(cx);
         let written = self.save_now(cx);
         let drafts = self.save_drafts_now(cx);
         async move {
@@ -1240,6 +1316,9 @@ impl Workspace {
                 let here: HashSet<u64> = here.iter().map(|acct| account_number(acct)).collect();
                 self.privacy.drop_dismissals(&|id| !here.contains(&id));
                 self.privacy_changed(cx);
+                let own = self.session.profile.as_deref();
+                let tasks = self.session.windows.borrow().tasks(own);
+                self.tasks_read(tasks, cx);
                 match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
                     // The other profiles' entries are written back around
                     // the entry the save makes (D118).
@@ -1261,7 +1340,7 @@ impl Workspace {
             }
         };
         self.saving_event(event, cx);
-        if restored.is_some() {
+        if restored.is_some() || self.tasks.waits_for_rooms() {
             self.ask_finds(None, cx);
         }
         restored
@@ -1520,6 +1599,29 @@ impl Workspace {
                 let room = SavedId::new(id.0.clone());
                 if !ask.rooms.contains(&room) {
                     ask.rooms.push(room);
+                }
+            }
+        }
+        // The rooms and the people of the commands that were cut off (D682).
+        for (account, rooms, people) in self.tasks.finds() {
+            let at = asks
+                .iter()
+                .position(|a| a.account == account)
+                .unwrap_or_else(|| {
+                    asks.push(FindAsk::of(account));
+                    asks.len() - 1
+                });
+            let Some(ask) = asks.get_mut(at) else {
+                continue;
+            };
+            for room in rooms {
+                if !ask.rooms.contains(&room) {
+                    ask.rooms.push(room);
+                }
+            }
+            for user in people {
+                if !ask.people.contains(&user) {
+                    ask.people.push(user);
                 }
             }
         }
@@ -1842,6 +1944,7 @@ impl Workspace {
         }
         counts.revived = self.show_contexts(show, cx);
         self.navigator_found(a, &rooms, cx);
+        self.tasks_found(a, &rooms, &people);
         let focused = self.layout.focused_panel();
         for panel in close {
             if self.layout.close(panel).is_ok() {
